@@ -95,6 +95,19 @@ programmation (fac 16:9), Atlas des LLM, Agents de codage, Initiation à la doul
 (grammaire, conjugaison), Multiplications et calcul, Sciences et objets du quotidien, Espagnol, Dessiner à
 dessein, Réflexes de travail, Histoire 6e.
 
+**Précisions de l'auteur sur les cours (2026-12-02)**
+- **Réflexes de travail** et **Comprendre et agir** sont deux cours distincts, mais qui se recoupent
+  largement. Réflexes de travail : aider un élève à se mettre au travail et à travailler avec méthode ; il
+  a dérivé vers les sujets de Comprendre et agir. Comprendre et agir : les approches pratiques à apprendre,
+  qui resteront valides quand les IA feront l'essentiel du travail technique. Dans la base, chacun garde
+  son dossier ; la réorganisation se fera quand on refera ces cours pour le site.
+- **Noé face au Déluge** : un cours de français à part, de compréhension de texte sur le roman *Noé face au
+  Déluge* (Flore Talamon, Nathan). Garder **toutes** ses fiches. Pas prioritaire pour le site.
+- Il n'y a pas de cours séparé « pour les professeurs » : les fiches « Dossier enseignants » ou
+  « Enseignants et adultes » appartiennent au cours sur les relations humaines (volet adultes) ou au Monde
+  de demain. La « Charte du projet, fiches de cours visuelles » est un document de fabrication : elle va
+  dans `notes/` du cours concerné.
+
 **Le jardin n'est pas un cours de ce dépôt (décision de l'auteur, 2026-12-02).** Tout ce qui relève du jardin
 et du pimentier (fiches, dossiers Markdown sur les substrats et matières premières, Plant Doctor) va dans
 le projet voisin `capsicum`, dossier `sources/a_trier/`. Les 87 fichiers des Téléchargements y ont été
