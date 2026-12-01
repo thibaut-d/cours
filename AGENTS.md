@@ -13,6 +13,10 @@ qui défile, **une idée par carte** : une image, un mot-clé, une phrase courte
 
 **Lecteur de référence : un lecteur dyslexique, à tous les niveaux**, y compris pour les cours du supérieur
 (cela force une communication visuelle efficace, utile aussi aux élèves qui maîtrisent mal la langue du cours).
+**Direction clé de tout le site** (rappel de l'auteur, 2026-12-01) : des cours **très visuels, avec très peu
+de texte, adaptés au micro-apprentissage**, pour les lecteurs dyslexiques et pour tous les lecteurs visuels
+qui apprennent plus vite ainsi qu'avec un cours écrit. Entre deux fiches, celle qui fait voir le concept le
+plus vite l'emporte sur la plus chargée.
 
 ## 2. Documents d'autorité
 

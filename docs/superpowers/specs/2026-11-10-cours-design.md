@@ -17,6 +17,10 @@ fiche infographique illustrée leur fait retenir l'essentiel. Le site leur offre
 qu'à lire**, consultables seuls sur téléphone et ordinateur, sans dépendre d'un adulte qui leur lit le cours,
 et qui s'appuient sur la mémoire visuelle et spatiale.
 
+Ce mode d'apprentissage profite aussi aux lecteurs qui ne sont pas dyslexiques mais visuels : des cours
+**très visuels, avec très peu de texte, en micro-apprentissage**, qu'on apprend plus vite et avec moins
+d'ennui qu'un livre. C'est la direction de tout le site (rappel de l'auteur, 2026-12-01).
+
 Il doit aussi **durer** : grandir de la 6e à la fac, accueillir des cours de niveau supérieur, et servir au
 plus grand nombre d'élèves. Tout est public et libre.
 

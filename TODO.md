@@ -16,6 +16,18 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   mythe à l'histoire » (34 cartes) pourrait être allégée à environ 26 cartes.
 - **Génération d'images par Codex** depuis Claude (`codex exec`) : essai concluant le 2026-11-11.
 
+## Base de sources (2026-12-01)
+
+- **En cours** : ranger et décrire par cours les fiches de `sources/a_trier/` et les illustrations utiles
+  des Téléchargements : [conception](docs/superpowers/specs/2026-12-01-base-de-sources-design.md),
+  plan à écrire après validation de l'auteur.
+- **Ensuite** : cours papier assemblés depuis cette base (l'auteur fournira les dernières versions des PDF
+  et PowerPoint complets), puis reconstruction des cours pour le site, téléphone d'abord.
+- **Cours sur la douleur** : une initiation aux concepts biologiques et médicaux derrière la douleur
+  chronique, pour des scientifiques déjà bien informés, pas un cours académique. Ne pas l'annoncer comme
+  utile aux étudiants en médecine tant qu'un médecin ne l'a pas vérifié.
+- **À traiter** : `sources/` n'a aucune sauvegarde.
+
 ## Feuille de route
 
 1. **Images** : outillage du lot (format WebP, taille, prompts conservés), génération des 35 images des
