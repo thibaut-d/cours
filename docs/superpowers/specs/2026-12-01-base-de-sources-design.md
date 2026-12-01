@@ -92,8 +92,16 @@ diapositive), le contenu tranche.
 Cours déjà repérés (liste à compléter et faire valider par l'auteur pendant le tri) : Comprendre et agir,
 Comprendre les relations humaines, Le monde de demain (collège A4), Le monde de demain / IA et
 programmation (fac 16:9), Atlas des LLM, Agents de codage, Initiation à la douleur chronique, Français
-(grammaire, conjugaison), Multiplications et calcul, Sciences et objets du quotidien, Jardin et pimentier,
-Espagnol, Dessiner à dessein, Réflexes de travail, Histoire 6e.
+(grammaire, conjugaison), Multiplications et calcul, Sciences et objets du quotidien, Espagnol, Dessiner à
+dessein, Réflexes de travail, Histoire 6e.
+
+**Le jardin n'est pas un cours de ce dépôt (décision de l'auteur, 2026-12-02).** Tout ce qui relève du jardin
+et du pimentier (fiches, dossiers Markdown sur les substrats et matières premières, Plant Doctor) va dans
+le projet voisin `capsicum`, dossier `sources/a_trier/`. Les 87 fichiers des Téléchargements y ont été
+déplacés le 2026-12-02 (registre `_registre-2026-12-02.json`, empreintes vérifiées). En revanche, les
+fiches de Cours qui prennent un potager ou un pimentier comme **exemple** (Comprendre et agir, Le monde de
+demain, Réflexes de travail, Dessiner à dessein) restent dans Cours, et « La glycine freine un neurone »
+(le neurotransmetteur) relève du cours sur la douleur.
 
 **Cadrage du cours sur la douleur (décision de l'auteur, 2026-12-01).** Ce n'est pas un cours académique
 mais une **initiation aux concepts biologiques et médicaux derrière la douleur chronique**, pour des
