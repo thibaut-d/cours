@@ -135,7 +135,7 @@ sources/
         <date>_<nom d'origine>.json
       apercus/                     # planches, comparatifs avant/après, contrôles d'impression
       illustrations/               # visuels sans texte, utilisables dans plusieurs fiches
-  _a-classer/                      # cas douteux, montrés à l'auteur avant décision
+  _a-classer/                      # cas douteux, montrés à l'auteur : illisibles (sans JSON), cours incertain (avec JSON)
   _hors-cours/                     # images de `a_trier` qui ne relèvent d'aucun cours
   _doublons-exacts/                # copies identiques bit à bit (une seule reste dans le cours)
   _suivi/                          # manifeste, planches de vignettes, table de routage, rapports
@@ -204,6 +204,12 @@ rien).
 - Les natures `apercu`, `graphique` et `hors-cours` reçoivent seulement `fichier_origine`, `sha256`,
   `format`, `date_generation`, `nature`, `visual_reviewed`, `rangement.cours` et un champ `description`
   d'une ou deux phrases ; pas de transcription.
+- `rangement.cours` vaut un slug de `sources/_suivi/cours.json` ou l'une de deux **valeurs spéciales** :
+  `hors-classement` (l'image n'appartient à aucun cours : aperçus et graphiques généraux, `hors-cours`) et
+  `a-classer` (cours ou public vraiment incertain ; `remarque_rangement` est alors obligatoire et dit
+  pourquoi). Une image `a-classer` décrite va dans `_a-classer/` avec son JSON (§ 8).
+- `rangement.serie` d'une fiche est la série décidée sur les planches et notée dans le routage ; la
+  description la recopie et le validateur le vérifie.
 - Un validateur vérifie chaque JSON (champs, valeurs permises, empreinte égale à celle de l'image voisine).
 
 ## 7. Choisir la version retenue

@@ -64,8 +64,12 @@ scripts/sources/
   regles-cours.mjs        indices de classement (sous-dossiers, mots du titre)
   planches.mjs            planches de vignettes numérotées par Playwright (+ CLI)
   contrat.mjs             schémas zod du JSON de fiche (complet et court)
-  valider-fiches.mjs      valide un dossier de descriptions contre le manifeste (+ CLI)
-  ranger.mjs              plan de rangement, essai à blanc, application (+ CLI)
+  valider-fiches.mjs      valide un dossier de descriptions contre le manifeste (+ CLI : --cours, --routage, --groupes)
+  routage.mjs             valide des entrées du routage, y reporte les corrections des descriptions (+ CLI)
+  lots.mjs                découpe un cours en lots de description lot-NNN.txt (+ CLI)
+  segments.mjs            noms de dossier sûrs (cours, séries), partagé
+  suivi.mjs               écriture sûre des fichiers de suivi (copie datée, temporaire renommé)
+  ranger.mjs              plan de rangement, essai à blanc, application, copie seule (+ CLI)
   index-cours.mjs         écrit INDEX.md de chaque cours (+ CLI)
   controle-final.mjs      réconciliation des totaux (+ CLI)
   consigne-description.md consigne remise aux agents qui décrivent les images
@@ -344,14 +348,25 @@ case ici. `sources/_suivi/avancement.md` dit à tout moment où on en est (lots 
   ouvrir les fichiers de travail, CV ou documents personnels ; ouvrir les candidates douteuses pour
   confirmer.
 - [ ] Montrer la liste à l'auteur et attendre son accord.
-- [ ] Lancer la CLI du manifeste ; noter dans `avancement.md` les totaux (entrées, illisibles, doublons
-  exacts, par origine, par format, par source de date).
+- [ ] Lancer la CLI du manifeste ; noter dans `avancement.md` les totaux (entrées, illisibles par
+  `motifIllisible` — `vide`, `signature`, `tronque` —, doublons exacts, par origine, par format, par source
+  de date).
+
+Dans la suite, `<manifeste>` est le manifeste figé de la tâche 7 et `R` = `sources/_suivi/routage.json`.
+Toute écriture du routage par un outil (`prerouter --completer`, `routage.mjs`) laisse d'abord une copie
+datée `routage.AAAA-MM-JJTHHMMSS.bak.json` à côté de lui.
 
 ### Task 8 : liste des cours et des séries
 
-- [ ] Lancer `prerouter`, puis les planches de tout le corpus (par cours provisoire, puis `--sans-cours`).
-- [ ] Regarder chaque planche ; corriger le routage (`cours`, `serie`, `nature`) dans `routage.json`, en
-  ouvrant en taille réelle toute vignette douteuse. Une série = un style graphique cohérent dans un cours.
+- [ ] Lancer `prerouter` (`--manifeste <manifeste> --a-trier sources/a_trier --sortie R`), puis les planches
+  de tout le corpus (par cours provisoire, puis `--sans-cours`). Références et illisibles ne sont ni routés
+  ni montrés.
+- [ ] Regarder chaque planche ; corriger le routage (`cours`, `serie`, `nature`) dans `R`, en ouvrant en
+  taille réelle toute vignette douteuse. Une série = un style graphique cohérent dans un cours ; **chaque
+  fiche reçoit sa série ici** (la description la recopiera). Cours spéciaux : `hors-classement` (aucun
+  cours) et `a-classer` (cours vraiment incertain, conception § 6 et § 8).
+- [ ] Écrire `sources/_suivi/cours.json` : tableau des slugs de cours (noms de dossier sûrs ; le validateur
+  refuse autre chose).
 - [ ] Rédiger `sources/_suivi/liste-cours.md` : pour chaque cours, slug (sujet + public + format), public,
   format, séries avec une vignette type, nombre d'images ; cas douteux.
 - [ ] Soumettre la liste à l'auteur, **une question à la fois** pour les cas douteux ; reporter ses réponses
@@ -359,26 +374,50 @@ case ici. `sources/_suivi/avancement.md` dit à tout moment où on en est (lots 
 
 ### Task 9 : décrire toutes les images, par lots
 
-- [ ] Découper le corpus en lots d'environ 120 images d'un même cours (`sources/_suivi/lots/lot-NNN.txt`,
-  une empreinte par ligne), doublons exacts exclus.
+- [ ] Par cours, découper en lots :
+  `node scripts/sources/lots.mjs --manifeste <manifeste> --routage R --cours <slug> --taille 120 --dossier sources/_suivi/lots --descriptions sources/_suivi/descriptions`
+  (`lot-NNN.txt`, une empreinte par ligne ; références, illisibles, doublons exacts, empreintes déjà
+  décrites ou déjà dans un lot exclus ; un lot existant n'est jamais réécrit, la numérotation continue).
 - [ ] Pour chaque lot, confier à un sous-agent la consigne `scripts/sources/consigne-description.md`, le lot,
-  le routage et la liste des cours ; jusqu'à quatre lots en parallèle.
-- [ ] Après chaque lot : `node scripts/sources/valider-fiches.mjs --lot …` vert ; contrôle par sondage de
-  5 descriptions contre leur image ; lot coché dans `avancement.md`. Un lot rouge est rendu à un nouvel
-  agent avec les erreurs.
-- [ ] Une fiche que l'agent juge d'un autre cours est signalée dans sa description (`rangement.cours`
-  corrigé) et le routage mis à jour.
+  le manifeste, le routage et `cours.json` ; jusqu'à quatre lots en parallèle.
+- [ ] Après chaque lot :
+  `node scripts/sources/valider-fiches.mjs --dossier sources/_suivi/descriptions --manifeste <manifeste> --cours sources/_suivi/cours.json --lot <lot>`
+  vert (`--cours` est obligatoire) ; contrôle par sondage de 5 descriptions contre leur image ; lot coché
+  dans `avancement.md`. Un lot rouge est rendu à un nouvel agent avec les erreurs.
+- [ ] Reporter au routage les corrections des agents (cours, série ou nature changés, cas `a-classer`) :
+  `node scripts/sources/routage.mjs --routage R --depuis-descriptions sources/_suivi/descriptions` liste
+  les écarts ; les relire (images ouvertes au besoin), puis relancer avec `--confirmer` (les entrées
+  modifiées repassent `valide:false`).
+- [ ] Après chaque série de lots (jusqu'à quatre), copier `sources/_suivi/descriptions` dans
+  `sources/_suivi/sauvegardes/descriptions-AAAA-MM-JJTHHMM/` (copie, jamais déplacement).
 
 ### Task 10 : versions retenues et rangement
 
 - [ ] Par cours, un agent regroupe les versions (`groupe_versions`, `rang_version` par date), ouvre les
   versions de chaque groupe, désigne la retenue avec une raison selon la conception § 7, et met à jour les
-  JSON ; `valider-fiches` vert.
-- [ ] Essai à blanc de `ranger.mjs` ; relire les totaux par cours et série et les refus ; refus à zéro.
-- [ ] `ranger.mjs --appliquer` ; puis copier les Markdown d'accompagnement des Téléchargements dans
+  JSON. Puis, avant tout essai à blanc :
+  `node scripts/sources/valider-fiches.mjs --dossier sources/_suivi/descriptions --manifeste <manifeste> --cours sources/_suivi/cours.json --routage R --groupes`
+  vert (série de chaque fiche égale à celle du routage ; groupes complets : un seul cours, rangs 1 à n,
+  exactement une retenue avec raison).
+- [ ] Valider le routage cours par cours après relecture :
+  `node scripts/sources/routage.mjs --routage R --valider --cours <slug>` (ou `--lot <fichier>`) ; il
+  refuse une entrée sans cours ou une fiche sans série.
+- [ ] Essai à blanc de `ranger.mjs` (`--manifeste <manifeste> --routage R --descriptions sources/_suivi/descriptions --cible sources --rapport sources/_suivi/rangement-essai.json`) ;
+  relire les totaux par cours et série et les refus ; refus à zéro (y compris les chemins de plus de 240
+  caractères).
+- [ ] **Sauvegarder avant toute application** : copier `sources/a_trier` et `sources/_suivi` hors de
+  `sources/` (par exemple `sources-sauvegarde-AAAA-MM-JJ/` à côté du dépôt), puis comparer le nombre de
+  fichiers de la copie à l'original.
+- [ ] `ranger.mjs --appliquer --copie-seule` (rien n'est retiré de `a_trier`) ; puis
+  `node scripts/sources/controle-final.mjs --manifeste <manifeste> --cible sources --copie-seule` →
+  `ok:true` (images encore dans `a_trier` tolérées si leur copie est rangée).
+- [ ] Relancer `ranger.mjs --appliquer` sans `--copie-seule` : il retire de `a_trier` les sources dont la copie
+  vérifiée est en place (état « fait »). Puis copier les Markdown d'accompagnement des Téléchargements dans
   `cours/<cours>/notes/` (plan du guide de la douleur, chartes et suivis de Comprendre et agir et des
   relations humaines…) et déplacer `manifeste-contre-revue-novembre-2026.json` dans `_suivi/`.
-- [ ] `index-cours.mjs` pour chaque cours ; `controle-final.mjs` → `ok:true`.
+- [ ] `index-cours.mjs` pour chaque cours ; `controle-final.mjs` (sans `--copie-seule`) → `ok:true`. Les cas
+  `a-classer` décrits sont dans `_a-classer/` avec leur JSON : les montrer à l'auteur, une question à la
+  fois.
 - [ ] Mettre à jour TODO.md (fait, reste, à décider : sauvegarde de `sources/`, ménage des Téléchargements
   avec l'accord de l'auteur) ; `pnpm check && pnpm test && pnpm valider && pnpm build && pnpm e2e` ;
   commit et push.
