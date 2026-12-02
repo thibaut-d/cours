@@ -72,4 +72,13 @@ describe('ecrireIndex', () => {
     expect(md).toContain('memo.md');
     expect(md).toMatch(/apercu/);
   });
+
+  it('ignore les JSON qui ne sont pas des fiches et nomme un JSON illisible', async () => {
+    await ecrire('serie-1/a.json', fiche('a.png', { groupe: 'g', rang: 1 }));
+    await ecrire('serie-1/autre.json', { quelque: 'chose' });
+    const md = await ecrireIndex(racine);
+    expect(md).toContain('1 fiche(s)');
+    await ecrire('serie-1/casse.json', '{pas du json');
+    await expect(ecrireIndex(racine)).rejects.toThrow('casse.json');
+  });
 });

@@ -97,7 +97,17 @@ export async function controler({ manifeste, cible }) {
     horsCours: compter('_hors-cours'),
     doublons: compter('_doublons-exacts'),
   };
-  return { ok: ecarts.length === 0, ecarts, totaux };
+  // Réconciliation : les entrées qui ne sont pas des doublons (doublonDe nul) sont rangées ou à classer ;
+  // les entrées marquées doublon sont dans _doublons-exacts.
+  const nbDoublons = entrees.filter((e) => e.doublonDe).length;
+  const nbOriginaux = entrees.length - nbDoublons;
+  if (totaux.ranges + totaux.aClasser !== nbOriginaux) {
+    ecarts.push(`totaux non réconciliés : ${nbOriginaux} entrée(s) non doublon, mais ${totaux.ranges} rangée(s) + ${totaux.aClasser} à classer`);
+  }
+  if (totaux.doublons !== nbDoublons) {
+    ecarts.push(`totaux non réconciliés : ${nbDoublons} entrée(s) doublon, mais ${totaux.doublons} image(s) dans _doublons-exacts`);
+  }
+  return { ok: ecarts.length === 0, ecarts, totaux, base: 'entrées sans doublonDe = rangées + à classer ; entrées avec doublonDe = _doublons-exacts' };
 }
 
 async function principal(argv) {
@@ -110,6 +120,7 @@ async function principal(argv) {
     await fs.writeFile(values.rapport, `${JSON.stringify(resultat, null, 2)}\n`);
   }
   for (const e of resultat.ecarts) console.error(`ÉCART ${e}`);
+  console.log(`Base de réconciliation : ${resultat.base}`);
   console.log(`${resultat.ok ? 'OK' : 'ÉCHEC'} : ${JSON.stringify(resultat.totaux)}`);
   if (!resultat.ok) process.exit(1);
 }

@@ -109,4 +109,32 @@ describe('controler', () => {
     expect(r.ok).toBe(false);
     expect(r.ecarts.join('\n')).toContain('sans-date_a.json');
   });
+
+  it('signale une empreinte absente quand sa seule copie a disparu', async () => {
+    const manifeste = await arborescencePropre();
+    await fs.rm(path.join(cible, '_hors-cours/h.png'));
+    await fs.rm(path.join(cible, '_hors-cours/h.json'));
+    const r = await controler({ manifeste, cible });
+    expect(r.ok).toBe(false);
+    const texte = r.ecarts.join(' ; ');
+    expect(texte).toContain('empreinte absente de la cible');
+    expect(texte).toContain(sha('image-h'));
+  });
+
+  it('considère absente une empreinte dont la seule copie est dans a_trier', async () => {
+    const manifeste = await arborescencePropre();
+    await fs.rm(path.join(cible, '_a-classer/i.png'));
+    await poser('a_trier/i.png', 'image-i');
+    const r = await controler({ manifeste, cible });
+    const texte = r.ecarts.join(' ; ');
+    expect(texte).toContain('empreinte absente de la cible');
+    expect(texte).toContain(sha('image-i'));
+  });
+
+  it('signale des totaux non réconciliés', async () => {
+    const manifeste = await arborescencePropre();
+    manifeste.entrees.push(entree('image-z', 'z.png'));
+    const r = await controler({ manifeste, cible });
+    expect(r.ecarts.join(' ; ')).toContain('totaux non réconciliés');
+  });
 });

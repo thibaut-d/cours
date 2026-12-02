@@ -68,7 +68,13 @@ export async function ecrireIndex(dossierCours) {
   const titreCours = path.basename(path.resolve(dossierCours));
   const fiches = [];
   for (const { complet, dossierParent } of await listerJson(dossierCours)) {
-    const objet = JSON.parse(await fs.readFile(complet, 'utf8'));
+    let objet;
+    try {
+      objet = JSON.parse(await fs.readFile(complet, 'utf8'));
+    } catch (e) {
+      throw new Error(`JSON illisible : ${complet} (${e.message})`);
+    }
+    if (!objet || typeof objet.sha256 !== 'string' || typeof objet.nature !== 'string') continue;
     fiches.push({ objet, dossierParent, nom: path.basename(complet) });
   }
   const parSerie = new Map();
