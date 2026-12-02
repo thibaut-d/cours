@@ -97,17 +97,17 @@ export async function controler({ manifeste, cible }) {
     horsCours: compter('_hors-cours'),
     doublons: compter('_doublons-exacts'),
   };
-  // Réconciliation : les entrées qui ne sont pas des doublons (doublonDe nul) sont rangées ou à classer ;
-  // les entrées marquées doublon sont dans _doublons-exacts.
-  const nbDoublons = entrees.filter((e) => e.doublonDe).length;
-  const nbOriginaux = entrees.length - nbDoublons;
-  if (totaux.ranges + totaux.aClasser !== nbOriginaux) {
-    ecarts.push(`totaux non réconciliés : ${nbOriginaux} entrée(s) non doublon, mais ${totaux.ranges} rangée(s) + ${totaux.aClasser} à classer`);
+  // Réconciliation, dans l'ordre de ranger.mjs : illisible -> _a-classer (même avec doublonDe) ;
+  // lisible avec doublonDe -> _doublons-exacts ; les autres -> cours/ + _hors-cours/.
+  const attendu = {
+    aClasser: entrees.filter((e) => !e.lisible).length,
+    doublons: entrees.filter((e) => e.lisible && e.doublonDe).length,
+    ranges: entrees.filter((e) => e.lisible && !e.doublonDe).length,
+  };
+  for (const cle of ['ranges', 'aClasser', 'doublons']) {
+    if (totaux[cle] !== attendu[cle]) ecarts.push(`totaux non réconciliés : ${cle} attendu ${attendu[cle]}, trouvé ${totaux[cle]}`);
   }
-  if (totaux.doublons !== nbDoublons) {
-    ecarts.push(`totaux non réconciliés : ${nbDoublons} entrée(s) doublon, mais ${totaux.doublons} image(s) dans _doublons-exacts`);
-  }
-  return { ok: ecarts.length === 0, ecarts, totaux, base: 'entrées sans doublonDe = rangées + à classer ; entrées avec doublonDe = _doublons-exacts' };
+  return { ok: ecarts.length === 0, ecarts, totaux, base: 'illisibles = _a-classer ; lisibles avec doublonDe = _doublons-exacts ; autres lisibles = cours/ + _hors-cours/' };
 }
 
 async function principal(argv) {

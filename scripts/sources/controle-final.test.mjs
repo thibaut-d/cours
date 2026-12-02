@@ -137,4 +137,14 @@ describe('controler', () => {
     const r = await controler({ manifeste, cible });
     expect(r.ecarts.join(' ; ')).toContain('totaux non réconciliés');
   });
+
+  it('réconcilie deux fichiers vides (même empreinte, le second en doublon) placés dans _a-classer', async () => {
+    const manifeste = await arborescencePropre();
+    await poser('_a-classer/v1.png', '');
+    await poser('_a-classer/v2.png', '');
+    manifeste.entrees.push(entree('', 'v1.png', { lisible: false }), entree('', 'v2.png', { lisible: false, doublonDe: '/x/v1.png' }));
+    const r = await controler({ manifeste, cible });
+    expect(r.ecarts).toEqual([]);
+    expect(r.totaux).toEqual({ entree: 6, ranges: 2, aClasser: 3, horsCours: 1, doublons: 1 });
+  });
 });
