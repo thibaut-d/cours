@@ -343,12 +343,12 @@ case ici. `sources/_suivi/avancement.md` dit à tout moment où on en est (lots 
 
 ### Task 7 : figer l'entrée
 
-- [ ] Écrire `sources/_suivi/candidats-telechargements.txt` : les images des Téléchargements dont le nom
+- [x] Écrire `sources/_suivi/candidats-telechargements.txt` : les images des Téléchargements dont le nom
   indique un cours (illustrations médicales et anatomiques, SVG de multiplications, schéma SSLN…), sans
   ouvrir les fichiers de travail, CV ou documents personnels ; ouvrir les candidates douteuses pour
   confirmer.
-- [ ] Montrer la liste à l'auteur et attendre son accord.
-- [ ] Lancer la CLI du manifeste ; noter dans `avancement.md` les totaux (entrées, illisibles par
+- [x] Montrer la liste à l'auteur et attendre son accord.
+- [x] Lancer la CLI du manifeste ; noter dans `avancement.md` les totaux (entrées, illisibles par
   `motifIllisible` — `vide`, `signature`, `tronque` —, doublons exacts, par origine, par format, par source
   de date).
 
