@@ -16,11 +16,41 @@ export async function lireLot(fichier) {
   return lot;
 }
 
-/** `lot` (Set d'empreintes) limite le contrôle et la liste des manquantes. */
-export async function validerDossier({ dossier, manifeste, lot = null }) {
+const memes = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Champs recopiés du manifeste : toute différence est une faute de recopie. */
+function comparerAuManifeste(objet, e) {
+  const attendus = {
+    fichier_origine: e.nom,
+    format: e.format,
+    date_generation: e.dateGeneration ?? null,
+  };
+  if ('chemin_origine' in objet || 'dimensions' in objet || 'source_date' in objet || 'contenu' in objet) {
+    attendus.chemin_origine = e.chemin;
+    attendus.dimensions = e.largeur && e.hauteur ? [e.largeur, e.hauteur] : null;
+    attendus.source_date = e.sourceDate;
+  }
+  const problemes = [];
+  for (const [champ, attendu] of Object.entries(attendus)) {
+    if (!memes(objet[champ], attendu)) {
+      problemes.push(`${champ} : ${JSON.stringify(objet[champ])} ne correspond pas au manifeste (${JSON.stringify(attendu)})`);
+    }
+  }
+  return problemes;
+}
+
+/**
+ * `lot` (Set d'empreintes) limite le contrôle et la liste des manquantes.
+ * `cours` (liste de slugs) : si fourni, `rangement.cours` doit en faire partie ou valoir `hors-classement`.
+ */
+export async function validerDossier({ dossier, manifeste, lot = null, cours = null }) {
   const connues = new Set(manifeste.entrees.map((e) => e.sha256));
-  const presentes = new Set();
+  const parSha = new Map(manifeste.entrees.map((e) => [e.sha256, e]));
   const erreurs = [];
+  for (const s of lot ?? []) {
+    if (!connues.has(s)) erreurs.push({ fichier: s, erreurs: ['empreinte du lot absente du manifeste'] });
+  }
+  const presentes = new Set();
   let valides = 0;
 
   const noms = (await fs.readdir(dossier)).sort();
@@ -45,6 +75,11 @@ export async function validerDossier({ dossier, manifeste, lot = null }) {
       liste.push(`sha256 (${objet.sha256}) différent du nom du fichier`);
     }
     if (!connues.has(empreinteNom)) liste.push('empreinte absente du manifeste');
+    else if (objet && typeof objet === 'object' && !Array.isArray(objet)) liste.push(...comparerAuManifeste(objet, parSha.get(empreinteNom)));
+    const c = objet?.rangement?.cours;
+    if (cours && ok && c !== 'hors-classement' && !cours.includes(c)) {
+      liste.push(`rangement.cours : « ${c} » n'est pas un cours permis (cours.json) ni hors-classement`);
+    }
     if (ok && liste.length === 0) valides++;
     else erreurs.push({ fichier: nom, erreurs: liste });
   }
@@ -63,6 +98,7 @@ async function principal(argv) {
       dossier: { type: 'string' },
       manifeste: { type: 'string' },
       lot: { type: 'string' },
+      cours: { type: 'string' },
     },
   });
   for (const cle of ['dossier', 'manifeste']) {
@@ -70,7 +106,8 @@ async function principal(argv) {
   }
   const manifeste = JSON.parse(await fs.readFile(values.manifeste, 'utf8'));
   const lot = values.lot ? await lireLot(values.lot) : null;
-  const r = await validerDossier({ dossier: values.dossier, manifeste, lot });
+  const cours = values.cours ? JSON.parse(await fs.readFile(values.cours, 'utf8')) : null;
+  const r = await validerDossier({ dossier: values.dossier, manifeste, lot, cours });
   for (const e of r.erreurs) console.error(`ERREUR ${e.fichier}\n  - ${e.erreurs.join('\n  - ')}`);
   for (const s of r.manquantes) console.error(`MANQUANTE ${s}`);
   console.log(`${r.valides} valide(s), ${r.erreurs.length} en erreur, ${r.manquantes.length} manquante(s)`);

@@ -9,7 +9,7 @@ const sha256 = z.string().regex(/^[0-9a-f]{64}$/, 'empreinte SHA-256 attendue : 
 const format = z.enum(FORMATS);
 const dateGeneration = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/, 'date attendue : AAAA-MM-JJTHH:MM:SS')
+  .regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/, 'date attendue : AAAA-MM-JJTHH:MM:SS')
   .nullable();
 const visualReviewed = z.literal(true, { error: 'visual_reviewed doit valoir true (image réellement ouverte)' });
 const entierPositif = z.number().int().positive();

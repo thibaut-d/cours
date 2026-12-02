@@ -1,9 +1,11 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { validerDossier, lireLot } from './valider-fiches.mjs';
 
+const NL = String.fromCharCode(10);
 const sha = (c) => c.repeat(64);
 
 function entree(c, extra = {}) {
@@ -87,5 +89,65 @@ describe('lireLot', () => {
     const f = path.join(dossier, 'lot.txt');
     await fs.writeFile(f, `# lot 1\n${sha('a')}\n\n  ${sha('b')}  \r\n`);
     expect([...(await lireLot(f))]).toEqual([sha('a'), sha('b')]);
+  });
+});
+
+describe('rapprochement avec le manifeste et cours permis', () => {
+  const manifeste = () => ({ date: 'd', entrees: [entree('a', { dateGeneration: '2026-11-20T22:40:43', sourceDate: 'c2pa', largeur: 1024, hauteur: 1536, format: 'A4-portrait' })] });
+  const fiche = (extra = {}) => ({
+    fichier_origine: 'a.png', chemin_origine: 'x/a.png', sha256: sha('a'), dimensions: [1024, 1536], format: 'A4-portrait',
+    date_generation: '2026-11-20T22:40:43', source_date: 'c2pa', nature: 'fiche', visual_reviewed: true,
+    rangement: { cours: 'x', serie: null, groupe_versions: '', rang_version: null, retenue: false, raison: '' },
+    contenu: { langue: 'fr', titre: 't', sous_titre: '', sections: [], images: [], messages_cles: [], idees: [] },
+    qualite: { mots_estimes: 1, lisibilite: 'directe', texte_faux: [], doutes_factuels: [], exemple: 'sans objet', manques: [], graphisme: '' },
+    ...extra,
+  });
+
+  it('accepte une fiche conforme au manifeste', async () => {
+    await ecrire(`${sha('a')}.json`, fiche());
+    expect((await validerDossier({ dossier, manifeste: manifeste() })).valides).toBe(1);
+  });
+
+  it('signale une recopie fausse (dimensions, format, date, chemin)', async () => {
+    await ecrire(`${sha('a')}.json`, fiche({ dimensions: [1024, 1535], format: 'carré', date_generation: null, chemin_origine: 'y/a.png' }));
+    const r = await validerDossier({ dossier, manifeste: manifeste() });
+    const texte = r.erreurs[0].erreurs.join(NL);
+    for (const champ of ['dimensions', 'format', 'date_generation', 'chemin_origine']) expect(texte).toContain(champ);
+  });
+
+  it('contrôle le cours quand la liste est fournie', async () => {
+    await ecrire(`${sha('a')}.json`, fiche());
+    expect((await validerDossier({ dossier, manifeste: manifeste(), cours: ['x'] })).valides).toBe(1);
+    const r = await validerDossier({ dossier, manifeste: manifeste(), cours: ['autre'] });
+    expect(r.valides).toBe(0);
+    expect(r.erreurs[0].erreurs.join(NL)).toContain('rangement.cours');
+  });
+
+  it('accepte hors-classement même hors liste', async () => {
+    await ecrire(`${sha('a')}.json`, courte('a', { rangement: { cours: 'hors-classement' } }));
+    const m = { date: 'd', entrees: [entree('a')] };
+    expect((await validerDossier({ dossier, manifeste: m, cours: ['autre'] })).valides).toBe(1);
+  });
+
+  it('signale une empreinte du lot absente du manifeste', async () => {
+    const r = await validerDossier({ dossier, manifeste: manifeste(), lot: new Set([sha('q')]) });
+    expect(r.erreurs[0].erreurs.join(NL)).toContain('lot');
+  });
+});
+
+describe('CLI', () => {
+  const cli = path.resolve('scripts/sources/valider-fiches.mjs');
+  it('sort en 0 si tout est propre, en 1 sinon', async () => {
+    const m = path.join(dossier, '..', `m-${path.basename(dossier)}.json`);
+    await fs.writeFile(m, JSON.stringify({ date: 'd', entrees: [entree('a')] }));
+    const sous = path.join(dossier, 'desc');
+    await fs.mkdir(sous);
+    await fs.writeFile(path.join(sous, `${sha('a')}.json`), JSON.stringify(courte('a')));
+    const propre = spawnSync('node', [cli, '--dossier', sous, '--manifeste', m]);
+    expect(propre.status).toBe(0);
+    await fs.writeFile(path.join(sous, `${sha('a')}.json`), '{ cassé');
+    const sale = spawnSync('node', [cli, '--dossier', sous, '--manifeste', m]);
+    expect(sale.status).toBe(1);
+    await fs.rm(m);
   });
 });

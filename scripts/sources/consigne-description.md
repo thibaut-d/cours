@@ -11,9 +11,24 @@ qu'une fiche chargée.
 
 ## Ce que tu reçois
 
-- Une liste d'images (ou un fichier de lot) avec, pour chacune : son empreinte `sha256`, son chemin, son nom,
-  son format, sa date de génération, et le cours proposé par le préclassement.
-- Le cours proposé n'est qu'une hypothèse.
+- Un **fichier de lot** : une empreinte `sha256` par ligne.
+- Le **manifeste** (JSON) : pour chaque empreinte, une entrée avec `chemin`, `nom`, `largeur`, `hauteur`,
+  `format`, `dateGeneration`, `sourceDate`.
+- Le **routage** `sources/_suivi/routage.json` : le cours proposé pour chaque empreinte (une hypothèse).
+- La liste des cours permis : `sources/_suivi/cours.json` (tableau de slugs).
+
+Pour chaque empreinte du lot, retrouve son entrée dans le manifeste et recopie **exactement** :
+
+| Champ du JSON | Valeur du manifeste |
+| --- | --- |
+| `chemin_origine` (forme complète seulement) | `chemin` |
+| `fichier_origine` | `nom` |
+| `dimensions` (forme complète seulement) | `[largeur, hauteur]`, ou `null` si absentes |
+| `format` | `format` |
+| `date_generation` | `dateGeneration` (`null` si absente) |
+| `source_date` (forme complète seulement) | `sourceDate` |
+
+Le validateur compare ces champs au manifeste : une faute de recopie est signalée.
 
 ## Règles absolues
 
@@ -25,22 +40,36 @@ qu'une fiche chargée.
    caractères hexadécimaux minuscules, suivi de `.json`). Le champ `sha256` du JSON est identique. UTF-8, JSON
    valide uniquement : pas de commentaire, pas de virgule finale, pas de texte autour.
 4. N'écris pas de description pour une image dont tu n'as pas l'empreinte dans ton lot.
+5. Une image qui ne s'ouvre pas ou reste illisible : **n'écris aucun JSON** et cite-la dans ta réponse finale.
+   Le validateur la signalera `MANQUANTE` : c'est attendu pour elle seulement.
+
+## Choisir la nature
+
+Parcours cette liste dans l'ordre et arrête-toi à la première réponse « oui » :
+
+1. Planche ou montage de plusieurs fiches, comparaison avant/après, épreuve de contrôle d'impression
+   → `apercu`.
+2. Graphique de données (courbes, barres, `chart-*`) sans mise en page pour enseigner → `graphique`.
+3. Image avec du texte destiné à enseigner (un titre et un contenu), même peu fourni → `fiche`.
+4. Image avec un sujet mais sans texte pédagogique (photo, scène, visuel 3D décoratif, planche
+   d'autocollants) → `illustration`.
+5. Rien qui relève d'un cours (travail, personnel, sans rapport) → `hors-cours`.
+
+Hésitation entre `fiche` et `illustration` : choisis `fiche`.
 
 ## Deux formes de description
 
-### Nature `fiche` ou `illustration` : forme complète
-
-- `fiche` : une fiche de cours (texte et images organisés pour enseigner quelque chose).
-- `illustration` : une image sans texte pédagogique (photo, dessin, scène) destinée à illustrer.
+### Natures `fiche` et `illustration` : forme complète
 
 Tous les champs sont présents ; mets `""`, `[]` ou `null` quand il n'y a rien.
 
-- `fichier_origine`, `chemin_origine`, `sha256` : recopie ceux de ton lot.
-- `dimensions` : `[largeur, hauteur]` en pixels (entiers), ou `null` si tu ne les as pas.
-- `format` : `A4-portrait`, `A5-portrait`, `16:9`, `carré`, `mobile` ou `autre` (recopie celui du lot).
-- `date_generation` : `AAAA-MM-JJTHH:MM:SS` ou `null` ; `source_date` : `c2pa`, `tIME` ou `aucune` (recopie).
+- `fichier_origine`, `chemin_origine`, `dimensions`, `format`, `date_generation`, `source_date` : recopiés du
+  manifeste (tableau ci-dessus). `format` : `A4-portrait`, `A5-portrait`, `16:9`, `carré`, `mobile` ou
+  `autre`. `date_generation` : `AAAA-MM-JJTHH:MM:SS` ou `null`. `source_date` : `c2pa`, `tIME` ou `aucune`.
+- `sha256` : l'empreinte de l'image.
 - `visual_reviewed` : `true`.
-- `rangement.cours` : le cours auquel la fiche appartient vraiment, d'après ce que tu vois. `serie` : texte ou
+- `rangement.cours` : recopie le slug proposé par le routage, sauf s'il est clairement faux d'après ce que tu
+  vois. Seuls les slugs de `sources/_suivi/cours.json` sont permis, ou `hors-classement`. `serie` : texte ou
   `null`. `groupe_versions` : mets `""` (le groupement est fait plus tard). `rang_version` : `null`.
   `retenue` : `false`. `raison` : `""`.
 - `rangement.remarque_rangement` (facultatif, `""` par défaut) : si l'image te semble appartenir à un autre
@@ -48,8 +77,11 @@ Tous les champs sont présents ; mets `""`, `[]` ou `null` quand il n'y a rien.
 - `contenu` :
   - `langue` : `fr`, etc.
   - `titre`, `sous_titre` : transcription exacte.
-  - `sections` : dans l'ordre de lecture ; chacune a `titre`, `elements` (`picto`, `mot_cle`, `valeur`) et
-    `notes` (remarque de mise en page).
+  - `sections` : dans l'ordre de lecture ; chacune a `titre`, `elements` et `notes`.
+    - `picto` : le pictogramme ou petit dessin associé, décrit en un mot (`""` s'il n'y en a pas).
+    - `mot_cle` : le mot ou la courte étiquette mise en avant.
+    - `valeur` : le texte qui accompagne ce mot-clé.
+    - `notes` : remarque de mise en page de la section (couleur, place, encadré).
   - `images` : `sujet`, `style` (`photo réaliste`, `schéma`, `dessin`…), `place`.
   - `messages_cles` : les idées à retenir, en peu de mots.
   - `idees` : **une idée par future carte de site mobile** (une carte = une idée, un geste, un exemple).
@@ -70,8 +102,8 @@ Tous les champs sont présents ; mets `""`, `[]` ou `null` quand il n'y a rien.
 
 ### Natures courtes : `apercu`, `graphique`, `hors-cours`
 
-- `apercu` : planche regroupant plusieurs fiches ; `graphique` : schéma ou image sans texte à lire ;
-  `hors-cours` : sans rapport avec un cours (capture d'écran, logo, test…).
+- `rangement.cours` : le slug du routage ; pour un `hors-cours`, et pour un `apercu` ou `graphique` qui
+  n'appartient à aucun cours en particulier, mets `hors-classement`.
 - Seulement ces champs : `fichier_origine`, `sha256`, `format`, `date_generation`, `nature`,
   `visual_reviewed`, `rangement` (avec `cours`, et `remarque_rangement` si utile) et `description` : une ou
   deux phrases. Pas de transcription, pas de `contenu`, pas de `qualite`.
@@ -83,12 +115,12 @@ Tous les champs sont présents ; mets `""`, `[]` ou `null` quand il n'y a rien.
 3. Une fois le lot fini, lance (depuis la racine du dépôt) :
 
 ```
-node scripts/sources/valider-fiches.mjs --dossier sources/_suivi/descriptions --manifeste <manifeste-fourni-avec-ton-lot> --lot <fichier-du-lot>
+node scripts/sources/valider-fiches.mjs --dossier sources/_suivi/descriptions --manifeste <manifeste-fourni-avec-ton-lot> --cours sources/_suivi/cours.json --lot <fichier-du-lot>
 ```
 
-4. Corrige chaque erreur signalée (et décris chaque image `MANQUANTE`), puis relance jusqu'à zéro erreur. Ne
+4. Corrige chaque erreur signalée (et décris chaque image `MANQUANTE`, sauf celles que tu n'as pas pu ouvrir), puis relance jusqu'à zéro erreur. Ne
    rends ta réponse qu'après.
-5. Réponds par : le nombre de fichiers écrits, le résultat du validateur, et la liste des images qui te
+5. Réponds par : le nombre de fichiers écrits, le résultat du validateur, la liste des images illisibles, et la liste des images qui te
    semblent appartenir à un autre cours que celui proposé (avec une phrase chacune).
 
 ## Exemple : une fiche
@@ -105,7 +137,7 @@ node scripts/sources/valider-fiches.mjs --dossier sources/_suivi/descriptions --
   "nature": "fiche",
   "visual_reviewed": true,
   "rangement": {
-    "cours": "comprendre-et-agir-college-a4",
+    "cours": "exemple-cours",
     "serie": null,
     "groupe_versions": "",
     "rang_version": null,
@@ -116,7 +148,7 @@ node scripts/sources/valider-fiches.mjs --dossier sources/_suivi/descriptions --
   "contenu": {
     "langue": "fr",
     "titre": "Reformuler pour se comprendre",
-    "sous_titre": "Trois gestes simples",
+    "sous_titre": "Deux gestes simples",
     "sections": [
       {
         "titre": "1. Écouter",
@@ -125,7 +157,7 @@ node scripts/sources/valider-fiches.mjs --dossier sources/_suivi/descriptions --
       },
       {
         "titre": "2. Redire",
-        "elements": [{ "picto": "bulle", "mot_cle": "Reformuler", "valeur": "Si j'ai bien compris, tu dis que..." }],
+        "elements": [{ "picto": "bulle", "mot_cle": "Reformullez", "valeur": "Si j'ai bien compris, tu dis que..." }],
         "notes": "encadré central"
       }
     ],
@@ -155,7 +187,7 @@ node scripts/sources/valider-fiches.mjs --dossier sources/_suivi/descriptions --
   "date_generation": null,
   "nature": "apercu",
   "visual_reviewed": true,
-  "rangement": { "cours": "comprendre-et-agir-college-a4", "remarque_rangement": "" },
+  "rangement": { "cours": "exemple-cours", "remarque_rangement": "" },
   "description": "Planche de six miniatures de fiches sur la communication. Aucune n'est lisible en détail."
 }
 ```

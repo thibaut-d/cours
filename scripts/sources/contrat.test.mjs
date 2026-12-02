@@ -119,6 +119,14 @@ describe('validerDescription : fiche', () => {
     expect(validerDescription(f).ok).toBe(true);
   });
 
+  it('valide les bornes de la date', () => {
+    for (const d of ['2026-13-01T00:00:00', '2026-00-10T00:00:00', '2026-01-32T00:00:00', '2026-01-01T24:00:00', '2026-01-01T00:60:00', '2026-01-01T00:00:60']) {
+      const f = fiche();
+      f.date_generation = d;
+      expect(validerDescription(f).ok, d).toBe(false);
+    }
+  });
+
   it('refuse un rang de version à 0, des dimensions négatives, une date mal formée', () => {
     const a = fiche();
     a.rangement.rang_version = 0;
