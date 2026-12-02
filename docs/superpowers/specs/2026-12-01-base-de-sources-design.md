@@ -107,6 +107,13 @@ dessein, Réflexes de travail, Histoire 6e.
   « Enseignants et adultes » appartiennent au cours sur les relations humaines (volet adultes) ou au Monde
   de demain. La « Charte du projet, fiches de cours visuelles » est un document de fabrication : elle va
   dans `notes/` du cours concerné.
+- **Multiplications** (tables, « à bien retenir », matrice des multiplications) est un cours à part.
+- **Cognition mathématique** : un cours qui réunit les fiches « Mathématiques visuelles », « Mathématiques /
+  mesurer et calculer, statistiques, résoudre un problème » et « Sciences / penser comme un scientifique,
+  penser en systèmes, tester et évaluer ».
+- Les fiches « FICHE MÉTHODE » se répartissent par style : fond de montagne → Réflexes de travail (plusieurs
+  séries successives, régénérées pour leur qualité graphique) ; bandeau sarcelle et photos → Comprendre et
+  agir ; fond blanc et dessin vectoriel → Cognition mathématique.
 
 **Le jardin n'est pas un cours de ce dépôt (décision de l'auteur, 2026-12-02).** Tout ce qui relève du jardin
 et du pimentier (fiches, dossiers Markdown sur les substrats et matières premières, Plant Doctor) va dans
