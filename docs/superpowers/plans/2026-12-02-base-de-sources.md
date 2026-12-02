@@ -358,18 +358,18 @@ datée `routage.AAAA-MM-JJTHHMMSS.bak.json` à côté de lui.
 
 ### Task 8 : liste des cours et des séries
 
-- [ ] Lancer `prerouter` (`--manifeste <manifeste> --a-trier sources/a_trier --sortie R`), puis les planches
+- [x] Lancer `prerouter` (`--manifeste <manifeste> --a-trier sources/a_trier --sortie R`), puis les planches
   de tout le corpus (par cours provisoire, puis `--sans-cours`). Références et illisibles ne sont ni routés
   ni montrés.
-- [ ] Regarder chaque planche ; corriger le routage (`cours`, `serie`, `nature`) dans `R`, en ouvrant en
+- [x] Regarder chaque planche ; corriger le routage (`cours`, `serie`, `nature`) dans `R`, en ouvrant en
   taille réelle toute vignette douteuse. Une série = un style graphique cohérent dans un cours ; **chaque
   fiche reçoit sa série ici** (la description la recopiera). Cours spéciaux : `hors-classement` (aucun
   cours) et `a-classer` (cours vraiment incertain, conception § 6 et § 8).
-- [ ] Écrire `sources/_suivi/cours.json` : tableau des slugs de cours (noms de dossier sûrs ; le validateur
+- [x] Écrire `sources/_suivi/cours.json` : tableau des slugs de cours (noms de dossier sûrs ; le validateur
   refuse autre chose).
-- [ ] Rédiger `sources/_suivi/liste-cours.md` : pour chaque cours, slug (sujet + public + format), public,
+- [x] Rédiger `sources/_suivi/liste-cours.md` : pour chaque cours, slug (sujet + public + format), public,
   format, séries avec une vignette type, nombre d'images ; cas douteux.
-- [ ] Soumettre la liste à l'auteur, **une question à la fois** pour les cas douteux ; reporter ses réponses
+- [x] Soumettre la liste à l'auteur, **une question à la fois** pour les cas douteux ; reporter ses réponses
   dans la conception (§ 4) le jour même et les commiter.
 
 ### Task 9 : décrire toutes les images, par lots
