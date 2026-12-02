@@ -5,8 +5,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { construireRoutage, prerouter } from './prerouter.mjs';
 
-const A_TRIER = 'C:/dep/sources/a_trier';
 const versSlash = (p) => p.replaceAll('\\', '/');
+const A_TRIER = versSlash(path.resolve('dep/sources/a_trier'));
 
 function entree(chemin, surcharge = {}) {
   const nom = chemin.split('/').at(-1);
