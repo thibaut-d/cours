@@ -3,7 +3,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { appliquer, nomNettoye, planifier, prefixeDate } from './ranger.mjs';
+import { spawnSync } from 'node:child_process';
+import { appliquer, appliquerAvecRapport, nomNettoye, planifier, prefixeDate } from './ranger.mjs';
 
 let racine;
 beforeEach(async () => {
@@ -63,7 +64,7 @@ async function decrire(entree, description) {
   await fs.writeFile(chemin('descriptions', `${entree.sha256}.json`), JSON.stringify(description, null, 2));
 }
 
-const routageValide = (entree, cours = 'comprendre-et-agir') => ({ [entree.sha256]: { cours, serie: null, nature: 'fiche', confiance: 'haute', raison: 'r', valide: true } });
+const routageValide = (entree, cours = 'comprendre-et-agir', serie = 'serie-1') => ({ [entree.sha256]: { cours, serie, nature: 'fiche', confiance: 'haute', raison: 'r', valide: true } });
 
 const planifierCas = (entrees, routage) =>
   planifier({ manifeste: { date: 'd', entrees }, routage, descriptions: chemin('descriptions'), cible: chemin('cible') });
@@ -504,5 +505,90 @@ describe('garde-fous (correctifs de revue)', () => {
     const { plan } = await planUnique();
     await appliquer(plan);
     expect(plan.operations.every((o) => o.etat === 'fait')).toBe(true);
+  });
+});
+
+describe('correctifs de la relecture finale', () => {
+  it('refuse une fiche dont la série diffère de celle du routage', async () => {
+    const e = await image('a_trier', 'f.png', Buffer.from('un'));
+    await decrire(e, descriptionFiche(e, { serie: 'serie-1' }));
+    const plan = await planifierCas([e], routageValide(e, 'comprendre-et-agir', 'serie-2'));
+    expect(plan.operations).toEqual([]);
+    expect(plan.refus[0].raison).toMatch(/série.*routage/);
+  });
+
+  it('cours a-classer (routage validé, même cours) → _a-classer/<préfixe>_<nom> avec son JSON', async () => {
+    const f = await image('a_trier', 'f.png', Buffer.from('f'));
+    const fiche = descriptionFiche(f, { cours: 'a-classer', serie: null });
+    fiche.rangement.remarque_rangement = 'Public incertain.';
+    await decrire(f, fiche);
+    const a = await image('telechargements', 'a.png', Buffer.from('a'));
+    await decrire(a, { ...descriptionCourte(a, { cours: 'a-classer' }), rangement: { cours: 'a-classer', remarque_rangement: 'Cours incertain.' } });
+    const plan = await planifierCas([f, a], { ...routageValide(f, 'a-classer', null), ...routageValide(a, 'a-classer', null) });
+    expect(plan.refus).toEqual([]);
+    expect(plan.operations.map((o) => [path.relative(chemin('cible'), o.destination).replaceAll('\\', '/'), path.basename(o.json)])).toEqual([
+      ['_a-classer/2026-11-20T2240_f.png', '2026-11-20T2240_f.json'],
+      ['_a-classer/2026-11-20T2240_a.png', '2026-11-20T2240_a.json'],
+    ]);
+    expect(plan.totaux).toMatchObject({ aClasser: 2, cours: 0 });
+  });
+
+  it('essai à blanc : refuse une destination ou un nom temporaire de plus de 240 caractères', async () => {
+    const e = await image('a_trier', 'f.png', Buffer.from('un'));
+    const cours = `c${'x'.repeat(237 - chemin('cible', 'cours').length - 'serie-1/2026-11-20T2240_f.png'.length)}`;
+    await decrire(e, descriptionFiche(e, { cours }));
+    expect(`${chemin('cible', 'cours')}/${cours}/serie-1/2026-11-20T2240_f.png`).toHaveLength(240);
+    const plan = await planifierCas([e], routageValide(e, cours));
+    // destination d'au plus 240 caractères, mais nom temporaire plus long : refusé quand même
+    expect(plan.operations).toEqual([]);
+    expect(plan.refus[0].raison).toContain('240');
+  });
+
+  it('--copie-seule : aucune source retirée ; une relance normale retire les sources dont la copie est en place', async () => {
+    const a = await image('a_trier', 'a.png', Buffer.from('a'));
+    const t = await image('telechargements', 't.png', Buffer.from('t'));
+    for (const e of [a, t]) await decrire(e, descriptionFiche(e));
+    const routage = { ...routageValide(a), ...routageValide(t) };
+    const plan = await planifierCas([a, t], routage);
+    expect(await appliquer(plan, { copieSeule: true })).toEqual({ faites: 2, deja: 0 });
+    expect(await existe(a.chemin)).toBe(true);
+    expect(await existe(t.chemin)).toBe(true);
+    expect(plan.operations.map((o) => o.etat)).toEqual(['copie', 'fait']);
+    for (const op of plan.operations) expect(sha(await fs.readFile(op.destination))).toBe(op.sha256);
+    const plan2 = await planifierCas([a, t], routage);
+    expect(plan2.refus).toEqual([]);
+    expect(plan2.operations.map((o) => o.etat)).toEqual(['fait', 'fait']);
+    expect(await appliquer(plan2)).toEqual({ faites: 0, deja: 2 });
+    expect(await existe(a.chemin)).toBe(false);
+    expect(await existe(t.chemin)).toBe(true);
+  });
+
+  it('erreur d’écriture du rapport : ne masque pas l’erreur d’appliquer', async () => {
+    const e = await image('a_trier', 'f.png', Buffer.from('un'));
+    await decrire(e, descriptionFiche(e));
+    const plan = await planifierCas([e], routageValide(e));
+    await fs.writeFile(e.chemin, 'modifié');
+    const echec = appliquerAvecRapport(plan, { ecrireRapport: async () => { throw new Error('disque plein'); } });
+    await expect(echec).rejects.toThrow(/Source modifiée[\s\S]*disque plein/);
+    let ecrit = 0;
+    await expect(appliquerAvecRapport(plan, { ecrireRapport: async () => { ecrit++; } })).rejects.toThrow(/Source modifiée/);
+    expect(ecrit).toBe(1);
+  });
+
+  it('CLI : --copie-seule laisse les sources, la relance les retire', async () => {
+    const e = await image('a_trier', 'f.png', Buffer.from('un'));
+    await decrire(e, descriptionFiche(e));
+    const manifeste = chemin('manifeste.json');
+    const routage = chemin('routage.json');
+    await fs.writeFile(manifeste, JSON.stringify({ date: 'd', entrees: [e] }));
+    await fs.writeFile(routage, JSON.stringify(routageValide(e)));
+    const script = path.resolve(import.meta.dirname, 'ranger.mjs');
+    const args = ['--manifeste', manifeste, '--routage', routage, '--descriptions', chemin('descriptions'), '--cible', chemin('cible'), '--rapport', chemin('rapport.json'), '--appliquer'];
+    const r1 = spawnSync(process.execPath, [script, ...args, '--copie-seule'], { encoding: 'utf8' });
+    expect(r1.status, r1.stderr).toBe(0);
+    expect(await existe(e.chemin)).toBe(true);
+    const r2 = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+    expect(r2.status, r2.stderr).toBe(0);
+    expect(await existe(e.chemin)).toBe(false);
   });
 });

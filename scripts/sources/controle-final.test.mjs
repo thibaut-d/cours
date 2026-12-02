@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -69,7 +70,7 @@ describe('controler', () => {
     const r = await controler({ manifeste, cible });
     expect(r.ecarts).toEqual([]);
     expect(r.ok).toBe(true);
-    expect(r.totaux).toEqual({ entree: 4, ranges: 2, aClasser: 1, horsCours: 1, doublons: 1 });
+    expect(r.totaux).toEqual({ entree: 4, ranges: 2, aClasser: 1, aClasserDecrits: 0, horsCours: 1, doublons: 1 });
   });
 
   it('signale une empreinte présente deux fois sous cours/', async () => {
@@ -145,6 +146,58 @@ describe('controler', () => {
     manifeste.entrees.push(entree('', 'v1.png', { lisible: false }), entree('', 'v2.png', { lisible: false, doublonDe: '/x/v1.png' }));
     const r = await controler({ manifeste, cible });
     expect(r.ecarts).toEqual([]);
-    expect(r.totaux).toEqual({ entree: 6, ranges: 2, aClasser: 3, horsCours: 1, doublons: 1 });
+    expect(r.totaux).toEqual({ entree: 6, ranges: 2, aClasser: 3, aClasserDecrits: 0, horsCours: 1, doublons: 1 });
+  });
+});
+
+describe('correctifs de la relecture finale', () => {
+  const aClasser = (contenu, nom) => ({
+    ...description(contenu, nom),
+    rangement: { cours: 'a-classer', serie: null, groupe_versions: 'g', rang_version: 1, retenue: true, raison: 'r', remarque_rangement: 'Public incertain.' },
+  });
+
+  it('une image lisible décrite dans _a-classer compte parmi les rangées et parmi les à classer', async () => {
+    const manifeste = await arborescencePropre();
+    await poser('_a-classer/sans-date_d.png', 'image-d');
+    await poser('_a-classer/sans-date_d.json', JSON.stringify(aClasser('image-d', 'd.png')));
+    manifeste.entrees.push(entree('image-d', 'd.png'));
+    const r = await controler({ manifeste, cible });
+    expect(r.ecarts).toEqual([]);
+    expect(r.totaux).toEqual({ entree: 5, ranges: 3, aClasser: 2, aClasserDecrits: 1, horsCours: 1, doublons: 1 });
+    expect(r.base).toContain('_a-classer');
+  });
+
+  it('un JSON voisin invalide ou d’une autre image dans _a-classer est signalé', async () => {
+    const manifeste = await arborescencePropre();
+    await poser('_a-classer/sans-date_d.png', 'image-d');
+    await poser('_a-classer/sans-date_d.json', JSON.stringify(aClasser('autre', 'd.png')));
+    manifeste.entrees.push(entree('image-d', 'd.png'));
+    const r = await controler({ manifeste, cible });
+    expect(r.ok).toBe(false);
+    expect(r.ecarts.join(' ; ')).toContain('sans-date_d.json');
+  });
+
+  it('copieSeule : tolère les images encore dans a_trier dont la copie est rangée, pas les autres', async () => {
+    const manifeste = await arborescencePropre();
+    await poser('a_trier/a.png', 'image-a');
+    const r = await controler({ manifeste, cible, copieSeule: true });
+    expect(r.ecarts).toEqual([]);
+    expect(r.ok).toBe(true);
+    expect((await controler({ manifeste, cible })).ok).toBe(false);
+    await poser('a_trier/orphelin.png', 'sans copie');
+    const r2 = await controler({ manifeste, cible, copieSeule: true });
+    expect(r2.ok).toBe(false);
+    expect(r2.ecarts.join(' ; ')).toContain('orphelin.png');
+  });
+
+  it('CLI : --copie-seule', async () => {
+    const manifeste = await arborescencePropre();
+    await poser('a_trier/a.png', 'image-a');
+    const m = path.join(racine, 'manifeste.json');
+    await fs.writeFile(m, JSON.stringify(manifeste));
+    const script = path.resolve(import.meta.dirname, 'controle-final.mjs');
+    expect(spawnSync(process.execPath, [script, '--manifeste', m, '--cible', cible]).status).toBe(1);
+    const r = spawnSync(process.execPath, [script, '--manifeste', m, '--cible', cible, '--copie-seule'], { encoding: 'utf8' });
+    expect(r.status, r.stderr).toBe(0);
   });
 });

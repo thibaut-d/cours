@@ -33,7 +33,11 @@ async function lister(cible) {
 
 const sousDossier = (relatif, dossier) => relatif.startsWith(`${dossier}/`);
 
-export async function controler({ manifeste, cible }) {
+/**
+ * `copieSeule` : après `ranger --appliquer --copie-seule`, les images encore dans a_trier sont tolérées si leur
+ * empreinte est rangée ailleurs.
+ */
+export async function controler({ manifeste, cible, copieSeule = false }) {
   const ecarts = [];
   const fichiers = await lister(cible);
   const images = [];
@@ -45,14 +49,18 @@ export async function controler({ manifeste, cible }) {
       continue;
     }
     if (!EXTENSION_IMAGE.test(nom)) continue;
-    if (sousDossier(f.relatif, 'a_trier')) {
-      ecarts.push(`image restée dans a_trier : ${f.relatif}`);
-    }
     const sha256 = createHash('sha256').update(await fs.readFile(f.complet)).digest('hex');
     const image = { ...f, sha256 };
     images.push(image);
     if (!parSha.has(sha256)) parSha.set(sha256, []);
     parSha.get(sha256).push(f.relatif);
+  }
+
+  // a_trier doit être vide ; en copie seule, chaque image qui y reste doit avoir une copie rangée.
+  for (const i of images.filter((x) => sousDossier(x.relatif, 'a_trier'))) {
+    const copie = parSha.get(i.sha256).some((p) => !sousDossier(p, 'a_trier'));
+    if (!copieSeule) ecarts.push(`image restée dans a_trier : ${i.relatif}`);
+    else if (!copie) ecarts.push(`image restée dans a_trier sans copie rangée : ${i.relatif}`);
   }
 
   // Chaque empreinte du manifeste (hors référence) a un emplacement rangé.
@@ -74,9 +82,15 @@ export async function controler({ manifeste, cible }) {
   }
 
   // Chaque image rangée (cours/, _hors-cours/) a un JSON voisin valide dont l'empreinte correspond.
-  const rangees = images.filter((i) => sousDossier(i.relatif, 'cours') || sousDossier(i.relatif, '_hors-cours'));
+  // Dans _a-classer/, une image avec JSON voisin est une image lisible décrite (cours incertain) : même contrôle.
+  const jsonVoisin = (i) => `${i.complet.slice(0, i.complet.length - path.extname(i.complet).length)}.json`;
+  const aClasserDecrites = [];
+  for (const i of images.filter((x) => sousDossier(x.relatif, '_a-classer'))) {
+    if (await fs.access(jsonVoisin(i)).then(() => true, () => false)) aClasserDecrites.push(i);
+  }
+  const rangees = [...images.filter((i) => sousDossier(i.relatif, 'cours') || sousDossier(i.relatif, '_hors-cours')), ...aClasserDecrites];
   for (const i of rangees) {
-    const json = `${i.complet.slice(0, i.complet.length - path.extname(i.complet).length)}.json`;
+    const json = jsonVoisin(i);
     let objet;
     try {
       objet = JSON.parse(await fs.readFile(json, 'utf8'));
@@ -92,29 +106,44 @@ export async function controler({ manifeste, cible }) {
   const compter = (dossier) => images.filter((i) => sousDossier(i.relatif, dossier)).length;
   const totaux = {
     entree: entrees.length,
-    ranges: compter('cours') + compter('_hors-cours'),
+    ranges: compter('cours') + compter('_hors-cours') + aClasserDecrites.length,
     aClasser: compter('_a-classer'),
+    aClasserDecrits: aClasserDecrites.length,
     horsCours: compter('_hors-cours'),
     doublons: compter('_doublons-exacts'),
   };
-  // Réconciliation, dans l'ordre de ranger.mjs : illisible -> _a-classer (même avec doublonDe) ;
-  // lisible avec doublonDe -> _doublons-exacts ; les autres -> cours/ + _hors-cours/.
+  // Réconciliation, dans l'ordre de ranger.mjs : illisible -> _a-classer sans JSON (même avec doublonDe) ;
+  // lisible avec doublonDe -> _doublons-exacts ; les autres -> cours/ + _hors-cours/ + _a-classer/ avec JSON.
   const attendu = {
-    aClasser: entrees.filter((e) => !e.lisible).length,
+    aClasser: entrees.filter((e) => !e.lisible).length + aClasserDecrites.length,
     doublons: entrees.filter((e) => e.lisible && e.doublonDe).length,
     ranges: entrees.filter((e) => e.lisible && !e.doublonDe).length,
   };
   for (const cle of ['ranges', 'aClasser', 'doublons']) {
     if (totaux[cle] !== attendu[cle]) ecarts.push(`totaux non réconciliés : ${cle} attendu ${attendu[cle]}, trouvé ${totaux[cle]}`);
   }
-  return { ok: ecarts.length === 0, ecarts, totaux, base: 'illisibles = _a-classer ; lisibles avec doublonDe = _doublons-exacts ; autres lisibles = cours/ + _hors-cours/' };
+  return {
+    ok: ecarts.length === 0,
+    ecarts,
+    totaux,
+    base:
+      'illisibles = _a-classer sans JSON ; lisibles avec doublonDe = _doublons-exacts ; autres lisibles = cours/ + _hors-cours/ + _a-classer/ avec JSON (aClasser = illisibles + décrites)',
+  };
 }
 
 async function principal(argv) {
-  const { values } = parseArgs({ args: argv, options: { manifeste: { type: 'string' }, cible: { type: 'string' }, rapport: { type: 'string' } } });
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      manifeste: { type: 'string' },
+      cible: { type: 'string' },
+      rapport: { type: 'string' },
+      'copie-seule': { type: 'boolean', default: false },
+    },
+  });
   for (const cle of ['manifeste', 'cible']) if (!values[cle]) throw new Error(`Option manquante : --${cle}`);
   const manifeste = JSON.parse(await fs.readFile(values.manifeste, 'utf8'));
-  const resultat = await controler({ manifeste, cible: values.cible });
+  const resultat = await controler({ manifeste, cible: values.cible, copieSeule: values['copie-seule'] });
   if (values.rapport) {
     await fs.mkdir(path.dirname(values.rapport), { recursive: true });
     await fs.writeFile(values.rapport, `${JSON.stringify(resultat, null, 2)}\n`);

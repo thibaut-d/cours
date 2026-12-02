@@ -7,12 +7,11 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { validerDescription } from './contrat.mjs';
+import { segmentSur } from './segments.mjs';
 
 const versSlash = (chemin) => chemin.replaceAll('\\', '/');
-const SEGMENT_FORME = /^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u;
-const RESERVES_WINDOWS = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
-/** Nom de dossier sûr, sur Windows aussi : pas de point final, pas de nom réservé. */
-const segmentSur = (s) => SEGMENT_FORME.test(s) && !/[. ]$/.test(s) && !RESERVES_WINDOWS.test(s);
+/** Longueur maximale d'un chemin écrit (destination, JSON voisin, nom temporaire) : marge sous MAX_PATH (260). */
+export const LONGUEUR_MAX = 240;
 
 async function lireSiExiste(chemin) {
   try {
@@ -71,6 +70,8 @@ function router(entree, description) {
   if (entree.doublonDe) return { genre: 'doublons', dossier: '_doublons-exacts', nu: true };
   const { nature } = description;
   const cours = description.rangement.cours;
+  // Cours vraiment incertain : à montrer à l'auteur, avec sa description (conception § 8).
+  if (cours === 'a-classer') return { genre: 'aClasser', dossier: '_a-classer' };
   const horsClassement = cours === 'hors-classement';
   if (nature === 'hors-cours') return { genre: 'horsCours', dossier: '_hors-cours' };
   if (nature === 'apercu' || nature === 'graphique') {
@@ -109,6 +110,9 @@ async function lireDescription(entree, routage, dossierDescriptions) {
   if (!r) return { refus: 'aucune entrée de routage pour cette empreinte' };
   if (r.valide !== true) return { refus: 'routage non validé (valide:false)' };
   if (r.cours !== cours) return { refus: `routage (${r.cours}) et description (${cours}) ne s'accordent pas sur le cours` };
+  if (description.nature === 'fiche' && (description.rangement.serie ?? null) !== (r.serie ?? null)) {
+    return { refus: `série de la description (${description.rangement.serie}) différente de celle du routage (${r.serie ?? null})` };
+  }
   return { description, contenu, fichier };
 }
 
@@ -157,8 +161,13 @@ export async function planifier({ manifeste, routage, descriptions, cible }) {
 
     let destination = null;
     let etat = 'a-faire';
+    let tropLong = null;
     for (const candidat of candidats) {
       const chemin = `${dossier}/${candidat}`;
+      // Chemins écrits par appliquer : destination, nom temporaire de la copie, JSON voisin.
+      tropLong = [chemin, cheminTemporaire(chemin, entree.sha256), jsonSource ? cheminJson(chemin) : null]
+        .find((c) => c !== null && c.length > LONGUEUR_MAX) ?? null;
+      if (tropLong) break;
       if (pris.has(chemin.toLowerCase())) continue;
       if (jsonSource && pris.has(cheminJson(chemin).toLowerCase())) continue;
       const present = await lireSiExiste(chemin);
@@ -171,6 +180,10 @@ export async function planifier({ manifeste, routage, descriptions, cible }) {
         etat = 'fait';
         break;
       }
+    }
+    if (tropLong) {
+      refuser(`chemin de plus de ${LONGUEUR_MAX} caractères (${tropLong.length}) : ${tropLong}`);
+      continue;
     }
     if (!destination) {
       refuser('aucun nom de destination libre');
@@ -222,9 +235,10 @@ export async function planifier({ manifeste, routage, descriptions, cible }) {
 
 /**
  * Applique un plan : tout est contrôlé avant le premier geste ; puis, par opération et dans l'ordre :
- * copie sans écrasement, vérification SHA-256, JSON voisin, retrait de la source (`deplacer` seulement).
+ * copie sans écrasement, vérification SHA-256, JSON voisin, retrait de la source (`deplacer` seulement,
+ * jamais avec `copieSeule`).
  */
-export async function appliquer(plan, { avantVerification = null, avantPlacement = null } = {}) {
+export async function appliquer(plan, { avantVerification = null, avantPlacement = null, copieSeule = false } = {}) {
   if (plan.refus.length > 0) {
     throw new Error(`Le plan contient ${plan.refus.length} refus : rien n'est appliqué.`);
   }
@@ -295,18 +309,49 @@ export async function appliquer(plan, { avantVerification = null, avantPlacement
         if (!existant.equals(jsonContenu)) throw new Error(`Un JSON différent existe déjà, rien n'est écrasé : ${op.json}`);
       }
     }
+    let etat = 'fait';
     if (op.action === 'deplacer') {
       const source = await lireSiExiste(op.source);
       if (source !== null) {
         if (empreinte(source) !== op.sha256) throw new Error(`Source modifiée, conservée : ${op.source}`);
-        await fs.rm(op.source);
+        // Copie seule : la source reste ; une relance sans l'option la retirera (destination vérifiée → « fait »).
+        if (copieSeule) etat = 'copie';
+        else await fs.rm(op.source);
       }
     }
-    op.etat = 'fait';
+    op.etat = etat;
     if (copieFaite) deja++;
     else faites++;
   }
   return { faites, deja };
+}
+
+/**
+ * Applique le plan puis écrit le rapport (état final de chaque opération), même en cas d'échec.
+ * Une erreur d'écriture du rapport ne masque jamais celle d'appliquer : les deux sont dites.
+ */
+export async function appliquerAvecRapport(plan, { ecrireRapport, ...options }) {
+  let resultat = null;
+  let erreurAppliquer = null;
+  try {
+    resultat = await appliquer(plan, options);
+  } catch (erreur) {
+    erreurAppliquer = erreur;
+  }
+  let erreurRapport = null;
+  try {
+    await ecrireRapport();
+  } catch (erreur) {
+    erreurRapport = erreur;
+  }
+  if (erreurAppliquer && erreurRapport) {
+    throw new Error(`${erreurAppliquer.message}\nDe plus, le rapport n'a pas pu être écrit : ${erreurRapport.message}`, {
+      cause: erreurAppliquer,
+    });
+  }
+  if (erreurAppliquer) throw erreurAppliquer;
+  if (erreurRapport) throw new Error(`Rangement fait, mais le rapport n'a pas pu être écrit : ${erreurRapport.message}`, { cause: erreurRapport });
+  return resultat;
 }
 
 async function principal(argv) {
@@ -319,8 +364,10 @@ async function principal(argv) {
       cible: { type: 'string' },
       rapport: { type: 'string' },
       appliquer: { type: 'boolean', default: false },
+      'copie-seule': { type: 'boolean', default: false },
     },
   });
+  const copieSeule = values['copie-seule'];
   for (const cle of ['manifeste', 'routage', 'descriptions', 'cible', 'rapport']) {
     if (!values[cle]) throw new Error(`Option manquante : --${cle}`);
   }
@@ -328,7 +375,7 @@ async function principal(argv) {
   const routage = JSON.parse(await fs.readFile(values.routage, 'utf8'));
   const plan = await planifier({ manifeste, routage, descriptions: values.descriptions, cible: values.cible });
   await fs.mkdir(path.dirname(path.resolve(values.rapport)), { recursive: true });
-  await fs.writeFile(values.rapport, `${JSON.stringify({ appliquer: values.appliquer, ...plan }, null, 2)}\n`);
+  await fs.writeFile(values.rapport, `${JSON.stringify({ appliquer: values.appliquer, copieSeule, ...plan }, null, 2)}\n`);
   for (const r of plan.refus) console.error(`REFUS ${r.sha256} : ${r.raison}`);
   console.log(`${plan.operations.length} opération(s), ${plan.refus.length} refus ; rapport : ${values.rapport}`);
   console.log(JSON.stringify(plan.totaux));
@@ -337,14 +384,10 @@ async function principal(argv) {
     if (plan.refus.length > 0) process.exit(1);
     return;
   }
-  const ecrireRapport = () => fs.writeFile(values.rapport, `${JSON.stringify({ appliquer: true, ...plan }, null, 2)}\n`);
-  let r;
-  try {
-    r = await appliquer(plan);
-  } finally {
-    await ecrireRapport(); // état final de chaque opération, même en cas d'échec
-  }
+  const ecrireRapport = () => fs.writeFile(values.rapport, `${JSON.stringify({ appliquer: true, copieSeule, ...plan }, null, 2)}\n`);
+  const r = await appliquerAvecRapport(plan, { ecrireRapport, copieSeule });
   console.log(`${r.faites} faite(s), ${r.deja} déjà en place.`);
+  if (copieSeule) console.log('Copie seule : aucune source retirée (relancer sans --copie-seule pour retirer celles de a_trier).');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
