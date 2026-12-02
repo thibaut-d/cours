@@ -107,7 +107,9 @@ dessein, Réflexes de travail, Histoire 6e.
   « Enseignants et adultes » appartiennent au cours sur les relations humaines (volet adultes) ou au Monde
   de demain. La « Charte du projet, fiches de cours visuelles » est un document de fabrication : elle va
   dans `notes/` du cours concerné.
-- **Multiplications** (tables, « à bien retenir », matrice des multiplications) est un cours à part.
+- **Multiplications** est un cours à part : des mathématiques classiques avec exercices dédiés sur les
+  multiplications **et les fractions** (tables, mémorisation des tables, « à bien retenir », matrice des
+  multiplications, fractions), même quand les fiches portent le bandeau « Mathématiques visuelles ».
 - **Cognition mathématique** : un cours qui réunit les fiches « Mathématiques visuelles », « Mathématiques /
   mesurer et calculer, statistiques, résoudre un problème » et « Sciences / penser comme un scientifique,
   penser en systèmes, tester et évaluer ».
