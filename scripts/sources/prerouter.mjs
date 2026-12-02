@@ -36,12 +36,13 @@ export function prerouter(entree, { aTrier }) {
   const raisons = [];
 
   if (dossier !== null) {
-    nature = NATURES_DOSSIERS[dossier.split('/')[0]] ?? null;
+    const premier = dossier.split('/')[0];
+    nature = (Object.hasOwn(NATURES_DOSSIERS, premier) ? NATURES_DOSSIERS[premier] : null);
     const prefixe = Object.keys(INDICES_DOSSIERS)
       .filter((p) => dossier === p || dossier.startsWith(`${p}/`))
       .sort((a, b) => b.length - a.length)[0];
     if (prefixe !== undefined) {
-      cours = INDICES_DOSSIERS[prefixe];
+      cours = INDICES_DOSSIERS[prefixe]; // prefixe vient de Object.keys : accès sûr
       if (cours) {
         confiance = 'dossier';
         raisons.push(`dossier ${prefixe}`);
@@ -73,7 +74,8 @@ export function prerouter(entree, { aTrier }) {
 export function construireRoutage(manifeste, { aTrier, existant = {} }) {
   const routage = { ...existant };
   for (const entree of manifeste.entrees) {
-    if (routage[entree.sha256]) continue;
+    // Un doublon partage l'empreinte de son original : seul l'original reçoit un routage.
+    if (entree.doublonDe || Object.hasOwn(routage, entree.sha256)) continue;
     const { cours, nature, confiance, raison } = prerouter(entree, { aTrier });
     routage[entree.sha256] = { cours, serie: null, nature, confiance, raison, valide: false };
   }

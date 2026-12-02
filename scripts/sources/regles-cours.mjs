@@ -7,14 +7,14 @@ export const REGLES = [
   {
     // « La glycine freine un neurone » est le neurotransmetteur : douleur, jamais jardin.
     cours: 'douleur-chronique-initiation-a5',
-    motifs: [/nocicept/, /douleur/, /glycine/, /sensibilisation centrale/],
+    motifs: [/nocicept/, /nocebo/, /opioide/, /trpv1/, /corne dorsale/, /glycine/, /sensibilisation centrale/],
   },
   { cours: 'atlas-des-llm', motifs: [/\batlas\b.*\bllm\b/, /\bllm\b.*\batlas\b/] },
   { cours: 'agents-de-codage', motifs: [/agents?[ -]de[ -]codage/] },
-  { cours: 'espagnol-college', motifs: [/espagnol/] },
-  { cours: 'multiplications-et-calcul', motifs: [/multiplication/] },
+  { cours: 'multiplications-et-calcul', motifs: [/\b\d+ ?[x\u00d7] ?\d+ ?=/, /\btables? de \d/] },
   { cours: 'noe-face-au-deluge', motifs: [/\bnoe\b.*deluge/, /deluge.*\bnoe\b/] },
-  // Volontairement absents : plante, potager, pimentier (exemples dans plusieurs cours, jardin hors dépôt).
+  // Volontairement absents : douleur, espagnol, multiplication seuls (titres d'exemples ou de sujets voisins),
+  // plante, potager, pimentier (exemples dans plusieurs cours, jardin hors dépôt).
 ];
 
 /** Préfixe de sous-dossier de `a_trier` → cours (null : cours mêlés ou inconnu). Slugs provisoires. */
