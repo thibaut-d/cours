@@ -318,7 +318,7 @@ describe('appliquer', () => {
     const plan = await planifierCas([e], routageValide(e));
     await fs.mkdir(path.dirname(plan.operations[0].json), { recursive: true });
     await fs.writeFile(plan.operations[0].json, '{}');
-    await expect(appliquer(plan)).rejects.toThrow();
+    await expect(appliquer(plan)).rejects.toThrow(/JSON différent/);
     expect(await existe(e.chemin)).toBe(true);
     expect(await existe(plan.operations[0].destination)).toBe(false);
   });
@@ -344,5 +344,165 @@ describe('appliquer', () => {
     await fs.writeFile(e.chemin, 'autre');
     await expect(appliquer(plan)).rejects.toThrow(/Source modifiée/);
     expect(await existe(plan.operations[0].destination)).toBe(false);
+  });
+});
+
+describe('garde-fous (correctifs de revue)', () => {
+  async function planUnique(nom = 'f.png', contenu = 'un') {
+    const e = await image('a_trier', nom, Buffer.from(contenu));
+    await decrire(e, descriptionFiche(e));
+    return { e, plan: await planifierCas([e], routageValide(e)) };
+  }
+  const temporaires = async (op) => (await fs.readdir(path.dirname(op.destination))).filter((n) => n.includes('.tmp-'));
+  const opMain = (e, extra = {}) => ({
+    sha256: e.sha256, source: e.chemin, destination: chemin('cible', '_a-classer', 'i.png'), json: null, jsonSource: null,
+    action: 'copier', etat: 'a-faire', ...extra,
+  });
+  const planMain = (operations) => ({ operations, refus: [], totaux: {}, cible: chemin('cible') });
+
+  it('reste d’une copie interrompue : ignoré au plan, nettoyé à l’application, jamais au vrai nom', async () => {
+    const { e, plan } = await planUnique();
+    const op = plan.operations[0];
+    const dossier = path.dirname(op.destination);
+    await fs.mkdir(dossier, { recursive: true });
+    await fs.writeFile(`${dossier}/.${path.basename(op.destination)}.tmp-${e.sha256.slice(0, 8)}`, 'tronqué');
+    const plan2 = await planifierCas([e], routageValide(e));
+    expect(plan2.operations[0].destination).toBe(op.destination);
+    await appliquer(plan2);
+    expect(sha(await fs.readFile(op.destination))).toBe(e.sha256);
+    expect(await temporaires(op)).toEqual([]);
+  });
+
+  it('copie corrompue : temporaire retiré, rien au vrai nom, source conservée', async () => {
+    const { e, plan } = await planUnique();
+    const op = plan.operations[0];
+    await expect(appliquer(plan, { avantVerification: (_o, tmp) => fs.writeFile(tmp, 'tronqué') })).rejects.toThrow(/empreinte/);
+    expect(await existe(op.destination)).toBe(false);
+    expect(await temporaires(op)).toEqual([]);
+    expect(await existe(e.chemin)).toBe(true);
+  });
+
+  it('course : destination apparue après la pré-vérification → aucun écrasement, source conservée', async () => {
+    const { e, plan } = await planUnique();
+    const op = plan.operations[0];
+    await expect(appliquer(plan, { avantPlacement: () => fs.writeFile(op.destination, 'intrus') })).rejects.toThrow();
+    expect(await fs.readFile(op.destination, 'utf8')).toBe('intrus');
+    expect(await existe(e.chemin)).toBe(true);
+    expect(await temporaires(op)).toEqual([]);
+  });
+
+  it('course : JSON voisin apparu après la pré-vérification → erreur, source conservée', async () => {
+    const { e, plan } = await planUnique();
+    const op = plan.operations[0];
+    await expect(appliquer(plan, { avantPlacement: () => fs.writeFile(op.json, '{}') })).rejects.toThrow(/JSON différent/);
+    expect(await existe(e.chemin)).toBe(true);
+    expect(await fs.readFile(op.json, 'utf8')).toBe('{}');
+  });
+
+  it('plan écrit à la main : destinations en double → erreur avant tout geste', async () => {
+    const { e, plan } = await planUnique();
+    const op = plan.operations[0];
+    await expect(appliquer({ ...plan, operations: [op, { ...op, json: null }] })).rejects.toThrow(/deux fois/);
+    expect(await existe(e.chemin)).toBe(true);
+    expect(await existe(op.destination)).toBe(false);
+  });
+
+  it('plan écrit à la main : destination hors de la cible → erreur', async () => {
+    const { e, plan } = await planUnique();
+    const op = { ...plan.operations[0], destination: chemin('dehors', 'f.png'), json: null };
+    await expect(appliquer({ ...plan, operations: [op] })).rejects.toThrow(/hors de la cible/);
+    expect(await existe(e.chemin)).toBe(true);
+  });
+
+  it('source égale à la destination (casse différente) : refus à l’application, fichier conservé', async () => {
+    const dir = chemin('cible', 'a_trier');
+    await fs.mkdir(dir, { recursive: true });
+    const e = await image('a_trier', 'x.png', Buffer.from('un'));
+    const source = `${dir}/i.png`;
+    await fs.writeFile(source, 'un');
+    const op = opMain(e, { source, destination: `${dir}/I.PNG`, action: 'deplacer' });
+    await expect(appliquer(planMain([op]))).rejects.toThrow(/identiques/);
+    expect(await existe(source)).toBe(true);
+  });
+
+  it('planifier refuse une source qui est déjà la destination', async () => {
+    const dir = chemin('cible', '_a-classer');
+    await fs.mkdir(dir, { recursive: true });
+    const fichier = `${dir}/i.png`;
+    await fs.writeFile(fichier, 'i');
+    const e = { sha256: sha('i'), chemin: fichier, nom: 'i.png', origine: 'telechargements', octets: 1, largeur: null, hauteur: null,
+      format: 'autre', dateGeneration: null, sourceDate: 'aucune', lisible: false, doublonDe: null };
+    const plan = await planifierCas([e], {});
+    expect(plan.operations).toEqual([]);
+    expect(plan.refus[0].raison).toContain('identiques');
+    expect(await existe(fichier)).toBe(true);
+  });
+
+  it('refuse un déplacement dont la source est dans la cible mais hors de a_trier (plan et application)', async () => {
+    const dir = chemin('cible', 'cours', 'x', 'serie-1');
+    await fs.mkdir(dir, { recursive: true });
+    const fichier = `${dir}/i.png`;
+    await fs.writeFile(fichier, 'i');
+    const e = { sha256: sha('i'), chemin: fichier, nom: 'i.png', origine: 'a_trier', octets: 1, largeur: null, hauteur: null,
+      format: 'autre', dateGeneration: null, sourceDate: 'aucune', lisible: false, doublonDe: null };
+    const plan = await planifierCas([e], {});
+    expect(plan.refus[0].raison).toContain('hors de a_trier');
+    await expect(appliquer(planMain([opMain(e, { source: fichier, action: 'deplacer' })]))).rejects.toThrow(/hors de a_trier/);
+    expect(await existe(fichier)).toBe(true);
+  });
+
+  it('A.png et a.png de contenus différents → destinations distinctes (Windows insensible à la casse)', async () => {
+    await fs.mkdir(chemin('a_trier', 'b'));
+    const e1 = await image('a_trier', 'A.png', Buffer.from('un'));
+    const e2 = { ...(await image('a_trier', 'tmp.png', Buffer.from('deux'))), nom: 'a.png' };
+    await fs.rename(chemin('a_trier', 'tmp.png'), chemin('a_trier', 'b', 'a.png'));
+    e2.chemin = chemin('a_trier', 'b', 'a.png');
+    for (const e of [e1, e2]) await decrire(e, descriptionFiche(e));
+    const plan = await planifierCas([e1, e2], { ...routageValide(e1), ...routageValide(e2) });
+    expect(plan.refus).toEqual([]);
+    expect(new Set(plan.operations.map((o) => o.destination.toLowerCase())).size).toBe(2);
+    await appliquer(plan);
+    const dossier = path.dirname(plan.operations[0].destination);
+    expect((await fs.readdir(dossier)).filter((n) => n.endsWith('.png'))).toHaveLength(2);
+  });
+
+  it('refuse les noms de dossier Windows interdits (point ou espace final, noms réservés)', async () => {
+    const cas = [['cours.', 'serie-1'], ['cours ', 'serie-1'], ['CON', 'serie-1'], ['x', 'serie-1.'], ['x', 'Nul.txt'], ['x', 'com1'], ['x', 'LPT9']];
+    for (const [i, [cours, serie]] of cas.entries()) {
+      const e = await image('a_trier', `n${i}.png`, Buffer.from(`n${i}`));
+      await decrire(e, descriptionFiche(e, { cours, serie }));
+      const plan = await planifierCas([e], routageValide(e, cours));
+      expect(plan.operations, `${cours}/${serie}`).toEqual([]);
+      expect(plan.refus, `${cours}/${serie}`).toHaveLength(1);
+    }
+  });
+
+  it('une image nommée .json ne prend pas la place du JSON d’une autre image', async () => {
+    await fs.mkdir(chemin('a_trier', 'b'));
+    const e1 = await image('a_trier', 'f.png', Buffer.from('un'));
+    const e2 = { ...(await image('a_trier', 'tmp.png', Buffer.from('deux'))), nom: 'f.json' };
+    await fs.rename(chemin('a_trier', 'tmp.png'), chemin('a_trier', 'b', 'f.json'));
+    e2.chemin = chemin('a_trier', 'b', 'f.json');
+    // e1 réserve « …_f.json » pour son JSON : e2 (nommée f.json) doit changer de nom.
+    for (const e of [e1, e2]) await decrire(e, descriptionFiche(e));
+    const plan = await planifierCas([e1, e2], { ...routageValide(e1), ...routageValide(e2) });
+    const reserves = plan.operations.flatMap((o) => [o.destination, o.json].filter(Boolean).map((c) => c.toLowerCase()));
+    expect(new Set(reserves).size).toBe(reserves.length);
+    expect(plan.operations).toHaveLength(1);
+    expect(plan.refus).toHaveLength(1);
+  });
+
+  it('une image dont le nom est son propre JSON voisin → refus', async () => {
+    const e = await image('a_trier', 'f.json', Buffer.from('un'));
+    await decrire(e, descriptionFiche(e));
+    const plan = await planifierCas([e], routageValide(e));
+    expect(plan.operations).toEqual([]);
+    expect(plan.refus[0].raison).toContain('JSON');
+  });
+
+  it('état final de chaque opération mis à jour en place (rapport)', async () => {
+    const { plan } = await planUnique();
+    await appliquer(plan);
+    expect(plan.operations.every((o) => o.etat === 'fait')).toBe(true);
   });
 });

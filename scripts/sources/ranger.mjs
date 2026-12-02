@@ -9,7 +9,10 @@ import { parseArgs } from 'node:util';
 import { validerDescription } from './contrat.mjs';
 
 const versSlash = (chemin) => chemin.replaceAll('\\', '/');
-const SEGMENT_SUR = /^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u;
+const SEGMENT_FORME = /^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u;
+const RESERVES_WINDOWS = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+/** Nom de dossier sûr, sur Windows aussi : pas de point final, pas de nom réservé. */
+const segmentSur = (s) => SEGMENT_FORME.test(s) && !/[. ]$/.test(s) && !RESERVES_WINDOWS.test(s);
 
 async function lireSiExiste(chemin) {
   try {
@@ -39,6 +42,24 @@ function avecSuffixe(nom, suffixe) {
   return `${name}_${suffixe}${ext}`;
 }
 
+const cheminTemporaire = (destination, sha) => {
+  const p = path.parse(destination);
+  return versSlash(path.join(p.dir, `.${p.base}.tmp-${sha.slice(0, 8)}`));
+};
+const cle = (chemin_) => versSlash(path.resolve(chemin_)).toLowerCase();
+
+/** Motif de refus d'une opération dangereuse (source = destination, déplacement hors de a_trier), ou null. */
+function motifDangereux({ source, destination, action }, cible) {
+  if (cle(source) === cle(destination)) return 'source et destination identiques';
+  if (action === 'deplacer') {
+    const dansCible = cle(source).startsWith(`${cle(cible)}/`);
+    if (dansCible && !cle(source).startsWith(`${cle(path.join(cible, 'a_trier'))}/`)) {
+      return 'déplacement d’un fichier de la cible hors de a_trier';
+    }
+  }
+  return null;
+}
+
 function cheminJson(destination) {
   const p = path.parse(destination);
   return versSlash(path.join(p.dir, `${p.name}.json`));
@@ -62,7 +83,7 @@ function router(entree, description) {
   if (nature === 'fiche') {
     const serie = description.rangement.serie;
     if (serie === null || serie === undefined || serie === '') return { refus: 'fiche sans série graphique (rangement.serie)' };
-    if (!SEGMENT_SUR.test(serie)) return { refus: `série graphique inutilisable comme nom de dossier : « ${serie} »` };
+    if (!segmentSur(serie)) return { refus: `série graphique inutilisable comme nom de dossier : « ${serie} »` };
     return { genre: 'cours', dossier: `cours/${cours}/${serie}`, cle: `${cours}/${serie}` };
   }
   return { refus: `nature inconnue : ${nature}` };
@@ -83,7 +104,7 @@ async function lireDescription(entree, routage, dossierDescriptions) {
   if (!ok) return { refus: `description invalide : ${erreurs.join(' ; ')}` };
   if (description.sha256 !== entree.sha256) return { refus: 'sha256 de la description différent de celui de l’image' };
   const cours = description.rangement.cours;
-  if (!SEGMENT_SUR.test(cours)) return { refus: `cours inutilisable comme nom de dossier : « ${cours} »` };
+  if (!segmentSur(cours)) return { refus: `cours inutilisable comme nom de dossier : « ${cours} »` };
   const r = routage?.[entree.sha256];
   if (!r) return { refus: 'aucune entrée de routage pour cette empreinte' };
   if (r.valide !== true) return { refus: 'routage non validé (valide:false)' };
@@ -139,6 +160,7 @@ export async function planifier({ manifeste, routage, descriptions, cible }) {
     for (const candidat of candidats) {
       const chemin = `${dossier}/${candidat}`;
       if (pris.has(chemin.toLowerCase())) continue;
+      if (jsonSource && pris.has(cheminJson(chemin).toLowerCase())) continue;
       const present = await lireSiExiste(chemin);
       if (present === null) {
         destination = chemin;
@@ -163,20 +185,31 @@ export async function planifier({ manifeste, routage, descriptions, cible }) {
     if (jsonSource) {
       json = cheminJson(destination);
       const existant = await lireSiExiste(json);
+      if (json.toLowerCase() === destination.toLowerCase()) {
+        refuser('le nom de l’image est celui de son JSON voisin');
+        continue;
+      }
       if (existant !== null && !existant.equals(jsonContenu)) {
         refuser(`un JSON différent existe déjà : ${json}`);
         continue;
       }
     }
 
+    const action = entree.origine === 'a_trier' ? 'deplacer' : 'copier';
+    const danger = motifDangereux({ source: entree.chemin, destination, action }, cible_);
+    if (danger) {
+      refuser(danger);
+      continue;
+    }
     pris.add(destination.toLowerCase());
+    if (json) pris.add(json.toLowerCase());
     operations.push({
       sha256: entree.sha256,
       source: entree.chemin,
       destination,
       json,
       jsonSource,
-      action: entree.origine === 'a_trier' ? 'deplacer' : 'copier',
+      action,
       etat,
     });
     totaux[route.genre]++;
@@ -191,19 +224,23 @@ export async function planifier({ manifeste, routage, descriptions, cible }) {
  * Applique un plan : tout est contrôlé avant le premier geste ; puis, par opération et dans l'ordre :
  * copie sans écrasement, vérification SHA-256, JSON voisin, retrait de la source (`deplacer` seulement).
  */
-export async function appliquer(plan) {
+export async function appliquer(plan, { avantVerification = null, avantPlacement = null } = {}) {
   if (plan.refus.length > 0) {
     throw new Error(`Le plan contient ${plan.refus.length} refus : rien n'est appliqué.`);
   }
+  if (!plan.cible) throw new Error('Plan sans cible : rien n’est appliqué.');
+  const racineCible = `${versSlash(path.resolve(plan.cible)).toLowerCase()}/`;
   const vus = new Set();
   const etats = [];
   for (const op of plan.operations) {
-    const cle = op.destination.toLowerCase();
-    if (vus.has(cle)) throw new Error(`Destination prévue deux fois : ${op.destination}`);
-    vus.add(cle);
-    if (plan.cible && !versSlash(path.resolve(op.destination)).startsWith(`${versSlash(path.resolve(plan.cible))}/`)) {
-      throw new Error(`Destination hors de la cible : ${op.destination}`);
+    for (const chemin_ of [op.destination, op.json].filter(Boolean)) {
+      const k = cle(chemin_);
+      if (vus.has(k)) throw new Error(`Destination prévue deux fois : ${chemin_}`);
+      vus.add(k);
+      if (!k.startsWith(racineCible)) throw new Error(`Destination hors de la cible : ${chemin_}`);
     }
+    const danger = motifDangereux(op, plan.cible);
+    if (danger) throw new Error(`Opération refusée (${danger}) : ${op.source}`);
     const source = await lireSiExiste(op.source);
     if (source !== null && empreinte(source) !== op.sha256) {
       throw new Error(`Source modifiée depuis le manifeste : ${op.source}`);
@@ -230,11 +267,25 @@ export async function appliquer(plan) {
   for (const [i, op] of plan.operations.entries()) {
     const { copieFaite, jsonContenu } = etats[i];
     if (!copieFaite) {
+      // Copie vers un nom temporaire (jamais le vrai nom), vérifiée, puis posée sans écraser : `link` échoue si le nom existe.
+      const temporaire = cheminTemporaire(op.destination, op.sha256);
       await fs.mkdir(path.dirname(op.destination), { recursive: true });
-      await fs.copyFile(op.source, op.destination, fsConstants.COPYFILE_EXCL);
+      await fs.rm(temporaire, { force: true });
+      await fs.copyFile(op.source, temporaire, fsConstants.COPYFILE_EXCL);
+      try {
+        if (avantVerification) await avantVerification(op, temporaire);
+        if (empreinte(await fs.readFile(temporaire)) !== op.sha256) {
+          throw new Error(`La copie ne correspond pas à l'empreinte, source conservée : ${op.destination}`);
+        }
+        if (avantPlacement) await avantPlacement(op);
+        await fs.link(temporaire, op.destination);
+      } finally {
+        await fs.rm(temporaire, { force: true });
+      }
     }
-    const copie = await fs.readFile(op.destination);
-    if (empreinte(copie) !== op.sha256) throw new Error(`La copie ne correspond pas à l'empreinte, source conservée : ${op.destination}`);
+    if (empreinte(await fs.readFile(op.destination)) !== op.sha256) {
+      throw new Error(`La destination ne correspond pas à l'empreinte, source conservée : ${op.destination}`);
+    }
     if (op.json) {
       try {
         await fs.writeFile(op.json, jsonContenu, { flag: 'wx' });
@@ -251,6 +302,7 @@ export async function appliquer(plan) {
         await fs.rm(op.source);
       }
     }
+    op.etat = 'fait';
     if (copieFaite) deja++;
     else faites++;
   }
@@ -285,7 +337,13 @@ async function principal(argv) {
     if (plan.refus.length > 0) process.exit(1);
     return;
   }
-  const r = await appliquer(plan);
+  const ecrireRapport = () => fs.writeFile(values.rapport, `${JSON.stringify({ appliquer: true, ...plan }, null, 2)}\n`);
+  let r;
+  try {
+    r = await appliquer(plan);
+  } finally {
+    await ecrireRapport(); // état final de chaque opération, même en cas d'échec
+  }
   console.log(`${r.faites} faite(s), ${r.deja} déjà en place.`);
 }
 
