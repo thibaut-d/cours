@@ -10,11 +10,19 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 - **Fait** : socle du site et fiche défilante (plan `docs/superpowers/plans/2026-11-10-socle-et-fiche.md`),
   publication automatique sur GitHub Pages, icône du site.
 - **Leçons** : tout le programme d'histoire (10 leçons) et de géographie (8 leçons) de 6e est écrit en
-  brouillon, faits et chiffres vérifiés par un agent distinct. Toutes les images sont encore à générer (`aGenerer` dans `lecon.yaml`) ;
-  les étiquettes des cartes de géographie seront à recaler sur les images générées. Points laissés à
-  l'auteur : rapports de vérification résumés dans le message de fin de session du 2026-11-12 ; « Rome, du
-  mythe à l'histoire » (34 cartes) pourrait être allégée à environ 26 cartes.
+  brouillon, faits et chiffres vérifiés par un agent distinct. Les rapports de vérification des textes
+  sont résumés dans le message de fin de session du 2026-11-12. « Rome, du mythe à l'histoire » (34 cartes)
+  pourrait être allégée à environ 26 cartes.
 - **Génération d'images par Codex** depuis Claude (`codex exec`) : essai concluant le 2026-11-11.
+
+## Illustrations des leçons de 6e (2026-12-02)
+
+- **Fait** : 512 visuels WebP dans les 18 leçons, dont 4 fonds dessinés à partir de Natural Earth.
+  Les étiquettes sont recalées dans le YAML et chaque leçon conserve son manifeste `images.json`.
+  [Conception](docs/superpowers/specs/2026-12-02-images-histoire-geographie-6e.md) et
+  [plan](docs/superpowers/plans/2026-12-02-images-histoire-geographie-6e.md).
+- **À relire par l'auteur** : les 18 leçons illustrées, disponibles en aperçu. Passer une leçon à
+  `statut: publie` après validation de l'auteur.
 
 ## Base de sources (2026-12-01)
 
@@ -43,8 +51,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Feuille de route
 
-1. **Images** : outillage du lot (format WebP, taille, prompts conservés), génération des 35 images des
-   leçons pilotes par Codex, vérification image par image, puis relecture de l'auteur.
+1. **Images** : relecture des leçons de 6e illustrées par l'auteur.
 2. **Diaporama, PDF et PowerPoint** générés depuis la même leçon (avec notes de l'orateur).
 3. **Recette « créer une leçon »** pas à pas, puis conversion du cours d'introduction au NLP (en anglais).
 4. **Charte graphique** (ci-dessous).
