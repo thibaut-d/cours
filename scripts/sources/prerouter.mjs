@@ -4,6 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { INDICES_DOSSIERS, MOTIFS_NATURE, NATURES_DOSSIERS, REGLES } from './regles-cours.mjs';
+import { ecrireJsonSauvegarde, lireJsonSiExiste } from './suivi.mjs';
 
 const normaliser = (texte) =>
   texte
@@ -23,12 +24,19 @@ function dossierRelatif(chemin, aTrier) {
   return i === -1 ? '' : reste.slice(0, i);
 }
 
-/** Propose `{ cours, nature, confiance, raison }` ; en cas de doute, `cours: null`. */
+/** Entrée hors routage : référence, illisible ou doublon exact (son original est routé). */
+export function horsRoutage(entree) {
+  return entree.origine === 'reference' || entree.lisible === false || Boolean(entree.doublonDe);
+}
+
+/** Propose `{ cours, nature, confiance, raison }` ; en cas de doute, `cours: null`. `aTrier` peut être relatif. */
 export function prerouter(entree, { aTrier }) {
+  if (entree.origine === 'reference') return { cours: null, nature: null, confiance: 'aucune', raison: 'référence' };
+  if (entree.lisible === false) return { cours: null, nature: null, confiance: 'aucune', raison: 'illisible' };
   if (entree.doublonDe) return { cours: null, nature: null, confiance: 'aucune', raison: 'doublon exact' };
 
   const nom = normaliser(entree.nom);
-  const dossier = dossierRelatif(entree.chemin, aTrier);
+  const dossier = dossierRelatif(entree.chemin, path.resolve(aTrier));
 
   let nature = null;
   let cours = null;
@@ -75,20 +83,12 @@ export function construireRoutage(manifeste, { aTrier, existant = {} }) {
   const routage = { ...existant };
   for (const entree of manifeste.entrees) {
     // Un doublon partage l'empreinte de son original : seul l'original reçoit un routage.
-    if (entree.doublonDe || Object.hasOwn(routage, entree.sha256)) continue;
+    // Références et illisibles ne sont jamais décrits : pas de routage non plus.
+    if (horsRoutage(entree) || Object.hasOwn(routage, entree.sha256)) continue;
     const { cours, nature, confiance, raison } = prerouter(entree, { aTrier });
     routage[entree.sha256] = { cours, serie: null, nature, confiance, raison, valide: false };
   }
   return routage;
-}
-
-async function lireJsonSiExiste(chemin) {
-  try {
-    return JSON.parse(await fs.readFile(chemin, 'utf8'));
-  } catch (erreur) {
-    if (erreur.code === 'ENOENT') return null;
-    throw erreur;
-  }
 }
 
 async function principal(argv) {
@@ -109,11 +109,12 @@ async function principal(argv) {
   if (existant && !values.completer) {
     throw new Error(`Le routage existe déjà, il n'est jamais écrasé (--completer pour ajouter les empreintes absentes) : ${values.sortie}`);
   }
-  const routage = construireRoutage(manifeste, { aTrier: values['a-trier'], existant: existant ?? {} });
+  const routage = construireRoutage(manifeste, { aTrier: path.resolve(values['a-trier']), existant: existant ?? {} });
   const ajoutes = Object.keys(routage).length - Object.keys(existant ?? {}).length;
-  await fs.mkdir(path.dirname(path.resolve(values.sortie)), { recursive: true });
-  await fs.writeFile(values.sortie, `${JSON.stringify(routage, null, 2)}\n`);
+  // Copie datée de l'ancien routage, puis écriture par temporaire et renommage.
+  const copie = await ecrireJsonSauvegarde(values.sortie, routage);
   console.log(`${ajoutes} routages ajoutés (${Object.keys(routage).length} au total) dans ${values.sortie}`);
+  if (copie) console.log(`Ancien routage copié dans ${copie}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

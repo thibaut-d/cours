@@ -29,10 +29,10 @@ async function decrireFichier(chemin, origine) {
   const nom = path.basename(chemin);
   const contenu = await fs.readFile(chemin);
   const sha256 = createHash('sha256').update(contenu).digest('hex');
-  let infos = { lisible: false, largeur: null, hauteur: null, dateGeneration: null, sourceDate: 'aucune' };
+  let infos = { lisible: false, largeur: null, hauteur: null, dateGeneration: null, sourceDate: 'aucune', motifIllisible: 'vide' };
   if (contenu.length > 0) {
     if (LISIBLE_PNG.test(nom)) infos = lirePng(contenu);
-    else infos = { ...infos, lisible: true };
+    else infos = { ...infos, lisible: true, motifIllisible: null };
   }
   return {
     sha256,
@@ -46,6 +46,7 @@ async function decrireFichier(chemin, origine) {
     dateGeneration: infos.dateGeneration,
     sourceDate: infos.sourceDate,
     lisible: infos.lisible,
+    motifIllisible: infos.motifIllisible,
     doublonDe: null,
   };
 }

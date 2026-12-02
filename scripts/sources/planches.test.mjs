@@ -3,7 +3,20 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fabriquerPng } from './outils-test.mjs';
-import { fabriquerPlanches } from './planches.mjs';
+import { choisirEntrees, fabriquerPlanches } from './planches.mjs';
+
+describe('choisirEntrees', () => {
+  const e = (c, extra = {}) => ({ sha256: c.repeat(64), chemin: `/x/${c}.png`, nom: `${c}.png`, origine: 'a_trier', lisible: true, doublonDe: null, ...extra });
+  const manifeste = {
+    entrees: [e('a'), e('b'), e('c', { origine: 'reference' }), e('d', { lisible: false }), e('f', { doublonDe: '/x/a.png' }), e('1')],
+  };
+  const routage = { ['a'.repeat(64)]: { cours: 'x' }, ['c'.repeat(64)]: { cours: 'x' }, ['d'.repeat(64)]: { cours: 'x' }, ['1'.repeat(64)]: { cours: 'y' } };
+
+  it('exclut références, illisibles et doublons ; filtre par cours ou sans cours', () => {
+    expect(choisirEntrees(manifeste, routage, { cours: 'x' }).map((x) => x.nom)).toEqual(['a.png']);
+    expect(choisirEntrees(manifeste, routage, { sansCours: true }).map((x) => x.nom)).toEqual(['b.png']);
+  });
+});
 
 let racine;
 const entrees = [];

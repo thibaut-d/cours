@@ -105,8 +105,20 @@ describe('construireManifeste', () => {
     await ecrire(aTrier, 'vide.png', '');
     await ecrire(aTrier, 'vide.jpg', '');
     const m = await construireManifeste({ aTrier, reference, candidats: [] });
-    expect(parNom(m, 'vide.png')).toMatchObject({ lisible: false, octets: 0 });
-    expect(parNom(m, 'vide.jpg')).toMatchObject({ lisible: false, octets: 0 });
+    expect(parNom(m, 'vide.png')).toMatchObject({ lisible: false, octets: 0, motifIllisible: 'vide' });
+    expect(parNom(m, 'vide.jpg')).toMatchObject({ lisible: false, octets: 0, motifIllisible: 'vide' });
+  });
+
+  it('note le motif d’illisibilité (signature, tronque) et null pour une image lisible', async () => {
+    await ecrire(aTrier, 'faux.png', 'pas un png');
+    await ecrire(aTrier, 'coupe.png', fabriquerPng({ largeur: 10, hauteur: 10, tronque: true }));
+    await ecrire(aTrier, 'bon.png', fabriquerPng({ largeur: 10, hauteur: 10 }));
+    await ecrire(aTrier, 'p.jpg', 'contenu jpeg');
+    const m = await construireManifeste({ aTrier, reference, candidats: [] });
+    expect(parNom(m, 'faux.png')).toMatchObject({ lisible: false, motifIllisible: 'signature' });
+    expect(parNom(m, 'coupe.png')).toMatchObject({ lisible: false, motifIllisible: 'tronque' });
+    expect(parNom(m, 'bon.png')).toMatchObject({ lisible: true, motifIllisible: null });
+    expect(parNom(m, 'p.jpg')).toMatchObject({ lisible: true, motifIllisible: null });
   });
 
   it('traite JPEG et SVG comme lisibles sans dimensions', async () => {

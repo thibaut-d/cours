@@ -4,6 +4,12 @@ import { z } from 'zod';
 export const FORMATS = ['A4-portrait', 'A5-portrait', '16:9', 'carré', 'mobile', 'autre'];
 export const NATURES_LONGUES = ['fiche', 'illustration'];
 export const NATURES_COURTES = ['apercu', 'graphique', 'hors-cours'];
+/** Valeurs de cours spéciales, permises hors de cours.json : aucun cours (`hors-classement`), cours incertain (`a-classer`). */
+export const COURS_SPECIAUX = ['hors-classement', 'a-classer'];
+
+// Un cours incertain (`a-classer`) doit dire pourquoi.
+const remarqueSiAClasser = (r) => r.cours !== 'a-classer' || r.remarque_rangement.trim() !== '';
+const REMARQUE_A_CLASSER = { path: ['remarque_rangement'], message: 'remarque_rangement obligatoire quand cours vaut a-classer' };
 
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/, 'empreinte SHA-256 attendue : 64 caractères hexadécimaux minuscules');
 const format = z.enum(FORMATS);
@@ -27,7 +33,8 @@ const rangementFiche = z
   .refine((r) => !r.retenue || r.raison.trim() !== '', {
     path: ['raison'],
     message: 'raison obligatoire quand retenue vaut true',
-  });
+  })
+  .refine(remarqueSiAClasser, REMARQUE_A_CLASSER);
 
 const element = z.strictObject({ picto: z.string(), mot_cle: z.string(), valeur: z.string() });
 const section = z.strictObject({ titre: z.string(), elements: z.array(element), notes: z.string() });
@@ -75,7 +82,9 @@ export const schemaCourt = z.strictObject({
   date_generation: dateGeneration,
   nature: z.enum(NATURES_COURTES),
   visual_reviewed: visualReviewed,
-  rangement: z.strictObject({ cours: z.string().min(1), remarque_rangement: z.string().default('') }),
+  rangement: z
+    .strictObject({ cours: z.string().min(1), remarque_rangement: z.string().default('') })
+    .refine(remarqueSiAClasser, REMARQUE_A_CLASSER),
   description: z.string().min(1),
 });
 

@@ -80,6 +80,15 @@ export async function fabriquerPlanches({ entrees, parPlanche = 20, dossier, pre
   return planches;
 }
 
+/** Entrées à montrer : ni référence, ni illisible, ni doublon exact (son original est montré). */
+export function choisirEntrees(manifeste, routage, { cours = null, sansCours = false }) {
+  return manifeste.entrees.filter((e) => {
+    if (e.doublonDe || e.origine === 'reference' || e.lisible === false) return false;
+    const c = routage[e.sha256]?.cours ?? null;
+    return sansCours ? c === null : c === cours;
+  });
+}
+
 async function principal(argv) {
   const { values } = parseArgs({
     args: argv,
@@ -97,12 +106,7 @@ async function principal(argv) {
   if (Boolean(values.cours) === values['sans-cours']) throw new Error('Choisir exactement une option : --cours <slug> ou --sans-cours');
   const manifeste = JSON.parse(await fs.readFile(values.manifeste, 'utf8'));
   const routage = JSON.parse(await fs.readFile(values.routage, 'utf8'));
-  // Les doublons exacts ne sont pas montrés : leur original l'est.
-  const entrees = manifeste.entrees.filter((e) => {
-    if (e.doublonDe) return false;
-    const cours = routage[e.sha256]?.cours ?? null;
-    return values['sans-cours'] ? cours === null : cours === values.cours;
-  });
+  const entrees = choisirEntrees(manifeste, routage, { cours: values.cours, sansCours: values['sans-cours'] });
   const prefixe = values['sans-cours'] ? 'sans-cours' : values.cours;
   const planches = await fabriquerPlanches({ entrees, parPlanche: 20, dossier: values.dossier, prefixe });
   console.log(`${entrees.length} images en ${planches.length} planches dans ${values.dossier}`);

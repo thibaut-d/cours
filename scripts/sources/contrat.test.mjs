@@ -155,6 +155,21 @@ describe('validerDescription : fiche', () => {
     expect(validerDescription(f).ok).toBe(true);
   });
 
+  it('cours « a-classer » : remarque_rangement obligatoire (fiche et forme courte)', () => {
+    const f = fiche();
+    f.rangement.cours = 'a-classer';
+    const r = validerDescription(f);
+    expect(r.ok).toBe(false);
+    expect(r.erreurs.join('\n')).toContain('remarque_rangement');
+    f.rangement.remarque_rangement = 'Public incertain : collège ou fac.';
+    expect(validerDescription(f).ok).toBe(true);
+    const c = courte();
+    c.rangement = { cours: 'a-classer', remarque_rangement: '  ' };
+    expect(validerDescription(c).ok).toBe(false);
+    c.rangement.remarque_rangement = 'Cours incertain.';
+    expect(validerDescription(c).ok).toBe(true);
+  });
+
   it('accepte remarque_rangement optionnel', () => {
     const f = fiche();
     f.rangement.remarque_rangement = 'Semble venir d’un autre cours.';

@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { validerDossier, lireLot } from './valider-fiches.mjs';
+import { validerDossier, validerGroupes, lireLot } from './valider-fiches.mjs';
 
 const NL = String.fromCharCode(10);
 const sha = (c) => c.repeat(64);
@@ -143,11 +143,143 @@ describe('CLI', () => {
     const sous = path.join(dossier, 'desc');
     await fs.mkdir(sous);
     await fs.writeFile(path.join(sous, `${sha('a')}.json`), JSON.stringify(courte('a')));
-    const propre = spawnSync('node', [cli, '--dossier', sous, '--manifeste', m]);
+    const c = path.join(dossier, 'cours.json');
+    await fs.writeFile(c, JSON.stringify(['x']));
+    const propre = spawnSync('node', [cli, '--dossier', sous, '--manifeste', m, '--cours', c]);
     expect(propre.status).toBe(0);
     await fs.writeFile(path.join(sous, `${sha('a')}.json`), '{ cassé');
-    const sale = spawnSync('node', [cli, '--dossier', sous, '--manifeste', m]);
+    const sale = spawnSync('node', [cli, '--dossier', sous, '--manifeste', m, '--cours', c]);
     expect(sale.status).toBe(1);
     await fs.rm(m);
+  });
+
+  it('exige --cours, et un cours.json fait d’un tableau de slugs sûrs', async () => {
+    const m = path.join(dossier, 'm.json');
+    await fs.writeFile(m, JSON.stringify({ date: 'd', entrees: [entree('a')] }));
+    const sous = path.join(dossier, 'desc');
+    await fs.mkdir(sous);
+    await fs.writeFile(path.join(sous, `${sha('a')}.json`), JSON.stringify(courte('a')));
+    const sans = spawnSync('node', [cli, '--dossier', sous, '--manifeste', m], { encoding: 'utf8' });
+    expect(sans.status).toBe(1);
+    expect(sans.stderr).toContain('--cours');
+    for (const contenu of ['{"x":1}', '["x", "../evasion"]', '["x", 3]']) {
+      const c = path.join(dossier, 'cours.json');
+      await fs.writeFile(c, contenu);
+      const r = spawnSync('node', [cli, '--dossier', sous, '--manifeste', m, '--cours', c], { encoding: 'utf8' });
+      expect(r.status, contenu).toBe(1);
+      expect(r.stderr, contenu).toContain('cours.json');
+    }
+  });
+
+  it('--routage et --groupes', async () => {
+    const m = path.join(dossier, 'm.json');
+    await fs.writeFile(m, JSON.stringify({ date: 'd', entrees: [entree('a', { largeur: 1024, hauteur: 1536, format: 'A4-portrait' })] }));
+    const sous = path.join(dossier, 'desc');
+    await fs.mkdir(sous);
+    const f = ficheMin('a', { serie: 's1' });
+    await fs.writeFile(path.join(sous, `${sha('a')}.json`), JSON.stringify(f));
+    const c = path.join(dossier, 'cours.json');
+    await fs.writeFile(c, JSON.stringify(['x']));
+    const rt = path.join(dossier, 'routage.json');
+    await fs.writeFile(rt, JSON.stringify({ [sha('a')]: { cours: 'x', serie: 's2', nature: 'fiche', valide: false } }));
+    const base = [cli, '--dossier', sous, '--manifeste', m, '--cours', c];
+    expect(spawnSync('node', base).status).toBe(0);
+    const r = spawnSync('node', [...base, '--routage', rt], { encoding: 'utf8' });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('serie');
+    const g = spawnSync('node', [...base, '--groupes'], { encoding: 'utf8' });
+    expect(g.status).toBe(1);
+    expect(g.stderr).toContain('groupe_versions');
+  });
+});
+
+function ficheMin(c, rangement = {}) {
+  return {
+    fichier_origine: `${c}.png`, chemin_origine: `x/${c}.png`, sha256: sha(c), dimensions: [1024, 1536], format: 'A4-portrait',
+    date_generation: null, source_date: 'aucune', nature: 'fiche', visual_reviewed: true,
+    rangement: { cours: 'x', serie: null, groupe_versions: '', rang_version: null, retenue: false, raison: '', ...rangement },
+    contenu: { langue: 'fr', titre: 't', sous_titre: '', sections: [], images: [], messages_cles: [], idees: [] },
+    qualite: { mots_estimes: 1, lisibilite: 'directe', texte_faux: [], doutes_factuels: [], exemple: 'sans objet', manques: [], graphisme: '' },
+  };
+}
+
+describe('correctifs de la relecture finale', () => {
+  const ficheEntree = (c, extra = {}) => entree(c, { largeur: 1024, hauteur: 1536, format: 'A4-portrait', ...extra });
+
+  it('doublon exact : la description de l’original reste valide même si la copie suit dans le manifeste', async () => {
+    const original = entree('a', { nom: 'x.png', chemin: 'x/x.png' });
+    const copie = entree('a', { nom: 'x(1).png', chemin: 'x/x(1).png', doublonDe: 'x/x.png' });
+    await ecrire(`${sha('a')}.json`, courte('a', { fichier_origine: 'x.png' }));
+    const r = await validerDossier({ dossier, manifeste: { date: 'd', entrees: [original, copie] } });
+    expect(r).toEqual({ valides: 1, erreurs: [], manquantes: [] });
+  });
+
+  it('a-classer est permis comme hors-classement', async () => {
+    await ecrire(`${sha('a')}.json`, courte('a', { rangement: { cours: 'a-classer', remarque_rangement: 'Public incertain.' } }));
+    const r = await validerDossier({ dossier, manifeste: { date: 'd', entrees: [entree('a')] }, cours: ['autre'] });
+    expect(r.valides).toBe(1);
+  });
+
+  it('refuse un cours.json qui n’est pas un tableau de slugs sûrs', async () => {
+    const manifeste = { date: 'd', entrees: [entree('a')] };
+    for (const cours of [{ x: 1 }, ['x', '../y'], ['x', 3], 'x']) {
+      await expect(validerDossier({ dossier, manifeste, cours }), JSON.stringify(cours)).rejects.toThrow(/cours\.json/);
+    }
+  });
+
+  describe('série contrôlée contre le routage', () => {
+    const manifeste = () => ({ date: 'd', entrees: [ficheEntree('a'), entree('b')] });
+    const routage = (serie) => ({ [sha('a')]: { cours: 'x', serie, nature: 'fiche', valide: false }, [sha('b')]: { cours: 'x', serie: null, nature: 'apercu', valide: false } });
+
+    it('accepte une série égale à celle du routage ; ne contrôle pas les natures courtes', async () => {
+      await ecrire(`${sha('a')}.json`, ficheMin('a', { serie: 'serie-1' }));
+      await ecrire(`${sha('b')}.json`, courte('b'));
+      expect((await validerDossier({ dossier, manifeste: manifeste(), routage: routage('serie-1') })).valides).toBe(2);
+    });
+
+    it('refuse une série nulle, différente du routage ou inutilisable comme dossier ; une fiche sans routage', async () => {
+      for (const [serie, serieRoutage] of [[null, null], ['serie-1', 'serie-2'], ['../x', '../x'], ['CON', 'CON']]) {
+        await ecrire(`${sha('a')}.json`, ficheMin('a', { serie }));
+        const r = await validerDossier({ dossier, manifeste: manifeste(), routage: routage(serieRoutage) });
+        expect(r.valides, String(serie)).toBe(0);
+        expect(r.erreurs[0].erreurs.join(NL), String(serie)).toContain('rangement.serie');
+      }
+      await ecrire(`${sha('a')}.json`, ficheMin('a', { serie: 'serie-1' }));
+      const r = await validerDossier({ dossier, manifeste: manifeste(), routage: {} });
+      expect(r.erreurs[0].erreurs.join(NL)).toContain('routage');
+    });
+  });
+});
+
+describe('validerGroupes', () => {
+  const f = (c, rangement) => ficheMin(c, { serie: 's', ...rangement });
+
+  it('accepte des groupes complets', () => {
+    const r = validerGroupes([
+      f('a', { groupe_versions: 'g1', rang_version: 1 }),
+      f('b', { groupe_versions: 'g1', rang_version: 2, retenue: true, raison: 'Plus directe.' }),
+      f('c', { groupe_versions: 'g2', rang_version: 1, retenue: true, raison: 'Seule version.' }),
+      courte('d'),
+      { ...f('e', {}), nature: 'illustration' },
+    ]);
+    expect(r).toEqual({ groupes: 2, erreurs: [] });
+  });
+
+  it('signale groupe vide, rang absent, rangs non continus ou en double, cours mêlés, retenue absente ou multiple', () => {
+    const cas = [
+      [[f('a', { rang_version: 1, retenue: true, raison: 'r' })], 'groupe_versions'],
+      [[f('a', { groupe_versions: 'g', retenue: true, raison: 'r' })], 'rang_version'],
+      [[f('a', { groupe_versions: 'g', rang_version: 1, retenue: true, raison: 'r' }), f('b', { groupe_versions: 'g', rang_version: 3 })], 'rangs'],
+      [[f('a', { groupe_versions: 'g', rang_version: 1, retenue: true, raison: 'r' }), f('b', { groupe_versions: 'g', rang_version: 1 })], 'rangs'],
+      [[f('a', { groupe_versions: 'g', rang_version: 1, retenue: true, raison: 'r' }), f('b', { groupe_versions: 'g', rang_version: 2, cours: 'y' })], 'cours'],
+      [[f('a', { groupe_versions: 'g', rang_version: 1 })], 'retenue'],
+      [[f('a', { groupe_versions: 'g', rang_version: 1, retenue: true, raison: 'r' }), f('b', { groupe_versions: 'g', rang_version: 2, retenue: true, raison: 'r' })], 'retenue'],
+      [[f('a', { groupe_versions: 'g', rang_version: 1, retenue: true, raison: ' ' })], 'raison'],
+    ];
+    for (const [descriptions, mot] of cas) {
+      const r = validerGroupes(descriptions);
+      expect(r.erreurs.length, mot).toBeGreaterThan(0);
+      expect(r.erreurs.join(NL), mot).toContain(mot);
+    }
   });
 });

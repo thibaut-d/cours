@@ -14,14 +14,15 @@ qu'une fiche chargée.
 - Un **fichier de lot** : une empreinte `sha256` par ligne.
 - Le **manifeste** (JSON) : pour chaque empreinte, une entrée avec `chemin`, `nom`, `largeur`, `hauteur`,
   `format`, `dateGeneration`, `sourceDate`.
-- Le **routage** `sources/_suivi/routage.json` : le cours proposé pour chaque empreinte (une hypothèse).
+- Le **routage** `sources/_suivi/routage.json` : pour chaque empreinte, le cours proposé (une hypothèse) et,
+  pour une fiche, sa série graphique (décidée en regardant les planches).
 - La liste des cours permis : `sources/_suivi/cours.json` (tableau de slugs).
 
 Pour chaque empreinte du lot, retrouve son entrée dans le manifeste et recopie **exactement** :
 
 | Champ du JSON | Valeur du manifeste |
 | --- | --- |
-| `chemin_origine` (forme complète seulement) | `chemin` |
+| `chemin_origine` (forme complète seulement) | `chemin` : chemin absolu, recopié du manifeste |
 | `fichier_origine` | `nom` |
 | `dimensions` (forme complète seulement) | `[largeur, hauteur]`, ou `null` si absentes |
 | `format` | `format` |
@@ -69,11 +70,18 @@ Tous les champs sont présents ; mets `""`, `[]` ou `null` quand il n'y a rien.
 - `sha256` : l'empreinte de l'image.
 - `visual_reviewed` : `true`.
 - `rangement.cours` : recopie le slug proposé par le routage, sauf s'il est clairement faux d'après ce que tu
-  vois. Seuls les slugs de `sources/_suivi/cours.json` sont permis, ou `hors-classement`. `serie` : texte ou
-  `null`. `groupe_versions` : mets `""` (le groupement est fait plus tard). `rang_version` : `null`.
-  `retenue` : `false`. `raison` : `""`.
-- `rangement.remarque_rangement` (facultatif, `""` par défaut) : si l'image te semble appartenir à un autre
-  cours que celui proposé, mets ton meilleur jugement dans `rangement.cours` et explique en une phrase ici.
+  vois. Seuls les slugs de `sources/_suivi/cours.json` sont permis, ou deux valeurs spéciales :
+  - `hors-classement` : l'image n'appartient à aucun cours ;
+  - `a-classer` : le cours est **vraiment** incertain (même en regardant l'image, tu ne peux pas trancher) ;
+    `remarque_rangement` est alors obligatoire et dit pourquoi en une phrase.
+- `rangement.serie` : recopie exacte de la `serie` du routage pour cette empreinte (même règle que le cours : ne
+  la change que si elle est clairement fausse, et explique-le dans `remarque_rangement`). Une fiche a toujours
+  une série ; `null` est réservé aux illustrations (et aux fiches `a-classer` sans série au routage).
+- `groupe_versions` : mets `""` (le groupement est fait plus tard). `rang_version` : `null`. `retenue` :
+  `false`. `raison` : `""`.
+- `rangement.remarque_rangement` (`""` par défaut, obligatoire pour `a-classer`) : si l'image te semble
+  appartenir à un autre cours ou une autre série que ceux proposés, mets ton meilleur jugement dans
+  `rangement.cours` (ou `serie`) et explique en une phrase ici.
 - `contenu` :
   - `langue` : `fr`, etc.
   - `titre`, `sous_titre` : transcription exacte.
@@ -103,7 +111,8 @@ Tous les champs sont présents ; mets `""`, `[]` ou `null` quand il n'y a rien.
 ### Natures courtes : `apercu`, `graphique`, `hors-cours`
 
 - `rangement.cours` : le slug du routage ; pour un `hors-cours`, et pour un `apercu` ou `graphique` qui
-  n'appartient à aucun cours en particulier, mets `hors-classement`.
+  n'appartient à aucun cours en particulier, mets `hors-classement` ; si le cours est vraiment incertain,
+  `a-classer` avec une `remarque_rangement`.
 - Seulement ces champs : `fichier_origine`, `sha256`, `format`, `date_generation`, `nature`,
   `visual_reviewed`, `rangement` (avec `cours`, et `remarque_rangement` si utile) et `description` : une ou
   deux phrases. Pas de transcription, pas de `contenu`, pas de `qualite`.
@@ -121,14 +130,15 @@ node scripts/sources/valider-fiches.mjs --dossier sources/_suivi/descriptions --
 4. Corrige chaque erreur signalée (et décris chaque image `MANQUANTE`, sauf celles que tu n'as pas pu ouvrir), puis relance jusqu'à zéro erreur. Ne
    rends ta réponse qu'après.
 5. Réponds par : le nombre de fichiers écrits, le résultat du validateur, la liste des images illisibles, et la liste des images qui te
-   semblent appartenir à un autre cours que celui proposé (avec une phrase chacune).
+   semblent appartenir à un autre cours ou une autre série que ceux proposés, ou mises `a-classer` (avec une
+   phrase chacune).
 
 ## Exemple : une fiche
 
 ```json
 {
   "fichier_origine": "Reformuler pour se comprendre.png",
-  "chemin_origine": "sources/a_trier/Reformuler pour se comprendre.png",
+  "chemin_origine": "C:/code/cours/sources/a_trier/Reformuler pour se comprendre.png",
   "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "dimensions": [1024, 1536],
   "format": "A4-portrait",
@@ -138,7 +148,7 @@ node scripts/sources/valider-fiches.mjs --dossier sources/_suivi/descriptions --
   "visual_reviewed": true,
   "rangement": {
     "cours": "exemple-cours",
-    "serie": null,
+    "serie": "serie-1-bandeaux",
     "groupe_versions": "",
     "rang_version": null,
     "retenue": false,

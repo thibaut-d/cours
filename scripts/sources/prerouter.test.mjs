@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { construireRoutage, prerouter } from './prerouter.mjs';
 
 const A_TRIER = 'C:/dep/sources/a_trier';
+const versSlash = (p) => p.replaceAll('\\', '/');
 
 function entree(chemin, surcharge = {}) {
   const nom = chemin.split('/').at(-1);
@@ -80,5 +85,54 @@ describe('construireRoutage', () => {
     const routage = construireRoutage({ entrees: [orig, autre] }, { aTrier: A_TRIER, existant });
     expect(routage['1'.repeat(64)]).toEqual(existant['1'.repeat(64)]);
     expect(Object.keys(routage)).toHaveLength(2);
+  });
+});
+
+describe('correctifs de la relecture finale', () => {
+  it('résout un aTrier relatif', () => {
+    const relatif = 'tmp-relatif/a_trier';
+    const chemin = versSlash(path.resolve(relatif, 'apercus-de-fiches/comprendre-et-agir/f.png'));
+    const r = prerouter(entree(chemin), { aTrier: relatif });
+    expect(r).toMatchObject({ cours: 'comprendre-et-agir-college-a4', confiance: 'dossier' });
+  });
+
+  it('exclut les références et les illisibles du routage', () => {
+    const ref = entree('C:/ref/Le nocicepteur.png', { sha256: '3'.repeat(64), origine: 'reference' });
+    const ill = entree('C:/dl/Le nocicepteur cassé.png', { sha256: '4'.repeat(64), lisible: false });
+    const bon = entree('C:/dl/Le nocicepteur.png', { sha256: '5'.repeat(64), lisible: true });
+    expect(prerouter(ref, { aTrier: A_TRIER })).toMatchObject({ cours: null, nature: null, raison: 'référence' });
+    expect(prerouter(ill, { aTrier: A_TRIER })).toMatchObject({ cours: null, nature: null, raison: 'illisible' });
+    const routage = construireRoutage({ entrees: [ref, ill, bon] }, { aTrier: A_TRIER });
+    expect(Object.keys(routage)).toEqual(['5'.repeat(64)]);
+  });
+});
+
+describe('CLI', () => {
+  const script = path.resolve(import.meta.dirname, 'prerouter.mjs');
+  let racine;
+  beforeEach(async () => {
+    racine = await fs.mkdtemp(path.join(os.tmpdir(), 'prerouter-'));
+  });
+  afterEach(async () => {
+    await fs.rm(racine, { recursive: true, force: true });
+  });
+
+  it('accepte un --a-trier relatif ; --completer garde une copie datée et ne laisse aucun temporaire', async () => {
+    const aTrier = path.join(racine, 'a_trier');
+    const chemin = versSlash(path.join(aTrier, 'apercus-de-fiches', 'comprendre-et-agir', 'f.png'));
+    const manifeste = path.join(racine, 'manifeste.json');
+    await fs.writeFile(manifeste, JSON.stringify({ entrees: [entree(chemin, { sha256: '6'.repeat(64), lisible: true })] }));
+    const lancer = (...args) => spawnSync(process.execPath, [script, '--manifeste', manifeste, '--a-trier', 'a_trier', '--sortie', 'suivi/routage.json', ...args], { cwd: racine, encoding: 'utf8' });
+    const r = lancer();
+    expect(r.status, r.stderr).toBe(0);
+    const routage = JSON.parse(await fs.readFile(path.join(racine, 'suivi', 'routage.json'), 'utf8'));
+    expect(routage['6'.repeat(64)].cours).toBe('comprendre-et-agir-college-a4');
+    expect(lancer().status).toBe(1);
+    const r2 = lancer('--completer');
+    expect(r2.status, r2.stderr).toBe(0);
+    const fichiers = (await fs.readdir(path.join(racine, 'suivi'))).sort();
+    expect(fichiers).toHaveLength(2);
+    expect(fichiers[0]).toMatch(/^routage\.\d{4}-\d{2}-\d{2}T\d{6}\.bak\.json$/);
+    expect(fichiers[1]).toBe('routage.json');
   });
 });
