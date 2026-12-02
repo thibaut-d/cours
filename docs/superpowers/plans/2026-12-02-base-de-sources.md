@@ -393,31 +393,31 @@ datée `routage.AAAA-MM-JJTHHMMSS.bak.json` à côté de lui.
 
 ### Task 10 : versions retenues et rangement
 
-- [ ] Par cours, un agent regroupe les versions (`groupe_versions`, `rang_version` par date), ouvre les
+- [x] Par cours, un agent regroupe les versions (`groupe_versions`, `rang_version` par date), ouvre les
   versions de chaque groupe, désigne la retenue avec une raison selon la conception § 7, et met à jour les
   JSON. Puis, avant tout essai à blanc :
   `node scripts/sources/valider-fiches.mjs --dossier sources/_suivi/descriptions --manifeste <manifeste> --cours sources/_suivi/cours.json --routage R --groupes`
   vert (série de chaque fiche égale à celle du routage ; groupes complets : un seul cours, rangs 1 à n,
   exactement une retenue avec raison).
-- [ ] Valider le routage cours par cours après relecture :
+- [x] Valider le routage cours par cours après relecture :
   `node scripts/sources/routage.mjs --routage R --valider --cours <slug>` (ou `--lot <fichier>`) ; il
   refuse une entrée sans cours ou une fiche sans série.
-- [ ] Essai à blanc de `ranger.mjs` (`--manifeste <manifeste> --routage R --descriptions sources/_suivi/descriptions --cible sources --rapport sources/_suivi/rangement-essai.json`) ;
+- [x] Essai à blanc de `ranger.mjs` (`--manifeste <manifeste> --routage R --descriptions sources/_suivi/descriptions --cible sources --rapport sources/_suivi/rangement-essai.json`) ;
   relire les totaux par cours et série et les refus ; refus à zéro (y compris les chemins de plus de 240
   caractères).
-- [ ] **Sauvegarder avant toute application** : copier `sources/a_trier` et `sources/_suivi` hors de
+- [x] **Sauvegarder avant toute application** : copier `sources/a_trier` et `sources/_suivi` hors de
   `sources/` (par exemple `sources-sauvegarde-AAAA-MM-JJ/` à côté du dépôt), puis comparer le nombre de
   fichiers de la copie à l'original.
-- [ ] `ranger.mjs --appliquer --copie-seule` (rien n'est retiré de `a_trier`) ; puis
+- [x] `ranger.mjs --appliquer --copie-seule` (rien n'est retiré de `a_trier`) ; puis
   `node scripts/sources/controle-final.mjs --manifeste <manifeste> --cible sources --copie-seule` →
   `ok:true` (images encore dans `a_trier` tolérées si leur copie est rangée).
-- [ ] Relancer `ranger.mjs --appliquer` sans `--copie-seule` : il retire de `a_trier` les sources dont la copie
+- [x] Relancer `ranger.mjs --appliquer` sans `--copie-seule` : il retire de `a_trier` les sources dont la copie
   vérifiée est en place (état « fait »). Puis copier les Markdown d'accompagnement des Téléchargements dans
   `cours/<cours>/notes/` (plan du guide de la douleur, chartes et suivis de Comprendre et agir et des
   relations humaines…) et déplacer `manifeste-contre-revue-novembre-2026.json` dans `_suivi/`.
-- [ ] `index-cours.mjs` pour chaque cours ; `controle-final.mjs` (sans `--copie-seule`) → `ok:true`. Les cas
+- [x] `index-cours.mjs` pour chaque cours ; `controle-final.mjs` (sans `--copie-seule`) → `ok:true`. Les cas
   `a-classer` décrits sont dans `_a-classer/` avec leur JSON : les montrer à l'auteur, une question à la
   fois.
-- [ ] Mettre à jour TODO.md (fait, reste, à décider : sauvegarde de `sources/`, ménage des Téléchargements
+- [x] Mettre à jour TODO.md (fait, reste, à décider : sauvegarde de `sources/`, ménage des Téléchargements
   avec l'accord de l'auteur) ; `pnpm check && pnpm test && pnpm valider && pnpm build && pnpm e2e` ;
   commit et push.

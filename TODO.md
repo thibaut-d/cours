@@ -18,19 +18,24 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Base de sources (2026-12-01)
 
-- **En cours** : ranger et décrire par cours les fiches de `sources/a_trier/` et les illustrations utiles
-  des Téléchargements : [conception](docs/superpowers/specs/2026-12-01-base-de-sources-design.md),
-  [plan](docs/superpowers/plans/2026-12-02-base-de-sources.md). **Fait (2026-12-02)** : les outils
-  `scripts/sources/` (tâches 1 à 6), relus tâche par tâche puis en entier. **Ensuite** : tâche 7 (liste des
-  images des Téléchargements à soumettre à l'auteur, puis manifeste), tâche 8 (liste des cours et des séries
-  avec l'auteur), tâche 9 faite le 2026-12-02 (3 114 descriptions), puis tâche 10 (versions retenues, rangement en copie seule,
-  contrôle, puis retrait des sources). Registre de reprise : `.superpowers/sdd/2026-12-02-base-de-sources/`.
+- **Fait (2026-12-02)** : 3 114 fiches et illustrations rangées par cours dans `sources/cours/<cours>/`
+  (17 cours, chacun avec son `INDEX.md`, ses séries, ses versions datées et une version retenue avec sa
+  raison), notes Markdown des Téléchargements dans `cours/<cours>/notes/`, contrôle final vert
+  ([conception](docs/superpowers/specs/2026-12-01-base-de-sources-design.md),
+  [plan](docs/superpowers/plans/2026-12-02-base-de-sources.md)). Suivi et descriptions : `sources/_suivi/`.
+- **À relire par l'auteur** : les raisons des versions retenues de Monde de demain (collège), Relations
+  humaines et Comprendre et agir, en partie tirées des notes de qualité ; quelques regroupements larges
+  (Comprendre et agir `demande-pas-besoin`, 8 fiches). Trois PNG tronqués (téléchargements incomplets) dans
+  `sources/_a-classer/` : à retélécharger ou jeter. Ménage des Téléchargements seulement avec son accord.
+- **Pas encore dans la base** : le cours « Les métriques de l'IA » (présent sur le Drive), les PDF et
+  PowerPoint complets (l'auteur fournira les dernières versions).
 - **Ensuite** : cours papier assemblés depuis cette base (l'auteur fournira les dernières versions des PDF
   et PowerPoint complets), puis reconstruction des cours pour le site, téléphone d'abord.
 - **Cours sur la douleur** : une initiation aux concepts biologiques et médicaux derrière la douleur
   chronique, pour des scientifiques déjà bien informés, pas un cours académique. Ne pas l'annoncer comme
   utile aux étudiants en médecine tant qu'un médecin ne l'a pas vérifié.
-- **À traiter** : `sources/` n'a aucune sauvegarde.
+- **Sauvegarde** : `sources/` est copié sur le Google Drive de l'auteur (Bibliotheque › Cours › _sauvegarde-sources), vérifié par empreinte le 2026-12-02 (originaux de `a_trier`), puis l'arborescence rangée et `_suivi`
+  après le rangement. Structure du dossier Drive à réorganiser avec l'auteur.
 
 ## Feuille de route
 
