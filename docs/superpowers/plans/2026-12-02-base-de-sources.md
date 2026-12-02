@@ -374,21 +374,21 @@ datée `routage.AAAA-MM-JJTHHMMSS.bak.json` à côté de lui.
 
 ### Task 9 : décrire toutes les images, par lots
 
-- [ ] Par cours, découper en lots :
+- [x] Par cours, découper en lots :
   `node scripts/sources/lots.mjs --manifeste <manifeste> --routage R --cours <slug> --taille 120 --dossier sources/_suivi/lots --descriptions sources/_suivi/descriptions`
   (`lot-NNN.txt`, une empreinte par ligne ; références, illisibles, doublons exacts, empreintes déjà
   décrites ou déjà dans un lot exclus ; un lot existant n'est jamais réécrit, la numérotation continue).
-- [ ] Pour chaque lot, confier à un sous-agent la consigne `scripts/sources/consigne-description.md`, le lot,
+- [x] Pour chaque lot, confier à un sous-agent la consigne `scripts/sources/consigne-description.md`, le lot,
   le manifeste, le routage et `cours.json` ; jusqu'à quatre lots en parallèle.
-- [ ] Après chaque lot :
+- [x] Après chaque lot :
   `node scripts/sources/valider-fiches.mjs --dossier sources/_suivi/descriptions --manifeste <manifeste> --cours sources/_suivi/cours.json --lot <lot>`
   vert (`--cours` est obligatoire) ; contrôle par sondage de 5 descriptions contre leur image ; lot coché
   dans `avancement.md`. Un lot rouge est rendu à un nouvel agent avec les erreurs.
-- [ ] Reporter au routage les corrections des agents (cours, série ou nature changés, cas `a-classer`) :
+- [x] Reporter au routage les corrections des agents (cours, série ou nature changés, cas `a-classer`) :
   `node scripts/sources/routage.mjs --routage R --depuis-descriptions sources/_suivi/descriptions` liste
   les écarts ; les relire (images ouvertes au besoin), puis relancer avec `--confirmer` (les entrées
   modifiées repassent `valide:false`).
-- [ ] Après chaque série de lots (jusqu'à quatre), copier `sources/_suivi/descriptions` dans
+- [x] Après chaque série de lots (jusqu'à quatre), copier `sources/_suivi/descriptions` dans
   `sources/_suivi/sauvegardes/descriptions-AAAA-MM-JJTHHMM/` (copie, jamais déplacement).
 
 ### Task 10 : versions retenues et rangement

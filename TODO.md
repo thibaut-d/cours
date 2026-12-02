@@ -23,7 +23,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   [plan](docs/superpowers/plans/2026-12-02-base-de-sources.md). **Fait (2026-12-02)** : les outils
   `scripts/sources/` (tâches 1 à 6), relus tâche par tâche puis en entier. **Ensuite** : tâche 7 (liste des
   images des Téléchargements à soumettre à l'auteur, puis manifeste), tâche 8 (liste des cours et des séries
-  avec l'auteur), tâche 9 (descriptions par lots), tâche 10 (versions retenues, rangement en copie seule,
+  avec l'auteur), tâche 9 faite le 2026-12-02 (3 114 descriptions), puis tâche 10 (versions retenues, rangement en copie seule,
   contrôle, puis retrait des sources). Registre de reprise : `.superpowers/sdd/2026-12-02-base-de-sources/`.
 - **Ensuite** : cours papier assemblés depuis cette base (l'auteur fournira les dernières versions des PDF
   et PowerPoint complets), puis reconstruction des cours pour le site, téléphone d'abord.
