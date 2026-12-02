@@ -26,7 +26,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 - **À relire par l'auteur** : les raisons des versions retenues de Monde de demain (collège), Relations
   humaines et Comprendre et agir, en partie tirées des notes de qualité ; quelques regroupements larges
   (Comprendre et agir `demande-pas-besoin`, 8 fiches). Trois PNG tronqués (téléchargements incomplets) dans
-  `sources/_a-classer/` : à retélécharger ou jeter. Ménage des Téléchargements seulement avec son accord.
+  `sources/_a-classer/` : à retélécharger ou jeter.
 - **Pas encore dans la base** : le cours « Les métriques de l'IA » (présent sur le Drive), les PDF et
   PowerPoint complets (l'auteur fournira les dernières versions).
 - **Ensuite** : cours papier assemblés depuis cette base (l'auteur fournira les dernières versions des PDF
@@ -35,7 +35,11 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   chronique, pour des scientifiques déjà bien informés, pas un cours académique. Ne pas l'annoncer comme
   utile aux étudiants en médecine tant qu'un médecin ne l'a pas vérifié.
 - **Sauvegarde** : `sources/` est copié sur le Google Drive de l'auteur (Bibliotheque › Cours › _sauvegarde-sources), vérifié par empreinte le 2026-12-02 (originaux de `a_trier`), puis l'arborescence rangée et `_suivi`
-  après le rangement. Structure du dossier Drive à réorganiser avec l'auteur.
+  après le rangement. Structure décidée par l'auteur le 2026-12-02 : Cours › Collège / Université /
+  Adultes › un dossier par cours (PDF et PowerPoint finaux), `_sauvegarde-sources` à part.
+- **Téléchargements** : ménage fait le 2026-12-02 (copies prouvées par empreinte dans la base ou dans
+  Capsicum, doublons exacts, téléchargements inachevés ; 50 Go). Restent les PDF et PowerPoint complets
+  des cours, à trier quand l'auteur fournira les dernières versions.
 
 ## Feuille de route
 
