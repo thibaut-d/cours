@@ -110,6 +110,13 @@ dessein, Réflexes de travail, Histoire 6e.
 - **Multiplications** est un cours à part : des mathématiques classiques avec exercices dédiés sur les
   multiplications **et les fractions** (tables, mémorisation des tables, « à bien retenir », matrice des
   multiplications, fractions), même quand les fiches portent le bandeau « Mathématiques visuelles ».
+  **Ce qui sépare Multiplications et Cognition mathématique est la charte graphique, pas le bandeau** : la
+  charte « Mathématiques visuelles » (bandeau à touches de calculatrice ou fond blanc à chiffres bleus) est
+  celle des exercices de Multiplications et fractions, y compris ses problèmes, budgets et divisions avec
+  reste ; la Cognition mathématique a une charte nettement plus épurée et moderne.
+- **SVT** : un petit cours à part pour les deux fiches de classification du vivant.
+- **Illustrations** : une illustration sans texte peut servir dans plusieurs cours ; elle garde un seul
+  emplacement principal dans la base, et sa réutilisation se décide au moment de faire un cours.
 - **Cognition mathématique** : un cours qui réunit les fiches « Mathématiques visuelles », « Mathématiques /
   mesurer et calculer, statistiques, résoudre un problème » et « Sciences / penser comme un scientifique,
   penser en systèmes, tester et évaluer ».
