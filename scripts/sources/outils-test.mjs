@@ -14,14 +14,14 @@ export function fabriquerBloc(type, donnees = Buffer.alloc(0)) {
 
 /**
  * Fabrique un PNG : IHDR, caBX (si `c2pa`), tEXt/tIME (si `time`), IDAT valide, IEND sauf `tronque`.
- * `texte` ajoute un bloc tEXt (pour vérifier qu'une date hors caBX n'est pas prise).
+ * `couleur` colore l'image (empreintes distinctes) ; `texte` ajoute un bloc tEXt (pour vérifier qu'une date hors caBX n'est pas prise).
  */
-export function fabriquerPng({ largeur, hauteur, c2pa, time, texte, tronque = false }) {
+export function fabriquerPng({ largeur, hauteur, c2pa, time, texte, tronque = false, couleur = [200, 120, 60] }) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(largeur, 0);
   ihdr.writeUInt32BE(hauteur, 4);
   ihdr[8] = 8; // profondeur
-  ihdr[9] = 0; // niveaux de gris
+  ihdr[9] = 2; // RVB
   const blocs = [SIGNATURE, fabriquerBloc('IHDR', ihdr)];
   if (c2pa !== undefined) blocs.push(fabriquerBloc('caBX', Buffer.from(c2pa, 'latin1')));
   if (texte !== undefined) blocs.push(fabriquerBloc('tEXt', Buffer.from(`Commentaire\0${texte}`, 'latin1')));
@@ -35,8 +35,10 @@ export function fabriquerPng({ largeur, hauteur, c2pa, time, texte, tronque = fa
     t[6] = time.getUTCSeconds();
     blocs.push(fabriquerBloc('tIME', t));
   }
-  // Une ligne de pixels : octet de filtre + largeur octets, répétée ; on reste petit en bornant les dimensions.
-  const lignes = Buffer.alloc(Math.min(hauteur, 4) * (1 + Math.min(largeur, 4)));
+  // Image pleine de la taille déclarée : par ligne, octet de filtre 0 puis largeur pixels RVB.
+  const ligne = Buffer.alloc(1 + largeur * 3);
+  for (let x = 0; x < largeur; x++) Buffer.from(couleur).copy(ligne, 1 + x * 3);
+  const lignes = Buffer.concat(Array.from({ length: hauteur }, () => ligne));
   blocs.push(fabriquerBloc('IDAT', deflateSync(lignes)));
   if (!tronque) blocs.push(fabriquerBloc('IEND'));
   return Buffer.concat(blocs);
