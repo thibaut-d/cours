@@ -10,6 +10,7 @@ export const OBJECTIFS: Record<
   superieur: { cartesMin: 15, cartesMax: 30 },
 };
 
+const FORMULE_LIGNE_MAX = 28;
 const mots = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 
@@ -38,6 +39,15 @@ export function avertissements(lecon: Lecon): string[] {
           if (mots(p) > obj.motsParPhraseMax) {
             messages.push(`${chap.titre} : carte ${i + 1}, phrase de ${mots(p)} mots, ${obj.motsParPhraseMax} au plus sont conseillés.`);
           }
+        }
+      }
+      // Une formule ne se coupe pas : sur un téléphone de 390 px, au-delà de 28 caractères elle défile, cachée.
+      for (const bloc of (c.enSavoirPlus ?? '').split(/\n\s*\n/)) {
+        if (!bloc.trimStart().startsWith('= ')) continue;
+        for (const ligne of bloc.trim().replace(/^= /, '').split('\n')) {
+          const n = [...ligne.trim()].length;
+          if (n > FORMULE_LIGNE_MAX)
+            messages.push(`${chap.titre} : carte ${i + 1}, ligne de formule de ${n} caractères, ${FORMULE_LIGNE_MAX} au plus sont conseillés.`);
         }
       }
     });

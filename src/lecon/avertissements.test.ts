@@ -25,6 +25,13 @@ describe('avertissements', () => {
   });
   it('signale 8 cartes au supérieur', () =>
     expect(avertissements(leconAvec(8, 'superieur'))).toContainEqual(expect.stringContaining('8 cartes')));
+  it('signale une ligne de formule trop large pour un téléphone (« en savoir plus »)', () => {
+    const cartes: object[] = Array.from({ length: 8 }, () => carte);
+    cartes[2] = { motCle: 'densité', enSavoirPlus: 'Texte.\n\n= densité = habitants ÷ surface en km²\n\nFin.' };
+    expect(avertissements(lecon('6e', cartes)).join('\n')).toMatch(/carte 3, ligne de formule de 36 caractères, 28 au plus/);
+    cartes[2] = { motCle: 'densité', enSavoirPlus: '= densité = habitants\n÷ surface en km²' };
+    expect(avertissements(lecon('6e', cartes))).toEqual([]);
+  });
   it('signale un titre de plus de 6 mots', () =>
     expect(avertissements(lecon('6e', Array.from({ length: 8 }, () => carte), 'un deux trois quatre cinq six sept'))
       .some((m) => m.startsWith('un deux trois quatre cinq six sept :') && m.includes('titre de 7 mots'))).toBe(true));
