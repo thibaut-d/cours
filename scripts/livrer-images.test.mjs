@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ajouterAuManifeste, remplacerAGenerer } from './livrer-images.mjs';
+import { ajouterAuManifeste, consigneImages, remplacerAGenerer } from './livrer-images.mjs';
 
 describe('ajouterAuManifeste', () => {
   it("remplace l'entrée d'une image régénérée au lieu de la dupliquer", () => {
@@ -58,5 +58,22 @@ describe('remplacerAGenerer', () => {
 
   it('refuse un texte sans aGenerer', () => {
     expect(() => remplacerAGenerer('titre: x\n', 'a.webp')).toThrow();
+  });
+});
+
+describe('consigneImages', () => {
+  const lecon = {
+    chapitres: [
+      { cartes: [{ motCle: 'Bag of words', image: { aGenerer: ' Prompt un. ', alt: 'a' } }, { motCle: 'sans image' }] },
+      { cartes: [{ motCle: 'TF-IDF', image: { fichier: '03-x.webp', alt: 'b' } }, { motCle: 'n-grams', image: { aGenerer: 'Prompt deux.', alt: 'c' } }] },
+    ],
+  };
+
+  it('liste chaque aGenerer avec un nom NN-mot.png, le chemin de sortie et le prompt exact', () => {
+    const texte = consigneImages(lecon, 'ma-lecon');
+    expect(texte).toContain('## 01-bag-of-words.png\n\nPath: sources/_travail/ma-lecon/01-bag-of-words.png\n\nPrompt: Prompt un.\n');
+    expect(texte).toContain('## 04-n-grams.png');
+    expect(texte).not.toContain('03-');
+    expect(texte).toContain('do not commit');
   });
 });

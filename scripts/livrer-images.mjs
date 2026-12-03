@@ -1,5 +1,8 @@
-// Livre les images générées d'une leçon.
+// Commande et livre les images générées d'une leçon.
+//   node scripts/livrer-images.mjs --consigne <dossier-de-la-leçon>
+//     écrit sources/_travail/<slug>/consigne.md, la consigne à donner à Codex (une entrée par `aGenerer`) ;
 //   node scripts/livrer-images.mjs <dossier-de-la-leçon> <dossier-des-png>
+//     livre les images produites :
 // Pour chaque carte qui a un `aGenerer`, dans l'ordre de la leçon : <dossier-des-png>/<NN>-*.png (NN = rang de
 // la carte dans la leçon, sur deux chiffres) devient <leçon>/<NN>-*.webp, 1600 × 1200, recadré au centre en 4:3,
 // qualité 85 (Pillow, `python -I`). Dans lecon.yaml, `aGenerer` devient `fichier` + `credit: generee` (édition du
@@ -24,6 +27,31 @@ export function ajouterAuManifeste(manifeste, entree) {
   const i = manifeste.findIndex((e) => e.fichier === entree.fichier);
   if (i === -1) return [...manifeste, entree];
   return manifeste.map((e, j) => (j === i ? entree : e));
+}
+
+/** Nom du PNG attendu pour une carte : rang sur deux chiffres, puis le mot-clé en minuscules et tirets. */
+function nomPng(rang, motCle) {
+  const mot = (motCle ?? 'image').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24);
+  return `${String(rang).padStart(2, '0')}-${mot}.png`;
+}
+
+/** Consigne pour Codex : chaque `aGenerer` de la leçon, avec son nom de fichier, son chemin et son prompt. */
+export function consigneImages(lecon, slug) {
+  let texte =
+    `# Images to generate (lesson ${slug})\n\n` +
+    'For EACH item below: generate exactly one image with your built-in image generation tool, using the ' +
+    'prompt verbatim, in 4:3 landscape. Copy it to the given path (create folders if needed). Vary the people: ' +
+    'never reuse the same face or outfit in two images. Do not modify any other file, do not commit. Answer ' +
+    'with the list of files written.\n\n';
+  let rang = 0;
+  for (const chapitre of lecon.chapitres)
+    for (const carte of chapitre.cartes) {
+      rang++;
+      if (!carte.image?.aGenerer) continue;
+      const nom = nomPng(rang, carte.motCle);
+      texte += `## ${nom}\n\nPath: sources/_travail/${slug}/${nom}\n\nPrompt: ${carte.image.aGenerer.trim()}\n\n`;
+    }
+  return texte;
 }
 
 const CONVERSION = `
@@ -64,10 +92,19 @@ function livrer(dossierLecon, dossierPng) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const [dossierLecon, dossierPng] = process.argv.slice(2);
-  if (!dossierLecon || !dossierPng) {
-    console.error('Usage : node scripts/livrer-images.mjs <dossier-de-la-leçon> <dossier-des-png>');
+  const args = process.argv.slice(2);
+  if (args[0] === '--consigne' && args[1]) {
+    const slug = path.basename(path.resolve(args[1]));
+    const lecon = YAML.parse(fs.readFileSync(path.join(args[1], 'lecon.yaml'), 'utf8'));
+    const sortie = path.join('sources', '_travail', slug, 'consigne.md');
+    fs.mkdirSync(path.dirname(sortie), { recursive: true });
+    fs.writeFileSync(sortie, consigneImages(lecon, slug));
+    console.log(`consigne écrite : ${sortie}`);
+  } else if (args.length === 2) {
+    livrer(args[0], args[1]);
+  } else {
+    console.error('Usage : node scripts/livrer-images.mjs --consigne <dossier-de-la-leçon>');
+    console.error('        node scripts/livrer-images.mjs <dossier-de-la-leçon> <dossier-des-png>');
     process.exit(1);
   }
-  livrer(dossierLecon, dossierPng);
 }

@@ -80,6 +80,11 @@ chapitres: […]
   créer un s'il manque, puis le regarder en grand (rendu de contrôle) : s'il ne se reconnaît pas à 96 px, le
   refaire plus simple.
 - **Images** : chaque visuel que le site ne dessine pas est commandé par `aGenerer` (étape 5).
+- **Guillemets YAML** : un point ou une phrase qui contient « : » (`vocabulary: am, art`) ou commence par
+  `[` ou `"` doit être entre guillemets, sinon YAML le lit comme une clé ou une liste (`pnpm valider` le
+  signale : « expected string, received object »).
+- **Pictogrammes existants** : regarder le dessin avant d'en réutiliser un par son nom (`tables` est la
+  table de la Loi, pas un tableau).
 
 Contrôle :
 
@@ -114,10 +119,11 @@ tâches », des billes groupées par couleur dans un cube pour l'embedding). Éc
 
 **Lancer Codex** (arrière-plan, environ une minute par image) :
 
-1. Écrire `sources/_travail/<slug>/consigne.md` (non versionné) : pour chaque carte illustrée, le nom
-   `NN-<mot>.png` (NN = rang de la carte dans la leçon), le chemin de sortie
-   `sources/_travail/<slug>/NN-<mot>.png` et le prompt `aGenerer` mot pour mot ; demander de ne rien
-   modifier d'autre, de ne pas commiter et de lister les fichiers écrits.
+1. `node scripts/livrer-images.mjs --consigne contenu/<public>/<matiere>/<slug>` écrit
+   `sources/_travail/<slug>/consigne.md` (non versionné) : pour chaque carte illustrée, le nom `NN-<mot>.png`
+   (NN = rang de la carte dans la leçon), le chemin de sortie et le prompt `aGenerer` mot pour mot, avec la
+   demande de varier les personnes, de ne rien modifier d'autre, de ne pas commiter et de lister les fichiers
+   écrits.
 2. `codex exec -s workspace-write -C C:\code\cours "Read sources/_travail/<slug>/consigne.md and do exactly what it says."`
 
 **Regarder chaque image** (copie réduite à 900 px, puis zoom en taille réelle sur tout détail douteux) :
@@ -139,6 +145,12 @@ Pièges :
 - Sur la leçon pilote, 1 image sur 14 refusée (lettres inventées sur un appareil photo en arrière-plan) :
   interdire d'emblée « brand mark on any object » et les appareils qui en portent.
 - Un `alt` ne suppose pas le genre d'une personne que le prompt n'a pas fixé.
+- Relire chaque `alt` contre l'image **livrée**, pas contre le prompt : le générateur change parfois un
+  détail (un bocal vide au lieu de deux, deux mains au lieu d'une) ; corriger l'`alt` plutôt que régénérer
+  quand l'idée reste juste.
+- Objets qui imitent une marque par leur forme (briques de jeu à tenons) : demander un objet générique
+  (blocs de bois) ; frises de bâtiments et claviers : exiger « plain, smooth », sinon des pseudo-lettres
+  apparaissent.
 
 ## 6. Vérifier
 

@@ -65,7 +65,7 @@ test('leçon en anglais', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });
 
-for (const largeur of [320, 390])
+for (const largeur of [320, 390, 1280])
   test(`vue d'ensemble : aucun mot coupé à ${largeur}px`, async ({ page }) => {
     await page.setViewportSize({ width: largeur, height: 800 });
     await page.goto('/cours/superieur/data-sciences/essai-anglais/');
@@ -74,7 +74,8 @@ for (const largeur of [320, 390])
         const texte = span.firstChild;
         if (!texte || !texte.textContent) return [];
         const mots: string[] = [];
-        const re = /\S+/g;
+        // Un mot composé peut passer à la ligne après son trait d'union : on vérifie chaque partie.
+        const re = /[^\s-]+-?/g;
         let m: RegExpExecArray | null;
         while ((m = re.exec(texte.textContent))) {
           const r = document.createRange();
