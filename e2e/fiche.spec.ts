@@ -118,7 +118,38 @@ test('en savoir plus : paragraphes, formule et liste', async ({ page }) => {
   await page.goto('/cours/superieur/data-sciences/essai-anglais/');
   const details = page.locator('details.en-savoir-plus').filter({ hasText: 'tf-idf' });
   await details.locator('summary').click();
-  await expect(details.locator('.formule-detail')).toHaveText('tf-idf(t, d) = tf(t, d) × log(N / df(t))');
+  await expect(details.locator('.formule-detail').first()).toHaveText('tf-idf(t, d) = tf(t, d) × log(N / df(t))');
   await expect(details.locator('li')).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+for (const reglages of [null, { taille: 'tres-grande', espacement: 'aere', fond: 'creme', vitesse: 1 }])
+  test(`en savoir plus : panneau, intertitre, termes et formule sans mot coupé à 320px${reglages ? ', réglages maximaux' : ''}`, async ({ page }) => {
+    if (reglages) await page.addInitScript((r) => localStorage.setItem('cours-reglages', JSON.stringify(r)), reglages);
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto('/cours/superieur/data-sciences/essai-anglais/');
+    const details = page.locator('details.en-savoir-plus').filter({ hasText: 'tf-idf' });
+    await details.locator('summary').click();
+    const corps = details.locator('.esp-corps');
+    await expect(corps).toBeVisible();
+    const fonds = await corps.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(document.body).backgroundColor]);
+    expect(fonds[0]).not.toBe(fonds[1]);
+    await expect(details.locator('.esp-intertitre')).toHaveText('Example');
+    await expect(details.locator('dt, .esp-terme').first()).toHaveText('tf(t, d)');
+    const coupes = await details.locator('.formule-detail').evaluateAll((els) =>
+      els.flatMap((el) => {
+        const t = el.firstChild;
+        if (!t || !t.textContent) return [];
+        const mots: string[] = [];
+        for (const m of t.textContent.matchAll(/S+/g)) {
+          const r = document.createRange();
+          r.setStart(t, m.index!);
+          r.setEnd(t, m.index! + m[0].length);
+          if (r.getClientRects().length > 1) mots.push(m[0]);
+        }
+        return mots;
+      }),
+    );
+    expect(coupes).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
