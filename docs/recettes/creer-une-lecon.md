@@ -43,6 +43,9 @@ Pièges :
 
 - **Une idée par carte** : un mot-clé (en minuscules, c'est lui qu'on retient), une phrase courte, et si besoin
   des `points` (4 ou 5 au plus), un `enSavoirPlus` replié, des `notes` pour l'orateur (jamais affichées).
+- **Supérieur : la carte d'abord** (AGENTS.md § 6). Relire chaque carte sans ouvrir son « Learn more » :
+  l'image et la phrase suffisent-elles à comprendre la notion ? Une image qui ne montre pas l'idée (une
+  personne qui regarde son téléphone pour « résultats du modèle ») est à remplacer.
 - **`enSavoirPlus` selon le public** : au collège, 1 à 3 lignes (chiffre, date, nuance). Au supérieur, c'est
   le cours lui-même (décision de l'auteur, 2026-12-03 : « un cours, pas un sommaire ») : 60 à 150 mots par
   carte, qui expliquent comment ça marche, avec un exemple chiffré et **la formule** quand il en existe une.

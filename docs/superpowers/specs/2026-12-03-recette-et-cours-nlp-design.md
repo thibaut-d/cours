@@ -32,6 +32,8 @@ les lecteurs dyslexiques et tous les visuels.
   Chaque carte a une explication repliée de 60 à 150 mots, avec la formule quand il en existe une (TF-IDF,
   similarité cosinus, fonctions d'activation, attention…) et un exemple chiffré ; la phrase visible reste
   courte.
+- **Approche à garder pour les cours de fac** (2026-12-03) : micro-apprentissage sur la carte, approfondissement
+  ciblé dans le « Learn more ». La carte seule suffit à comprendre : illustration qui a du sens, texte clair.
 - Rappels de décisions antérieures : publié **dans sa langue d'origine** (anglais), sans traduction
   (2026-11-10) ; supérieur : ordre et intitulés de l'auteur.
 
