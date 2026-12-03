@@ -64,3 +64,26 @@ test('leçon en anglais', async ({ page }) => {
   await page.goto('/cours/superieur/data-sciences/essai-anglais/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });
+
+for (const largeur of [320, 390])
+  test(`vue d'ensemble : aucun mot coupé à ${largeur}px`, async ({ page }) => {
+    await page.setViewportSize({ width: largeur, height: 800 });
+    await page.goto('/cours/superieur/data-sciences/essai-anglais/');
+    const coupes = await page.locator('.vignette-legende span:last-child').evaluateAll((spans) =>
+      spans.flatMap((span) => {
+        const texte = span.firstChild;
+        if (!texte || !texte.textContent) return [];
+        const mots: string[] = [];
+        const re = /\S+/g;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(texte.textContent))) {
+          const r = document.createRange();
+          r.setStart(texte, m.index);
+          r.setEnd(texte, m.index + m[0].length);
+          if (r.getClientRects().length > 1) mots.push(m[0]);
+        }
+        return mots;
+      }),
+    );
+    expect(coupes).toEqual([]);
+  });
