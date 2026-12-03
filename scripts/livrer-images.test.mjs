@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ajouterAuManifeste, choisirPng, consigneImages, remplacerAGenerer, synchroniserAlts } from './livrer-images.mjs';
+import { ajouterAuManifeste, choisirPng, consigneImages, elaguerManifeste, remplacerAGenerer, synchroniserAlts } from './livrer-images.mjs';
 
 describe('ajouterAuManifeste', () => {
   it("remplace l'entrée d'une image régénérée au lieu de la dupliquer", () => {
@@ -168,5 +168,19 @@ describe('noms de fichiers', () => {
   it('retire les accents des mots-clés français', () => {
     const l = { chapitres: [{ cartes: [{ motCle: 'Paléolithique', image: { aGenerer: 'p', alt: 'a' } }] }] };
     expect(consigneImages(l, 'x')).toContain('## 01-paleolithique.png');
+  });
+});
+
+describe('elaguerManifeste', () => {
+  it("retire les entrées des images qu'aucune carte n'utilise plus", () => {
+    const lecon = {
+      chapitres: [{ cartes: [{ image: { fichier: '01-a.webp', alt: 'a' }, enSavoirPlusImage: { fichier: '01-a-detail.webp', alt: 'd' } }] }],
+    };
+    const m = [
+      { fichier: '01-a.webp', alt: 'a', prompt: 'p' },
+      { fichier: '01-ancien.webp', alt: 'x', prompt: 'q' },
+      { fichier: '01-a-detail.webp', alt: 'd', prompt: 'r' },
+    ];
+    expect(elaguerManifeste(m, lecon).map((e) => e.fichier)).toEqual(['01-a.webp', '01-a-detail.webp']);
   });
 });

@@ -53,6 +53,21 @@ export function synchroniserAlts(manifeste, lecon) {
   return manifeste.map((e) => (alts.has(e.fichier) ? { ...e, alt: alts.get(e.fichier) } : e));
 }
 
+/** Images utilisées par la leçon (cartes et « en savoir plus »). */
+function imagesUtilisees(lecon) {
+  const fichiers = new Set();
+  for (const chapitre of lecon.chapitres)
+    for (const carte of chapitre.cartes)
+      for (const image of [carte.image, carte.enSavoirPlusImage]) if (image?.fichier) fichiers.add(image.fichier);
+  return fichiers;
+}
+
+/** Retire du manifeste les images qu'aucune carte n'utilise plus (une image renommée en régénérant). */
+export function elaguerManifeste(manifeste, lecon) {
+  const utilisees = imagesUtilisees(lecon);
+  return manifeste.filter((e) => utilisees.has(e.fichier));
+}
+
 /** Ajoute une image au manifeste ; une image régénérée remplace son entrée, à la même place. */
 export function ajouterAuManifeste(manifeste, entree) {
   const i = manifeste.findIndex((e) => e.fichier === entree.fichier);
@@ -137,7 +152,15 @@ function livrer(dossierLecon, dossierPng) {
     manifeste = ajouterAuManifeste(manifeste, { fichier: l.webp, alt: l.alt, prompt: l.prompt });
     console.log(`livrée : ${l.webp}`);
   }
-  manifeste = synchroniserAlts(manifeste, YAML.parse(texte));
+  const leconLivree = YAML.parse(texte);
+  manifeste = elaguerManifeste(synchroniserAlts(manifeste, leconLivree), leconLivree);
+  // Une image remplacée sous un autre nom laisse son ancien WebP : on le retire (il reste dans l'historique Git).
+  const utilisees = imagesUtilisees(leconLivree);
+  for (const f of fs.readdirSync(dossierLecon))
+    if (/\.webp$/i.test(f) && !utilisees.has(f)) {
+      fs.unlinkSync(path.join(dossierLecon, f));
+      console.log(`retirée (plus utilisée) : ${f}`);
+    }
   fs.writeFileSync(cheminYaml, texte);
   fs.writeFileSync(cheminManifeste, JSON.stringify(manifeste, null, 2) + '\n');
 }
