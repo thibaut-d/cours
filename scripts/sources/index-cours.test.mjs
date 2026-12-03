@@ -73,6 +73,14 @@ describe('ecrireIndex', () => {
     expect(md).toMatch(/apercu/);
   });
 
+  it('liste les cours complets (PDF, PowerPoint) du dossier complet/', async () => {
+    await ecrire('complet/cours.pptx', 'x');
+    await ecrire('complet/cours.pptx.pdf', 'x');
+    const md = await ecrireIndex(racine);
+    expect(md).toContain('## Cours complets');
+    expect(md).toContain('- cours.pptx\n- cours.pptx.pdf');
+  });
+
   it('ignore les JSON qui ne sont pas des fiches et nomme un JSON illisible', async () => {
     await ecrire('serie-1/a.json', fiche('a.png', { groupe: 'g', rang: 1 }));
     await ecrire('serie-1/autre.json', { quelque: 'chose' });

@@ -35,8 +35,10 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   humaines et Comprendre et agir, en partie tirées des notes de qualité ; quelques regroupements larges
   (Comprendre et agir `demande-pas-besoin`, 8 fiches). Trois PNG tronqués (téléchargements incomplets) dans
   `sources/_a-classer/` : à retélécharger ou jeter.
-- **Pas encore dans la base** : le cours « Les métriques de l'IA » (présent sur le Drive), les PDF et
-  PowerPoint complets (l'auteur fournira les dernières versions).
+- **Cours complets** : rangés dans `cours/<cours>/complet/`. Seul *Introduction to NLP* (75 diapos,
+  anglais, PDF et PowerPoint) y est déjà, cours `introduction-au-nlp-fac-16x9`.
+- **Pas encore dans la base** : le cours « Les métriques de l'IA » (présent sur le Drive), les autres PDF
+  et PowerPoint complets (l'auteur fournira les dernières versions).
 - **Ensuite** : cours papier assemblés depuis cette base (l'auteur fournira les dernières versions des PDF
   et PowerPoint complets), puis reconstruction des cours pour le site, téléphone d'abord.
 - **Cours sur la douleur** : une initiation aux concepts biologiques et médicaux derrière la douleur

@@ -146,6 +146,7 @@ sources/
     <cours>/                       # slug : sujet + public + format, ex. monde-de-demain-college-a4
       INDEX.md                     # fiches du cours, groupes de versions, version retenue et raison
       notes/                       # Markdown d'accompagnement (plans, chartes, dossiers de recherche)
+      complet/                     # cours complet assemblé (PDF, PowerPoint), ex. Introduction to NLP
       <serie-graphique>/           # ex. serie-1-photo-bandeaux, serie-2-vectorielle
         <date>_<nom d'origine>.png # date de génération AAAA-MM-JJTHHMM, ou « sans-date »
         <date>_<nom d'origine>.json

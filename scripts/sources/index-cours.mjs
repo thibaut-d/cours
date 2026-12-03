@@ -22,9 +22,9 @@ async function listerJson(dossier) {
   return trouves.sort((a, b) => a.complet.localeCompare(b.complet));
 }
 
-async function listerNotes(dossierCours) {
+async function listerFichiers(dossierCours, sousDossier) {
   try {
-    const elements = await fs.readdir(path.join(dossierCours, 'notes'), { withFileTypes: true });
+    const elements = await fs.readdir(path.join(dossierCours, sousDossier), { withFileTypes: true });
     return elements.filter((e) => e.isFile()).map((e) => e.name).sort();
   } catch {
     return [];
@@ -103,7 +103,9 @@ export async function ecrireIndex(dossierCours) {
   const nomsGroupes = [...groupes.keys()].filter((g) => g !== '').sort((a, b) => a.localeCompare(b));
   for (const groupe of nomsGroupes) sortie.push(`## Groupe : ${cellule(groupe)}`, '', ...tableau(groupes.get(groupe)), '');
   if (groupes.has('')) sortie.push('## Fiches sans groupe', '', ...tableau(groupes.get('')), '');
-  const notes = await listerNotes(dossierCours);
+  const complets = await listerFichiers(dossierCours, 'complet');
+  if (complets.length > 0) sortie.push('## Cours complets', '', ...complets.map((n) => `- ${n}`), '');
+  const notes = await listerFichiers(dossierCours, 'notes');
   if (notes.length > 0) sortie.push('## Notes', '', ...notes.map((n) => `- ${n}`), '');
   return sortie.join('\n');
 }
