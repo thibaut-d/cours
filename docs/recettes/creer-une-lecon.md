@@ -92,6 +92,13 @@ chapitres: […]
 - **Guillemets YAML** : un point, une phrase ou un `libelle` de source (titre d'article avec « : ») qui contient « : » (`vocabulary: am, art`) ou commence par
   `[` ou `"` doit être entre guillemets, sinon YAML le lit comme une clé ou une liste (`pnpm valider` le
   signale : « expected string, received object »).
+- **Réécrire une carte sans casser son image** : en développant un `enSavoirPlus`, un agent a avalé la
+  ligne `image:` de la carte suivante (l'image disparaît, ses champs s'affichent en texte). `pnpm valider`
+  signale désormais toute image du dossier qu'aucune carte n'utilise.
+- **Développer les « Learn more » de plusieurs leçons** : un rédacteur par leçon en parallèle, puis un
+  vérificateur distinct par leçon qui refait chaque calcul ; renvoyer le rapport au même rédacteur pour les
+  corrections. Sur le projet réel de l'auteur, n'inventer aucun détail : marquer « for example » ce qui
+  n'est pas dans la source.
 - **Pictogrammes existants** : regarder le dessin avant d'en réutiliser un par son nom (`tables` est la
   table de la Loi, pas un tableau).
 

@@ -3,6 +3,7 @@ import { dirname, join, relative } from 'node:path';
 import { parse } from 'yaml';
 import { avertissements } from '../src/lecon/avertissements';
 import { libellesIncoherents, type EntreeLecon } from '../src/lecon/catalogue';
+import { imagesOrphelines } from '../src/lecon/images-orphelines';
 import { leconSchema, type Lecon } from '../src/lecon/schema';
 
 const racine = process.env['CONTENU_DIR'] ?? 'contenu';
@@ -57,6 +58,9 @@ for (const fichier of fichiers) {
     } else {
       for (const f of images(r.data)) {
         if (!existsSync(join(dirname(fichier), f))) problemes.push(`image introuvable : ${f}`);
+      }
+      for (const o of imagesOrphelines(readdirSync(dirname(fichier)), images(r.data))) {
+        problemes.push(`image utilisée par aucune carte (ligne « image: » perdue ?) : ${o}`);
       }
       for (const p of pictos(r.data)) {
         if (!existsSync(join('public', 'pictos', `${p}.svg`))) problemes.push(`pictogramme introuvable : public/pictos/${p}.svg`);
