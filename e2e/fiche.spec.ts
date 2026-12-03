@@ -163,3 +163,18 @@ test('en savoir plus : image du détail après le premier paragraphe', async ({ 
   await expect(details.locator('.esp-corps img[alt="Schéma du détail"]')).toBeVisible();
   expect(enfants.findIndex((e) => e.startsWith('FIGURE'))).toBe(1);
 });
+
+test("étiquettes d'image qui se chevauchent : repères numérotés et légende, texte sinon", async ({ page }) => {
+  const figure = page.locator('figure.illustration', { has: page.locator('.etiquette', { hasText: /^(Le Havre|1)$/ }) });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(url);
+  await expect(figure.locator('.etiquette')).toHaveText(['1', '2']);
+  await expect(figure.locator('.legende-image li')).toHaveText(['Le Havre', 'Rouen']);
+  await expect(figure.locator('.legende-image')).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(figure.locator('.etiquette')).toHaveText(['Le Havre', 'Rouen']);
+  await expect(figure.locator('.legende-image')).toBeHidden();
+  // La carte « abri » (étiquettes éloignées) garde ses textes même sur téléphone.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.locator('.etiquette', { hasText: 'Haut' })).toBeVisible();
+});
