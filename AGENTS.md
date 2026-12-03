@@ -119,17 +119,18 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
 Décisions de l'auteur (2026-12-03). Conception :
 [docs/superpowers/specs/2026-12-03-langues-fr-en-design.md](docs/superpowers/specs/2026-12-03-langues-fr-en-design.md).
 
-- **Cours du supérieur : en français et en anglais.** Chaque étudiant lit le cours dans la langue de son
-  master. Les leçons de 6e restent en français seulement.
+- **Cours du supérieur : en français et en anglais.** Certains masters sont enseignés en anglais. Les leçons de 6e restent en français seulement.
 - **Une traduction est complète**, jamais un résumé : mêmes chapitres, mêmes cartes, même niveau de détail.
   `pnpm valider` contrôle l'alignement avec la version principale.
 - **Termes techniques** : ils peuvent rester en anglais quand c'est l'usage. Quand un équivalent existe dans
   les deux langues, le texte français donne le terme français d'abord, puis le terme anglais entre
   parenthèses : « plongement lexical (embedding) ».
-- **Schémas** : leur texte reste en anglais dans les deux versions ; les images ne changent pas.
+- **Schémas** : le texte dessiné dans les images reste en anglais dans les deux versions ; les images ne
+  changent pas, mais leur `alt` est traduit. Les `etiquettes` (textes en HTML posés par le site sur l'image)
+  sont traduites, sauf si l'une nomme un mot écrit en anglais dans le dessin.
 - **Une traduction n'est ajoutée que finie**, après vérification par un **agent distinct** de celui qui l'a
-  écrite (sens, exactitude technique, termes doubles, langue claire). Jamais de traduction en brouillon tant
-  que sa version principale est publiée : elle a le même `statut`.
+  écrite (sens, exactitude technique, termes doubles, langue claire). La traduction a toujours le même
+  `statut` que sa version principale (on ne l'ajoute que finie et vérifiée).
 - Fichiers : `lecon.yaml` est la version principale ; la traduction est `lecon.<langue>.yaml` dans le même
   dossier. Pas-à-pas dans la [recette](docs/recettes/creer-une-lecon.md) (« Ajouter une traduction »).
 
