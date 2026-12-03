@@ -126,7 +126,9 @@ geste (pas de doublon de règles).
 - **La pilote est livrée complète** (texte et images) avant la validation de l'auteur : on juge une leçon
   visuelle sur ses visuels.
 - **Images d'origine** : seules les deux en CC BY-SA 4.0 sont reprises (si leur qualité suffit) ; tout le
-  reste est redessiné, en HTML de préférence, ce qui limite le nombre d'images à générer.
+  reste est redessiné, en HTML de préférence, ce qui limite le nombre d'images à générer. À la construction
+  (2026-12-03), les deux dessins CC BY-SA n'ont finalement pas été repris non plus : des visuels générés du
+  même style que le reste de la leçon, sans crédit à gérer **[choix]**, à confirmer par l'auteur.
 - **Rien à étendre dans le site** pour le public et la matière : `superieur` existe (`src/lecon/publics.ts`),
   la matière est un slug libre, `langue: en` a ses libellés (`src/lib/libelles.ts`).
 
