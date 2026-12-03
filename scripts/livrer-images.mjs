@@ -31,11 +31,14 @@ export function remplacerAGenerer(texte, fichier, prompt) {
   throw new Error(`aucun bloc « aGenerer: >- » ne contient ce prompt : ${prompt.slice(0, 60)}…`);
 }
 
-/** PNG d'une carte : le nom attendu (celui de la consigne) ; sinon le seul PNG de ce rang. */
-export function choisirPng(pngs, rang, motCle) {
-  const attendu = nomPng(rang, motCle);
+/**
+ * PNG d'une image : le nom attendu (celui de la consigne) ; sinon le seul PNG de ce rang (de la carte, ou du
+ * « en savoir plus » si `detail`).
+ */
+export function choisirPng(pngs, rang, motCle, detail = false) {
+  const attendu = nomPng(rang, motCle, detail);
   if (pngs.includes(attendu)) return attendu;
-  const memeRang = pngs.filter((f) => f.startsWith(attendu.slice(0, 3)));
+  const memeRang = pngs.filter((f) => f.startsWith(attendu.slice(0, 3)) && f.endsWith('-detail.png') === detail);
   if (memeRang.length === 1) return memeRang[0];
   if (memeRang.length === 0) throw new Error(`image manquante pour la carte ${rang} (attendue : ${attendu})`);
   throw new Error(`plusieurs images pour la carte ${rang}, aucune nommée ${attendu} : ${memeRang.join(', ')}`);
@@ -45,7 +48,8 @@ export function choisirPng(pngs, rang, motCle) {
 export function synchroniserAlts(manifeste, lecon) {
   const alts = new Map();
   for (const chapitre of lecon.chapitres)
-    for (const carte of chapitre.cartes) if (carte.image?.fichier) alts.set(carte.image.fichier, carte.image.alt);
+    for (const carte of chapitre.cartes)
+      for (const image of [carte.image, carte.enSavoirPlusImage]) if (image?.fichier) alts.set(image.fichier, image.alt);
   return manifeste.map((e) => (alts.has(e.fichier) ? { ...e, alt: alts.get(e.fichier) } : e));
 }
 
@@ -56,10 +60,33 @@ export function ajouterAuManifeste(manifeste, entree) {
   return manifeste.map((e, j) => (j === i ? entree : e));
 }
 
-/** Nom du PNG attendu pour une carte : rang sur deux chiffres, puis le mot-clé en minuscules et tirets. */
-function nomPng(rang, motCle) {
-  const mot = (motCle ?? 'image').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24);
-  return `${String(rang).padStart(2, '0')}-${mot}.png`;
+/**
+ * Nom du PNG attendu : rang de la carte sur deux chiffres, puis le mot-clé en minuscules et tirets ; `-detail`
+ * pour l'image du « en savoir plus ».
+ */
+function nomPng(rang, motCle, detail = false) {
+  const mot = (motCle ?? 'image')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '') // sans accents : « Paléolithique » → paleolithique
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 24);
+  return `${String(rang).padStart(2, '0')}-${mot}${detail ? '-detail' : ''}.png`;
+}
+
+/** Images à commander d'une leçon, dans l'ordre : celle de la carte, puis celle de son « en savoir plus ». */
+function aCommander(lecon) {
+  const liste = [];
+  let rang = 0;
+  for (const chapitre of lecon.chapitres)
+    for (const carte of chapitre.cartes) {
+      rang++;
+      if (carte.image?.aGenerer) liste.push({ rang, motCle: carte.motCle, image: carte.image, detail: false });
+      if (carte.enSavoirPlusImage?.aGenerer)
+        liste.push({ rang, motCle: carte.motCle, image: carte.enSavoirPlusImage, detail: true });
+    }
+  return liste;
 }
 
 /** Consigne pour Codex : chaque `aGenerer` de la leçon, avec son nom de fichier, son chemin et son prompt. */
@@ -70,14 +97,10 @@ export function consigneImages(lecon, slug) {
     'prompt verbatim, in 4:3 landscape. Copy it to the given path (create folders if needed). Vary the people: ' +
     'never reuse the same face or outfit in two images. Do not modify any other file, do not commit. Answer ' +
     'with the list of files written.\n\n';
-  let rang = 0;
-  for (const chapitre of lecon.chapitres)
-    for (const carte of chapitre.cartes) {
-      rang++;
-      if (!carte.image?.aGenerer) continue;
-      const nom = nomPng(rang, carte.motCle);
-      texte += `## ${nom}\n\nPath: sources/_travail/${slug}/${nom}\n\nPrompt: ${carte.image.aGenerer.trim()}\n\n`;
-    }
+  for (const { rang, motCle, image, detail } of aCommander(lecon)) {
+    const nom = nomPng(rang, motCle, detail);
+    texte += `## ${nom}\n\nPath: sources/_travail/${slug}/${nom}\n\nPrompt: ${image.aGenerer.trim()}\n\n`;
+  }
   return texte;
 }
 
@@ -103,16 +126,12 @@ function livrer(dossierLecon, dossierPng) {
 
   // Tout vérifier avant de convertir quoi que ce soit : une erreur ne laisse aucun WebP à moitié livré.
   const livraisons = [];
-  let rang = 0;
-  for (const chapitre of lecon.chapitres)
-    for (const carte of chapitre.cartes) {
-      rang++;
-      if (!carte.image?.aGenerer) continue;
-      const png = choisirPng(pngs, rang, carte.motCle);
-      const webp = png.replace(/\.png$/, '.webp');
-      texte = remplacerAGenerer(texte, webp, carte.image.aGenerer);
-      livraisons.push({ png, webp, alt: carte.image.alt, prompt: carte.image.aGenerer.trim() });
-    }
+  for (const { rang, motCle, image, detail } of aCommander(lecon)) {
+    const png = choisirPng(pngs, rang, motCle, detail);
+    const webp = png.replace(/\.png$/, '.webp');
+    texte = remplacerAGenerer(texte, webp, image.aGenerer);
+    livraisons.push({ png, webp, alt: image.alt, prompt: image.aGenerer.trim() });
+  }
   for (const l of livraisons) {
     execFileSync('python', ['-I', '-c', CONVERSION, path.join(dossierPng, l.png), path.join(dossierLecon, l.webp)]);
     manifeste = ajouterAuManifeste(manifeste, { fichier: l.webp, alt: l.alt, prompt: l.prompt });

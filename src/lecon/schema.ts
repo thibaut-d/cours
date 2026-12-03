@@ -36,6 +36,8 @@ const carte = z
     points: z.array(z.string()).optional(),
     formule: z.string().optional(),
     enSavoirPlus: z.string().optional(),
+    // Schéma ou image supplémentaire, affiché dans le « en savoir plus » (après son premier bloc).
+    enSavoirPlusImage: image.optional(),
     notes: z.string().optional(),
     image: image.optional(),
   })
@@ -77,6 +79,13 @@ export const leconSchema = z
   .superRefine((lecon, ctx) => {
     lecon.chapitres.forEach((chap, ic) => {
       chap.cartes.forEach((c, i) => {
+        if (lecon.statut === 'publie' && c.enSavoirPlusImage && 'aGenerer' in c.enSavoirPlusImage) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `image à générer dans une leçon publiée (chapitre « ${chap.titre} », carte ${i + 1}, en savoir plus)`,
+            path: ['chapitres', ic, 'cartes', i, 'enSavoirPlusImage'],
+          });
+        }
         if (lecon.statut === 'publie' && c.image && 'aGenerer' in c.image) {
           ctx.addIssue({
             code: 'custom',

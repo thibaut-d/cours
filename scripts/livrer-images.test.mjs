@@ -131,3 +131,42 @@ describe('synchroniserAlts', () => {
     ]);
   });
 });
+
+describe('image du « en savoir plus »', () => {
+  const lecon = {
+    chapitres: [
+      {
+        cartes: [
+          {
+            motCle: 'TF-IDF',
+            image: { fichier: '01-tf-idf.webp', alt: 'a' },
+            enSavoirPlusImage: { aGenerer: 'Un schéma du calcul.', alt: 'Schéma.' },
+          },
+        ],
+      },
+    ],
+  };
+
+  it('la consigne la demande sous le nom NN-mot-detail.png', () => {
+    const texte = consigneImages(lecon, 'l');
+    expect(texte).toContain('## 01-tf-idf-detail.png\n\nPath: sources/_travail/l/01-tf-idf-detail.png\n\nPrompt: Un schéma du calcul.\n');
+    expect(texte).not.toContain('## 01-tf-idf.png');
+  });
+
+  it('choisirPng distingue l’image de la carte et celle du détail', () => {
+    expect(choisirPng(['01-tf-idf.png', '01-tf-idf-detail.png'], 1, 'TF-IDF', true)).toBe('01-tf-idf-detail.png');
+    expect(choisirPng(['01-tf-idf.png', '01-tf-idf-detail.png'], 1, 'TF-IDF')).toBe('01-tf-idf.png');
+  });
+
+  it('synchroniserAlts reprend aussi l’alt de l’image du détail', () => {
+    const l = { chapitres: [{ cartes: [{ enSavoirPlusImage: { fichier: '01-x-detail.webp', alt: 'Nouveau.' } }] }] };
+    expect(synchroniserAlts([{ fichier: '01-x-detail.webp', alt: 'Ancien.', prompt: 'p' }], l)[0].alt).toBe('Nouveau.');
+  });
+});
+
+describe('noms de fichiers', () => {
+  it('retire les accents des mots-clés français', () => {
+    const l = { chapitres: [{ cartes: [{ motCle: 'Paléolithique', image: { aGenerer: 'p', alt: 'a' } }] }] };
+    expect(consigneImages(l, 'x')).toContain('## 01-paleolithique.png');
+  });
+});

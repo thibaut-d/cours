@@ -33,4 +33,31 @@ describe('leconSchema', () => {
       chapitres: [{ ...base.chapitres[0], ensemble: { type: 'frise', periodes: [{ libelle: 'a', dates: 'x', carte: 1 }, { libelle: 'b', dates: 'y' }] } }],
     }).success).toBe(true));
   it('langue par défaut fr', () => expect(leconSchema.parse(base).langue).toBe('fr'));
+
+  const avecImageDetail = (statut: string, image: unknown) => ({
+    ...base,
+    statut,
+    chapitres: [
+      {
+        titre: 'c',
+        cartes: [
+          {
+            motCle: 'm',
+            image: { fichier: '01-m.webp', alt: 'a', credit: 'generee' },
+            enSavoirPlus: 'Plus de détails.',
+            enSavoirPlusImage: image,
+          },
+        ],
+      },
+    ],
+  });
+  it('accepte une image dans le « en savoir plus »', () =>
+    expect(leconSchema.safeParse(avecImageDetail('publie', { fichier: '01-m-detail.webp', alt: 'schéma', credit: 'generee' })).success).toBe(true));
+  it('refuse une image de « en savoir plus » à générer dans une leçon publiée', () => {
+    const r = leconSchema.safeParse(avecImageDetail('publie', { aGenerer: 'un schéma', alt: 'schéma' }));
+    expect(r.success).toBe(false);
+    expect(JSON.stringify(r.error)).toContain('image à générer');
+  });
+  it('accepte une image de « en savoir plus » à générer dans un brouillon', () =>
+    expect(leconSchema.safeParse(avecImageDetail('brouillon', { aGenerer: 'un schéma', alt: 'schéma' })).success).toBe(true));
 });

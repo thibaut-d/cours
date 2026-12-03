@@ -6,7 +6,7 @@ const url = '/cours/6e/histoire/essai-publie/';
 test('cartes, compteur, image générée', async ({ page }) => {
   await page.goto(url);
   await expect(page.locator('article.carte').first().locator('.compteur')).toHaveText(/^1 \/ \d+$/);
-  await expect(page.getByText('Image générée').first()).toBeVisible();
+  await expect(page.getByText('Image générée').filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByText('anthropologiquement')).toBeVisible();
   expect(await new AxeBuilder({ page }).analyze().then((r) => r.violations)).toEqual([]);
 });
@@ -153,3 +153,13 @@ for (const reglages of [null, { taille: 'tres-grande', espacement: 'aere', fond:
     expect(coupes).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
+
+test('en savoir plus : image du détail après le premier paragraphe', async ({ page }) => {
+  await page.goto(url);
+  const details = page.locator('details.en-savoir-plus').filter({ hasText: 'Premier paragraphe du détail' });
+  await details.locator('summary').click();
+  const enfants = await details.locator('.esp-corps > *').evaluateAll((els) => els.map((e) => e.tagName + ':' + (e.textContent ?? '').trim().slice(0, 20)));
+  expect(enfants[0]).toContain('Premier paragraphe');
+  await expect(details.locator('.esp-corps img[alt="Schéma du détail"]')).toBeVisible();
+  expect(enfants.findIndex((e) => e.startsWith('FIGURE'))).toBe(1);
+});
