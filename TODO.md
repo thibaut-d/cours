@@ -15,6 +15,34 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   pourrait être allégée à environ 26 cartes.
 - **Génération d'images par Codex** depuis Claude (`codex exec`) : essai concluant le 2026-11-11.
 
+## Revue complète « chaque carte se suffit » (2026-12-03)
+
+- **Fait** : les 23 leçons (18 de 6e, 5 NLP) revues selon AGENTS.md § 6 : image qui porte le sens (schémas
+  quand c'est utile), texte de la carte suffisant, « en savoir plus » qui approfondit (intertitres, listes
+  `terme : sens`, formules, image de détail `enSavoirPlusImage`). Chaque leçon : revue, images par Codex
+  regardées une à une, vérificateur indépendant, corrections. Puis revue finale indépendante du site.
+  [Conception](docs/superpowers/specs/2026-12-03-revue-complete-cartes-design.md),
+  [plan](docs/superpowers/plans/2026-12-03-revue-complete-cartes.md).
+- **Site** : étiquettes d'image qui passent en repères numérotés et légende quand elles se chevauchent ;
+  typographie française au rendu (`src/lib/typographie.ts`, espaces insécables) ; avertissement de
+  `pnpm valider` pour une ligne de formule de plus de 28 caractères.
+- **Cartes gardées faute de mieux** (Codex n'a pas su les refaire justes) : empire-romain 02, 03 (détail),
+  15, 26 (détail) ; premiers-humains 05, 11, 15 ; monotheisme-juif 10 (détail). Le détail des provinces
+  (empire-romain 10) est retiré.
+- **Cartes dessinées d'après Natural Earth** : monde grec, Nunavut. **À redessiner de même** : sud du Mali
+  (points de Bamako et Sikasso environ 0,7° trop au nord, peu d'océan) ; occupation-espace 15 « monde
+  habité » (le delta du Mékong tombe sur du peu peuplé, le delta du fleuve Rouge n'est pas en rouge).
+- **À vérifier à la main** (pages refusées aux outils) : Eduscol 4791 et le BO, CIFOR-ICRAF, Britannica,
+  bibliothèque numérique de l'ONU, Statistique Canada. Chiffre de l'Égypte (population-mondiale) : source
+  plus faible depuis que la page de la CIA est morte.
+- **Mineurs laissés** (revue finale) : vue d'ensemble « mosaïque » peu dense sur téléphone ; mot-clé long
+  qui passe sous la pastille ; fil d'Ariane sur deux lignes ; tuiles d'accueil hautes sur téléphone ;
+  siècles sans exposant ; guillemets droits dans les leçons anglaises ; marge après une image de détail ;
+  quelques photos qui gagneraient à devenir des schémas (liste dans la revue finale).
+- **À décider par l'auteur** : style « dessin » des schémas ; image de la sépulture ; objectif de 15 à 30
+  cartes par chapitre au supérieur ; libellés français sur les leçons anglaises ; passer les 22 leçons en
+  brouillon à `statut: publie`.
+
 ## Illustrations des leçons de 6e (2026-12-02)
 
 - **Fait** : 512 visuels WebP dans les 18 leçons, dont 4 fonds dessinés à partir de Natural Earth.
