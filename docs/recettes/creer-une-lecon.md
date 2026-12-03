@@ -257,12 +257,12 @@ leçon ; les images, `images.json` et les pictogrammes sont partagés.
    `statut` : ils doivent rester identiques à ceux de la version principale.
 3. **Traduire tous les textes** : `titre`, `resume`, `matiereLibelle` (le même pour toutes les traductions de
    la matière), chaque mot-clé, phrase, point, `enSavoirPlus` (formules et listes comprises), question et
-   réponse, titres de chapitres, les `alt` (images et `enSavoirPlusImage`), le texte des étiquettes d'image, les
+   réponse, titres de chapitres, les `alt` (images et `enSavoirPlusImage`), les `etiquettes` (textes HTML posés sur l'image, sauf celle qui nomme un mot écrit en anglais dans le dessin), les
    `libelle` de sources (les `url` ne changent pas), les `notes` si on les traduit.
 4. **Garder tel quel** : les `fichier` d'images, les `credit`, les pictogrammes, les `x` et `y` des étiquettes,
    les `type` de vue d'ensemble, la structure (une carte à points reste une carte à points). Aucun `aGenerer`.
 5. **Termes** : terme français suivi du terme anglais entre parenthèses quand les deux existent, terme laissé
-   en anglais quand c'est l'usage ; le texte des schémas reste en anglais.
+   en anglais quand c'est l'usage ; le texte dessiné dans les images (schémas) reste en anglais.
 6. **Contrôler** : `pnpm valider` (0 erreur : il signale tout écart d'alignement avec la version principale),
    puis `pnpm check && pnpm test && pnpm build && pnpm e2e` et une capture à 390 et 1280 px de la page
    `/cours/<public>/<matiere>/<slug>/` et de `/cours/en/…`. La typographie française (espaces insécables) est
