@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { remplacerAGenerer } from './livrer-images.mjs';
+import { ajouterAuManifeste, remplacerAGenerer } from './livrer-images.mjs';
+
+describe('ajouterAuManifeste', () => {
+  it("remplace l'entrée d'une image régénérée au lieu de la dupliquer", () => {
+    const avant = [
+      { fichier: '01-a.webp', alt: 'A', prompt: 'p1' },
+      { fichier: '02-b.webp', alt: 'B', prompt: 'p2' },
+    ];
+    expect(ajouterAuManifeste(avant, { fichier: '01-a.webp', alt: 'A2', prompt: 'p1 bis' })).toEqual([
+      { fichier: '01-a.webp', alt: 'A2', prompt: 'p1 bis' },
+      { fichier: '02-b.webp', alt: 'B', prompt: 'p2' },
+    ]);
+  });
+
+  it('ajoute une nouvelle image à la fin', () => {
+    expect(ajouterAuManifeste([{ fichier: '01-a.webp', alt: 'A', prompt: 'p' }], { fichier: '02-b.webp', alt: 'B', prompt: 'q' }))
+      .toHaveLength(2);
+  });
+});
 
 const yaml = `chapitres:
   - titre: Un

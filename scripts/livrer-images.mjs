@@ -19,6 +19,13 @@ export function remplacerAGenerer(texte, fichier) {
   return texte.replace(MOTIF, (_, retrait) => `${retrait}fichier: ${fichier}\n${retrait}credit: generee\n`);
 }
 
+/** Ajoute une image au manifeste ; une image régénérée remplace son entrée, à la même place. */
+export function ajouterAuManifeste(manifeste, entree) {
+  const i = manifeste.findIndex((e) => e.fichier === entree.fichier);
+  if (i === -1) return [...manifeste, entree];
+  return manifeste.map((e, j) => (j === i ? entree : e));
+}
+
 const CONVERSION = `
 import sys
 from PIL import Image
@@ -37,7 +44,7 @@ function livrer(dossierLecon, dossierPng) {
   let texte = fs.readFileSync(cheminYaml, 'utf8');
   const lecon = YAML.parse(texte);
   const pngs = fs.readdirSync(dossierPng).filter((f) => /^\d\d-.*\.png$/.test(f));
-  const manifeste = fs.existsSync(cheminManifeste) ? JSON.parse(fs.readFileSync(cheminManifeste, 'utf8')) : [];
+  let manifeste = fs.existsSync(cheminManifeste) ? JSON.parse(fs.readFileSync(cheminManifeste, 'utf8')) : [];
 
   let rang = 0;
   for (const chapitre of lecon.chapitres)
@@ -49,7 +56,7 @@ function livrer(dossierLecon, dossierPng) {
       const webp = png.replace(/\.png$/, '.webp');
       execFileSync('python', ['-I', '-c', CONVERSION, path.join(dossierPng, png), path.join(dossierLecon, webp)]);
       texte = remplacerAGenerer(texte, webp);
-      manifeste.push({ fichier: webp, alt: carte.image.alt, prompt: carte.image.aGenerer.trim() });
+      manifeste = ajouterAuManifeste(manifeste, { fichier: webp, alt: carte.image.alt, prompt: carte.image.aGenerer.trim() });
       console.log(`livrée : ${webp}`);
     }
   fs.writeFileSync(cheminYaml, texte);

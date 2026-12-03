@@ -142,8 +142,43 @@ Pièges :
 
 ## 6. Vérifier
 
-*(à écrire)*
+1. **Agent distinct** (pas celui qui a écrit la leçon), avec accès au web : lui donner
+   [consigne-verificateur.md](consigne-verificateur.md) remplie (dossier de la leçon, fichier de rapport hors du
+   dépôt). Il ne modifie rien ; il rend une liste du plus grave au moins grave.
+2. **Trier le rapport** : corriger ce qui est faux ou contraire aux règles ; pour un point de goût, trancher et
+   noter pourquoi. Une image refusée repasse par l'étape 5 : remettre un `aGenerer` corrigé à la place de
+   `fichier` + `credit`, régénérer, relivrer (le script remplace l'entrée du manifeste).
+3. **Contrôles complets** :
+
+   ```
+   pnpm check && pnpm test && pnpm valider && pnpm build && pnpm e2e
+   ```
+
+   Si `pnpm e2e` attend son serveur et échoue (« Timed out waiting … config.webServer »), regarder qui occupe
+   le port 4321 (un autre projet peut s'en servir) ; attendre qu'il se libère, ne pas l'arrêter.
+4. **Captures** 390 et 1280 px regardées (étape 4).
+
+Ce que le vérificateur a trouvé sur la leçon pilote (14 cartes, 21 points), à anticiper :
+- des chiffres sur une calculatrice et des marques sur des écrans : interdire ces objets d'emblée ;
+- une phrase qui en dit trop (« does all of this ») : préférer « most of », « usually » quand c'est vrai ;
+- un exemple rangé dans la mauvaise catégorie par la source (le mot suivant classé en régression) : la
+  source n'a pas toujours raison, vérifier ;
+- « recent » pour une date de plus de deux ans : dater sans qualifier ;
+- un `libelle` de source qui prête à la page ce qu'elle ne dit pas : décrire la page telle qu'elle est ;
+- guillemets français dans une leçon en anglais : guillemets droits `"…"` ;
+- le même pictogramme sur deux cartes d'un chapitre, la même personne (visage, tenue) dans plusieurs
+  images : varier les personnes dans les prompts (âge, apparence, tenue) ;
+- une image qui montre une scène voisine plutôt que l'idée (un micro au lieu du passage de la parole au
+  texte) : chercher le détail qui fait voir l'idée (une onde sonore sur l'écran).
 
 ## 7. Relecture de l'auteur et publication
 
-*(à écrire)*
+1. Commit (chemins explicites, sans co-auteur), contrôle de vie privée
+   `git log -p origin/main..HEAD | node scripts/verifier-prive.mjs --stdin`, push sur `main`. La leçon en
+   `statut: brouillon` reste absente du site public ; l'auteur la relit en aperçu
+   (`pnpm exec cross-env APERCU=1 astro build` puis `astro preview`, ou `pnpm apercu` sur le réseau de la
+   maison pour le téléphone).
+2. Présenter à l'auteur : la leçon, ce qui a été mis à jour et pourquoi, les choix faits à sa place.
+3. Ses corrections reviennent aux étapes 3 à 6 ; ses remarques générales vont dans cette recette.
+4. Quand il valide : `statut: publie` (le schéma refuse alors tout `aGenerer` restant), contrôles complets,
+   commit, push : GitHub Pages publie.
