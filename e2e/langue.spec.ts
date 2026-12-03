@@ -92,3 +92,64 @@ for (const largeur of [320, 390])
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
   });
+
+test('accueil anglais : titre, intitulés des filtres, mention « in French » ; accueil français : « en anglais »', async ({ page }) => {
+  await page.goto('/cours/en/');
+  await expect(page.locator('h1')).toHaveText('Courses');
+  await expect(page.getByRole('group', { name: 'Audience' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Subject' })).toBeVisible();
+  const tuile6e = page.locator('li[data-public="6e"]').filter({ hasText: 'Leçon d\'essai publiée' });
+  await expect(tuile6e).toContainText('in French');
+
+  await page.goto('/cours/');
+  const tuileAnglaise = page.locator('li').filter({ hasText: 'Sample lesson in English' });
+  await expect(tuileAnglaise).toContainText('en anglais');
+});
+
+test('fiche bilingue : FR puis EN, la langue de la page suit', async ({ page }) => {
+  await page.goto('/cours/en/superieur/essai/essai-bilingue/');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await selecteur(page, 'Language').getByRole('link', { name: 'FR' }).click();
+  await expect(page).toHaveURL(/\/cours\/superieur\/essai\/essai-bilingue\/$/);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+  await expect(page.locator('h1')).toHaveText("Leçon d'essai bilingue");
+  await selecteur(page, 'Langue').getByRole('link', { name: 'EN' }).click();
+  await expect(page).toHaveURL(/\/cours\/en\/superieur\/essai\/essai-bilingue\/$/);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+});
+
+test('ancienne adresse française d’une leçon anglaise seule : redirection vers la page anglaise', async ({ page }) => {
+  await page.goto('/cours/superieur/data-sciences/essai-anglais/');
+  await expect(page).toHaveURL(/\/cours\/en\/superieur\/data-sciences\/essai-anglais\/$/);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+
+  // La page de redirection elle-même (JavaScript coupé : la balise meta ne suit pas de script).
+  const reponse = await page.request.get('/cours/superieur/data-sciences/essai-anglais/');
+  const html = await reponse.text();
+  expect(html).toMatch(/<link rel="canonical" href="[^"]*\/cours\/en\/superieur\/data-sciences\/essai-anglais\/"/);
+});
+
+test('accueil anglais : filtre par public, bouton « Higher education » pressé', async ({ page }) => {
+  await page.goto('/cours/en/?public=superieur');
+  await expect(page.getByRole('group', { name: 'Audience' }).getByRole('button', { name: 'Higher education', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const visibles = page.locator('.grille-lecons > li:visible');
+  await expect(visibles.first()).toBeVisible();
+  for (const li of await visibles.all()) await expect(li).toHaveAttribute('data-public', 'superieur');
+  await expect(page.locator('li[data-public="6e"]:visible')).toHaveCount(0);
+});
+
+test('axe : accueil anglais et fiche bilingue française', async ({ page }) => {
+  await page.goto('/cours/en/');
+  await axeSansViolation(page);
+  await page.goto('/cours/superieur/essai/essai-bilingue/');
+  await axeSansViolation(page);
+});
+
+test('lien « English version » : visible, mène à l’accueil anglais, cible >= 44 px', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('cours-langue', 'en'));
+  await page.goto('/cours/');
+  const lien = page.locator('.version-autre a');
+  await expect(lien).toBeVisible();
+  await expect(lien).toHaveAttribute('href', '/cours/en/');
+  expect((await lien.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
