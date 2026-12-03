@@ -88,3 +88,27 @@ for (const largeur of [320, 390, 1280])
     );
     expect(coupes).toEqual([]);
   });
+
+for (const largeur of [375, 390, 430])
+  test(`vue d'ensemble : aucun mot coupé à ${largeur}px, réglages maximaux`, async ({ page }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem('cours-reglages', JSON.stringify({ taille: 'tres-grande', espacement: 'aere', fond: 'creme', vitesse: 1 })),
+    );
+    await page.setViewportSize({ width: largeur, height: 800 });
+    await page.goto('/cours/superieur/data-sciences/essai-anglais/');
+    const coupes = await page.locator('.vignette-legende span:last-child').evaluateAll((spans) =>
+      spans.flatMap((span) => {
+        const texte = span.firstChild;
+        if (!texte || !texte.textContent) return [];
+        const mots: string[] = [];
+        for (const m of texte.textContent.matchAll(/[^\s-]+-?/g)) {
+          const r = document.createRange();
+          r.setStart(texte, m.index!);
+          r.setEnd(texte, m.index! + m[0].length);
+          if (r.getClientRects().length > 1) mots.push(m[0]);
+        }
+        return mots;
+      }),
+    );
+    expect(coupes).toEqual([]);
+  });

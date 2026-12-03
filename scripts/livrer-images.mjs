@@ -13,13 +13,40 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import YAML from 'yaml';
 
-// Le bloc `aGenerer` s'arrête à la première ligne moins indentée que son texte (par exemple `alt:`).
-const MOTIF = /^([ \t]*)aGenerer: >-\r?\n(?:\1[ \t]{2,}\S.*\r?\n)+/m;
+// Un bloc `aGenerer: >-` s'arrête à la première ligne moins indentée que son texte (par exemple `alt:`).
+const MOTIF = /^([ \t]*)aGenerer: >-\r?\n((?:\1[ \t]{2,}\S.*\r?\n)+)/gm;
 
-/** Remplace le premier bloc `aGenerer` du texte YAML par `fichier` et `credit: generee`. */
-export function remplacerAGenerer(texte, fichier) {
-  if (!MOTIF.test(texte)) throw new Error('aucun aGenerer à remplacer');
-  return texte.replace(MOTIF, (_, retrait) => `${retrait}fichier: ${fichier}\n${retrait}credit: generee\n`);
+const normaliser = (t) => t.replace(/\s+/g, ' ').trim();
+
+/**
+ * Remplace par `fichier` et `credit: generee` le bloc `aGenerer` dont le texte est `prompt` (une carte et une
+ * question peuvent toutes deux avoir un `aGenerer` : on vise le bon). Erreur si aucun bloc ne correspond.
+ */
+export function remplacerAGenerer(texte, fichier, prompt) {
+  for (const m of texte.matchAll(MOTIF)) {
+    if (normaliser(m[2]) !== normaliser(prompt)) continue;
+    const retrait = m[1];
+    return texte.slice(0, m.index) + `${retrait}fichier: ${fichier}\n${retrait}credit: generee\n` + texte.slice(m.index + m[0].length);
+  }
+  throw new Error(`aucun bloc « aGenerer: >- » ne contient ce prompt : ${prompt.slice(0, 60)}…`);
+}
+
+/** PNG d'une carte : le nom attendu (celui de la consigne) ; sinon le seul PNG de ce rang. */
+export function choisirPng(pngs, rang, motCle) {
+  const attendu = nomPng(rang, motCle);
+  if (pngs.includes(attendu)) return attendu;
+  const memeRang = pngs.filter((f) => f.startsWith(attendu.slice(0, 3)));
+  if (memeRang.length === 1) return memeRang[0];
+  if (memeRang.length === 0) throw new Error(`image manquante pour la carte ${rang} (attendue : ${attendu})`);
+  throw new Error(`plusieurs images pour la carte ${rang}, aucune nommée ${attendu} : ${memeRang.join(', ')}`);
+}
+
+/** Recopie dans le manifeste les `alt` de la leçon (un `alt` corrigé dans lecon.yaml). */
+export function synchroniserAlts(manifeste, lecon) {
+  const alts = new Map();
+  for (const chapitre of lecon.chapitres)
+    for (const carte of chapitre.cartes) if (carte.image?.fichier) alts.set(carte.image.fichier, carte.image.alt);
+  return manifeste.map((e) => (alts.has(e.fichier) ? { ...e, alt: alts.get(e.fichier) } : e));
 }
 
 /** Ajoute une image au manifeste ; une image régénérée remplace son entrée, à la même place. */
@@ -74,19 +101,24 @@ function livrer(dossierLecon, dossierPng) {
   const pngs = fs.readdirSync(dossierPng).filter((f) => /^\d\d-.*\.png$/.test(f));
   let manifeste = fs.existsSync(cheminManifeste) ? JSON.parse(fs.readFileSync(cheminManifeste, 'utf8')) : [];
 
+  // Tout vérifier avant de convertir quoi que ce soit : une erreur ne laisse aucun WebP à moitié livré.
+  const livraisons = [];
   let rang = 0;
   for (const chapitre of lecon.chapitres)
     for (const carte of chapitre.cartes) {
       rang++;
       if (!carte.image?.aGenerer) continue;
-      const png = pngs.find((f) => f.startsWith(String(rang).padStart(2, '0') + '-'));
-      if (!png) throw new Error(`image manquante pour la carte ${rang}`);
+      const png = choisirPng(pngs, rang, carte.motCle);
       const webp = png.replace(/\.png$/, '.webp');
-      execFileSync('python', ['-I', '-c', CONVERSION, path.join(dossierPng, png), path.join(dossierLecon, webp)]);
-      texte = remplacerAGenerer(texte, webp);
-      manifeste = ajouterAuManifeste(manifeste, { fichier: webp, alt: carte.image.alt, prompt: carte.image.aGenerer.trim() });
-      console.log(`livrée : ${webp}`);
+      texte = remplacerAGenerer(texte, webp, carte.image.aGenerer);
+      livraisons.push({ png, webp, alt: carte.image.alt, prompt: carte.image.aGenerer.trim() });
     }
+  for (const l of livraisons) {
+    execFileSync('python', ['-I', '-c', CONVERSION, path.join(dossierPng, l.png), path.join(dossierLecon, l.webp)]);
+    manifeste = ajouterAuManifeste(manifeste, { fichier: l.webp, alt: l.alt, prompt: l.prompt });
+    console.log(`livrée : ${l.webp}`);
+  }
+  manifeste = synchroniserAlts(manifeste, YAML.parse(texte));
   fs.writeFileSync(cheminYaml, texte);
   fs.writeFileSync(cheminManifeste, JSON.stringify(manifeste, null, 2) + '\n');
 }

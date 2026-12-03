@@ -3,7 +3,10 @@
 Le pas-à-pas pour transformer une source en leçon du site. Les **règles** sont dans
 [AGENTS.md](../../AGENTS.md) § 4, § 6 et § 7 ; cette recette donne l'**ordre** et les **gestes**. Écrite
 pendant la leçon pilote *NLP: what for?* (2026-12-03), éprouvée sur les quatre leçons suivantes du même cours
-(*Introduction to NLP*, 5 leçons, 78 images).
+(*Introduction to NLP*, 5 leçons, 75 images).
+
+Toutes les commandes se lancent depuis la racine du dépôt (`C:codecours`). Prérequis : Node et pnpm, Python 3
+avec Pillow (conversion des images), la ligne de commande `codex`.
 
 Chaque étape dit : ce qu'on fait, la commande, ce qui dit que c'est fini, les pièges déjà rencontrés.
 
@@ -95,14 +98,14 @@ pnpm valider
 
 0 erreur. Puis une capture à 390 et 1280 px, regardée : le serveur de développement (`pnpm apercu`) peut
 échouer à charger la configuration de contenu ; dans ce cas,
-`pnpm exec cross-env APERCU=1 astro build` puis `pnpm exec astro preview --port <port>` et capturer
+`pnpm exec cross-env APERCU=1 astro build` puis `pnpm exec astro preview --port <port> --ignore-lock` et capturer
 `/cours/<public>/<matiere>/<slug>/` avec Playwright (`@playwright/test`), en vérifiant qu'aucun mot n'est
 coupé et qu'il n'y a pas de défilement horizontal.
 
 Pièges :
-- Un mot long (« classification ») était coupé dans la vue d'ensemble : corrigé dans le site le
-  2026-12-03 (pastille au-dessus du mot ; vignette au-dessus de la légende sous 375 px et dans la grille à
-  deux colonnes dès 768 px ; test « vue d'ensemble : aucun mot coupé » à 320, 390 et 1280 px). Passer à la
+- Un mot long (« classification », « métropolisation ») était coupé dans la vue d'ensemble : corrigé dans
+  le site le 2026-12-03 (vignette au-dessus de la légende, pastille au-dessus du mot, mot-clé qui rétrécit un
+  peu s'il dépasse sa colonne ; tests « vue d'ensemble : aucun mot coupé », réglages par défaut et maximaux). Passer à la
   ligne après un trait d'union est permis. Si un mot est encore coupé ailleurs, corriger le site, pas le mot.
 
 ## 5. Commander les images
@@ -140,8 +143,9 @@ node scripts/livrer-images.mjs contenu/<public>/<matiere>/<slug> sources/_travai
 ```
 
 Le script convertit chaque PNG en WebP 1600 × 1200 dans le dossier de la leçon, remplace chaque `aGenerer`
-par `fichier` + `credit: generee` et écrit le manifeste `images.json` (fichier, alt, prompt). Puis
-`pnpm valider && pnpm build`.
+par `fichier` + `credit: generee` et écrit le manifeste `images.json` (fichier, alt, prompt). Il prend le
+PNG au nom attendu par la consigne, vise le bloc `aGenerer` de chaque carte par son texte, vérifie tout avant
+de convertir, et recopie dans le manifeste les `alt` corrigés dans `lecon.yaml`. Puis `pnpm valider && pnpm build`.
 
 Pièges :
 - Sur la leçon pilote, 1 image sur 14 refusée (lettres inventées sur un appareil photo en arrière-plan) :

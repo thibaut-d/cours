@@ -28,7 +28,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 - **Fait** : la [recette « créer une leçon »](docs/recettes/creer-une-lecon.md) (avec la consigne type du
   vérificateur et `scripts/livrer-images.mjs`), et le cours *Introduction to NLP* converti et mis à jour en
-  5 leçons du supérieur, en anglais (`contenu/superieur/data-sciences/`), 78 images, chacune vérifiée par un
+  5 leçons du supérieur, en anglais (`contenu/superieur/data-sciences/`), 75 images, chacune vérifiée par un
   agent distinct. La leçon 1 est publiée (validée par l'auteur) ; les leçons 2 à 5 sont en brouillon.
   [Conception](docs/superpowers/specs/2026-12-03-recette-et-cours-nlp-design.md),
   [plan](docs/superpowers/plans/2026-12-03-recette-et-cours-nlp.md).

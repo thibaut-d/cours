@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ajouterAuManifeste, consigneImages, remplacerAGenerer } from './livrer-images.mjs';
+import { ajouterAuManifeste, choisirPng, consigneImages, remplacerAGenerer, synchroniserAlts } from './livrer-images.mjs';
 
 describe('ajouterAuManifeste', () => {
   it("remplace l'entrée d'une image régénérée au lieu de la dupliquer", () => {
@@ -40,8 +40,8 @@ const yaml = `chapitres:
 `;
 
 describe('remplacerAGenerer', () => {
-  it('remplace le premier aGenerer par fichier et credit, en gardant alt et la suite', () => {
-    const sortie = remplacerAGenerer(yaml, '01-premier.webp');
+  it('remplace le bloc du prompt donné par fichier et credit, en gardant alt et la suite', () => {
+    const sortie = remplacerAGenerer(yaml, '01-premier.webp', 'Prompt sur deux lignes, seconde ligne.');
     expect(sortie).toContain(
       '        image:\n          fichier: 01-premier.webp\n          credit: generee\n          alt: Premier visuel.\n      - motCle: second',
     );
@@ -49,7 +49,11 @@ describe('remplacerAGenerer', () => {
   });
 
   it('remplace le suivant au second appel sans toucher aux étiquettes', () => {
-    const sortie = remplacerAGenerer(remplacerAGenerer(yaml, '01-premier.webp'), '02-second.webp');
+    const sortie = remplacerAGenerer(
+      remplacerAGenerer(yaml, '01-premier.webp', 'Prompt sur deux lignes, seconde ligne.'),
+      '02-second.webp',
+      'Autre prompt.',
+    );
     expect(sortie).not.toContain('aGenerer');
     expect(sortie).toContain(
       '          fichier: 02-second.webp\n          credit: generee\n          alt: Second visuel.\n          etiquettes:\n            - texte: repère',
@@ -75,5 +79,55 @@ describe('consigneImages', () => {
     expect(texte).toContain('## 04-n-grams.png');
     expect(texte).not.toContain('03-');
     expect(texte).toContain('do not commit');
+  });
+});
+
+describe('remplacerAGenerer, bloc de la bonne carte', () => {
+  const avecQuestion = `chapitres:
+  - titre: Un
+    questions:
+      - question: Q ?
+        reponse: R.
+        image:
+          aGenerer: >-
+            Prompt de la question.
+          alt: Question.
+    cartes:
+      - motCle: premier
+        image:
+          aGenerer: >-
+            Prompt de la carte,
+            sur deux lignes.
+          alt: Carte.
+`;
+
+  it("remplace le bloc dont le texte est le prompt donné, pas le premier venu", () => {
+    const sortie = remplacerAGenerer(avecQuestion, '01-premier.webp', 'Prompt de la carte, sur deux lignes.');
+    expect(sortie).toContain('aGenerer: >-\n            Prompt de la question.');
+    expect(sortie).toContain('          fichier: 01-premier.webp\n          credit: generee\n          alt: Carte.');
+  });
+
+  it('refuse un prompt introuvable', () => {
+    expect(() => remplacerAGenerer(avecQuestion, 'x.webp', 'Autre prompt.')).toThrow();
+  });
+});
+
+describe('choisirPng', () => {
+  it('prend le nom exact attendu même si une ancienne image a le même rang', () => {
+    expect(choisirPng(['03-ancien-mot.png', '03-tf-idf.png'], 3, 'TF-IDF')).toBe('03-tf-idf.png');
+  });
+  it('accepte un autre nom seulement s’il est seul à ce rang', () => {
+    expect(choisirPng(['03-autre.png'], 3, 'TF-IDF')).toBe('03-autre.png');
+    expect(() => choisirPng(['03-a.png', '03-b.png'], 3, 'TF-IDF')).toThrow();
+    expect(() => choisirPng([], 3, 'TF-IDF')).toThrow();
+  });
+});
+
+describe('synchroniserAlts', () => {
+  it("recopie dans le manifeste l'alt corrigé dans la leçon", () => {
+    const lecon = { chapitres: [{ cartes: [{ image: { fichier: '01-a.webp', alt: 'Nouvel alt.' } }] }] };
+    expect(synchroniserAlts([{ fichier: '01-a.webp', alt: 'Ancien.', prompt: 'p' }], lecon)).toEqual([
+      { fichier: '01-a.webp', alt: 'Nouvel alt.', prompt: 'p' },
+    ]);
   });
 });
