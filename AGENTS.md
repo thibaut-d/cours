@@ -84,7 +84,7 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
 - **Entrées** : fichiers de `sources/` ou d'un dossier désigné par l'auteur (scans, fiches A4, PowerPoint), ou
   un sujet seul : chercher alors ce que le **programme officiel** attend à ce niveau (Bulletin officiel,
   Eduscol) et garder ces sources dans `sources:` de la leçon. Supérieur : l'ordre et les intitulés de l'auteur.
-- **Langue** : celle du cours d'origine (`langue: fr` ou `en`), sans traduction.
+- **Langue** : celle du cours d'origine (`langue: fr` ou `en`) ; une traduction s'ajoute à part (§ 6 bis).
 - **Une idée par carte**, mots-clés en **minuscules grasses**, phrases courtes. Les objectifs de nombre de
   cartes et de longueur par public (`OBJECTIFS`, `src/lecon/avertissements.ts` ; une classe ou un cycle suit son cycle,
   le primaire suit le collège, `professeurs` et `tout-public` suivent le supérieur) sont des **objectifs, pas des
@@ -113,6 +113,25 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
 - **Circuit** : écrire la leçon en `statut: brouillon` → images (§ 7) → vérification par un **agent distinct**
   de celui qui a écrit (faits contre sources et programme, orthographe, chaque image regardée) → relecture
   de l'auteur sur le site → `statut: publie` quand l'auteur valide.
+
+## 6 bis. Langues et traductions
+
+Décisions de l'auteur (2026-12-03). Conception :
+[docs/superpowers/specs/2026-12-03-langues-fr-en-design.md](docs/superpowers/specs/2026-12-03-langues-fr-en-design.md).
+
+- **Cours du supérieur : en français et en anglais.** Chaque étudiant lit le cours dans la langue de son
+  master. Les leçons de 6e restent en français seulement.
+- **Une traduction est complète**, jamais un résumé : mêmes chapitres, mêmes cartes, même niveau de détail.
+  `pnpm valider` contrôle l'alignement avec la version principale.
+- **Termes techniques** : ils peuvent rester en anglais quand c'est l'usage. Quand un équivalent existe dans
+  les deux langues, le texte français donne le terme français d'abord, puis le terme anglais entre
+  parenthèses : « plongement lexical (embedding) ».
+- **Schémas** : leur texte reste en anglais dans les deux versions ; les images ne changent pas.
+- **Une traduction n'est ajoutée que finie**, après vérification par un **agent distinct** de celui qui l'a
+  écrite (sens, exactitude technique, termes doubles, langue claire). Jamais de traduction en brouillon tant
+  que sa version principale est publiée : elle a le même `statut`.
+- Fichiers : `lecon.yaml` est la version principale ; la traduction est `lecon.<langue>.yaml` dans le même
+  dossier. Pas-à-pas dans la [recette](docs/recettes/creer-une-lecon.md) (« Ajouter une traduction »).
 
 ## 7. Les images
 

@@ -246,6 +246,30 @@ Ce que le vérificateur a trouvé sur la leçon pilote (14 cartes, 21 points), �
 4. Quand il valide : `statut: publie` (le schéma refuse alors tout `aGenerer` restant), contrôles complets,
    commit, push : GitHub Pages publie.
 
+## Ajouter une traduction
+
+Règles : [AGENTS.md](../../AGENTS.md) § 6 bis. Une traduction est un second fichier dans le dossier de la
+leçon ; les images, `images.json` et les pictogrammes sont partagés.
+
+1. **Partir de la leçon principale, finie** (et vérifiée). Copier `lecon.yaml` en `lecon.<langue>.yaml`
+   (`lecon.fr.yaml` pour une leçon NLP dont la version principale est en anglais).
+2. **Régler l'en-tête** : `langue` = le suffixe du fichier. Ne pas toucher à `public`, `matiere`, `ordre`,
+   `statut` : ils doivent rester identiques à ceux de la version principale.
+3. **Traduire tous les textes** : `titre`, `resume`, `matiereLibelle` (le même pour toutes les traductions de
+   la matière), chaque mot-clé, phrase, point, `enSavoirPlus` (formules et listes comprises), question et
+   réponse, titres de chapitres, les `alt` (images et `enSavoirPlusImage`), le texte des étiquettes d'image, les
+   `libelle` de sources (les `url` ne changent pas), les `notes` si on les traduit.
+4. **Garder tel quel** : les `fichier` d'images, les `credit`, les pictogrammes, les `x` et `y` des étiquettes,
+   les `type` de vue d'ensemble, la structure (une carte à points reste une carte à points). Aucun `aGenerer`.
+5. **Termes** : terme français suivi du terme anglais entre parenthèses quand les deux existent, terme laissé
+   en anglais quand c'est l'usage ; le texte des schémas reste en anglais.
+6. **Contrôler** : `pnpm valider` (0 erreur : il signale tout écart d'alignement avec la version principale),
+   puis `pnpm check && pnpm test && pnpm build && pnpm e2e` et une capture à 390 et 1280 px de la page
+   `/cours/<public>/<matiere>/<slug>/` et de `/cours/en/…`. La typographie française (espaces insécables) est
+   appliquée au rendu : ne pas l'écrire dans le YAML.
+7. **Vérifier par un agent distinct** (consigne du vérificateur, sens et exactitude technique, termes doubles),
+   corriger, puis commiter. Une traduction ne se commite que finie.
+
 ## Plusieurs leçons d'un même cours
 
 Ce qui a marché sur les cinq leçons NLP (après validation de la leçon pilote par l'auteur) :

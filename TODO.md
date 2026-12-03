@@ -15,6 +15,19 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   pourrait être allégée à environ 26 cartes.
 - **Génération d'images par Codex** depuis Claude (`codex exec`) : essai concluant le 2026-11-11.
 
+## Langues FR et EN (2026-12-03)
+
+- **Fait** : sélecteur « FR | EN » sur tout le site, accueils `/cours/` et `/cours/en/`, fiches par langue,
+  mémoire du choix, mention « en anglais » / « in French » pour une leçon d'une seule langue, redirection des
+  anciennes adresses des leçons NLP, `hreflang`, libellés d'interface bilingues, typographie française au
+  rendu des versions françaises, alignement des traductions contrôlé par `pnpm valider`, tests e2e. Règles
+  dans AGENTS.md § 6 bis, geste dans la recette.
+  [Conception](docs/superpowers/specs/2026-12-03-langues-fr-en-design.md).
+- **En cours** : les versions françaises des 5 leçons NLP (`lecon.fr.yaml`), à écrire puis à faire vérifier
+  par un agent distinct ; chacune n'est ajoutée que finie.
+- **À valider par l'auteur** : la conception (cas tranchés par Claude : leçon d'une seule langue, mémoire du
+  choix, redirection).
+
 ## Revue complète « chaque carte se suffit » (2026-12-03)
 
 - **Fait** : les 23 leçons (18 de 6e, 5 NLP) revues selon AGENTS.md § 6 : image qui porte le sens (schémas
