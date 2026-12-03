@@ -26,3 +26,11 @@ describe('catalogue', () => {
     expect(libellesIncoherents([l('6e', 'histoire', 1, 'a'), l('5e', 'histoire', 1, 'b')])).toEqual([]));
   it('slugLecon', () => expect(slugLecon('6e/histoire/paleolithique/lecon')).toBe('paleolithique'));
 });
+describe('catalogue bilingue', () => {
+  it('libellesIncoherents compare langue par langue', () => {
+    const en = l('superieur', 'data', 1, 'a', 'Data Sciences');
+    const fr = { id: 'x/lecon.fr', data: { ...l('superieur', 'data', 1, 'a', 'Science des données').data, langue: 'fr' as const } };
+    const enExplicite = { ...en, data: { ...en.data, langue: 'en' as const } };
+    expect(libellesIncoherents([enExplicite, fr])).toEqual([]);
+  });
+});

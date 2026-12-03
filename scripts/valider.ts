@@ -4,6 +4,7 @@ import { parse } from 'yaml';
 import { avertissements } from '../src/lecon/avertissements';
 import { libellesIncoherents, type EntreeLecon } from '../src/lecon/catalogue';
 import { imagesOrphelines } from '../src/lecon/images-orphelines';
+import { controlerTraductions } from '../src/lecon/traductions';
 import { leconSchema, type Lecon } from '../src/lecon/schema';
 
 const racine = process.env['CONTENU_DIR'] ?? 'contenu';
@@ -13,7 +14,7 @@ function trouverLecons(dossier: string): string[] {
   for (const e of readdirSync(dossier, { withFileTypes: true })) {
     const chemin = join(dossier, e.name);
     if (e.isDirectory()) trouves.push(...trouverLecons(chemin));
-    else if (e.name === 'lecon.yaml') trouves.push(chemin);
+    else if (/^lecon(\.[a-z-]+)?\.yaml$/.test(e.name)) trouves.push(chemin);
   }
   return trouves.sort();
 }
@@ -43,6 +44,17 @@ if (fichiers.length === 0) {
   process.exit(0);
 }
 
+// Images utilisées par l'ensemble des versions d'un dossier (une image sert à toutes les langues).
+const imagesParDossier = new Map<string, string[]>();
+for (const fichier of fichiers) {
+  try {
+    const r = leconSchema.safeParse(parse(readFileSync(fichier, 'utf8')));
+    if (r.success) imagesParDossier.set(dirname(fichier), [...(imagesParDossier.get(dirname(fichier)) ?? []), ...images(r.data)]);
+  } catch {
+    // l'erreur de lecture est signalée dans la boucle principale
+  }
+}
+
 let erreurs = 0;
 let nbAvertissements = 0;
 const valides: EntreeLecon[] = [];
@@ -60,14 +72,14 @@ for (const fichier of fichiers) {
       for (const f of images(r.data)) {
         if (!existsSync(join(dirname(fichier), f))) problemes.push(`image introuvable : ${f}`);
       }
-      for (const o of imagesOrphelines(readdirSync(dirname(fichier)), images(r.data))) {
+      for (const o of imagesOrphelines(readdirSync(dirname(fichier)), imagesParDossier.get(dirname(fichier)) ?? [])) {
         problemes.push(`image utilisée par aucune carte (ligne « image: » perdue ?) : ${o}`);
       }
       for (const p of pictos(r.data)) {
         if (!existsSync(join('public', 'pictos', `${p}.svg`))) problemes.push(`pictogramme introuvable : public/pictos/${p}.svg`);
       }
       conseils = avertissements(r.data);
-      valides.push({ id: nom, data: r.data });
+      valides.push({ id: nom.replace(/\.yaml$/, ''), data: r.data });
     }
   } catch (e) {
     problemes.push(`lecture impossible : ${(e as Error).message}`);
@@ -78,6 +90,12 @@ for (const fichier of fichiers) {
   console.log(nom);
   for (const p of problemes) console.log(`  ERREUR : ${p}`);
   for (const a of conseils) console.log(`  avertissement : ${a}`);
+}
+
+for (const p of controlerTraductions(valides)) {
+  console.log(`${p.id}.yaml
+  ERREUR : ${p.message}`);
+  erreurs += 1;
 }
 
 for (const message of libellesIncoherents(valides)) {

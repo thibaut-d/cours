@@ -7,15 +7,17 @@ export function slugLecon(id: string): string {
   return segments[segments.length - 2] ?? id;
 }
 
-/** Un message par matière dont les leçons n'ont pas toutes le même libellé. */
+/** Un message par matière dont les leçons d'une même langue n'ont pas toutes le même libellé. */
 export function libellesIncoherents(lecons: EntreeLecon[]): string[] {
   const libelles = new Map<string, Set<string>>();
   for (const l of lecons) {
-    const deja = libelles.get(l.data.matiere) ?? new Set<string>();
+    const cle = `${l.data.langue}/${l.data.matiere}`;
+    const deja = libelles.get(cle) ?? new Set<string>();
     deja.add(l.data.matiereLibelle);
-    libelles.set(l.data.matiere, deja);
+    libelles.set(cle, deja);
   }
   return [...libelles]
     .filter(([, ensemble]) => ensemble.size > 1)
-    .map(([matiere, ensemble]) => `matière « ${matiere} » : libellés différents ${[...ensemble].map((x) => `« ${x} »`).join(', ')}`);
+    .map(([cle, ensemble]) => [cle.split('/'), ensemble] as const)
+    .map(([[langue, matiere], ensemble]) => `matière « ${matiere} »${langue === 'fr' ? '' : ` (${langue})`} : libellés différents ${[...ensemble].map((x) => `« ${x} »`).join(', ')}`);
 }
