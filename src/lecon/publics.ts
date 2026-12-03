@@ -11,24 +11,24 @@ const apart = (id: string, libelle: string, libelleAnglais?: string) =>
   ({ id, libelle, sorte: 'apart', libelleAnglais }) as const;
 
 export const PUBLICS = [
-  cycleEntier('primaire', 'Primaire', 'Primary'),
+  cycleEntier('primaire', 'Primaire'),
   classe('cp', 'CP', 'primaire'),
   classe('ce1', 'CE1', 'primaire'),
   classe('ce2', 'CE2', 'primaire'),
   classe('cm1', 'CM1', 'primaire'),
   classe('cm2', 'CM2', 'primaire'),
-  cycleEntier('college', 'Collège', 'Middle school'),
+  cycleEntier('college', 'Collège'),
   classe('6e', '6e', 'college', '6e (France)'),
-  classe('5e', '5e', 'college', '5e (France)'),
-  classe('4e', '4e', 'college', '4e (France)'),
-  classe('3e', '3e', 'college', '3e (France)'),
-  cycleEntier('lycee', 'Lycée', 'High school'),
-  classe('2de', '2de', 'lycee', '2de (France)'),
-  classe('1re', '1re', 'lycee', '1re (France)'),
-  classe('tle', 'Terminale', 'lycee', 'Terminale (France)'),
+  classe('5e', '5e', 'college'),
+  classe('4e', '4e', 'college'),
+  classe('3e', '3e', 'college'),
+  cycleEntier('lycee', 'Lycée'),
+  classe('2de', '2de', 'lycee'),
+  classe('1re', '1re', 'lycee'),
+  classe('tle', 'Terminale', 'lycee'),
   cycleEntier('superieur', 'Supérieur', 'Higher education'),
-  apart('professeurs', 'Professeurs', 'Teachers'),
-  apart('tout-public', 'Tout public', 'Everyone'),
+  apart('professeurs', 'Professeurs'),
+  apart('tout-public', 'Tout public'),
 ] as const satisfies readonly Public[];
 
 export type PublicId = (typeof PUBLICS)[number]['id'];

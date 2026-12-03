@@ -20,5 +20,7 @@ describe('libelles', () => {
     expect(libellePublic('6e', 'en')).toBe('6e (France)');
     expect(libellePublic('cm1', 'en')).toBe('CM1');
     expect(libellePublic('superieur', 'fr')).toBe('Supérieur');
+    expect(libellePublic('college', 'en')).toBe('Collège');
+    expect(libellePublic('5e', 'en')).toBe('5e');
   });
 });
