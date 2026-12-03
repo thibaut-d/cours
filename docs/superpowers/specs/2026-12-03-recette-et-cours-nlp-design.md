@@ -89,7 +89,8 @@ Règles en vigueur (`AGENTS.md` § 7, conception du 2026-11-12 § 6) :
 ## 6. Vie privée
 
 Le dépôt et le site sont publics. **[choix]**, conformes à `AGENTS.md` § 4 :
-- pas de lien vers le blog de l'auteur (son nom est dans l'adresse) ni vers son carnet Colab ;
+- les articles Medium cités par le cours restent des sources publiques comme les autres (décision de
+  l'auteur, 2026-12-03), sans dire nulle part qu'ils sont de l'auteur ; pas de lien vers son carnet Colab ;
 - le projet de la leçon 5 est présenté comme « a real-world app to practise Nonviolent Communication »,
   sans nom d'entreprise ;
 - l'exemple de la diapositive « Would you like a solution? » (enfants, conjoint…) est reformulé sans
