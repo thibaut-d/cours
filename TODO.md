@@ -24,6 +24,19 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 - **À relire par l'auteur** : les 18 leçons illustrées, disponibles en aperçu. Passer une leçon à
   `statut: publie` après validation de l'auteur.
 
+## Cours Introduction to NLP et recette (2026-12-03)
+
+- **Fait** : la [recette « créer une leçon »](docs/recettes/creer-une-lecon.md) (avec la consigne type du
+  vérificateur et `scripts/livrer-images.mjs`), et le cours *Introduction to NLP* converti et mis à jour en
+  5 leçons du supérieur, en anglais (`contenu/superieur/data-sciences/`), 78 images, chacune vérifiée par un
+  agent distinct. La leçon 1 est publiée (validée par l'auteur) ; les leçons 2 à 5 sont en brouillon.
+  [Conception](docs/superpowers/specs/2026-12-03-recette-et-cours-nlp-design.md),
+  [plan](docs/superpowers/plans/2026-12-03-recette-et-cours-nlp.md).
+- **À relire par l'auteur** : les leçons 2 à 5 ; l'objectif de 15 à 30 cartes par chapitre au supérieur
+  (les chapitres NLP en ont 3 à 7, pour le micro-apprentissage) ; les deux dessins CC BY-SA du cours
+  d'origine, remplacés par des images générées ; libellés « Supérieur » et « Cours » restés en français sur
+  une leçon en anglais.
+
 ## Base de sources (2026-12-01)
 
 - **Fait (2026-12-02)** : 3 114 fiches et illustrations rangées par cours dans `sources/cours/<cours>/`
@@ -55,7 +68,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 1. **Images** : relecture des leçons de 6e illustrées par l'auteur.
 2. **Diaporama, PDF et PowerPoint** générés depuis la même leçon (avec notes de l'orateur).
-3. **Recette « créer une leçon »** pas à pas, puis conversion du cours d'introduction au NLP (en anglais).
+3. ~~Recette « créer une leçon » et conversion du cours d'introduction au NLP~~ : faites le 2026-12-03.
 4. **Charte graphique** (ci-dessous).
 5. **Infographies** : un type de contenu à part entière (pour les dossiers destinés aux professeurs
    notamment), en HTML ou en image générée par Codex.

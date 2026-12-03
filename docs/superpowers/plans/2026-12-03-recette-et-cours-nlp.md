@@ -44,16 +44,16 @@
 - Consumes: schéma `src/lecon/schema.ts` (champs `points`, `notes`, `enSavoirPlus`, `questions`, `ensemble`) ; modèles `contenu/6e/histoire/paleolithique/lecon.yaml`.
 - Produces: la leçon en brouillon avec ses `aGenerer` ; le début de la recette, dont les tâches 4 à 7 suivent les étapes.
 
-- [ ] **Step 1: Extraire le savoir** des diapositives 1 à 20 (couverture, présentation, Domains) et lister ce qui est gardé, corrigé, ajouté (LLM généralistes multitâches, assistants et agents comme cas d'usage), avec une source web première pour chaque ajout. Noter ce geste dans la recette (étape 2).
-- [ ] **Step 2: Découper** en cartes (15 à 30) et en chapitres si utile ; une question de fin de chapitre par notion clé, réponse déductible des cartes. Noter le geste (étape 3).
-- [ ] **Step 3: Écrire `lecon.yaml`** : en-tête commenté (source, frontière avec les cours LLM et agents), champs de la contrainte globale, `resume`, `sources:`, cartes, `aGenerer` pour chaque visuel que le HTML ne fait pas. Noter le geste (étape 4) avec un modèle d'en-tête pour le supérieur.
-- [ ] **Step 4: Valider**
+- [x] **Step 1: Extraire le savoir** des diapositives 1 à 20 (couverture, présentation, Domains) et lister ce qui est gardé, corrigé, ajouté (LLM généralistes multitâches, assistants et agents comme cas d'usage), avec une source web première pour chaque ajout. Noter ce geste dans la recette (étape 2).
+- [x] **Step 2: Découper** en cartes (15 à 30) et en chapitres si utile ; une question de fin de chapitre par notion clé, réponse déductible des cartes. Noter le geste (étape 3).
+- [x] **Step 3: Écrire `lecon.yaml`** : en-tête commenté (source, frontière avec les cours LLM et agents), champs de la contrainte globale, `resume`, `sources:`, cartes, `aGenerer` pour chaque visuel que le HTML ne fait pas. Noter le geste (étape 4) avec un modèle d'en-tête pour le supérieur.
+- [x] **Step 4: Valider**
 
 Run: `pnpm valider`
 Expected: 0 erreur ; un avertissement seulement si l'objectif de cartes est dépassé, à justifier dans la recette.
 
-- [ ] **Step 5: Capture** de la leçon à 390 et 1280 px (`pnpm apercu`, Playwright) et la regarder : pas de débordement, mots-clés lisibles.
-- [ ] **Step 6: Commit**
+- [x] **Step 5: Capture** de la leçon à 390 et 1280 px (`pnpm apercu`, Playwright) et la regarder : pas de débordement, mots-clés lisibles.
+- [x] **Step 6: Commit**
 
 ```bash
 git add contenu/superieur/data-sciences/nlp-domains/lecon.yaml docs/recettes/creer-une-lecon.md public/pictos/<nouveaux>.svg
@@ -71,16 +71,16 @@ git commit -m "Leçon pilote NLP: what for? (texte) et début de la recette"
 - Consumes: les `aGenerer` de la tâche 1 ; `codex exec -s workspace-write -C C:\code\cours "<consigne>"` (CLAUDE.md).
 - Produces: images livrées ; la procédure de livraison écrite dans la recette (conversion, manifeste) que les tâches 5 à 7 réutilisent.
 
-- [ ] **Step 1:** Lancer Codex en arrière-plan avec, pour chaque image, le prompt `aGenerer`, le chemin PNG de sortie dans un dossier de travail hors du dépôt, et la demande de lister les fichiers écrits ; ne pas lui demander de commiter.
-- [ ] **Step 2:** Regarder chaque image (outil Read) : sujet juste, schéma exact, chaque mot écrit correct, rien d'inventé ; sinon relancer avec une consigne corrigée.
-- [ ] **Step 3:** Convertir chaque PNG retenu en WebP 1600 × 1200 (Pillow, recadrage centré au 4:3, qualité 85), nommé `NN-<mot>.webp` ; écrire `images.json` (`fichier`, `alt`, `prompt`) ; remplacer chaque `aGenerer` dans `lecon.yaml`.
-- [ ] **Step 4:** Écrire l'étape 5 de la recette (commande Codex type, critères de refus, commande de conversion, format du manifeste).
-- [ ] **Step 5: Contrôles**
+- [x] **Step 1:** Lancer Codex en arrière-plan avec, pour chaque image, le prompt `aGenerer`, le chemin PNG de sortie dans un dossier de travail hors du dépôt, et la demande de lister les fichiers écrits ; ne pas lui demander de commiter.
+- [x] **Step 2:** Regarder chaque image (outil Read) : sujet juste, schéma exact, chaque mot écrit correct, rien d'inventé ; sinon relancer avec une consigne corrigée.
+- [x] **Step 3:** Convertir chaque PNG retenu en WebP 1600 × 1200 (Pillow, recadrage centré au 4:3, qualité 85), nommé `NN-<mot>.webp` ; écrire `images.json` (`fichier`, `alt`, `prompt`) ; remplacer chaque `aGenerer` dans `lecon.yaml`.
+- [x] **Step 4:** Écrire l'étape 5 de la recette (commande Codex type, critères de refus, commande de conversion, format du manifeste).
+- [x] **Step 5: Contrôles**
 
 Run: `pnpm valider && pnpm build`
 Expected: 0 erreur.
 
-- [ ] **Step 6: Commit** (`git add` des WebP, `images.json`, `lecon.yaml`, recette ; message « Leçon pilote NLP: what for? : images »).
+- [x] **Step 6: Commit** (`git add` des WebP, `images.json`, `lecon.yaml`, recette ; message « Leçon pilote NLP: what for? : images »).
 
 ### Task 3: Leçon pilote — vérification, puis validation de l'auteur
 
@@ -88,15 +88,15 @@ Expected: 0 erreur.
 - Modify: `contenu/superieur/data-sciences/nlp-domains/lecon.yaml` (corrections)
 - Modify: `docs/recettes/creer-une-lecon.md` (étapes 6 et 7, consigne type du vérificateur)
 
-- [ ] **Step 1:** Un agent distinct (accès web) vérifie : chaque affirmation contre une source, anglais et orthographe, chaque image regardée, vie privée (contrainte globale), questions déductibles des cartes. Il rend une liste de corrections ; il ne modifie rien.
-- [ ] **Step 2:** Appliquer les corrections retenues ; écrire la consigne type du vérificateur dans la recette.
-- [ ] **Step 3: Contrôles complets**
+- [x] **Step 1:** Un agent distinct (accès web) vérifie : chaque affirmation contre une source, anglais et orthographe, chaque image regardée, vie privée (contrainte globale), questions déductibles des cartes. Il rend une liste de corrections ; il ne modifie rien.
+- [x] **Step 2:** Appliquer les corrections retenues ; écrire la consigne type du vérificateur dans la recette.
+- [x] **Step 3: Contrôles complets**
 
 Run: `pnpm check && pnpm test && pnpm valider && pnpm build && pnpm e2e`
 Expected: tout vert.
 
-- [ ] **Step 4:** Captures 390 et 1280 px regardées ; commit, contrôle de vie privée, push (la leçon en brouillon est relisible sur le site publié, comme les leçons de 6e).
-- [ ] **Step 5: Arrêt** : présenter la leçon et la recette à l'auteur ; attendre sa validation ou ses corrections avant la tâche 4. Ses remarques générales vont dans la recette.
+- [x] **Step 4:** Captures 390 et 1280 px regardées ; commit, contrôle de vie privée, push (la leçon en brouillon est relisible sur le site publié, comme les leçons de 6e).
+- [x] **Step 5: Arrêt** : présenter la leçon et la recette à l'auteur ; attendre sa validation ou ses corrections avant la tâche 4. Ses remarques générales vont dans la recette.
 
 ### Task 4: Leçon « From words to numbers »
 
@@ -123,6 +123,6 @@ Recette ; diapositives 59 à 75 (Example, Resources) ; projet présenté sans no
 - Modify: `AGENTS.md` § 6 (une ligne qui renvoie à la recette, sans dupliquer ses règles)
 - Modify: `TODO.md` (fait ; à relire par l'auteur : les cinq leçons ; ensuite : exports)
 
-- [ ] **Step 1:** Relire la recette d'un bout à l'autre comme un agent qui ne connaît pas le dépôt ; intégrer les écarts.
-- [ ] **Step 2:** `AGENTS.md` et `TODO.md`.
-- [ ] **Step 3:** `pnpm check && pnpm test && pnpm valider && pnpm build && pnpm e2e` vert ; commit, contrôle de vie privée, push.
+- [x] **Step 1:** Relire la recette d'un bout à l'autre comme un agent qui ne connaît pas le dépôt ; intégrer les écarts.
+- [x] **Step 2:** `AGENTS.md` et `TODO.md`.
+- [x] **Step 3:** `pnpm check && pnpm test && pnpm valider && pnpm build && pnpm e2e` vert ; commit, contrôle de vie privée, push.

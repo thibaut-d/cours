@@ -2,7 +2,8 @@
 
 Le pas-à-pas pour transformer une source en leçon du site. Les **règles** sont dans
 [AGENTS.md](../../AGENTS.md) § 4, § 6 et § 7 ; cette recette donne l'**ordre** et les **gestes**. Écrite
-pendant la leçon pilote *NLP: what for?* (2026-12-03), éprouvée sur les leçons suivantes.
+pendant la leçon pilote *NLP: what for?* (2026-12-03), éprouvée sur les quatre leçons suivantes du même cours
+(*Introduction to NLP*, 5 leçons, 78 images).
 
 Chaque étape dit : ce qu'on fait, la commande, ce qui dit que c'est fini, les pièges déjà rencontrés.
 
@@ -99,9 +100,10 @@ pnpm valider
 coupé et qu'il n'y a pas de défilement horizontal.
 
 Pièges :
-- Un mot long (« classification ») était coupé dans la vue d'ensemble à 390 px : corrigé dans le site le
-  2026-12-03 (pastille au-dessus du mot, vignette au-dessus de la légende sous 375 px ; test
-  « vue d'ensemble : aucun mot coupé »). Si un mot est encore coupé ailleurs, corriger le site, pas le mot.
+- Un mot long (« classification ») était coupé dans la vue d'ensemble : corrigé dans le site le
+  2026-12-03 (pastille au-dessus du mot ; vignette au-dessus de la légende sous 375 px et dans la grille à
+  deux colonnes dès 768 px ; test « vue d'ensemble : aucun mot coupé » à 320, 390 et 1280 px). Passer à la
+  ligne après un trait d'union est permis. Si un mot est encore coupé ailleurs, corriger le site, pas le mot.
 
 ## 5. Commander les images
 
@@ -149,8 +151,14 @@ Pièges :
   détail (un bocal vide au lieu de deux, deux mains au lieu d'une) ; corriger l'`alt` plutôt que régénérer
   quand l'idée reste juste.
 - Objets qui imitent une marque par leur forme (briques de jeu à tenons) : demander un objet générique
-  (blocs de bois) ; frises de bâtiments et claviers : exiger « plain, smooth », sinon des pseudo-lettres
-  apparaissent.
+  (blocs de bois) ; frises de bâtiments, capots moteur, manches d'outils, casques audio, mètres ruban :
+  exiger « plain, smooth, unmarked », sinon des pseudo-lettres ou des chiffres apparaissent.
+- Géométrie impossible, que le générateur produit sans prévenir : une remorque attelée à l'avant d'un
+  camion, un siège de voiture collé au moteur, un ordinateur dont le clavier fait face au dos de l'écran, des
+  cartons lavés au jet. Regarder l'image comme une photo réelle : « cette scène peut-elle exister ? ». Dans
+  le prompt, dire où est chaque chose (« the engine is in front of the windscreen »).
+- Une image peut montrer deux temps d'une même scène en deux panneaux (une interprète qui écoute, puis
+  parle) : utile pour une suite d'étapes ; le prompt doit alors le demander.
 
 ## 6. Vérifier
 
@@ -178,6 +186,8 @@ Ce que le vérificateur a trouvé sur la leçon pilote (14 cartes, 21 points), �
   aberrantes », faux) ;
 - une réponse de question qui s'appuie sur une idée absente des cartes : ajouter l'idée à une carte ;
 - « recent » pour une date de plus de deux ans : dater sans qualifier ;
+- un chiffre ou un nom de produit qui a changé (le nombre de modèles d'un dépôt public, le nom d'un service
+  d'un fournisseur cloud) : vérifier sur la page officielle du jour, ne pas reprendre la source d'origine ;
 - un `libelle` de source qui prête à la page ce qu'elle ne dit pas : décrire la page telle qu'elle est ;
 - guillemets français dans une leçon en anglais : guillemets droits `"…"` ;
 - le même pictogramme sur deux cartes d'un chapitre, la même personne (visage, tenue) dans plusieurs
@@ -188,11 +198,28 @@ Ce que le vérificateur a trouvé sur la leçon pilote (14 cartes, 21 points), �
 ## 7. Relecture de l'auteur et publication
 
 1. Commit (chemins explicites, sans co-auteur), contrôle de vie privée
-   `git log -p origin/main..HEAD | node scripts/verifier-prive.mjs --stdin`, push sur `main`. La leçon en
-   `statut: brouillon` reste absente du site public ; l'auteur la relit en aperçu
-   (`pnpm exec cross-env APERCU=1 astro build` puis `astro preview`, ou `pnpm apercu` sur le réseau de la
-   maison pour le téléphone).
+   `git log -p origin/main..HEAD | node scripts/verifier-prive.mjs --stdin`, push sur `main`. Tant que la
+   publication GitHub Pages construit le site avec `APERCU: '1'` (`.github/workflows/`), les brouillons y
+   sont visibles : l'auteur relit la leçon à son adresse publiée. Sinon, en local :
+   `pnpm exec cross-env APERCU=1 astro build` puis `astro preview`, ou `pnpm apercu` sur le réseau de la
+   maison pour le téléphone.
 2. Présenter à l'auteur : la leçon, ce qui a été mis à jour et pourquoi, les choix faits à sa place.
 3. Ses corrections reviennent aux étapes 3 à 6 ; ses remarques générales vont dans cette recette.
 4. Quand il valide : `statut: publie` (le schéma refuse alors tout `aGenerer` restant), contrôles complets,
    commit, push : GitHub Pages publie.
+
+## Plusieurs leçons d'un même cours
+
+Ce qui a marché sur les cinq leçons NLP (après validation de la leçon pilote par l'auteur) :
+
+- **Écrire les textes pendant que Codex dessine** : lancer les images d'une leçon en arrière-plan, écrire la
+  suivante pendant ce temps. Une leçon par commit, chacune vérifiée à part.
+- **Vérifier en parallèle** : un vérificateur par leçon, lancés dès que les images d'une leçon sont livrées
+  (fichiers distincts, aucun conflit).
+- **Compter sur le vérificateur** : 12 à 21 points par leçon, dont 1 à 3 importants (des erreurs reprises des
+  diapositives d'origine, des images impossibles, des chiffres périmés). Ne pas sauter cette étape même quand
+  la leçon semble propre.
+- **Images refaites** : 3 à 5 par leçon sur 11 à 18. Prévoir ce second passage de Codex.
+- **Contrôle des mots coupés** sur les vraies leçons, en plus du test e2e : servir l'aperçu, puis pour chaque
+  légende de la vue d'ensemble vérifier qu'aucun mot n'occupe deux lignes (`Range.getClientRects()`), à 320,
+  390 et 1280 px.

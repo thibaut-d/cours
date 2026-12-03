@@ -95,6 +95,8 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
 - Les visuels qui portent du texte (frise, carte de géographie, tableau, schéma simple) sont **de préférence
   dessinés par le site** à partir des données de la leçon. Un visuel complexe (schéma de SVT avec flèches,
   infographie dense) peut être une image générée avec texte (§ 7).
+- **Pas-à-pas** : [docs/recettes/creer-une-lecon.md](docs/recettes/creer-une-lecon.md) (ordre des gestes,
+  commandes, pièges) ; les règles restent ici.
 - **Circuit** : écrire la leçon en `statut: brouillon` → images (§ 7) → vérification par un **agent distinct**
   de celui qui a écrit (faits contre sources et programme, orthographe, chaque image regardée) → relecture
   de l'auteur sur le site → `statut: publie` quand l'auteur valide.
