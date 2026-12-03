@@ -119,7 +119,8 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
 Décisions de l'auteur (2026-12-03). Conception :
 [docs/superpowers/specs/2026-12-03-langues-fr-en-design.md](docs/superpowers/specs/2026-12-03-langues-fr-en-design.md).
 
-- **Cours du supérieur : en français et en anglais.** Certains masters sont enseignés en anglais. Les leçons de 6e restent en français seulement.
+- **Cours du supérieur : en français et en anglais.** Certains masters sont enseignés en anglais. Les leçons
+  de 6e restent en français seulement.
 - **Une traduction est complète**, jamais un résumé : mêmes chapitres, mêmes cartes, même niveau de détail.
   `pnpm valider` contrôle l'alignement avec la version principale.
 - **Termes techniques** : ils peuvent rester en anglais quand c'est l'usage. Quand un équivalent existe dans

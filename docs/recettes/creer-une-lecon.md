@@ -257,7 +257,8 @@ leçon ; les images, `images.json` et les pictogrammes sont partagés.
    `statut` : ils doivent rester identiques à ceux de la version principale.
 3. **Traduire tous les textes** : `titre`, `resume`, `matiereLibelle` (le même pour toutes les traductions de
    la matière), chaque mot-clé, phrase, point, `enSavoirPlus` (formules et listes comprises), question et
-   réponse, titres de chapitres, les `alt` (images et `enSavoirPlusImage`), les `etiquettes` (textes HTML posés sur l'image, sauf celle qui nomme un mot écrit en anglais dans le dessin), les
+   réponse, titres de chapitres, les `alt` (images et `enSavoirPlusImage`), les `etiquettes` (textes HTML
+   posés sur l'image, sauf celle qui nomme un mot écrit en anglais dans le dessin), les
    `libelle` de sources (les `url` ne changent pas), les `notes` si on les traduit.
 4. **Garder tel quel** : les `fichier` d'images, les `credit`, les pictogrammes, les `x` et `y` des étiquettes,
    les `type` de vue d'ensemble, la structure (une carte à points reste une carte à points). Aucun `aGenerer`.

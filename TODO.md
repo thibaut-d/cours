@@ -23,10 +23,14 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   rendu des versions françaises, alignement des traductions contrôlé par `pnpm valider`, tests e2e. Règles
   dans AGENTS.md § 6 bis, geste dans la recette.
   [Conception](docs/superpowers/specs/2026-12-03-langues-fr-en-design.md).
-- **En cours** : les versions françaises des 5 leçons NLP (`lecon.fr.yaml`), à écrire puis à faire vérifier
-  par un agent distinct ; chacune n'est ajoutée que finie.
+- **Terminé** : les versions françaises des 5 leçons NLP (`contenu/superieur/data-sciences/*/lecon.fr.yaml`),
+  vérifiées par un agent distinct et publiées. Les anciennes adresses `/cours/superieur/data-sciences/<slug>/`
+  affichent désormais la version française : la redirection provisoire ne s'applique plus à ces leçons ; elle
+  reste le mécanisme pour toute future leçon d'une seule langue.
 - **À valider par l'auteur** : la conception (cas tranchés par Claude : leçon d'une seule langue, mémoire du
   choix, redirection).
+- **À décider par l'auteur** : le bouton de filtre « Collège » reste en français sur l'accueil anglais (seuls
+  « Supérieur » et « 6e » ont un libellé anglais).
 
 ## Revue complète « chaque carte se suffit » (2026-12-03)
 
