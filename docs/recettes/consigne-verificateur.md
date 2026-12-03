@@ -18,9 +18,12 @@ Vérifie, et note chaque problème avec la carte concernée (chapitre, rang, mot
    `url` de `sources:` et vérifie qu'elle existe et dit ce que le `libelle` lui prête.
 2. **Langue** : orthographe, grammaire, tournures ; dans la langue de la leçon (`langue`). Mots-clés en
    minuscules, pas d'emoji, pas d'italique.
-3. **Pédagogie** : une idée par carte ; phrases courtes ; chaque réponse aux questions se déduit des cartes
-   du chapitre ; la formule résume le chapitre sans information nouvelle.
-4. **Images** : ouvre chaque fichier image (une à la fois) : il montre ce que dit son `alt` ; aucun texte,
+3. **Pédagogie** : une idée par carte ; phrases courtes ; **la carte seule (image et texte) suffit à
+   comprendre la notion** ; le « en savoir plus » approfondit (au collège, dans le programme, 30 à 60 mots
+   environ ; au supérieur, 60 à 150 mots, formule et exemple chiffré, chaque calcul refait) ; chaque réponse
+   aux questions se déduit des cartes du chapitre ; la formule résume le chapitre sans information nouvelle.
+4. **Images** (celles des cartes et celles des « en savoir plus », `enSavoirPlusImage`) : ouvre chaque
+   fichier image (une à la fois) : il montre ce que dit son `alt` et **porte l'idée de la carte** ; aucun texte,
    lettre, chiffre ou logo dans une photo ; rien de faux, d'anachronique ou de décoratif. Un schéma avec
    texte : chaque mot est correct et repris dans `alt`.
 5. **Vie privée** : aucun détail personnel sur l'auteur ou sa famille, aucun nom de son entreprise.

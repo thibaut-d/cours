@@ -89,12 +89,19 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
   cartes et de longueur par public (`OBJECTIFS`, `src/lecon/avertissements.ts` ; une classe ou un cycle suit son cycle,
   le primaire suit le collège, `professeurs` et `tout-public` suivent le supérieur) sont des **objectifs, pas des
   règles** : `pnpm valider` avertit ; au-delà, découper en chapitres ou en leçons.
-- **Cours du supérieur : micro-apprentissage et « Learn more »** (approche retenue par l'auteur le
-  2026-12-03). **La carte seule doit suffire à comprendre la notion**, sans ouvrir le « Learn more » : une
-  illustration qui a du sens (elle montre l'idée, jamais seulement décorative) et un texte clair (phrase,
-  points si besoin). Le « Learn more » (`enSavoirPlus`, replié) approfondit de manière ciblée : 60 à 150
-  mots, comment ça marche, un exemple chiffré, la formule s'il en existe une. Au collège, il garde quelques
-  lignes. Format des blocs (formule `= …`, liste `- …`) : `src/lib/en-savoir-plus.ts`.
+- **Chaque carte se suffit, le « en savoir plus » approfondit** (règle de l'auteur pour tout le site,
+  2026-12-03).
+  - **L'image apporte du sens**, jamais seulement esthétique : elle montre l'idée. Les **schémas** sont
+    autorisés et encouragés quand ils sont utiles (systèmes, cycles, processus, comparaisons, cartes).
+  - **Le texte de la carte suffit à comprendre la notion**, sans ouvrir le « en savoir plus ».
+  - **Le « en savoir plus »** (`enSavoirPlus`, replié) approfondit pour qui en a envie. Collège : il explique
+    davantage **dans le programme** (le pourquoi, le comment, un exemple, un document), environ 30 à 60 mots,
+    moins fourni qu'à la fac. Supérieur : 60 à 150 mots, comment ça marche, un exemple chiffré, la formule
+    s'il en existe une. Il peut porter un schéma ou une image (`enSavoirPlusImage`, affichée après son premier
+    bloc).
+  - **Mise en page aérée** : blocs séparés par une ligne vide ; `## …` intertitre ; `= …` formule (une ligne
+    par étape, l'auteur choisit les coupures) ; `- terme: sens` liste de définitions ; le reste en paragraphes
+    courts. Format : `src/lib/en-savoir-plus.ts`.
 - **Questions qui peuvent tomber** en fin de chapitre, réponse visible dessous. Pas d'autre exercice.
 - Aucun emoji (pictogrammes SVG de `public/pictos/`, en `currentColor`) ; jamais d'italique ni de souligné
   pour mettre en valeur, seulement le gras.
