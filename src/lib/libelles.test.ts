@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { libelles } from './libelles';
-import { libellePublic } from '../lecon/publics';
+import { libellePublic, PUBLICS } from '../lecon/publics';
 
 describe('libelles', () => {
   it('les deux langues ont exactement les mêmes clés', () => {
@@ -18,9 +18,18 @@ describe('libelles', () => {
   it('libellePublic', () => {
     expect(libellePublic('superieur', 'en')).toBe('Higher education');
     expect(libellePublic('6e', 'en')).toBe('6e (France)');
-    expect(libellePublic('cm1', 'en')).toBe('CM1');
     expect(libellePublic('superieur', 'fr')).toBe('Supérieur');
-    expect(libellePublic('college', 'en')).toBe('Collège');
-    expect(libellePublic('5e', 'en')).toBe('5e');
+    // « Collège » est un faux ami en anglais : les cycles sont traduits, les classes gardent leur nom français.
+    expect(libellePublic('college', 'en')).toBe('Middle school');
+    expect(libellePublic('lycee', 'en')).toBe('High school');
+    expect(libellePublic('primaire', 'en')).toBe('Primary school');
+    expect(libellePublic('5e', 'en')).toBe('5e (France)');
+    expect(libellePublic('cm1', 'en')).toBe('CM1 (France)');
+    expect(libellePublic('tle', 'en')).toBe('Terminale (France)');
+    expect(libellePublic('professeurs', 'en')).toBe('Teachers');
+    expect(libellePublic('tout-public', 'en')).toBe('General public');
+  });
+  it("aucun libellé anglais n'écrit « collège » ni « lycée »", () => {
+    for (const p of PUBLICS) expect(libellePublic(p.id, 'en')).not.toMatch(/coll[èe]ge|lyc[ée]e/i);
   });
 });

@@ -59,9 +59,9 @@ master. Un sélecteur de langue unique, valable sur tout le site, choisit la lan
   étiquettes, titres, questions, résumé, libellés de sources). Mêmes `public`, `matiere`, `ordre`, `statut`.
   Une traduction ne peut pas contenir d'image `aGenerer`.
 - **Libellés d'interface** : `src/lib/libelles.ts` s'étend à l'accueil, au fil d'Ariane et aux publics.
-  Libellés anglais des publics : il ne faut traduire que ceux qui ont des leçons, aujourd'hui « 6e » (« 6e
-  (France) ») et « Supérieur » (« Higher education ») ; les autres reprennent l'identifiant français tant
-  qu'ils n'ont pas de leçon. Libellé de matière : chaque version porte son `matiereLibelle`.
+  Libellés anglais des publics (décision de l'auteur du 2026-12-03 : ne jamais écrire « collège » en anglais,
+  faux ami) : cycles traduits (« Primary school », « Middle school », « High school », « Higher education »,
+  « Teachers », « General public ») ; classes au nom français suivi de « (France) » (« 6e (France) »). Libellé de matière : chaque version porte son `matiereLibelle`.
 - **Typographie** : la typographie française au rendu s'applique à `lecon.fr.yaml` (elle suit la `langue`).
 - **Règle de rédaction** ajoutée à `AGENTS.md` (terme français suivi du terme anglais entre parenthèses quand
   les deux existent ; schémas en anglais), et à la recette `docs/recettes/creer-une-lecon.md` (comment ajouter

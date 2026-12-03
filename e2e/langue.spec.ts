@@ -153,3 +153,11 @@ test('lien « English version » : visible, mène à l’accueil anglais, cible 
   await expect(lien).toHaveAttribute('href', '/cours/en/');
   expect((await lien.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
+
+test("accueil anglais : aucun filtre n'écrit « Collège » (faux ami), les cycles sont traduits", async ({ page }) => {
+  await page.goto('/cours/en/');
+  const boutons = (await page.locator('.filtre[data-filtre="public"]').allTextContents()).map((t) => t.trim());
+  expect(boutons).toContain('Middle school');
+  expect(boutons).toContain('6e (France)');
+  expect(boutons.join(' ')).not.toMatch(/Coll[èe]ge/);
+});

@@ -29,8 +29,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   reste le mécanisme pour toute future leçon d'une seule langue.
 - **À valider par l'auteur** : la conception (cas tranchés par Claude : leçon d'une seule langue, mémoire du
   choix, redirection).
-- **À décider par l'auteur** : le bouton de filtre « Collège » reste en français sur l'accueil anglais (seuls
-  « Supérieur » et « 6e » ont un libellé anglais).
+- **Fait** : sur le site anglais, les cycles sont traduits (« Middle school »…), jamais « Collège » (faux ami).
 
 ## Revue complète « chaque carte se suffit » (2026-12-03)
 

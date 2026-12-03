@@ -26,7 +26,7 @@ describe('boutonsPublics', () => {
     expect(boutonsPublics([l('college')]).map((b) => b.id)).toEqual(['college', '6e', '5e', '4e', '3e']));
   it('porte le libellé', () => expect(boutonsPublics([l('tle')])[1]).toEqual({ id: 'tle', libelle: 'Terminale' }));
   it('libellés dans la langue du site', () =>
-    expect(boutonsPublics([l('superieur'), l('6e')], 'en').map((b) => b.libelle)).toEqual(['Collège', '6e (France)', 'Higher education']));
+    expect(boutonsPublics([l('superieur'), l('6e')], 'en').map((b) => b.libelle)).toEqual(['Middle school', '6e (France)', 'Higher education']));
 });
 
 describe('boutonsMatieres', () => {
