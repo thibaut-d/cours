@@ -89,6 +89,9 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
   cartes et de longueur par public (`OBJECTIFS`, `src/lecon/avertissements.ts` ; une classe ou un cycle suit son cycle,
   le primaire suit le collège, `professeurs` et `tout-public` suivent le supérieur) sont des **objectifs, pas des
   règles** : `pnpm valider` avertit ; au-delà, découper en chapitres ou en leçons.
+- **« En savoir plus »** (`enSavoirPlus`, replié) : quelques lignes au collège ; au supérieur, une vraie
+  explication (60 à 150 mots, exemple chiffré, formule s'il en existe une), décision de l'auteur du
+  2026-12-03. Format des blocs (formule `= …`, liste `- …`) : `src/lib/en-savoir-plus.ts`.
 - **Questions qui peuvent tomber** en fin de chapitre, réponse visible dessous. Pas d'autre exercice.
 - Aucun emoji (pictogrammes SVG de `public/pictos/`, en `currentColor`) ; jamais d'italique ni de souligné
   pour mettre en valeur, seulement le gras.

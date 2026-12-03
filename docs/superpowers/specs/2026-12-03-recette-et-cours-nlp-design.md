@@ -28,6 +28,10 @@ les lecteurs dyslexiques et tous les visuels.
 - **Méthode** : une **leçon pilote** (« Domains ») convertie en notant chaque étape ; la recette sort de ce
   passage réel ; l'auteur valide la pilote ; les quatre autres leçons suivent la recette telle qu'écrite,
   ce qui l'éprouve (les écarts constatés corrigent la recette).
+- **« Learn more » développé** (après relecture des leçons, 2026-12-03) : « un cours, pas un sommaire ».
+  Chaque carte a une explication repliée de 60 à 150 mots, avec la formule quand il en existe une (TF-IDF,
+  similarité cosinus, fonctions d'activation, attention…) et un exemple chiffré ; la phrase visible reste
+  courte.
 - Rappels de décisions antérieures : publié **dans sa langue d'origine** (anglais), sans traduction
   (2026-11-10) ; supérieur : ordre et intitulés de l'auteur.
 

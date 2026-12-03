@@ -112,3 +112,13 @@ for (const largeur of [375, 390, 430])
     );
     expect(coupes).toEqual([]);
   });
+
+test('en savoir plus : paragraphes, formule et liste', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/cours/superieur/data-sciences/essai-anglais/');
+  const details = page.locator('details.en-savoir-plus').filter({ hasText: 'tf-idf' });
+  await details.locator('summary').click();
+  await expect(details.locator('.formule-detail')).toHaveText('tf-idf(t, d) = tf(t, d) × log(N / df(t))');
+  await expect(details.locator('li')).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

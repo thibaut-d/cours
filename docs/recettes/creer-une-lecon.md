@@ -42,8 +42,13 @@ Pièges :
 ## 3. Découper
 
 - **Une idée par carte** : un mot-clé (en minuscules, c'est lui qu'on retient), une phrase courte, et si besoin
-  des `points` (4 ou 5 au plus), un `enSavoirPlus` replié (1 à 3 lignes : chiffre, date, nuance), des
-  `notes` pour l'orateur (jamais affichées).
+  des `points` (4 ou 5 au plus), un `enSavoirPlus` replié, des `notes` pour l'orateur (jamais affichées).
+- **`enSavoirPlus` selon le public** : au collège, 1 à 3 lignes (chiffre, date, nuance). Au supérieur, c'est
+  le cours lui-même (décision de l'auteur, 2026-12-03 : « un cours, pas un sommaire ») : 60 à 150 mots par
+  carte, qui expliquent comment ça marche, avec un exemple chiffré et **la formule** quand il en existe une.
+  Écrire en bloc littéral `|-` ; blocs séparés par une ligne vide : `= …` pour une formule (seule sur sa
+  ligne, symboles Unicode : ×, √, Σ, ·), des lignes `- …` pour une liste (définir chaque symbole), le reste
+  en paragraphes. La phrase visible de la carte reste courte.
 - **Chapitres** : un par sous-partie ; chacun a sa vue d'ensemble (`ensemble: { type: mosaique }` ou une
   frise), sa `formule` finale et 2 à 4 questions.
 - **Objectifs de nombre de cartes** (`src/lecon/avertissements.ts`, **par chapitre**) : collège 6 à 12,
