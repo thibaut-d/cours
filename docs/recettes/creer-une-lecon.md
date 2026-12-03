@@ -80,7 +80,7 @@ chapitres: […]
   créer un s'il manque, puis le regarder en grand (rendu de contrôle) : s'il ne se reconnaît pas à 96 px, le
   refaire plus simple.
 - **Images** : chaque visuel que le site ne dessine pas est commandé par `aGenerer` (étape 5).
-- **Guillemets YAML** : un point ou une phrase qui contient « : » (`vocabulary: am, art`) ou commence par
+- **Guillemets YAML** : un point, une phrase ou un `libelle` de source (titre d'article avec « : ») qui contient « : » (`vocabulary: am, art`) ou commence par
   `[` ou `"` doit être entre guillemets, sinon YAML le lit comme une clé ou une liste (`pnpm valider` le
   signale : « expected string, received object »).
 - **Pictogrammes existants** : regarder le dessin avant d'en réutiliser un par son nom (`tables` est la
@@ -174,7 +174,9 @@ Ce que le vérificateur a trouvé sur la leçon pilote (14 cartes, 21 points), �
 - des chiffres sur une calculatrice et des marques sur des écrans : interdire ces objets d'emblée ;
 - une phrase qui en dit trop (« does all of this ») : préférer « most of », « usually » quand c'est vrai ;
 - un exemple rangé dans la mauvaise catégorie par la source (le mot suivant classé en régression) : la
-  source n'a pas toujours raison, vérifier ;
+  source n'a pas toujours raison, vérifier (autre cas : « la similarité cosinus résiste aux valeurs
+  aberrantes », faux) ;
+- une réponse de question qui s'appuie sur une idée absente des cartes : ajouter l'idée à une carte ;
 - « recent » pour une date de plus de deux ans : dater sans qualifier ;
 - un `libelle` de source qui prête à la page ce qu'elle ne dit pas : décrire la page telle qu'elle est ;
 - guillemets français dans une leçon en anglais : guillemets droits `"…"` ;
