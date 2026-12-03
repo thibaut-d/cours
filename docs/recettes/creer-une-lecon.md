@@ -100,7 +100,45 @@ Pièges :
 
 ## 5. Commander les images
 
-*(à écrire pendant la livraison des images de la leçon pilote)*
+**HTML ou image ?** Ce que le site dessine (frise, tableau, liste, formule, vue d'ensemble) reste en HTML.
+Le reste est une image générée par **Codex** ; Claude ne génère jamais d'image (CLAUDE.md).
+
+**Rédiger un `aGenerer`** : un prompt autonome, en une seule fois. Modèle (supérieur) :
+
+> Teaching card for a university course. One single 4:3 landscape image, clear composition on a phone, main
+> subject immediately visible. Photorealistic: *<la scène exacte : sujets, positions, lumière>*. Must not
+> contain: any text, letter, digit, logo, readable screen, *<ce qui serait faux ou anachronique>*.
+
+Pour un concept abstrait, une scène concrète qui le montre (un multi-outils pour « un modèle, plusieurs
+tâches », des billes groupées par couleur dans un cube pour l'embedding). Écrans : vus de côté ou flous.
+
+**Lancer Codex** (arrière-plan, environ une minute par image) :
+
+1. Écrire `sources/_travail/<slug>/consigne.md` (non versionné) : pour chaque carte illustrée, le nom
+   `NN-<mot>.png` (NN = rang de la carte dans la leçon), le chemin de sortie
+   `sources/_travail/<slug>/NN-<mot>.png` et le prompt `aGenerer` mot pour mot ; demander de ne rien
+   modifier d'autre, de ne pas commiter et de lister les fichiers écrits.
+2. `codex exec -s workspace-write -C C:\code\cours "Read sources/_travail/<slug>/consigne.md and do exactly what it says."`
+
+**Regarder chaque image** (copie réduite à 900 px, puis zoom en taille réelle sur tout détail douteux) :
+refuser si le sujet est faux, si un objet porte des lettres (marque sur un appareil photo, logo d'écran), ou
+si une forme est inventée. Pour une image refusée : corriger son `aGenerer` dans `lecon.yaml` (ajouter
+l'objet fautif aux interdits), relancer Codex sur cette seule image.
+
+**Livrer** :
+
+```
+node scripts/livrer-images.mjs contenu/<public>/<matiere>/<slug> sources/_travail/<slug>
+```
+
+Le script convertit chaque PNG en WebP 1600 × 1200 dans le dossier de la leçon, remplace chaque `aGenerer`
+par `fichier` + `credit: generee` et écrit le manifeste `images.json` (fichier, alt, prompt). Puis
+`pnpm valider && pnpm build`.
+
+Pièges :
+- Sur la leçon pilote, 1 image sur 14 refusée (lettres inventées sur un appareil photo en arrière-plan) :
+  interdire d'emblée « brand mark on any object » et les appareils qui en portent.
+- Un `alt` ne suppose pas le genre d'une personne que le prompt n'a pas fixé.
 
 ## 6. Vérifier
 
