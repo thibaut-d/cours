@@ -25,12 +25,21 @@ describe('boutonsPublics', () => {
   it('une leçon de collège donne le collège et ses classes, dans l’ordre', () =>
     expect(boutonsPublics([l('college')]).map((b) => b.id)).toEqual(['college', '6e', '5e', '4e', '3e']));
   it('porte le libellé', () => expect(boutonsPublics([l('tle')])[1]).toEqual({ id: 'tle', libelle: 'Terminale' }));
+  it('libellés dans la langue du site', () =>
+    expect(boutonsPublics([l('superieur'), l('6e')], 'en').map((b) => b.libelle)).toEqual(['Collège', '6e (France)', 'Higher education']));
 });
 
 describe('boutonsMatieres', () => {
   it('trie par libellé sans doublon', () =>
     expect(boutonsMatieres([l('6e', 'maths', 1, 'a', 'Mathématiques'), l('6e', 'histoire', 1, 'b'), l('5e', 'histoire', 1, 'c')]))
       .toEqual([{ matiere: 'histoire', libelle: 'Histoire' }, { matiere: 'maths', libelle: 'Mathématiques' }]));
+  it('préfère le libellé d’une leçon dans la langue du site', () => {
+    const anglaise = l('superieur', 'ds', 1, 'a', 'Data sciences');
+    anglaise.data.langue = 'en';
+    const francaise = l('6e', 'ds', 1, 'b', 'Science des données');
+    expect(boutonsMatieres([anglaise, francaise], 'fr')).toEqual([{ matiere: 'ds', libelle: 'Science des données' }]);
+    expect(boutonsMatieres([francaise, anglaise], 'en')).toEqual([{ matiere: 'ds', libelle: 'Data sciences' }]);
+  });
 });
 
 describe('estMontree', () => {

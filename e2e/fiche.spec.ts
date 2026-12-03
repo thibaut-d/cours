@@ -61,14 +61,14 @@ test('frise verticale même sur grand écran, pour ne pas couper les mots', asyn
 });
 
 test('leçon en anglais', async ({ page }) => {
-  await page.goto('/cours/superieur/data-sciences/essai-anglais/');
+  await page.goto('/cours/en/superieur/data-sciences/essai-anglais/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });
 
 for (const largeur of [320, 390, 1280])
   test(`vue d'ensemble : aucun mot coupé à ${largeur}px`, async ({ page }) => {
     await page.setViewportSize({ width: largeur, height: 800 });
-    await page.goto('/cours/superieur/data-sciences/essai-anglais/');
+    await page.goto('/cours/en/superieur/data-sciences/essai-anglais/');
     const coupes = await page.locator('.vignette-legende span:last-child').evaluateAll((spans) =>
       spans.flatMap((span) => {
         const texte = span.firstChild;
@@ -95,7 +95,7 @@ for (const largeur of [375, 390, 430])
       localStorage.setItem('cours-reglages', JSON.stringify({ taille: 'tres-grande', espacement: 'aere', fond: 'creme', vitesse: 1 })),
     );
     await page.setViewportSize({ width: largeur, height: 800 });
-    await page.goto('/cours/superieur/data-sciences/essai-anglais/');
+    await page.goto('/cours/en/superieur/data-sciences/essai-anglais/');
     const coupes = await page.locator('.vignette-legende span:last-child').evaluateAll((spans) =>
       spans.flatMap((span) => {
         const texte = span.firstChild;
@@ -115,7 +115,7 @@ for (const largeur of [375, 390, 430])
 
 test('en savoir plus : paragraphes, formule et liste', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.goto('/cours/superieur/data-sciences/essai-anglais/');
+  await page.goto('/cours/en/superieur/data-sciences/essai-anglais/');
   const details = page.locator('details.en-savoir-plus').filter({ hasText: 'tf-idf' });
   await details.locator('summary').click();
   await expect(details.locator('.formule-detail').first()).toHaveText('tf-idf(t, d) = tf(t, d) × log(N / df(t))');
@@ -127,7 +127,7 @@ for (const reglages of [null, { taille: 'tres-grande', espacement: 'aere', fond:
   test(`en savoir plus : panneau, intertitre, termes et formule sans mot coupé à 320px${reglages ? ', réglages maximaux' : ''}`, async ({ page }) => {
     if (reglages) await page.addInitScript((r) => localStorage.setItem('cours-reglages', JSON.stringify(r)), reglages);
     await page.setViewportSize({ width: 320, height: 800 });
-    await page.goto('/cours/superieur/data-sciences/essai-anglais/');
+    await page.goto('/cours/en/superieur/data-sciences/essai-anglais/');
     const details = page.locator('details.en-savoir-plus').filter({ hasText: 'tf-idf' });
     await details.locator('summary').click();
     const corps = details.locator('.esp-corps');

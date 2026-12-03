@@ -1,6 +1,7 @@
 // Logique pure des filtres (sans DOM ni Astro) : utilisée à la construction du site et dans le navigateur.
 import type { EntreeLecon } from './catalogue';
-import { PUBLICS, trouverPublic, type PublicId } from './publics';
+import { libellePublic, PUBLICS, trouverPublic, type PublicId } from './publics';
+import type { Langue } from './versions';
 
 export type Filtres = { publics: string[]; matieres: string[] };
 
@@ -12,20 +13,27 @@ export function publicsCorrespondants(p: PublicId): PublicId[] {
   return [p];
 }
 
-/** Boutons publics des leçons données, dans l'ordre de `PUBLICS`. */
-export function boutonsPublics(lecons: EntreeLecon[]): { id: PublicId; libelle: string }[] {
+/** Boutons publics des leçons données, dans l'ordre de `PUBLICS`, libellés dans la langue du site. */
+export function boutonsPublics(lecons: EntreeLecon[], langue: Langue = 'fr'): { id: PublicId; libelle: string }[] {
   const presents = new Set<PublicId>();
   for (const l of lecons) for (const id of publicsCorrespondants(l.data.public)) presents.add(id);
-  return PUBLICS.filter((p) => presents.has(p.id)).map((p) => ({ id: p.id, libelle: p.libelle }));
+  return PUBLICS.filter((p) => presents.has(p.id)).map((p) => ({ id: p.id, libelle: libellePublic(p.id, langue) }));
 }
 
-/** Boutons matières des leçons données, triés par libellé. */
-export function boutonsMatieres(lecons: EntreeLecon[]): { matiere: string; libelle: string }[] {
-  const vues = new Map<string, string>();
-  for (const l of lecons) if (!vues.has(l.data.matiere)) vues.set(l.data.matiere, l.data.matiereLibelle);
+/**
+ * Boutons matières des leçons données, triés par libellé dans la langue du site. Le libellé vient d'une
+ * leçon écrite dans cette langue quand il y en a une (une leçon montrée dans l'autre langue porte le sien).
+ */
+export function boutonsMatieres(lecons: EntreeLecon[], langue: Langue = 'fr'): { matiere: string; libelle: string }[] {
+  const vues = new Map<string, { libelle: string; bonneLangue: boolean }>();
+  for (const l of lecons) {
+    const deja = vues.get(l.data.matiere);
+    const bonneLangue = l.data.langue === langue;
+    if (!deja || (bonneLangue && !deja.bonneLangue)) vues.set(l.data.matiere, { libelle: l.data.matiereLibelle, bonneLangue });
+  }
   return [...vues]
-    .map(([matiere, libelle]) => ({ matiere, libelle }))
-    .sort((a, b) => a.libelle.localeCompare(b.libelle, 'fr'));
+    .map(([matiere, { libelle }]) => ({ matiere, libelle }))
+    .sort((a, b) => a.libelle.localeCompare(b.libelle, langue));
 }
 
 /** Une leçon est montrée si elle satisfait le filtre public ET le filtre matière (un filtre vide laisse tout passer). */
@@ -61,13 +69,14 @@ export function ecrireAdresse(f: Filtres): string {
 /** Groupes par matière (triés par libellé) ; dans un groupe : public (ordre de `PUBLICS`), `ordre`, titre. */
 export function grouperParMatiere(
   lecons: EntreeLecon[],
+  langue: Langue = 'fr',
 ): { matiere: string; libelle: string; lecons: EntreeLecon[] }[] {
   const rang = (l: EntreeLecon) => PUBLICS.findIndex((p) => p.id === l.data.public);
-  return boutonsMatieres(lecons).map(({ matiere, libelle }) => ({
+  return boutonsMatieres(lecons, langue).map(({ matiere, libelle }) => ({
     matiere,
     libelle,
     lecons: lecons
       .filter((l) => l.data.matiere === matiere)
-      .sort((a, b) => rang(a) - rang(b) || a.data.ordre - b.data.ordre || a.data.titre.localeCompare(b.data.titre, 'fr')),
+      .sort((a, b) => rang(a) - rang(b) || a.data.ordre - b.data.ordre || a.data.titre.localeCompare(b.data.titre, langue)),
   }));
 }
