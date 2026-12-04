@@ -3,11 +3,10 @@
 // diaporama HTML (Diapositive.astro, diaporama.css) : diapositive de référence 1280 × 720 px convertie en
 // 13,333 × 7,5 pouces (1 px = 1/96 de pouce, 1 px de texte = 0,75 point). Vrais blocs de texte et vraies
 // images, pour que le fichier reste modifiable ; notes de l'orateur dans les notes PowerPoint.
+// Ce cœur ne lit ni n'écrit aucun fichier (ni `node:*`, ni sharp) : il sert tel quel dans le navigateur ; les
+// images lui viennent d'un fournisseur (images-node.ts sous Node, canvas dans le navigateur).
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
 import PptxGenJS from 'pptxgenjs';
-import sharp from 'sharp';
 import {
   CHASSE,
   ECART,
@@ -28,13 +27,11 @@ import {
   ZONE_LARGEUR,
   estimerLignes,
   largeurTexteCarte,
-  planDiapositives,
   type CarteLecon,
   type Chapitre,
   type Diapositive,
   type ImageLecon,
 } from '../lecon/diapositives';
-import type { Lecon } from '../lecon/schema';
 import type { Langue } from '../lecon/versions';
 import type { BlocEnSavoirPlus } from '../lib/en-savoir-plus';
 import { libelles } from '../lib/libelles';
@@ -99,75 +96,26 @@ function largeurTexte(texte: string, taille: number): number {
 
 // ——— Images ———
 
-type ImagePrete = { data: string; largeur: number; hauteur: number };
-type Dimensions = { largeur: number; hauteur: number; transparence: boolean };
+/** Image prête à poser : `data` en data URL (PNG ou JPEG), dimensions en pixels de l'image encodée. */
+export type ImageFournie = { data: string; largeur: number; hauteur: number };
+export type DimensionsImage = { largeur: number; hauteur: number };
 
 /**
- * Taille des images d'un PowerPoint : deux fois la largeur occupée sur la diapositive de 1280 px (net sur un
- * écran haute densité ou un projecteur 1080p, où la diapositive est agrandie 1,5 ×), 1280 px au plus.
+ * Fournit les images au rendu, déjà converties (Node : sharp, voir images-node.ts ; navigateur : canvas). Le
+ * rendu ne lit aucun fichier lui-même, pour tourner tel quel dans le navigateur. Les chemins sont ceux de la
+ * leçon (`image.fichier`), que le fournisseur résout. `null` : image indisponible, la diapositive est
+ * produite sans elle (ni étiquettes, ni légende, ni crédit).
  */
-const DENSITE_IMAGE = 2;
-const LARGEUR_IMAGE_MAX = 1280;
-const QUALITE_JPEG = 80;
-
-/** Convertit les images de la leçon (WebP) et les pictogrammes (SVG) en PNG ou JPEG, une seule fois chacun. */
-class Images {
-  private cache = new Map<string, Promise<ImagePrete>>();
-  private dimensionsLues = new Map<string, Promise<Dimensions>>();
-  constructor(private dossierLecon: string) {}
-
-  private memoriser(cle: string, faire: () => Promise<ImagePrete>): Promise<ImagePrete> {
-    let p = this.cache.get(cle);
-    if (!p) this.cache.set(cle, (p = faire()));
-    return p;
-  }
-
-  /** Dimensions et transparence de l'original, lues une fois (proportions de l'image sur la diapositive). */
-  dimensions(fichier: string): Promise<Dimensions> {
-    let p = this.dimensionsLues.get(fichier);
-    if (!p) {
-      p = sharp(join(this.dossierLecon, fichier))
-        .metadata()
-        .then((m) => ({ largeur: m.width!, hauteur: m.height!, transparence: m.hasAlpha === true }));
-      this.dimensionsLues.set(fichier, p);
-    }
-    return p;
-  }
-
-  /**
-   * Image de carte ou de détail, à la largeur qu'elle occupe sur la diapositive (`largeurPx`) fois deux, sans
-   * agrandir l'original : JPEG sans transparence (fichier léger), PNG seulement si l'image en a besoin. Une
-   * même image posée à deux tailles est encodée deux fois, chaque taille une seule fois.
-   */
-  fichier(fichier: string, largeurPx: number): Promise<ImagePrete> {
-    const cible = Math.min(LARGEUR_IMAGE_MAX, Math.ceil(largeurPx * DENSITE_IMAGE));
-    return this.memoriser(`f:${fichier}:${cible}`, async () => {
-      const { transparence } = await this.dimensions(fichier);
-      const reduite = sharp(join(this.dossierLecon, fichier)).resize({ width: cible, withoutEnlargement: true });
-      const encodee = transparence ? reduite.png({ compressionLevel: 9 }) : reduite.jpeg({ quality: QUALITE_JPEG, mozjpeg: true });
-      const { data, info } = await encodee.toBuffer({ resolveWithObject: true });
-      const type = transparence ? 'png' : 'jpeg';
-      return { data: `image/${type};base64,${data.toString('base64')}`, largeur: info.width, hauteur: info.height };
-    });
-  }
-
-  /** Vignette 4:3 recadrée (mosaïque de la vue d'ensemble). */
-  vignette(fichier: string): Promise<ImagePrete> {
-    return this.memoriser(`v:${fichier}`, async () => {
-      const data = await sharp(join(this.dossierLecon, fichier)).resize(224, 168, { fit: 'cover' }).jpeg({ quality: 85 }).toBuffer();
-      return { data: `image/jpeg;base64,${data.toString('base64')}`, largeur: 224, hauteur: 168 };
-    });
-  }
-
-  /** Pictogramme de `public/pictos/`, `currentColor` remplacé par la couleur demandée. */
-  picto(nom: string, couleur: string): Promise<ImagePrete> {
-    return this.memoriser(`p:${nom}:${couleur}`, async () => {
-      const svg = (await readFile(join(process.cwd(), 'public', 'pictos', `${nom}.svg`), 'utf8')).replaceAll('currentColor', `#${couleur}`);
-      const data = await sharp(Buffer.from(svg), { density: 768 }).resize(192, 192, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
-      return { data: `image/png;base64,${data.toString('base64')}`, largeur: 192, hauteur: 192 };
-    });
-  }
-}
+export type FournisseurImages = {
+  /** Dimensions de l'original (proportions de l'image sur la diapositive). */
+  dimensions(chemin: string): Promise<DimensionsImage | null>;
+  /** Image de carte ou de détail pour une largeur de `largeurPx` sur la diapositive de 1280 px. */
+  image(chemin: string, largeurPx: number): Promise<ImageFournie | null>;
+  /** Vignette 4:3 recadrée, 224 × 168 px (mosaïque de la vue d'ensemble). */
+  vignette(chemin: string): Promise<ImageFournie | null>;
+  /** Pictogramme `public/pictos/<nom>.svg`, `currentColor` remplacé par `couleur` (hexadécimal sans « # »). */
+  picto(nom: string, couleur: string): Promise<ImageFournie | null>;
+};
 
 // ——— Rendu ———
 
@@ -176,7 +124,7 @@ class Rendu {
   private lang: string;
   constructor(
     private langue: Langue,
-    private images: Images,
+    private images: FournisseurImages,
   ) {
     this.t = libelles(langue);
     this.lang = langue === 'fr' ? 'fr-FR' : 'en-GB';
@@ -226,7 +174,7 @@ class Rendu {
 
   async picto(slide: Slide, nom: string, x: number, y: number, cote: number, couleur: string): Promise<void> {
     const image = await this.images.picto(nom, couleur);
-    slide.addImage({ data: image.data, x: po(x), y: po(y), w: po(cote), h: po(cote) });
+    if (image) slide.addImage({ data: image.data, x: po(x), y: po(y), w: po(cote), h: po(cote) });
   }
 
   numero(slide: Slide, numero: number, total: number): void {
@@ -346,10 +294,14 @@ class Rendu {
     return [{ text: `${image.credit.auteur} — ${image.credit.licence}`, options: { hyperlink: { url: image.credit.url } } }];
   }
 
-  /** Image (ou cadre « à générer » d'un brouillon) dans le cadre donné, avec ses étiquettes. */
-  private async cadre(slide: Slide, image: ImageLecon, x: number, y: number, l: number, h: number): Promise<void> {
+  /**
+   * Image (ou cadre « à générer » d'un brouillon) dans le cadre donné, avec ses étiquettes. Renvoie `false`
+   * si le fournisseur n'a pas l'image : rien n'est posé, l'appelant omet aussi légende et crédit.
+   */
+  private async cadre(slide: Slide, image: ImageLecon, x: number, y: number, l: number, h: number): Promise<boolean> {
     if ('fichier' in image) {
-      const prete = await this.images.fichier(image.fichier, l);
+      const prete = await this.images.image(image.fichier, l);
+      if (!prete) return false;
       slide.addImage({ data: prete.data, x: po(x), y: po(y), w: po(l), h: po(h), altText: image.alt });
     } else {
       slide.addText(this.t.imageAGenerer, {
@@ -400,6 +352,7 @@ class Rendu {
         lang: this.lang,
       });
     }
+    return true;
   }
 
   /** Légende numérotée des repères (plus de cinq étiquettes) ; renvoie sa hauteur. */
@@ -425,15 +378,17 @@ class Rendu {
     }
   }
 
-  private async ratio(image: ImageLecon): Promise<number> {
+  /** Proportions de l'image ; `null` si le fournisseur n'a pas l'image (rien n'est posé). */
+  private async ratio(image: ImageLecon): Promise<number | null> {
     if (!('fichier' in image)) return 4 / 3;
-    const { largeur, hauteur } = await this.images.dimensions(image.fichier);
-    return largeur / hauteur;
+    const dimensions = await this.images.dimensions(image.fichier);
+    return dimensions ? dimensions.largeur / dimensions.hauteur : null;
   }
 
   /** Image en colonne (carte, réponse) : centrée verticalement, légende et crédit dessous, tout dans `h`. */
   async imageColonne(slide: Slide, image: ImageLecon, x: number, y: number, l: number, h: number): Promise<void> {
     const ratio = await this.ratio(image);
+    if (ratio === null) return;
     const hLegende = this.hauteurLegende(image);
     const hCredit = 'credit' in image ? 4 + TAILLE_MIN * INTERLIGNE : 0;
     const espace = hLegende > 0 ? 8 : 0;
@@ -445,7 +400,7 @@ class Rendu {
       li = hi * ratio;
     }
     const haut = y + (h - (hi + espace + hLegende + hCredit)) / 2;
-    await this.cadre(slide, image, x, haut, li, hi);
+    if (!(await this.cadre(slide, image, x, haut, li, hi))) return;
     this.legende(slide, image, x, haut + hi + espace, l);
     this.poserCredit(slide, image, x, haut + hi + espace + hLegende + 4, li);
   }
@@ -453,10 +408,11 @@ class Rendu {
   /** Image d'un détail : hauteur fixe du plan (crédit compris), légende des repères à droite. */
   async imageDetail(slide: Slide, image: ImageLecon, x: number, y: number, largeur: number): Promise<void> {
     const ratio = await this.ratio(image);
+    if (ratio === null) return;
     const hCredit = 'credit' in image ? TAILLE_MIN * INTERLIGNE : 0;
     const hi = HAUTEUR_IMAGE_DETAIL - hCredit;
     const li = Math.min(hi * ratio, largeur);
-    await this.cadre(slide, image, x, y, li, li / ratio);
+    if (!(await this.cadre(slide, image, x, y, li, li / ratio))) return;
     const hLegende = this.hauteurLegende(image);
     const xl = x + li + ECART_COLONNES;
     this.legende(slide, image, xl, y + Math.max(0, (hi - hLegende) / 2), x + largeur - xl);
@@ -626,8 +582,8 @@ class Rendu {
         this.rectangle(slide, x, y, 6, hr, couleur);
         const yVisuel = y + (hr - 84) / 2;
         let xTexte = x + 8 + 6;
-        if (c.image && 'fichier' in c.image) {
-          const vignette = await this.images.vignette(c.image.fichier);
+        const vignette = c.image && 'fichier' in c.image ? await this.images.vignette(c.image.fichier) : null;
+        if (vignette) {
           slide.addImage({ data: vignette.data, x: po(xTexte), y: po(yVisuel), w: po(112), h: po(84) });
           this.pastille(slide, rang, xTexte - 6, yVisuel - 6, 40, TAILLE_MIN, couleur);
           xTexte += 112 + 16;
@@ -742,18 +698,22 @@ class Rendu {
   }
 }
 
+/** Ce qui accompagne le plan : titre du document, langue des textes, slug de la leçon (nom du fichier). */
+export type MetaPptx = { titre: string; langue: Langue; slug: string };
+
 /**
- * Écrit le PowerPoint de `lecon` (déjà la version dans la langue `langue`, typographie appliquée) dans
- * `sortie`. Les images sont lues dans `dossierLecon`.
+ * Construit le PowerPoint d'un plan de diapositives (déjà calculé par `planDiapositives`), sans rien lire ni
+ * écrire : les images viennent de `images`. L'appelant choisit la sortie, par exemple
+ * `write({ outputType: 'blob' })` dans le navigateur, `'nodebuffer'` sous Node.
  */
-export async function ecrirePptx(lecon: Lecon, langue: Langue, dossierLecon: string, sortie: string): Promise<void> {
-  const plan = planDiapositives(lecon, langue);
+export async function construirePptx(plan: Diapositive[], meta: MetaPptx, images: FournisseurImages): Promise<PptxGenJS> {
+  const { langue } = meta;
   const pptx = new PptxGenJS();
   pptx.layout = 'LAYOUT_WIDE'; // 13,333 × 7,5 pouces : 1280 × 720 px à 96 px par pouce
-  pptx.title = lecon.titre;
+  pptx.title = meta.titre;
   pptx.theme = { headFontFace: POLICE_THEME, bodyFontFace: POLICE_THEME };
 
-  const rendu = new Rendu(langue, new Images(dossierLecon));
+  const rendu = new Rendu(langue, images);
   for (const [i, d] of plan.entries()) {
     const slide = pptx.addSlide();
     slide.background = { color: FOND };
@@ -764,8 +724,5 @@ export async function ecrirePptx(lecon: Lecon, langue: Langue, dossierLecon: str
     const notes = [generation, d.notes].filter(Boolean).join('\n\n');
     if (notes) slide.addNotes(notes);
   }
-
-  const donnees = (await pptx.write({ outputType: 'nodebuffer' })) as Buffer;
-  await mkdir(dirname(sortie), { recursive: true });
-  await writeFile(sortie, donnees);
+  return pptx;
 }

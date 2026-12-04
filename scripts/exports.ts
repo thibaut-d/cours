@@ -11,7 +11,7 @@ import { extname, join, normalize, relative, sep } from 'node:path';
 import { chromium, type Browser } from '@playwright/test';
 import sharp from 'sharp';
 import { parse } from 'yaml';
-import { ecrirePptx } from '../src/exports/pptx';
+import { ecrirePptx } from '../src/exports/images-node';
 import { compterPagesPdf, controlerMiseEnPage, exportsAProduire, type Production } from '../src/exports/fichiers';
 import { leconSchema } from '../src/lecon/schema';
 import { grouperVersions, type Version } from '../src/lecon/versions';

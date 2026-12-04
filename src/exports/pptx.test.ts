@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
@@ -9,7 +9,8 @@ import { LARGEUR_IMAGE, planDiapositives } from '../lecon/diapositives';
 import { leconSchema, type Lecon } from '../lecon/schema';
 import type { Langue } from '../lecon/versions';
 import { typographierLecon } from '../lib/typographie';
-import { ecrirePptx } from './pptx';
+import { ecrirePptx } from './images-node';
+import { construirePptx, type FournisseurImages } from './pptx';
 
 const DOSSIER = join(process.cwd(), 'e2e', 'contenu-test', 'superieur', 'essai', 'essai-bilingue');
 const NOTES = 'Rappeler un exemple de jeu de données vu en cours.';
@@ -122,5 +123,32 @@ describe('ecrirePptx', () => {
     const { textes } = await produire('lecon.yaml', 'en', 6);
     for (let i = 1; i <= 6; i++) expect(textes).toContain(`repère ${i}`);
     expect(textes).toMatch(/<a:t>6<\/a:t>/);
+  });
+});
+
+describe('construirePptx (cœur sans Node)', () => {
+  it('n’importe ni module node: ni sharp (le même code sert au navigateur)', () => {
+    const source = readFileSync(join(process.cwd(), 'src', 'exports', 'pptx.ts'), 'utf8');
+    expect(source).not.toMatch(/from\s+['"]node:/);
+    expect(source).not.toMatch(/import\(\s*['"]node:/);
+    expect(source).not.toMatch(/from\s+['"]sharp['"]/);
+    expect(source).not.toMatch(/process\.cwd/);
+  });
+
+  it('image introuvable (fournisseur qui renvoie null) : diapositives sans image, aucune exception', async () => {
+    const lecon = leconEssai('lecon.yaml', 2);
+    const plan = planDiapositives(lecon, 'en');
+    const sansImages: FournisseurImages = {
+      dimensions: async () => null,
+      image: async () => null,
+      vignette: async () => null,
+      picto: async () => null,
+    };
+    const pptx = await construirePptx(plan, { titre: lecon.titre, langue: 'en', slug: 'essai-bilingue' }, sansImages);
+    const sortie = join(dossierSortie, 'sans-images.pptx');
+    writeFileSync(sortie, (await pptx.write({ outputType: 'nodebuffer' })) as Buffer);
+    const zip = lireZip(sortie);
+    expect([...zip.keys()].filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n))).toHaveLength(plan.length);
+    expect([...zip.keys()].filter((n) => n.startsWith('ppt/media/') && !n.endsWith('/'))).toHaveLength(0);
   });
 });
