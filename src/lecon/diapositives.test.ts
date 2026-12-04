@@ -2,14 +2,19 @@ import { describe, expect, it } from 'vitest';
 import type { Lecon } from './schema';
 import { blocsEnSavoirPlus, type BlocEnSavoirPlus } from '../lib/en-savoir-plus';
 import {
+  ENTETE,
   HAUTEUR,
-  HAUTEUR_IMAGE_DETAIL,
   INTERLIGNE,
   LARGEUR,
   MARGE,
   TAILLE,
   TAILLE_MIN,
+  dispositionLegende,
   estimerLignes,
+  ECART,
+  etiquettesNumerotees,
+  hauteurBlocs,
+  hauteurContenuDetail as hauteurDetail,
   planDiapositives,
   type Diapositive,
 } from './diapositives';
@@ -57,10 +62,6 @@ function compterMots(texte: string): number {
 const ZONE_LARGEUR = LARGEUR - 2 * MARGE;
 const ZONE_HAUTEUR = HAUTEUR - 2 * MARGE;
 
-function hauteurDetail(blocs: BlocEnSavoirPlus[], image: boolean): number {
-  const lignes = blocs.reduce((s, b) => s + estimerLignes(b, ZONE_LARGEUR, TAILLE), 0);
-  return lignes * TAILLE * INTERLIGNE + (image ? HAUTEUR_IMAGE_DETAIL : 0);
-}
 
 describe('constantes', () => {
   it('fixe la diapositive de référence et les tailles de texte', () => {
@@ -170,7 +171,7 @@ describe('planDiapositives', () => {
     expect(details[0]!.image).toEqual(IMAGE);
     expect(details.slice(1).every((d) => d.image === undefined)).toBe(true);
     // Chaque diapositive tient dans la zone utile.
-    for (const d of details) expect(hauteurDetail(d.blocs, d.image !== undefined)).toBeLessThanOrEqual(ZONE_HAUTEUR);
+    for (const d of details) expect(hauteurDetail(d)).toBeLessThanOrEqual(ZONE_HAUTEUR - ENTETE);
     // Rien de perdu : formules et éléments de liste sont repris entiers, dans l'ordre.
     const origine = blocsEnSavoirPlus(texte);
     const reparti = details.flatMap((d) => d.blocs);
@@ -189,18 +190,19 @@ describe('planDiapositives', () => {
     const details = plan.filter((d): d is Extract<Diapositive, { type: 'detail' }> => d.type === 'detail');
     expect(details.length).toBeGreaterThanOrEqual(2);
     for (const d of details) {
-      expect(hauteurDetail(d.blocs, false)).toBeLessThanOrEqual(ZONE_HAUTEUR);
+      expect(hauteurDetail(d)).toBeLessThanOrEqual(ZONE_HAUTEUR - ENTETE);
       for (const b of d.blocs) expect(b.type === 'paragraphe' && b.texte.endsWith('.')).toBe(true);
     }
   });
 
-  it('réduit l’image puis passe la suite d’une carte trop longue sur une diapositive « suite »', () => {
+  it('passe la suite d’une carte trop longue sur une diapositive « suite », l’image en grand sur la première', () => {
     const points = Array.from({ length: 12 }, (_, i) => `Point ${i + 1} : une idée importante qui prend une bonne ligne de texte`);
     const carte: Carte = { motCle: 'Long', phrases: ['Une phrase.'], points, formule: 'a = b + c', image: IMAGE, notes: 'Dire ceci.' };
     const plan = planDiapositives(lecon([{ titre: 'C', cartes: [carte] }]), 'fr');
     const types = plan.map((d) => d.type);
     const i = types.indexOf('carte');
-    expect(plan[i]).toMatchObject({ type: 'carte', imageReduite: true, partie: 'debut' });
+    // Les phrases seules tiennent à côté de l'image entière : inutile de la réduire.
+    expect(plan[i]).toMatchObject({ type: 'carte', imageReduite: false, partie: 'debut' });
     expect(plan[i + 1]).toMatchObject({ type: 'suite-carte' });
     const suites = plan.filter((d): d is Extract<Diapositive, { type: 'suite-carte' }> => d.type === 'suite-carte');
     expect(suites.flatMap((s) => s.points ?? [])).toEqual(points);
@@ -252,5 +254,200 @@ describe('planDiapositives', () => {
     const reponse = plan.find((d) => d.type === 'reponse')!;
     expect('image' in question).toBe(false);
     expect(reponse).toMatchObject({ type: 'reponse', image: IMAGE });
+  });
+});
+
+// ——— Décisions de mise en page prises dans le plan ———
+
+const ratio43 = () => 4 / 3;
+
+describe('etiquettesNumerotees', () => {
+  const loin = [
+    { texte: 'Alpes', x: 10, y: 10 },
+    { texte: 'Sicile', x: 90, y: 90 },
+  ];
+  const proches = [
+    { texte: 'Rome', x: 50, y: 50 },
+    { texte: 'Tibre', x: 52, y: 54 },
+  ];
+
+  it('numérote au-delà de cinq étiquettes, quelle que soit la place', () => {
+    const six = Array.from({ length: 6 }, (_, i) => ({ texte: 'a', x: i * 18, y: i * 18 }));
+    expect(etiquettesNumerotees(six, 2000, 2000)).toBe(true);
+  });
+
+  it('garde les textes quand les étiquettes sont loin les unes des autres', () => {
+    expect(etiquettesNumerotees(loin, 564, 423)).toBe(false);
+  });
+
+  it('numérote quand deux étiquettes se recouvrent à la taille de l’image', () => {
+    expect(etiquettesNumerotees(proches, 564, 423)).toBe(true);
+  });
+
+  it('dépend de la taille de l’image sur la diapositive', () => {
+    const voisines = [
+      { texte: 'Rome', x: 40, y: 50 },
+      { texte: 'Ostie', x: 60, y: 50 },
+    ];
+    expect(etiquettesNumerotees(voisines, 1000, 600)).toBe(false);
+    expect(etiquettesNumerotees(voisines, 300, 200)).toBe(true);
+  });
+
+  it('garde le texte d’une seule étiquette', () => {
+    expect(etiquettesNumerotees([{ texte: 'Rome', x: 50, y: 50 }], 100, 100)).toBe(false);
+  });
+});
+
+describe('dispositionLegende', () => {
+  it('met des noms courts sur deux colonnes, plus basses qu’une seule', () => {
+    const d = dispositionLegende(['Alpes', 'Italie', 'Tibre', 'Rome', 'mer Méditerranée'], 564);
+    expect(d.colonnes).toBe(2);
+    expect(d.hauteur).toBeLessThan(dispositionLegende(['Alpes', 'Italie', 'Tibre', 'Rome', 'mer Méditerranée'], 200).hauteur);
+  });
+
+  it('garde une colonne quand la place manque', () => {
+    expect(dispositionLegende(['Espagne', 'Gaule'], 200).colonnes).toBe(1);
+  });
+});
+
+describe('décisions d’image dans le plan', () => {
+  const etiquettes = [
+    { texte: 'Rome', x: 50, y: 50 },
+    { texte: 'Tibre', x: 52, y: 54 },
+  ];
+
+  it('décide pour chaque image de carte si ses étiquettes sont numérotées', () => {
+    const cartes: Carte[] = [
+      { motCle: 'a', phrases: [PHRASE], image: { ...IMAGE, etiquettes } },
+      { motCle: 'b', phrases: [PHRASE], image: { ...IMAGE, etiquettes: [{ texte: 'Alpes', x: 10, y: 10 }, { texte: 'Sicile', x: 90, y: 90 }] } },
+      { motCle: 'c', phrases: [PHRASE] },
+    ];
+    const plan = planDiapositives(lecon([{ titre: 'C', cartes }]), 'fr', ratio43);
+    const [a, b, c] = plan.filter((d): d is Extract<Diapositive, { type: 'carte' }> => d.type === 'carte');
+    expect(a!.miseEnPage).toMatchObject({ etiquettesNumerotees: true });
+    expect(b!.miseEnPage).toMatchObject({ etiquettesNumerotees: false });
+    expect(c!.miseEnPage).toBeUndefined();
+  });
+
+  it('tient compte des proportions de l’image (une image haute est plus étroite)', () => {
+    const voisines = [
+      { texte: 'Rome', x: 30, y: 50 },
+      { texte: 'Ostie', x: 70, y: 50 },
+    ];
+    const carte: Carte = { motCle: 'a', phrases: [PHRASE], image: { ...IMAGE, etiquettes: voisines } };
+    const decision = (ratio: number) =>
+      (planDiapositives(lecon([{ titre: 'C', cartes: [carte] }]), 'fr', () => ratio).find((d) => d.type === 'carte') as Extract<Diapositive, { type: 'carte' }>)
+        .miseEnPage!.etiquettesNumerotees;
+    expect(decision(4 / 3)).toBe(false);
+    expect(decision(1 / 3)).toBe(true);
+  });
+
+  it('décide aussi pour l’image d’un détail et celle d’une réponse', () => {
+    const image = { ...IMAGE, etiquettes };
+    const plan = planDiapositives(
+      lecon([{ titre: 'C', cartes: [{ motCle: 'm', enSavoirPlus: 'Un détail.', enSavoirPlusImage: image }], questions: [{ question: 'Q ?', reponse: 'R.', image }] }]),
+      'fr',
+      ratio43,
+    );
+    expect(plan.find((d) => d.type === 'detail')).toMatchObject({ miseEnPage: { etiquettesNumerotees: true } });
+    expect(plan.find((d) => d.type === 'reponse')).toMatchObject({ miseEnPage: { etiquettesNumerotees: true } });
+  });
+});
+
+const DISPONIBLE_DETAIL = ZONE_HAUTEUR - ENTETE;
+const details = (plan: Diapositive[]) => plan.filter((d): d is Extract<Diapositive, { type: 'detail' }> => d.type === 'detail');
+
+describe('détail avec image', () => {
+  it('place l’image à droite du texte quand le premier bloc est court', () => {
+    const carte: Carte = { motCle: 'm', enSavoirPlus: 'Vue du ciel, la ville grandit le long des routes.', enSavoirPlusImage: IMAGE };
+    const [d] = details(planDiapositives(lecon([{ titre: 'C', cartes: [carte] }]), 'fr', ratio43));
+    expect(d!.cote).toBeDefined();
+    expect(d!.cote!.blocs).toBe(1);
+    expect(d!.cote!.largeur).toBeLessThanOrEqual(0.45 * ZONE_LARGEUR);
+    expect(d!.cote!.hauteur).toBeCloseTo(d!.cote!.largeur * 0.75);
+  });
+
+  it('empile l’image sous un premier bloc long', () => {
+    const long = Array.from({ length: 9 }, () => PHRASE).join(' ');
+    const carte: Carte = { motCle: 'm', enSavoirPlus: `${long}\n\nUn autre paragraphe.`, enSavoirPlusImage: IMAGE };
+    const [d] = details(planDiapositives(lecon([{ titre: 'C', cartes: [carte] }]), 'fr', ratio43));
+    expect(d!.image).toEqual(IMAGE);
+    expect(d!.cote).toBeUndefined();
+  });
+
+  it('fait tenir la première diapositive, texte et image côte à côte', () => {
+    const carte: Carte = {
+      motCle: 'm',
+      enSavoirPlus: [PHRASE, PHRASE, `${PHRASE} ${PHRASE} ${PHRASE}`, PHRASE].join('\n\n'),
+      enSavoirPlusImage: IMAGE,
+    };
+    const [d] = details(planDiapositives(lecon([{ titre: 'C', cartes: [carte] }]), 'fr', ratio43));
+    expect(hauteurDetail(d!)).toBeLessThanOrEqual(DISPONIBLE_DETAIL);
+  });
+});
+
+describe('pas de diapositive « suite » presque vide', () => {
+  /** Paragraphe d'environ `n` lignes pleine largeur. */
+  const lignes = (n: number) => Array.from({ length: Math.round(n * 1.75) }, () => PHRASE).join(' ').slice(0, n * 62 - 2) + '.';
+
+  it('rééquilibre un détail dont la fin ne ferait que quelques lignes', () => {
+    // Le remplissage glouton donnerait une première diapositive pleine et une suite de deux lignes.
+    const blocs = [lignes(5), lignes(3), '## Intertitre', '- un\n- deux', lignes(2)];
+    const carte: Carte = { motCle: 'm', enSavoirPlus: blocs.join('\n\n') };
+    const ds = details(planDiapositives(lecon([{ titre: 'C', cartes: [carte] }]), 'fr'));
+    expect(ds.length).toBe(2);
+    for (const d of ds) expect(hauteurDetail(d)).toBeLessThanOrEqual(DISPONIBLE_DETAIL);
+    expect(hauteurDetail(ds[1]!)).toBeGreaterThanOrEqual(DISPONIBLE_DETAIL / 4);
+    // L'intertitre reste avec ce qu'il annonce.
+    const premiere = ds[0]!.blocs;
+    expect(premiere[premiere.length - 1]!.type).not.toBe('intertitre');
+  });
+
+  it('ne perd ni ne double aucun mot en rééquilibrant', () => {
+    const texte = [lignes(6), lignes(6), lignes(3)].join('\n\n');
+    const ds = details(planDiapositives(lecon([{ titre: 'C', cartes: [{ motCle: 'm', enSavoirPlus: texte }] }]), 'fr'));
+    const mots = ds.flatMap((d) => d.blocs).map((b) => (b.type === 'paragraphe' ? b.texte : '')).join(' ');
+    expect(compterMots(mots)).toBe(compterMots(texte));
+    for (const d of ds.slice(1)) expect(hauteurDetail(d)).toBeGreaterThanOrEqual(DISPONIBLE_DETAIL / 4);
+  });
+
+  it('ne laisse pas une formule seule sur une suite de carte', () => {
+    const points = Array.from({ length: 13 }, (_, i) => `Point ${i + 1} : une idée importante qui prend une bonne ligne de texte`);
+    const carte: Carte = { motCle: 'Long', phrases: ['Une phrase.'], points, formule: 'a = b + c', image: IMAGE };
+    const suites = planDiapositives(lecon([{ titre: 'C', cartes: [carte] }]), 'fr').filter(
+      (d): d is Extract<Diapositive, { type: 'suite-carte' }> => d.type === 'suite-carte',
+    );
+    expect(suites.flatMap((s) => s.points ?? [])).toEqual(points);
+    for (const s of suites) expect((s.points ?? []).length).toBeGreaterThan(0);
+  });
+
+  it('fait tenir chaque suite de carte, formule comprise, quel que soit le nombre de points', () => {
+    for (let n = 8; n <= 30; n++) {
+      const points = Array.from({ length: n }, (_, i) => `Étape ${i + 1} : on ajuste un peu chaque paramètre du modèle.`);
+      const carte: Carte = { motCle: 'Long', phrases: [PHRASE, PHRASE], points, formule: 'paramètre ← paramètre − pas × pente' };
+      const suites = planDiapositives(lecon([{ titre: 'C', cartes: [carte] }]), 'fr').filter(
+        (d): d is Extract<Diapositive, { type: 'suite-carte' }> => d.type === 'suite-carte',
+      );
+      for (const s of suites) {
+        const blocs: BlocEnSavoirPlus[] = [];
+        if (s.points) blocs.push({ type: 'liste', items: s.points.map((texte) => ({ texte })) });
+        if (s.formule) blocs.push({ type: 'formule', texte: s.formule });
+        expect(hauteurBlocs(blocs, ZONE_LARGEUR)).toBeLessThanOrEqual(ZONE_HAUTEUR - ENTETE - ECART);
+      }
+      expect(suites.flatMap((s) => s.points ?? [])).toEqual(points);
+    }
+  });
+
+  it('ne laisse pas une source seule sur la dernière diapositive de sources', () => {
+    const libelle = 'Un ouvrage de référence au titre assez long pour occuper toute une ligne de la diapositive';
+    // Assez de sources pour une page pleine et une de plus.
+    const parPage = Math.floor((ZONE_HAUTEUR - ENTETE) / (2 * TAILLE_MIN * INTERLIGNE));
+    const sources = Array.from({ length: parPage + 1 }, (_, i) => ({ libelle: `${i + 1}. ${libelle}` }));
+    const pages = planDiapositives(lecon([{ titre: 'C', cartes: [{ motCle: 'm' }] }], { sources }), 'fr').filter(
+      (d): d is Extract<Diapositive, { type: 'sources' }> => d.type === 'sources',
+    );
+    expect(pages.length).toBe(2);
+    expect(pages.flatMap((p) => p.sources)).toEqual(sources);
+    expect(pages[1]!.sources.length).toBeGreaterThan(1);
   });
 });

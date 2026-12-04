@@ -114,9 +114,9 @@ describe('ecrirePptx', () => {
       expect(format).toBe('jpeg');
       expect(width).toBeLessThanOrEqual(2 * LARGEUR_IMAGE);
     }
-    // Un détail (image de 300 px de haut, crédit compris) : une image plus petite que celle de la carte.
+    // Jamais plus large que l'original (800 px), même pour la carte (2 × 564) ou le détail à côté du texte (2 × 525).
     const largeurs = await Promise.all(photos.map(async ([, d]) => (await sharp(d).metadata()).width!));
-    expect(Math.min(...largeurs)).toBeLessThan(Math.max(...largeurs));
+    expect(Math.max(...largeurs)).toBe(800);
   });
 
   it('au-delà de cinq étiquettes : des numéros sur l’image et une légende', async () => {
@@ -150,5 +150,41 @@ describe('construirePptx (cœur sans Node)', () => {
     const zip = lireZip(sortie);
     expect([...zip.keys()].filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n))).toHaveLength(plan.length);
     expect([...zip.keys()].filter((n) => n.startsWith('ppt/media/') && !n.endsWith('/'))).toHaveLength(0);
+  });
+});
+
+describe('étiquettes : le PowerPoint suit la décision du plan', () => {
+  /** Une seule carte à deux étiquettes, rendue avec la décision donnée (fournisseur d'images minimal). */
+  async function rendre(etiquettesNumerotees: boolean): Promise<string> {
+    const lecon = leconEssai('lecon.yaml', 2);
+    const plan = planDiapositives(lecon, 'en');
+    const i = plan.findIndex((d) => d.type === 'carte' && d.carte.image?.etiquettes?.length === 2);
+    const carte = plan[i] as Extract<(typeof plan)[number], { type: 'carte' }>;
+    const decidee = { ...carte, miseEnPage: { etiquettesNumerotees, colonnesLegende: 2 } };
+    const pixel = { data: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', largeur: 1, hauteur: 1 };
+    const images: FournisseurImages = {
+      dimensions: async () => ({ largeur: 4, hauteur: 3 }),
+      image: async () => pixel,
+      vignette: async () => pixel,
+      picto: async () => null,
+    };
+    const pptx = await construirePptx([decidee], { titre: lecon.titre, langue: 'en', slug: 'essai-bilingue' }, images);
+    const sortie = join(dossierSortie, `etiquettes-${etiquettesNumerotees}.pptx`);
+    writeFileSync(sortie, (await pptx.write({ outputType: 'nodebuffer' })) as Buffer);
+    return lireZip(sortie).get('ppt/slides/slide1.xml')!;
+  }
+
+  it('repères numérotés : numéros sur l’image, légende « 1. », « 2. »', async () => {
+    const xml = await rendre(true);
+    expect(xml).toMatch(/<a:t>1<\/a:t>/);
+    expect(xml).toMatch(/<a:t>2\.<\/a:t>/);
+    expect(xml).toContain('<a:t>repère 1</a:t>');
+  });
+
+  it('textes posés : les étiquettes en clair, pas de légende', async () => {
+    const xml = await rendre(false);
+    expect(xml).toContain('<a:t>repère 1</a:t>');
+    expect(xml).toContain('<a:t>repère 2</a:t>');
+    expect(xml).not.toMatch(/<a:t>1\.<\/a:t>/);
   });
 });

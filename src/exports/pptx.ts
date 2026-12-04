@@ -11,14 +11,19 @@ import {
   CHASSE,
   ECART,
   ECART_COLONNES,
+  ECART_LEGENDE,
   ENTETE,
+  ESPACE_LEGENDE,
   HAUTEUR,
+  HAUTEUR_CREDIT,
   HAUTEUR_IMAGE_DETAIL,
   INTERLIGNE,
+  INTERLIGNE_ETIQUETTE,
   LARGEUR,
   LARGEUR_IMAGE,
   LARGEUR_IMAGE_REDUITE,
   MARGE,
+  MARGE_ETIQUETTE,
   RETRAIT_LISTE,
   TAILLE,
   TAILLE_FORMULE,
@@ -26,11 +31,16 @@ import {
   ZONE_HAUTEUR,
   ZONE_LARGEUR,
   estimerLignes,
+  hauteurBlocs,
+  hauteurLegende,
   largeurTexteCarte,
+  retraitLegende,
+  tailleEtiquette,
   type CarteLecon,
   type Chapitre,
   type Diapositive,
   type ImageLecon,
+  type MiseEnPageImage,
 } from '../lecon/diapositives';
 import type { Langue } from '../lecon/versions';
 import type { BlocEnSavoirPlus } from '../lib/en-savoir-plus';
@@ -180,7 +190,6 @@ class Rendu {
   numero(slide: Slide, numero: number, total: number): void {
     this.texte(slide, `${numero} / ${total}`, LARGEUR - MARGE - 300, HAUTEUR - 10 - TAILLE_MIN * 1.4, 300, TAILLE_MIN * 1.4, {
       fontSize: pt(TAILLE_MIN),
-      bold: true,
       color: ENCRE_DOUCE,
       align: 'right',
     });
@@ -256,7 +265,16 @@ class Rendu {
    * de texte qui se suivent partagent une zone de texte ; une formule ou l'image ferment la zone, à la
    * hauteur estimée par le plan.
    */
-  async blocs(slide: Slide, blocs: BlocEnSavoirPlus[], x: number, y: number, largeur: number, couleur: string, image?: ImageLecon): Promise<void> {
+  async blocs(
+    slide: Slide,
+    blocs: BlocEnSavoirPlus[],
+    x: number,
+    y: number,
+    largeur: number,
+    couleur: string,
+    image?: ImageLecon,
+    miseEnPage?: MiseEnPageImage,
+  ): Promise<void> {
     let haut = y;
     let zone: { runs: Runs; y: number; h: number } | undefined;
     const fermer = () => {
@@ -279,7 +297,7 @@ class Rendu {
       if (i === 0 && image) {
         fermer();
         haut += ECART;
-        await this.imageDetail(slide, image, x, haut, largeur);
+        await this.imageDetail(slide, image, miseEnPage, x, haut, largeur);
         haut += HAUTEUR_IMAGE_DETAIL;
       }
     }
@@ -295,10 +313,11 @@ class Rendu {
   }
 
   /**
-   * Image (ou cadre « à générer » d'un brouillon) dans le cadre donné, avec ses étiquettes. Renvoie `false`
-   * si le fournisseur n'a pas l'image : rien n'est posé, l'appelant omet aussi légende et crédit.
+   * Image (ou cadre « à générer » d'un brouillon) dans le cadre donné, avec ses étiquettes : textes posés, ou
+   * repères numérotés renvoyant à la légende, selon la décision du plan. Renvoie `false` si le fournisseur
+   * n'a pas l'image : rien n'est posé, l'appelant omet aussi légende et crédit.
    */
-  private async cadre(slide: Slide, image: ImageLecon, x: number, y: number, l: number, h: number): Promise<boolean> {
+  private async cadre(slide: Slide, image: ImageLecon, miseEnPage: MiseEnPageImage | undefined, x: number, y: number, l: number, h: number): Promise<boolean> {
     if ('fichier' in image) {
       const prete = await this.images.image(image.fichier, l);
       if (!prete) return false;
@@ -318,17 +337,14 @@ class Rendu {
         valign: 'middle',
       });
     }
-    // Étiquettes : au-delà de cinq, des numéros renvoient à la légende (même règle que la fiche).
     const etiquettes = image.etiquettes ?? [];
-    const numeros = etiquettes.length > 5;
-    const hLigne = TAILLE_MIN * 1.3;
+    const numeros = miseEnPage?.etiquettesNumerotees ?? etiquettes.length > 5;
     for (const [i, e] of etiquettes.entries()) {
       const texte = numeros ? String(i + 1) : e.texte;
-      const max = l * 0.6;
-      const naturelle = largeurTexte(texte, TAILLE_MIN) + 16;
-      const le = numeros ? Math.max(42, naturelle) : Math.min(max, naturelle);
-      const lignes = Math.max(1, Math.ceil(naturelle / le));
-      const he = lignes * hLigne + 4;
+      // Même taille que le plan (et que .etiquette) ; un repère numéroté fait au moins 28 px de large (.repere-image).
+      const taille = tailleEtiquette(e.texte, l);
+      const le = numeros ? Math.max(28, largeurTexte(texte, TAILLE_MIN) + 8) : taille.largeur;
+      const he = numeros ? TAILLE_MIN * INTERLIGNE_ETIQUETTE + 2 * MARGE_ETIQUETTE.y : taille.hauteur;
       // Même ancrage que le CSS : translate(-x %, -y %) depuis le point (x %, y %) de l'image.
       const px = x + (l * e.x) / 100 - (le * e.x) / 100;
       const py = y + (h * e.y) / 100 - (he * e.y) / 100;
@@ -339,14 +355,14 @@ class Rendu {
         y: po(py),
         w: po(le),
         h: po(he),
-        margin: [1, 4, 1, 4],
+        margin: [pt(MARGE_ETIQUETTE.y), pt(numeros ? 4 : MARGE_ETIQUETTE.x), pt(MARGE_ETIQUETTE.y), pt(numeros ? 4 : MARGE_ETIQUETTE.x)],
         fill: { color: FOND },
         line: { type: 'none' },
         shadow: { type: 'outer', color: '000000', opacity: 0.35, blur: 2, offset: 1, angle: 90 },
         fontSize: pt(TAILLE_MIN),
         bold: true,
         color: ENCRE,
-        lineSpacing: pt(hLigne),
+        lineSpacing: pt(TAILLE_MIN * INTERLIGNE_ETIQUETTE),
         align: 'center',
         valign: 'middle',
         lang: this.lang,
@@ -355,20 +371,34 @@ class Rendu {
     return true;
   }
 
-  /** Légende numérotée des repères (plus de cinq étiquettes) ; renvoie sa hauteur. */
-  private hauteurLegende(image: ImageLecon): number {
-    const n = image.etiquettes?.length ?? 0;
-    return n > 5 ? n * TAILLE_MIN * INTERLIGNE : 0;
+  /** Hauteur de la légende des repères sur `largeur` px (0 si les étiquettes restent en texte). */
+  private hauteurLegende(image: ImageLecon, miseEnPage: MiseEnPageImage | undefined, largeur: number): number {
+    return hauteurLegende(image, miseEnPage, largeur);
   }
 
-  private legende(slide: Slide, image: ImageLecon, x: number, y: number, l: number): void {
-    const etiquettes = image.etiquettes ?? [];
-    if (etiquettes.length <= 5) return;
-    const runs: Runs = etiquettes.map((e, i) => ({
-      text: e.texte,
-      options: { bullet: { type: 'number', indent: pt(40) }, breakLine: i < etiquettes.length - 1 },
-    }));
-    this.texte(slide, runs, x, y, l, this.hauteurLegende(image), { fontSize: pt(TAILLE_MIN) });
+  /**
+   * Légende des repères, comme .legende-image dans le diaporama : numéro dans une colonne fixe, texte à
+   * côté, une ou deux colonnes lues ligne par ligne, chaque rangée à la hauteur de son plus long texte.
+   */
+  private legende(slide: Slide, image: ImageLecon, miseEnPage: MiseEnPageImage | undefined, x: number, y: number, l: number): void {
+    if (!miseEnPage?.etiquettesNumerotees) return;
+    const textes = (image.etiquettes ?? []).map((e) => e.texte);
+    const colonnes = miseEnPage.colonnesLegende;
+    const lc = (l - (colonnes - 1) * ECART_LEGENDE) / colonnes;
+    const retrait = retraitLegende(textes.length);
+    const hLigne = TAILLE_MIN * INTERLIGNE;
+    let haut = y;
+    for (let i = 0; i < textes.length; i += colonnes) {
+      const rangee = textes.slice(i, i + colonnes);
+      const lignes = Math.max(...rangee.map((t) => estimerLignes(t, lc - retrait, TAILLE_MIN)));
+      rangee.forEach((t, j) => {
+        const xc = x + j * (lc + ECART_LEGENDE);
+        const options = { fontSize: pt(TAILLE_MIN) };
+        this.texte(slide, `${i + j + 1}.`, xc, haut, retrait, hLigne, { ...options, bold: true });
+        this.texte(slide, t, xc + retrait, haut, lc - retrait, lignes * hLigne, options);
+      });
+      haut += lignes * hLigne;
+    }
   }
 
   private poserCredit(slide: Slide, image: ImageLecon, x: number, y: number, l: number): void {
@@ -386,12 +416,12 @@ class Rendu {
   }
 
   /** Image en colonne (carte, réponse) : centrée verticalement, légende et crédit dessous, tout dans `h`. */
-  async imageColonne(slide: Slide, image: ImageLecon, x: number, y: number, l: number, h: number): Promise<void> {
+  async imageColonne(slide: Slide, image: ImageLecon, miseEnPage: MiseEnPageImage | undefined, x: number, y: number, l: number, h: number): Promise<void> {
     const ratio = await this.ratio(image);
     if (ratio === null) return;
-    const hLegende = this.hauteurLegende(image);
-    const hCredit = 'credit' in image ? 4 + TAILLE_MIN * INTERLIGNE : 0;
-    const espace = hLegende > 0 ? 8 : 0;
+    const hLegende = this.hauteurLegende(image, miseEnPage, l);
+    const hCredit = 'credit' in image ? HAUTEUR_CREDIT : 0;
+    const espace = hLegende > 0 ? ESPACE_LEGENDE : 0;
     let li = l;
     let hi = l / ratio;
     const max = h - hLegende - espace - hCredit;
@@ -400,23 +430,33 @@ class Rendu {
       li = hi * ratio;
     }
     const haut = y + (h - (hi + espace + hLegende + hCredit)) / 2;
-    if (!(await this.cadre(slide, image, x, haut, li, hi))) return;
-    this.legende(slide, image, x, haut + hi + espace, l);
+    if (!(await this.cadre(slide, image, miseEnPage, x, haut, li, hi))) return;
+    this.legende(slide, image, miseEnPage, x, haut + hi + espace, l);
     this.poserCredit(slide, image, x, haut + hi + espace + hLegende + 4, li);
   }
 
-  /** Image d'un détail : hauteur fixe du plan (crédit compris), légende des repères à droite. */
-  async imageDetail(slide: Slide, image: ImageLecon, x: number, y: number, largeur: number): Promise<void> {
+  /** Image d'un détail empilée : hauteur fixe du plan (crédit compris), légende des repères à droite. */
+  async imageDetail(slide: Slide, image: ImageLecon, miseEnPage: MiseEnPageImage | undefined, x: number, y: number, largeur: number): Promise<void> {
     const ratio = await this.ratio(image);
     if (ratio === null) return;
-    const hCredit = 'credit' in image ? TAILLE_MIN * INTERLIGNE : 0;
+    const hCredit = 'credit' in image ? HAUTEUR_CREDIT : 0;
     const hi = HAUTEUR_IMAGE_DETAIL - hCredit;
     const li = Math.min(hi * ratio, largeur);
-    if (!(await this.cadre(slide, image, x, y, li, li / ratio))) return;
-    const hLegende = this.hauteurLegende(image);
+    if (!(await this.cadre(slide, image, miseEnPage, x, y, li, li / ratio))) return;
     const xl = x + li + ECART_COLONNES;
-    this.legende(slide, image, xl, y + Math.max(0, (hi - hLegende) / 2), x + largeur - xl);
-    this.poserCredit(slide, image, x, y + hi, li);
+    const hLegende = this.hauteurLegende(image, miseEnPage, x + largeur - xl);
+    this.legende(slide, image, miseEnPage, xl, y + Math.max(0, (hi - hLegende) / 2), x + largeur - xl);
+    this.poserCredit(slide, image, x, y + hi + 4, li);
+  }
+
+  /** Image d'un détail à droite du texte : taille du plan, légende puis crédit dessous. */
+  async imageCote(slide: Slide, image: ImageLecon, miseEnPage: MiseEnPageImage | undefined, x: number, y: number, l: number, h: number): Promise<void> {
+    if ((await this.ratio(image)) === null) return;
+    if (!(await this.cadre(slide, image, miseEnPage, x, y, l, h))) return;
+    const hLegende = this.hauteurLegende(image, miseEnPage, l);
+    const espace = hLegende > 0 ? ESPACE_LEGENDE : 0;
+    this.legende(slide, image, miseEnPage, x, y + h + espace, l);
+    this.poserCredit(slide, image, x, y + h + espace + hLegende + 4, l);
   }
 
   // ——— Diapositives ———
@@ -466,7 +506,7 @@ class Rendu {
     const largeurImage = reduite ? LARGEUR_IMAGE_REDUITE : LARGEUR_IMAGE;
     const xTexte = image ? MARGE + largeurImage + ECART_COLONNES : MARGE;
     const largeur = d.type === 'carte' ? largeurTexteCarte(image !== undefined, reduite) : ZONE_LARGEUR;
-    if (image) await this.imageColonne(slide, image, MARGE, haut, largeurImage, ZONE_HAUTEUR);
+    if (image) await this.imageColonne(slide, image, d.type === 'carte' ? d.miseEnPage : undefined, MARGE, haut, largeurImage, ZONE_HAUTEUR);
 
     const suite = (d.type === 'detail' && d.suite) || d.type === 'suite-carte';
     const mention = [d.type === 'detail' ? this.t.enSavoirPlus : undefined, suite ? `(${this.t.suite})` : undefined]
@@ -476,7 +516,20 @@ class Rendu {
     if (d.type === 'detail') {
       // Les blocs suivent l'en-tête sans écart (le plan compte l'en-tête seul).
       await this.entete(slide, d.carte, d.rang, mention || undefined, MARGE, haut, ZONE_LARGEUR);
-      await this.blocs(slide, d.blocs, MARGE, haut + ENTETE, ZONE_LARGEUR, couleur, d.image);
+      if (d.cote && d.image) {
+        // Image à droite des premiers blocs ; les suivants sous la plus haute des deux colonnes.
+        const { blocs: n, largeur: li, hauteur: hi } = d.cote;
+        const largeurTexte = ZONE_LARGEUR - ECART_COLONNES - li;
+        const aCote = d.blocs.slice(0, n);
+        await this.blocs(slide, aCote, MARGE, haut + ENTETE, largeurTexte, couleur);
+        await this.imageCote(slide, d.image, d.miseEnPage, MARGE + ZONE_LARGEUR - li, haut + ENTETE, li, hi);
+        const hLegende = this.hauteurLegende(d.image, d.miseEnPage, li);
+        const boite = hi + (hLegende > 0 ? ESPACE_LEGENDE + hLegende : 0) + ('credit' in d.image ? HAUTEUR_CREDIT : 0);
+        const hRangee = Math.max(boite, hauteurBlocs(aCote, largeurTexte));
+        await this.blocs(slide, d.blocs.slice(n), MARGE, haut + ENTETE + hRangee + ECART, ZONE_LARGEUR, couleur);
+        return;
+      }
+      await this.blocs(slide, d.blocs, MARGE, haut + ENTETE, ZONE_LARGEUR, couleur, d.image, d.miseEnPage);
       return;
     }
 
@@ -520,11 +573,11 @@ class Rendu {
     const hEtiquette = TAILLE_MIN * INTERLIGNE;
     const ensemble = chapitre.ensemble;
     if (ensemble?.type === 'frise') {
-      // Frise : trois colonnes, un filet épais et une puce par période.
-      const colonnes = 3;
+      // Frise : une colonne par période (trois au plus), un filet épais et une puce par période.
+      const colonnes = Math.min(3, ensemble.periodes.length);
       const lc = (ZONE_LARGEUR - (colonnes - 1) * ECART_COLONNES) / colonnes;
       const hPeriode = (p: (typeof ensemble.periodes)[number]) =>
-        16 + hauteurBloc(p.libelle, lc) + hauteurBloc(p.dates, lc, TAILLE_MIN) + (p.carte ? 8 + 44 : 0);
+        6 + 16 + hauteurBloc(p.libelle, lc) + hauteurBloc(p.dates, lc, TAILLE_MIN) + (p.carte ? 8 + 44 : 0);
       const rangees: (typeof ensemble.periodes)[] = [];
       for (let i = 0; i < ensemble.periodes.length; i += colonnes) rangees.push(ensemble.periodes.slice(i, i + colonnes));
       const hRangees = rangees.map((r) => Math.max(...r.map(hPeriode)));
@@ -537,13 +590,16 @@ class Rendu {
           const couleur = p.carte ? couleurDuRang(p.carte) : ENCRE_DOUCE;
           this.rectangle(slide, x, y, lc, 6, ENCRE_DOUCE);
           slide.addShape('ellipse', { x: po(x), y: po(y - 12), w: po(24), h: po(24), fill: { color: couleur }, line: { color: FOND, width: 2 } });
-          let yp = y + 6 + 16;
           const hl = hauteurBloc(p.libelle, lc);
-          this.texte(slide, p.libelle, x, yp, lc, hl, { bold: true });
-          yp += hl;
           const hd = hauteurBloc(p.dates, lc, TAILLE_MIN);
-          this.texte(slide, p.dates, x, yp, lc, hd, { fontSize: pt(TAILLE_MIN), color: ENCRE_DOUCE });
-          yp += hd + 8;
+          // Libellé et dates dans une même zone : les dates suivent le libellé quelle que soit la police.
+          const runs: Runs = [
+            { text: p.libelle, options: { bold: true, breakLine: true } },
+            { text: p.dates, options: { fontSize: pt(TAILLE_MIN), color: ENCRE_DOUCE, lineSpacing: pt(TAILLE_MIN) * INTERLIGNE } },
+          ];
+          this.texte(slide, runs, x, y + 6 + 16, lc, hl + hd);
+          // Pastilles d'une rangée alignées en bas de la rangée, comme dans le diaporama.
+          const yp = y + hRangees[ir]! - 44;
           if (p.carte) {
             this.pastille(slide, p.carte, x, yp, 44, TAILLE_MIN, couleur);
             const picto = chapitre.cartes[p.carte - 1]?.picto;
@@ -624,7 +680,10 @@ class Rendu {
   async question(slide: Slide, d: Extract<Diapositive, { type: 'question' | 'reponse' }>): Promise<void> {
     const image = d.type === 'reponse' ? d.image : undefined;
     const largeur = image ? ZONE_LARGEUR - ECART_COLONNES - LARGEUR_IMAGE : ZONE_LARGEUR;
-    if (image) await this.imageColonne(slide, image, MARGE + largeur + ECART_COLONNES, MARGE, LARGEUR_IMAGE, ZONE_HAUTEUR);
+    if (image) {
+      const miseEnPage = d.type === 'reponse' ? d.miseEnPage : undefined;
+      await this.imageColonne(slide, image, miseEnPage, MARGE + largeur + ECART_COLONNES, MARGE, LARGEUR_IMAGE, ZONE_HAUTEUR);
+    }
 
     const hEtiquette = TAILLE_MIN * INTERLIGNE;
     const tailleQuestion = d.type === 'question' ? 40 : 32;

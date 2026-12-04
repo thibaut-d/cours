@@ -5,7 +5,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import sharp from 'sharp';
-import { planDiapositives } from '../lecon/diapositives';
+import { planDiapositives, type ImageLecon, type RatiosImages } from '../lecon/diapositives';
 import type { Lecon } from '../lecon/schema';
 import type { Langue } from '../lecon/versions';
 import { construirePptx, type DimensionsImage, type FournisseurImages, type ImageFournie } from './pptx';
@@ -91,13 +91,35 @@ export class ImagesNode implements FournisseurImages {
   }
 }
 
+/** Proportions de toutes les images de la leçon, lues d'avance (le plan les demande sans attendre). */
+export async function ratiosImages(lecon: Lecon, images: ImagesNode): Promise<RatiosImages> {
+  const fichiers = new Set<string>();
+  const ajouter = (image: ImageLecon | undefined) => {
+    if (image && 'fichier' in image) fichiers.add(image.fichier);
+  };
+  for (const chapitre of lecon.chapitres) {
+    for (const carte of chapitre.cartes) {
+      ajouter(carte.image);
+      ajouter(carte.enSavoirPlusImage);
+    }
+    for (const q of chapitre.questions ?? []) ajouter(q.image);
+  }
+  const ratios = new Map<string, number>();
+  for (const f of fichiers) {
+    const d = await images.dimensions(f);
+    ratios.set(f, d.largeur / d.hauteur);
+  }
+  return (fichier) => ratios.get(fichier);
+}
+
 /**
  * Écrit le PowerPoint de `lecon` (déjà la version dans la langue `langue`, typographie appliquée) dans
  * `sortie`. Les images sont lues dans `dossierLecon` (dont le nom est le slug de la leçon).
  */
 export async function ecrirePptx(lecon: Lecon, langue: Langue, dossierLecon: string, sortie: string): Promise<void> {
   const meta = { titre: lecon.titre, langue, slug: basename(dossierLecon) };
-  const pptx = await construirePptx(planDiapositives(lecon, langue), meta, new ImagesNode(dossierLecon));
+  const images = new ImagesNode(dossierLecon);
+  const pptx = await construirePptx(planDiapositives(lecon, langue, await ratiosImages(lecon, images)), meta, images);
   const donnees = (await pptx.write({ outputType: 'nodebuffer' })) as Buffer;
   await mkdir(dirname(sortie), { recursive: true });
   await writeFile(sortie, donnees);

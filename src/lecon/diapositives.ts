@@ -1,6 +1,8 @@
 // Plan de diapositives d'une leçon : la liste ordonnée des diapositives, commune au diaporama, au PDF et au
 // PowerPoint. C'est ici, et seulement ici, que se décident l'ordre et la répartition des détails longs et des
-// cartes trop longues ; les rendus suivent ce plan sans rien redécouper. Module pur (ni Astro, ni fichiers).
+// cartes trop longues, ainsi que la mise en page des images (étiquettes posées ou repères numérotés, colonnes
+// de la légende, image d'un détail à côté du texte) ; les rendus suivent ce plan sans rien redécouper ni
+// redécider. Module pur (ni Astro, ni fichiers) : les proportions des images lui sont fournies.
 //
 // La place se mesure par une estimation déterministe (largeur moyenne d'un caractère, interligne fixe), la
 // même pour les trois rendus. Les rendus doivent reprendre la géométrie exportée ici (zones, largeurs d'image,
@@ -9,6 +11,7 @@
 import { libellePublic } from './publics';
 import type { Lecon } from './schema';
 import type { Langue } from './versions';
+import { seChevauchent, type Boite } from '../lib/chevauchement';
 import { blocsEnSavoirPlus, type BlocEnSavoirPlus } from '../lib/en-savoir-plus';
 
 export type Chapitre = Lecon['chapitres'][number];
@@ -43,6 +46,11 @@ export const ZONE_LARGEUR = LARGEUR - 2 * MARGE;
 export const ZONE_HAUTEUR = HAUTEUR - 2 * MARGE;
 /** En-tête d'une diapositive de carte ou de détail (mot-clé, picto, mention « suite ») : deux lignes. */
 export const ENTETE = Math.ceil(2 * TAILLE * INTERLIGNE);
+/**
+ * Réserve sous la dernière ligne d'une diapositive remplie (détail, suite de carte, sources) : les jambages
+ * de Luciole dépassent de quelques pixels de l'interligne, et le contrôle de débordement les compte.
+ */
+export const JAMBAGE = 4;
 /** Écart vertical entre deux blocs, et entre l'image et le texte d'une carte (px). */
 export const ECART = Math.round(TAILLE * 0.6);
 export const ECART_COLONNES = 40;
@@ -51,9 +59,46 @@ export const LARGEUR_IMAGE = Math.floor((ZONE_LARGEUR - ECART_COLONNES) / 2);
 export const LARGEUR_IMAGE_REDUITE = Math.round(LARGEUR / 3);
 /** Retrait des éléments d'une liste (px). */
 export const RETRAIT_LISTE = Math.round(1.5 * TAILLE);
+/** Image d'un détail à droite du texte : au plus 45 % de la largeur de la zone. */
+export const LARGEUR_IMAGE_COTE = Math.floor(0.45 * ZONE_LARGEUR);
+/** Hauteur du crédit sous une image : une ligne de petit texte et 4 px d'écart. */
+export const HAUTEUR_CREDIT = Math.ceil(4 + TAILLE_MIN * INTERLIGNE);
+/** Proportions supposées d'une image dont on ne connaît pas les dimensions (image à générer d'un brouillon). */
+export const RATIO_DEFAUT = 4 / 3;
+
+// Étiquettes posées sur une image (mêmes mesures que .etiquette, en taille de projection).
+/** Interligne d'une étiquette. */
+export const INTERLIGNE_ETIQUETTE = 1.3;
+/** Marges intérieures d'une étiquette (px). */
+export const MARGE_ETIQUETTE = { x: 8, y: 2 };
+/** Au-delà de ce nombre d'étiquettes, toujours des repères numérotés. */
+export const MAX_ETIQUETTES = 5;
+// Légende des repères numérotés : numéro dans une colonne fixe, texte à côté, une ou deux colonnes.
+/** Largeur réservée au numéro d'un repère dans la légende (px) : « 9. » en gras, ou « 10. » au-delà de neuf repères. */
+export function retraitLegende(nombre: number): number {
+  return nombre >= 10 ? 48 : 36;
+}
+/** Écart entre deux colonnes de légende (px). */
+export const ECART_LEGENDE = 16;
+/** Écart entre l'image et sa légende (px). */
+export const ESPACE_LEGENDE = 8;
 
 /** Toute diapositive peut porter les notes de l'orateur (celles de la carte, sur sa première diapositive). */
 type AvecNotes = { notes?: string };
+
+/** Mise en page d'une image de diapositive, décidée ici pour les trois rendus. */
+export type MiseEnPageImage = {
+  /** Repères numérotés et légende (plus de cinq étiquettes, ou étiquettes qui se recouvriraient), sinon textes posés. */
+  etiquettesNumerotees: boolean;
+  /** Colonnes de la légende des repères (1 ou 2). */
+  colonnesLegende: number;
+};
+
+/** Image d'un détail à droite des premiers blocs : nombre de blocs à côté, taille de l'image (px, crédit exclu). */
+export type DetailCote = { blocs: number; largeur: number; hauteur: number };
+
+/** Proportions (largeur / hauteur) d'une image de la leçon, par son chemin ; `undefined` si inconnues. */
+export type RatiosImages = (fichier: string) => number | undefined;
 
 export type Diapositive = AvecNotes &
   (
@@ -61,15 +106,34 @@ export type Diapositive = AvecNotes &
     | { type: 'chapitre'; titre: string; numero: number }
     // `partie: 'debut'` : image, mot-clé et phrases seulement ; les points et la formule sont sur les
     // diapositives « suite-carte » qui suivent.
-    | { type: 'carte'; carte: CarteLecon; rang: number; total: number; imageReduite: boolean; partie: 'entiere' | 'debut' }
+    | {
+        type: 'carte';
+        carte: CarteLecon;
+        rang: number;
+        total: number;
+        imageReduite: boolean;
+        partie: 'entiere' | 'debut';
+        /** Présente si la carte a une image. */
+        miseEnPage?: MiseEnPageImage;
+      }
     | { type: 'suite-carte'; carte: CarteLecon; rang: number; points?: string[]; formule?: string }
-    // `image` (première diapositive de détail seulement) se place après le premier bloc, comme sur la fiche.
-    | { type: 'detail'; carte: CarteLecon; rang: number; blocs: BlocEnSavoirPlus[]; image?: ImageLecon; suite: boolean }
+    // `image` (première diapositive de détail seulement) se place après le premier bloc, comme sur la fiche, ou,
+    // avec `cote`, à droite des `cote.blocs` premiers blocs (les suivants passent dessous, pleine largeur).
+    | {
+        type: 'detail';
+        carte: CarteLecon;
+        rang: number;
+        blocs: BlocEnSavoirPlus[];
+        image?: ImageLecon;
+        miseEnPage?: MiseEnPageImage;
+        cote?: DetailCote;
+        suite: boolean;
+      }
     | { type: 'ensemble'; chapitre: Chapitre }
     | { type: 'formule'; texte: string }
     // L'image d'une question est sur la diapositive de la réponse seulement (elle pourrait la trahir).
     | { type: 'question'; question: string; numero: number }
-    | { type: 'reponse'; question: string; reponse: string; numero: number; image?: ImageLecon }
+    | { type: 'reponse'; question: string; reponse: string; numero: number; image?: ImageLecon; miseEnPage?: MiseEnPageImage }
     // Une longue liste de sources se répartit sur plusieurs diapositives (`suite` sur les suivantes).
     | { type: 'sources'; sources: Source[]; suite: boolean }
   );
@@ -135,7 +199,145 @@ function hauteurPile(blocs: (BlocEnSavoirPlus | string)[], largeurPx: number): n
   return blocs.reduce((s, b) => s + hauteur(b, largeurPx), 0) + ECART * (blocs.length - 1);
 }
 
+/** Hauteur d'une suite de blocs empilés sur `largeurPx`, écarts compris (celle que comptent les rendus). */
+export const hauteurBlocs = hauteurPile;
+
+// ——— Images : taille sur la diapositive, étiquettes, légende ———
+
+type Etiquette = NonNullable<ImageLecon['etiquettes']>[number];
+
+/** Proportions d'une image : celles du fichier si on les connaît, sinon 4:3 (comme le cadre « à générer »). */
+function ratioImage(image: ImageLecon, ratios: RatiosImages): number {
+  return ('fichier' in image ? ratios(image.fichier) : undefined) ?? RATIO_DEFAUT;
+}
+
+/** Image réduite pour tenir dans `largeurMax` × `hauteurMax` en gardant ses proportions. */
+export function tailleImage(ratio: number, largeurMax: number, hauteurMax: number): { largeur: number; hauteur: number } {
+  const hauteur = Math.min(largeurMax / ratio, hauteurMax);
+  return { largeur: hauteur * ratio, hauteur };
+}
+
+/** Taille d'une étiquette (texte posé sur une image de `largeurImage` px) : au plus 60 % de l'image, puis à la ligne. */
+export function tailleEtiquette(texte: string, largeurImage: number): { largeur: number; hauteur: number } {
+  const naturelle = [...texte].length * CHASSE * TAILLE_MIN + 2 * MARGE_ETIQUETTE.x;
+  const largeur = Math.min(naturelle, 0.6 * largeurImage);
+  const lignes = Math.max(1, Math.ceil(naturelle / largeur));
+  return { largeur, hauteur: lignes * TAILLE_MIN * INTERLIGNE_ETIQUETTE + 2 * MARGE_ETIQUETTE.y };
+}
+
+/**
+ * Boîtes des étiquettes sur une image de `largeur` × `hauteur` px : le point (x %, y %) de l'étiquette suit sa
+ * position, comme en CSS (translate(-x %, -y %)) ; à 0 % elle part du bord gauche, à 100 % elle finit au bord droit.
+ */
+export function boitesEtiquettes(etiquettes: Etiquette[], largeur: number, hauteur: number): Boite[] {
+  return etiquettes.map((e) => {
+    const t = tailleEtiquette(e.texte, largeur);
+    const left = (largeur * e.x) / 100 - (t.largeur * e.x) / 100;
+    const top = (hauteur * e.y) / 100 - (t.hauteur * e.y) / 100;
+    return { left, top, right: left + t.largeur, bottom: top + t.hauteur };
+  });
+}
+
+/**
+ * Règle du site (src/scripts/etiquettes.ts), appliquée à la taille de l'image sur la diapositive : repères
+ * numérotés au-delà de cinq étiquettes, ou quand deux étiquettes se recouvriraient ; sinon les textes.
+ */
+export function etiquettesNumerotees(etiquettes: Etiquette[], largeur: number, hauteur: number): boolean {
+  if (etiquettes.length > MAX_ETIQUETTES) return true;
+  if (etiquettes.length < 2) return false;
+  return seChevauchent(boitesEtiquettes(etiquettes, largeur, hauteur));
+}
+
+/**
+ * Légende des repères sur `largeur` px : chaque élément a son numéro dans une colonne de `retraitLegende` px
+ * puis son texte ; les éléments se lisent ligne par ligne (1 2 / 3 4…). Deux colonnes seulement si la
+ * légende est alors moins haute.
+ */
+export function dispositionLegende(textes: string[], largeur: number): { colonnes: number; hauteur: number } {
+  const mesurer = (colonnes: number) => {
+    const largeurTexte = (largeur - (colonnes - 1) * ECART_LEGENDE) / colonnes - retraitLegende(textes.length);
+    let lignes = 0;
+    for (let i = 0; i < textes.length; i += colonnes) {
+      lignes += Math.max(...textes.slice(i, i + colonnes).map((t) => lignesTexte(t, largeurTexte, TAILLE_MIN)));
+    }
+    return { colonnes, hauteur: lignes * TAILLE_MIN * INTERLIGNE };
+  };
+  const une = mesurer(1);
+  const deux = mesurer(2);
+  return textes.length > 1 && deux.hauteur < une.hauteur ? deux : une;
+}
+
+/** Hauteur de la légende d'une image (0 sans repères numérotés). */
+export function hauteurLegende(image: ImageLecon, miseEnPage: MiseEnPageImage | undefined, largeur: number): number {
+  if (!miseEnPage?.etiquettesNumerotees) return 0;
+  return dispositionLegende((image.etiquettes ?? []).map((e) => e.texte), largeur).hauteur;
+}
+
+function decider(image: ImageLecon, largeur: number, hauteur: number, largeurLegende: number): MiseEnPageImage {
+  const etiquettes = image.etiquettes ?? [];
+  const numerotees = etiquettesNumerotees(etiquettes, largeur, hauteur);
+  const colonnes = numerotees ? dispositionLegende(etiquettes.map((e) => e.texte), largeurLegende).colonnes : 1;
+  return { etiquettesNumerotees: numerotees, colonnesLegende: colonnes };
+}
+
+/** Image en colonne (carte, réponse) : la largeur de la colonne, la hauteur de la zone moins le crédit. */
+function miseEnPageColonne(image: ImageLecon, largeurColonne: number, ratios: RatiosImages): MiseEnPageImage {
+  const credit = 'credit' in image ? HAUTEUR_CREDIT : 0;
+  const { largeur, hauteur } = tailleImage(ratioImage(image, ratios), largeurColonne, ZONE_HAUTEUR - credit);
+  return decider(image, largeur, hauteur, largeurColonne);
+}
+
+/** Image d'un détail empilée après le premier bloc : hauteur fixe, crédit compris, légende à droite. */
+function miseEnPagePile(image: ImageLecon, ratios: RatiosImages): MiseEnPageImage {
+  const ratio = ratioImage(image, ratios);
+  const hauteur = HAUTEUR_IMAGE_DETAIL - ('credit' in image ? HAUTEUR_CREDIT : 0);
+  const largeur = Math.min(hauteur * ratio, ZONE_LARGEUR);
+  return decider(image, largeur, largeur / ratio, ZONE_LARGEUR - largeur - ECART_COLONNES);
+}
+
+/** Largeur de la légende d'un détail empilé : la place à droite de l'image. */
+export function largeurLegendePile(image: ImageLecon, ratio: number): number {
+  const hauteur = HAUTEUR_IMAGE_DETAIL - ('credit' in image ? HAUTEUR_CREDIT : 0);
+  return ZONE_LARGEUR - Math.min(hauteur * ratio, ZONE_LARGEUR) - ECART_COLONNES;
+}
+
+/**
+ * Image d'un détail à droite du texte : au plus `LARGEUR_IMAGE_COTE` de large et la hauteur disponible, crédit
+ * et légende (dessous) compris. Renvoie aussi la hauteur de la boîte entière.
+ */
+function imageCote(
+  image: ImageLecon,
+  ratios: RatiosImages,
+  largeurMax = LARGEUR_IMAGE_COTE,
+): { cote: Omit<DetailCote, 'blocs'>; boite: number; miseEnPage: MiseEnPageImage } {
+  const ratio = ratioImage(image, ratios);
+  const credit = 'credit' in image ? HAUTEUR_CREDIT : 0;
+  const textes = (image.etiquettes ?? []).map((e) => e.texte);
+  let { largeur, hauteur } = tailleImage(ratio, largeurMax, DISPONIBLE_DETAIL - credit);
+  const miseEnPage = decider(image, largeur, hauteur, largeur);
+  // La légende se met sous l'image, à sa largeur : l'image rétrécit pour lui laisser la place.
+  for (let i = 0; i < 3 && miseEnPage.etiquettesNumerotees; i++) {
+    const legende = ESPACE_LEGENDE + dispositionLegende(textes, largeur).hauteur;
+    if (hauteur + legende + credit <= DISPONIBLE_DETAIL) break;
+    ({ largeur, hauteur } = tailleImage(ratio, largeurMax, DISPONIBLE_DETAIL - credit - legende));
+  }
+  largeur = Math.floor(largeur);
+  const cote = { largeur, hauteur: largeur / ratio };
+  let legende = 0;
+  if (miseEnPage.etiquettesNumerotees) {
+    const d = dispositionLegende(textes, largeur);
+    miseEnPage.colonnesLegende = d.colonnes;
+    legende = ESPACE_LEGENDE + d.hauteur;
+  }
+  return { cote, boite: cote.hauteur + legende + credit, miseEnPage };
+}
+
 // ——— Répartition des « en savoir plus » ———
+
+/** Hauteur disponible sous l'en-tête d'une diapositive de détail. */
+const DISPONIBLE_DETAIL = ZONE_HAUTEUR - ENTETE - JAMBAGE;
+/** Une diapositive « suite » contient au moins le quart de cette hauteur (sinon elle est fusionnée ou rééquilibrée). */
+const QUART = 1 / 4;
 
 /** Phrases d'un paragraphe (coupure après . ! ? … suivis d'une espace ordinaire). */
 function phrases(texte: string): string[] {
@@ -158,6 +360,34 @@ function grouper<T>(morceaux: T[], mesure: (groupe: T[]) => number, limite: numb
 }
 
 /**
+ * Pas de groupe « suite » presque vide : un groupe (après le premier) qui mesure moins du quart de `limite`
+ * est fusionné avec le précédent s'ils tiennent ensemble, sinon il reçoit les derniers éléments du précédent
+ * tant qu'il reste sous le quart et que tout tient. `mesure(groupe, dernier)` : hauteur du groupe, selon qu'il
+ * est le dernier (qui peut porter davantage, comme la formule d'une carte).
+ */
+function equilibrer<T>(groupes: T[][], mesure: (groupe: T[], dernier: boolean) => number, limite: number): T[][] {
+  const g = groupes.map((x) => [...x]);
+  const h = (i: number, groupe = g[i]!) => mesure(groupe, i === g.length - 1);
+  for (let i = 1; i < g.length; i++) {
+    if (h(i) >= limite * QUART) continue;
+    const fusion = [...g[i - 1]!, ...g[i]!];
+    // Fusionnés, ils prennent la place du second (dernier s'il l'était).
+    if (mesure(fusion, i === g.length - 1) <= limite) {
+      g.splice(i - 1, 2, fusion);
+      i--;
+      continue;
+    }
+    while (h(i) < limite * QUART && g[i - 1]!.length > 1) {
+      const suivant = [g[i - 1]![g[i - 1]!.length - 1]!, ...g[i]!];
+      if (h(i, suivant) > limite) break;
+      g[i - 1]!.pop();
+      g[i] = suivant;
+    }
+  }
+  return g;
+}
+
+/**
  * Coupe un bloc trop haut pour `limite` : un paragraphe entre phrases (une phrase trop longue seule entre
  * mots), une liste entre éléments. Une formule ou un intertitre ne se coupent jamais.
  */
@@ -175,28 +405,149 @@ function decouper(bloc: BlocEnSavoirPlus, limite: number): BlocEnSavoirPlus[] {
   return grouper(morceaux, mesure, limite).map((g) => ({ type: 'paragraphe', texte: g.join(' ') }));
 }
 
-/** Répartit les blocs d'un détail en pages, l'image (s'il y en a une) après le premier bloc de la première. */
-function repartirDetail(blocs: BlocEnSavoirPlus[], avecImage: boolean): BlocEnSavoirPlus[][] {
-  const disponible = ZONE_HAUTEUR - ENTETE;
-  const placeImage = avecImage ? HAUTEUR_IMAGE_DETAIL + ECART : 0;
-  // Le premier bloc doit tenir avec l'image ; les autres, seuls sur une page.
-  const morceaux = blocs.flatMap((b, i) => {
-    if (i > 0) return decouper(b, disponible);
-    const [premier, ...reste] = decouper(b, disponible - placeImage);
-    return [premier!, ...reste.flatMap((r) => decouper(r, disponible))];
+/** Un morceau de détail et le bloc d'origine dont il vient (pour recoller deux morceaux d'un même bloc). */
+type Morceau = { bloc: BlocEnSavoirPlus; origine: number };
+
+/** Ajoute `debut` devant `page`, en recollant deux morceaux d'un même paragraphe ou d'une même liste. */
+function devant(debut: Morceau, page: Morceau[]): Morceau[] {
+  const [premier, ...reste] = page;
+  if (premier && premier.origine === debut.origine) {
+    const a = debut.bloc;
+    const b = premier.bloc;
+    if (a.type === 'paragraphe' && b.type === 'paragraphe') return [{ origine: debut.origine, bloc: { type: 'paragraphe', texte: `${a.texte} ${b.texte}` } }, ...reste];
+    if (a.type === 'liste' && b.type === 'liste') return [{ origine: debut.origine, bloc: { type: 'liste', items: [...a.items, ...b.items] } }, ...reste];
+  }
+  return [debut, ...page];
+}
+
+/** Ôte la fin d'une page : la dernière phrase d'un paragraphe, le dernier élément d'une liste, sinon le bloc. */
+function oterFin(page: Morceau[]): [Morceau[], Morceau] {
+  const dernier = page[page.length - 1]!;
+  const avant = page.slice(0, -1);
+  const b = dernier.bloc;
+  const o = dernier.origine;
+  if (b.type === 'paragraphe') {
+    const ps = phrases(b.texte);
+    if (ps.length > 1) return [[...avant, { origine: o, bloc: { type: 'paragraphe', texte: ps.slice(0, -1).join(' ') } }], { origine: o, bloc: { type: 'paragraphe', texte: ps[ps.length - 1]! } }];
+  }
+  if (b.type === 'liste' && b.items.length > 1) {
+    return [[...avant, { origine: o, bloc: { type: 'liste', items: b.items.slice(0, -1) } }], { origine: o, bloc: { type: 'liste', items: b.items.slice(-1) } }];
+  }
+  return [avant, dernier];
+}
+
+/** Disposition de la première diapositive d'un détail avec image. */
+type PremiereDetail =
+  | { mode: 'sans' }
+  | { mode: 'pile'; place: number; miseEnPage: MiseEnPageImage }
+  | { mode: 'cote'; largeurTexte: number; boite: number; cote: Omit<DetailCote, 'blocs'>; miseEnPage: MiseEnPageImage };
+
+/** Hauteur d'une page dont les `n` premiers blocs sont à côté de l'image, les autres dessous, pleine largeur. */
+function hauteurCote(blocs: BlocEnSavoirPlus[], n: number, largeurTexte: number, boite: number): number {
+  const dessous = blocs.slice(n);
+  return Math.max(boite, hauteurPile(blocs.slice(0, n), largeurTexte)) + (dessous.length > 0 ? ECART + hauteurPile(dessous, ZONE_LARGEUR) : 0);
+}
+
+/**
+ * Nombre de blocs à côté de l'image : le premier (avec le suivant si c'est un intertitre), puis autant qu'il
+ * faut pour la page la moins haute (à hauteur égale, le plus possible à côté de l'image) ; jamais un
+ * intertitre en dernier. 0 si le premier ne tient pas à côté de l'image.
+ */
+function blocsACote(blocs: BlocEnSavoirPlus[], p: Extract<PremiereDetail, { mode: 'cote' }>): number {
+  const minimum = blocs[0]?.type === 'intertitre' ? 2 : 1;
+  if (blocs.length < minimum || hauteurPile(blocs.slice(0, minimum), p.largeurTexte) > p.boite) return 0;
+  let meilleur = minimum;
+  for (let n = minimum + 1; n <= blocs.length; n++) {
+    if (blocs[n - 1]!.type === 'intertitre') continue;
+    if (hauteurCote(blocs, n, p.largeurTexte, p.boite) <= hauteurCote(blocs, meilleur, p.largeurTexte, p.boite)) meilleur = n;
+  }
+  return meilleur;
+}
+
+/** Hauteur du contenu d'une page de détail (sous l'en-tête) ; la première suit la disposition de l'image. */
+function hauteurPage(blocs: BlocEnSavoirPlus[], p: PremiereDetail): number {
+  if (p.mode === 'sans') return hauteurPile(blocs, ZONE_LARGEUR);
+  if (p.mode === 'pile') return hauteurPile(blocs, ZONE_LARGEUR) + (blocs.length > 0 ? p.place : 0);
+  const n = blocsACote(blocs, p);
+  return n === 0 ? Infinity : hauteurCote(blocs, n, p.largeurTexte, p.boite);
+}
+
+/**
+ * Hauteur du contenu d'une diapositive de détail sous son en-tête, telle que les rendus la posent : blocs
+ * empilés, image empilée après le premier bloc, ou image à droite des premiers blocs.
+ */
+export function hauteurContenuDetail(d: Extract<Diapositive, { type: 'detail' }>): number {
+  if (d.cote) {
+    const credit = d.image && 'credit' in d.image ? HAUTEUR_CREDIT : 0;
+    const legende = d.image ? hauteurLegende(d.image, d.miseEnPage, d.cote.largeur) : 0;
+    const boite = d.cote.hauteur + (legende > 0 ? ESPACE_LEGENDE + legende : 0) + credit;
+    return hauteurCote(d.blocs, d.cote.blocs, ZONE_LARGEUR - ECART_COLONNES - d.cote.largeur, boite);
+  }
+  return hauteurPile(d.blocs, ZONE_LARGEUR) + (d.image ? HAUTEUR_IMAGE_DETAIL + ECART : 0);
+}
+
+/** Pages d'un détail, la première disposée selon `premiere`. */
+type Repartition = { pages: BlocEnSavoirPlus[][]; premiere: PremiereDetail };
+
+/**
+ * Répartit les blocs d'un détail en pages. Avec une image : à droite des premiers blocs si le premier est
+ * court (un intertitre compte avec le bloc qu'il annonce), sinon après le premier bloc. Quand une image un peu
+ * plus petite (jusqu'au tiers de la diapositive) fait tenir tout le détail sur une diapositive, elle l'emporte.
+ */
+function repartirDetail(blocs: BlocEnSavoirPlus[], image: ImageLecon | undefined, ratios: RatiosImages): Repartition {
+  if (!image) return repartir(blocs, { mode: 'sans' });
+  const tete = blocs[0]?.type === 'intertitre' ? blocs.slice(0, 2) : blocs.slice(0, 1);
+  const essais: PremiereDetail[] = [];
+  for (let l = LARGEUR_IMAGE_COTE; l >= LARGEUR_IMAGE_REDUITE; l -= 25) {
+    const c = imageCote(image, ratios, l);
+    const cote: PremiereDetail = {
+      mode: 'cote',
+      largeurTexte: ZONE_LARGEUR - ECART_COLONNES - c.cote.largeur,
+      boite: c.boite,
+      cote: c.cote,
+      miseEnPage: c.miseEnPage,
+    };
+    if (c.boite <= DISPONIBLE_DETAIL && blocsACote(tete, cote) > 0) essais.push(cote);
+  }
+  if (essais.length === 0) return repartir(blocs, { mode: 'pile', place: HAUTEUR_IMAGE_DETAIL + ECART, miseEnPage: miseEnPagePile(image, ratios) });
+  const premier = repartir(blocs, essais[0]!);
+  if (premier.pages.length === 1) return premier;
+  for (const e of essais.slice(1)) {
+    const r = repartir(blocs, e);
+    if (r.pages.length === 1) return r;
+  }
+  return premier;
+}
+
+/**
+ * Répartition gloutonne, puis pas de « suite » presque vide : une suite sous le quart de la hauteur est
+ * fusionnée avec la précédente si elles tiennent ensemble ; sinon la fin de la précédente passe sur la suite
+ * (blocs entiers, intertitre compris, tant que la suite reste la moins haute des deux ; phrase par phrase ou
+ * élément par élément s'il le faut pour atteindre le quart).
+ */
+function repartir(blocs: BlocEnSavoirPlus[], premiere: PremiereDetail): Repartition {
+  const placeImage = premiere.mode === 'pile' ? premiere.place : 0;
+
+  // Le premier bloc doit tenir avec l'image empilée ; les autres, seuls sur une page.
+  const morceaux: Morceau[] = blocs.flatMap((b, i) => {
+    if (i > 0 || placeImage === 0) return decouper(b, DISPONIBLE_DETAIL).map((bloc) => ({ bloc, origine: i }));
+    const [tete, ...reste] = decouper(b, DISPONIBLE_DETAIL - placeImage);
+    return [tete!, ...reste.flatMap((r) => decouper(r, DISPONIBLE_DETAIL))].map((bloc) => ({ bloc, origine: i }));
   });
 
-  const pages: BlocEnSavoirPlus[][] = [];
-  let page: BlocEnSavoirPlus[] = [];
-  const place = (p: BlocEnSavoirPlus[]) => hauteurPile(p, ZONE_LARGEUR) + (pages.length === 0 && p.length > 0 ? placeImage : 0);
+  const hauteurDe = (page: Morceau[], i: number) => hauteurPage(page.map((m) => m.bloc), i === 0 ? premiere : { mode: 'sans' });
+  const tient = (page: Morceau[], i: number) => page.length > 0 && hauteurDe(page, i) <= DISPONIBLE_DETAIL;
+
+  const pages: Morceau[][] = [];
+  let page: Morceau[] = [];
   for (const m of morceaux) {
-    if (page.length > 0 && place([...page, m]) > disponible) {
+    if (page.length > 0 && !tient([...page, m], pages.length)) {
       // Un intertitre ne reste pas seul en bas de page : il passe avec le bloc qu'il annonce.
-      const report: BlocEnSavoirPlus[] = [];
-      while (page.length > 1 && page[page.length - 1]!.type === 'intertitre') report.unshift(page.pop()!);
+      const report: Morceau[] = [];
+      while (page.length > 1 && page[page.length - 1]!.bloc.type === 'intertitre') report.unshift(page.pop()!);
       pages.push(page);
       page = report;
-      if (page.length > 0 && place([...page, m]) > disponible) {
+      if (page.length > 0 && !tient([...page, m], pages.length)) {
         pages.push(page);
         page = [];
       }
@@ -204,7 +555,44 @@ function repartirDetail(blocs: BlocEnSavoirPlus[], avecImage: boolean): BlocEnSa
     page.push(m);
   }
   if (page.length > 0) pages.push(page);
-  return pages;
+
+  const quart = DISPONIBLE_DETAIL * QUART;
+  for (let i = 1; i < pages.length; i++) {
+    if (hauteurDe(pages[i]!, i) >= quart) continue;
+    const precedente = pages[i - 1]!;
+    const fusionnee = [...precedente.slice(0, -1), ...devant(precedente[precedente.length - 1]!, pages[i]!)];
+    if (tient(fusionnee, i - 1)) {
+      pages.splice(i - 1, 2, fusionnee);
+      i--;
+      continue;
+    }
+    for (;;) {
+      const avant = pages[i - 1]!;
+      const suite = pages[i]!;
+      const courte = hauteurDe(suite, i) < quart;
+      // Le dernier bloc entier, avec l'intertitre qui l'annonce.
+      let n = 1;
+      while (n < avant.length && avant[avant.length - n - 1]!.bloc.type === 'intertitre') n++;
+      const entier = { reste: avant.slice(0, -n), suite: avant.slice(-n).reduceRight((acc, m) => devant(m, acc), suite) };
+      const equilibre = (c: { reste: Morceau[]; suite: Morceau[] }) =>
+        tient(c.reste, i - 1) && tient(c.suite, i) && (courte || hauteurDe(c.suite, i) <= hauteurDe(c.reste, i - 1));
+      let choix = equilibre(entier) ? entier : undefined;
+      if (!choix && courte) {
+        // Sinon, la dernière phrase ou le dernier élément (l'intertitre qui le précède suit aussi).
+        let [reste, fin] = oterFin(avant);
+        let nouvelle = devant(fin, suite);
+        while (reste.length > 0 && reste[reste.length - 1]!.bloc.type === 'intertitre') {
+          nouvelle = [reste[reste.length - 1]!, ...nouvelle];
+          reste = reste.slice(0, -1);
+        }
+        if (tient(reste, i - 1) && tient(nouvelle, i)) choix = { reste, suite: nouvelle };
+      }
+      if (!choix) break;
+      pages[i - 1] = choix.reste;
+      pages[i] = choix.suite;
+    }
+  }
+  return { pages: pages.map((p) => p.map((m) => m.bloc)), premiere };
 }
 
 // ——— Cartes trop longues ———
@@ -225,41 +613,52 @@ export function largeurTexteCarte(avecImage: boolean, imageReduite: boolean): nu
   return ZONE_LARGEUR - ECART_COLONNES - (imageReduite ? LARGEUR_IMAGE_REDUITE : LARGEUR_IMAGE);
 }
 
-/** Diapositives « suite-carte » : les points regroupés page par page, la formule à la fin. */
+/** Diapositives « suite-carte » : les points regroupés page par page, la formule à la fin (jamais seule). */
 function suitesCarte(carte: CarteLecon, rang: number): Diapositive[] {
-  const disponible = ZONE_HAUTEUR - ENTETE - ECART;
-  const mesure = (points: string[]) => hauteur({ type: 'liste', items: points.map((texte) => ({ texte })) }, ZONE_LARGEUR);
-  const groupes = carte.points?.length ? grouper(carte.points, mesure, disponible) : [];
-  const suites: Diapositive[] = groupes.map((points) => ({ type: 'suite-carte', carte, rang, points }));
-  if (carte.formule) {
-    const derniere = suites[suites.length - 1];
-    const formule: BlocEnSavoirPlus = { type: 'formule', texte: carte.formule };
-    if (derniere?.type === 'suite-carte' && mesure(derniere.points!) + ECART + hauteur(formule, ZONE_LARGEUR) <= disponible) {
-      derniere.formule = carte.formule;
-    } else {
-      suites.push({ type: 'suite-carte', carte, rang, formule: carte.formule });
-    }
-  }
-  return suites;
+  const disponible = ZONE_HAUTEUR - ENTETE - ECART - JAMBAGE;
+  const liste = (points: string[]) => (points.length > 0 ? hauteur({ type: 'liste', items: points.map((texte) => ({ texte })) }, ZONE_LARGEUR) : 0);
+  const formule = carte.formule ? hauteur({ type: 'formule', texte: carte.formule }, ZONE_LARGEUR) : 0;
+  let groupes = carte.points?.length ? grouper(carte.points, liste, disponible) : [];
+  // La formule va sur le dernier groupe s'il la contient, sinon sur une page à elle, que l'équilibrage remplit.
+  const avecFormule = (points: string[]) => liste(points) + (points.length > 0 ? ECART : 0) + formule;
+  if (carte.formule && (groupes.length === 0 || avecFormule(groupes[groupes.length - 1]!) > disponible)) groupes.push([]);
+  groupes = equilibrer(groupes, (g, dernier) => (carte.formule && dernier ? avecFormule(g) : liste(g)), disponible);
+  return groupes.map((points, i) => ({
+    type: 'suite-carte',
+    carte,
+    rang,
+    ...(points.length > 0 ? { points } : {}),
+    ...(carte.formule && i === groupes.length - 1 ? { formule: carte.formule } : {}),
+  }));
 }
 
-function diapositivesCarte(carte: CarteLecon, rang: number, total: number): Diapositive[] {
+function diapositivesCarte(carte: CarteLecon, rang: number, total: number, ratios: RatiosImages): Diapositive[] {
   const avecImage = carte.image !== undefined;
   const tient = (reduite: boolean) => hauteurTexteCarte(carte, largeurTexteCarte(avecImage, reduite), true) <= ZONE_HAUTEUR;
   const notes = carte.notes !== undefined ? { notes: carte.notes } : {};
+  const image = (reduite: boolean) =>
+    carte.image ? { miseEnPage: miseEnPageColonne(carte.image, reduite ? LARGEUR_IMAGE_REDUITE : LARGEUR_IMAGE, ratios) } : {};
   const sorties: Diapositive[] = [];
   if (tient(false)) {
-    sorties.push({ type: 'carte', carte, rang, total, imageReduite: false, partie: 'entiere', ...notes });
+    sorties.push({ type: 'carte', carte, rang, total, imageReduite: false, partie: 'entiere', ...image(false), ...notes });
   } else if (avecImage && tient(true)) {
-    sorties.push({ type: 'carte', carte, rang, total, imageReduite: true, partie: 'entiere', ...notes });
+    sorties.push({ type: 'carte', carte, rang, total, imageReduite: true, partie: 'entiere', ...image(true), ...notes });
   } else {
-    sorties.push({ type: 'carte', carte, rang, total, imageReduite: avecImage, partie: 'debut', ...notes });
+    // Points et formule passent sur les suites : l'image n'est réduite que si les phrases seules l'exigent.
+    const reduite = avecImage && hauteurTexteCarte(carte, largeurTexteCarte(true, false), false) > ZONE_HAUTEUR;
+    sorties.push({ type: 'carte', carte, rang, total, imageReduite: reduite, partie: 'debut', ...image(reduite), ...notes });
     sorties.push(...suitesCarte(carte, rang));
   }
   if (carte.enSavoirPlus) {
-    const pages = repartirDetail(blocsEnSavoirPlus(carte.enSavoirPlus), carte.enSavoirPlusImage !== undefined);
+    const img = carte.enSavoirPlusImage;
+    const { pages, premiere } = repartirDetail(blocsEnSavoirPlus(carte.enSavoirPlus), img, ratios);
     pages.forEach((blocs, i) => {
-      const image = i === 0 && carte.enSavoirPlusImage ? { image: carte.enSavoirPlusImage } : {};
+      let image = {};
+      if (i === 0 && img && premiere.mode === 'cote') {
+        image = { image: img, miseEnPage: premiere.miseEnPage, cote: { blocs: blocsACote(blocs, premiere), ...premiere.cote } };
+      } else if (i === 0 && img && premiere.mode === 'pile') {
+        image = { image: img, miseEnPage: premiere.miseEnPage };
+      }
       sorties.push({ type: 'detail', carte, rang, blocs, suite: i > 0, ...image });
     });
   }
@@ -272,13 +671,18 @@ function diapositivesCarte(carte: CarteLecon, rang: number, total: number): Diap
 function pagesSources(sources: Source[]): Source[][] {
   const mesure = (groupe: Source[]) =>
     groupe.reduce((s, src) => s + lignesTexte(src.libelle, ZONE_LARGEUR - RETRAIT_LISTE, TAILLE_MIN), 0) * TAILLE_MIN * INTERLIGNE;
-  return sources.length > 0 ? grouper(sources, mesure, ZONE_HAUTEUR - ENTETE) : [[]];
+  const limite = ZONE_HAUTEUR - ENTETE - JAMBAGE;
+  return sources.length > 0 ? equilibrer(grouper(sources, mesure, limite), mesure, limite) : [[]];
 }
 
 // ——— Plan complet ———
 
-/** Plan de diapositives d'une version de leçon (`lecon` est déjà la version dans la langue `langue`). */
-export function planDiapositives(lecon: Lecon, langue: Langue): Diapositive[] {
+/**
+ * Plan de diapositives d'une version de leçon (`lecon` est déjà la version dans la langue `langue`).
+ * `ratios` donne les proportions des images (place des étiquettes, image d'un détail à côté du texte) ;
+ * sans elles, les images sont supposées en 4:3.
+ */
+export function planDiapositives(lecon: Lecon, langue: Langue, ratios: RatiosImages = () => undefined): Diapositive[] {
   const plan: Diapositive[] = [
     {
       type: 'titre',
@@ -290,11 +694,11 @@ export function planDiapositives(lecon: Lecon, langue: Langue): Diapositive[] {
   ];
   lecon.chapitres.forEach((chapitre, ic) => {
     plan.push({ type: 'chapitre', titre: chapitre.titre, numero: ic + 1 });
-    chapitre.cartes.forEach((carte, i) => plan.push(...diapositivesCarte(carte, i + 1, chapitre.cartes.length)));
+    chapitre.cartes.forEach((carte, i) => plan.push(...diapositivesCarte(carte, i + 1, chapitre.cartes.length, ratios)));
     if (chapitre.ensemble) plan.push({ type: 'ensemble', chapitre });
     if (chapitre.formule) plan.push({ type: 'formule', texte: chapitre.formule });
     chapitre.questions?.forEach((q, i) => {
-      const image = q.image ? { image: q.image } : {};
+      const image = q.image ? { image: q.image, miseEnPage: miseEnPageColonne(q.image, LARGEUR_IMAGE, ratios) } : {};
       plan.push({ type: 'question', question: q.question, numero: i + 1 });
       plan.push({ type: 'reponse', question: q.question, reponse: q.reponse, numero: i + 1, ...image });
     });

@@ -196,3 +196,28 @@ test("l'image d'une question n'apparaît qu'avec sa réponse", async ({ page }) 
   await expect(page.locator('section[data-type="question"] img')).toHaveCount(0);
   await expect(page.locator('section[data-type="reponse"] img')).toHaveCount(1);
 });
+
+test('étiquettes : le plan décide (repères numérotés ou textes), le script de la fiche ne s’en mêle pas', async ({ page }) => {
+  await page.goto(url);
+  const estuaire = page.locator('section.diapositive[data-type="carte"]', { has: page.locator('.diapo-mot-cle', { hasText: 'estuaire' }) });
+  const abri = page.locator('section.diapositive[data-type="carte"]', { has: page.locator('.diapo-mot-cle', { hasText: 'abri' }) });
+  for (const taille of [{ width: 1280, height: 720 }, { width: 390, height: 800 }, { width: 1920, height: 1080 }]) {
+    await page.setViewportSize(taille);
+    // Étiquettes proches à la taille de l'image sur la diapositive : repères et légende, quelle que soit la fenêtre.
+    await expect(estuaire.locator('.etiquette')).toHaveText(['1', '2']);
+    await expect(estuaire.locator('.legende-image li')).toHaveText(['Le Havre', 'Rouen']);
+    await expect(abri.locator('.etiquette')).toHaveText(['Haut', 'Bas']);
+  }
+  expect(await page.locator('section.diapositive figure.etiquettes-auto').count()).toBe(0);
+});
+
+test('détail au premier bloc court : image à droite du texte', async ({ page }) => {
+  await page.goto(url);
+  // En impression, toutes les diapositives sont affichées à taille réelle.
+  await page.emulateMedia({ media: 'print' });
+  const detail = page.locator('section.diapositive[data-type="detail"]', { has: page.locator('.diapo-mot-cle', { hasText: 'anthropologiquement' }) }).first();
+  const texte = await detail.locator('.diapo-cote > .diapo-blocs').boundingBox();
+  const image = await detail.locator('.diapo-cote img').boundingBox();
+  expect(texte && image && image.x >= texte.x + texte.width).toBe(true);
+  expect(image!.width).toBeLessThanOrEqual(0.45 * (1280 - 2 * 56) + 1);
+});
