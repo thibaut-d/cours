@@ -244,4 +244,13 @@ describe('planDiapositives', () => {
       expect(lignes * TAILLE_MIN * INTERLIGNE).toBeLessThanOrEqual(HAUTEUR - 2 * MARGE - Math.ceil(2 * TAILLE * INTERLIGNE));
     }
   });
+
+  it('montre l’image d’une question seulement avec sa réponse, comme sur la fiche', () => {
+    const questions = [{ question: 'Pourquoi ?', reponse: 'Parce que.', image: IMAGE }];
+    const plan = planDiapositives(lecon([{ titre: 'C', cartes: [{ motCle: 'm' }], questions }]), 'fr');
+    const question = plan.find((d) => d.type === 'question')!;
+    const reponse = plan.find((d) => d.type === 'reponse')!;
+    expect('image' in question).toBe(false);
+    expect(reponse).toMatchObject({ type: 'reponse', image: IMAGE });
+  });
 });

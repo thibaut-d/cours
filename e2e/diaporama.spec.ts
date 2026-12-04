@@ -153,3 +153,9 @@ for (const [adresse, numero] of [
     await expect(courante(page)).toHaveAttribute('data-numero', String(numero));
     expect(await new AxeBuilder({ page }).analyze().then((r) => r.violations)).toEqual([]);
   });
+
+test("l'image d'une question n'apparaît qu'avec sa réponse", async ({ page }) => {
+  await page.goto(diaporamas[1]!);
+  await expect(page.locator('section[data-type="question"] img')).toHaveCount(0);
+  await expect(page.locator('section[data-type="reponse"] img')).toHaveCount(1);
+});

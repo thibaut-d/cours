@@ -67,7 +67,8 @@ export type Diapositive = AvecNotes &
     | { type: 'detail'; carte: CarteLecon; rang: number; blocs: BlocEnSavoirPlus[]; image?: ImageLecon; suite: boolean }
     | { type: 'ensemble'; chapitre: Chapitre }
     | { type: 'formule'; texte: string }
-    | { type: 'question'; question: string; numero: number; image?: ImageLecon }
+    // L'image d'une question est sur la diapositive de la réponse seulement (elle pourrait la trahir).
+    | { type: 'question'; question: string; numero: number }
     | { type: 'reponse'; question: string; reponse: string; numero: number; image?: ImageLecon }
     // Une longue liste de sources se répartit sur plusieurs diapositives (`suite` sur les suivantes).
     | { type: 'sources'; sources: Source[]; suite: boolean }
@@ -294,7 +295,7 @@ export function planDiapositives(lecon: Lecon, langue: Langue): Diapositive[] {
     if (chapitre.formule) plan.push({ type: 'formule', texte: chapitre.formule });
     chapitre.questions?.forEach((q, i) => {
       const image = q.image ? { image: q.image } : {};
-      plan.push({ type: 'question', question: q.question, numero: i + 1, ...image });
+      plan.push({ type: 'question', question: q.question, numero: i + 1 });
       plan.push({ type: 'reponse', question: q.question, reponse: q.reponse, numero: i + 1, ...image });
     });
   });
