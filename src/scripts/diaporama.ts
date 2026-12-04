@@ -2,8 +2,9 @@
 // neutres autour), navigation au clavier et par boutons, numéro dans l'adresse (`#n`) pour qu'un
 // rechargement revienne à la même diapositive. Sans JavaScript, les diapositives restent empilées.
 import { HAUTEUR, LARGEUR } from '../lecon/diapositives';
+import { messageAller, numeroDuMessage } from './canal';
 
-export type Action = 'suivante' | 'precedente' | 'debut' | 'fin' | 'fiche';
+export type Action = 'suivante' | 'precedente' | 'debut' | 'fin' | 'fiche' | 'presentateur';
 
 // Les télécommandes de présentation envoient PageDown / PageUp.
 const TOUCHES: Record<string, Action> = {
@@ -17,6 +18,8 @@ const TOUCHES: Record<string, Action> = {
   Home: 'debut',
   End: 'fin',
   Escape: 'fiche',
+  p: 'presentateur',
+  P: 'presentateur',
 };
 
 export function actionDeTouche(touche: string): Action | undefined {
@@ -46,14 +49,17 @@ export function activerDiaporama(racine: HTMLElement | null = document.querySele
   if (total === 0) return;
   const etat = racine.querySelector<HTMLElement>('.etat-diaporama');
   let courante = 0;
+  // Synchronisation avec la vue présentateur (dans les deux sens), s'il y en a une d'ouverte.
+  const canal = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel(racine.dataset['canal'] ?? '');
 
-  const aller = (numero: number) => {
+  const aller = (numero: number, diffuser = true) => {
     const n = borner(numero, total);
     diapositives.forEach((d, i) => d.classList.toggle('courante', i === n - 1));
     if (n !== courante) {
       courante = n;
       if (etat) etat.textContent = `${n} / ${total}`;
       if (location.hash !== `#${n}`) history.replaceState(null, '', `#${n}`);
+      if (diffuser) canal?.postMessage(messageAller(n));
     }
   };
 
@@ -64,7 +70,14 @@ export function activerDiaporama(racine: HTMLElement | null = document.querySele
     else if (action === 'precedente') aller(courante - 1);
     else if (action === 'debut') aller(1);
     else if (action === 'fin') aller(total);
+    else if (action === 'presentateur') ouvrirPresentateur();
     else if (racine.dataset['fiche']) location.href = racine.dataset['fiche'];
+  };
+
+  // Fenêtre nommée : la rouvrir ne la duplique pas. Elle démarre sur la diapositive courante.
+  const ouvrirPresentateur = () => {
+    const adresse = racine.dataset['presentateur'];
+    if (adresse) window.open(`${adresse}#${courante}`, `presentateur-${racine.dataset['canal'] ?? ''}`);
   };
 
   document.addEventListener('keydown', (e) => {
@@ -78,11 +91,16 @@ export function activerDiaporama(racine: HTMLElement | null = document.querySele
   });
   racine.querySelector('.diapo-precedente')?.addEventListener('click', () => agir('precedente'));
   racine.querySelector('.diapo-suivante')?.addEventListener('click', () => agir('suivante'));
+  racine.querySelector('.diapo-presentateur')?.addEventListener('click', () => agir('presentateur'));
+  canal?.addEventListener('message', (e) => {
+    const n = numeroDuMessage(e.data, total);
+    if (n !== undefined) aller(n, false);
+  });
   addEventListener('hashchange', () => aller(numeroDepuisAdresse(location.hash, total)));
   addEventListener('resize', ajuster);
 
   ajuster();
-  aller(numeroDepuisAdresse(location.hash, total));
+  aller(numeroDepuisAdresse(location.hash, total), false);
   document.documentElement.classList.add('diaporama-actif');
   racine.classList.add('actif');
 }
