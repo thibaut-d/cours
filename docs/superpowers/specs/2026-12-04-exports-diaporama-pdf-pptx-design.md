@@ -111,6 +111,26 @@ qu'il n'existe jamais deux versions d'un cours qui divergent (conception d'origi
   pointillés, brouillons seulement) ; réglages de lecture du site ignorés dans les exports ; une leçon anglaise
   seule n'a son diaporama qu'à son adresse anglaise.
 
+## Révision du 2026-12-04 : fichiers produits dans le navigateur (décision de l'auteur)
+
+Les PDF et PowerPoint stockés sur GitHub Pages pèsent 222 Mo sur 544 Mo de site, pour une limite de 1 Go.
+L'auteur choisit de ne plus les stocker : ils sont produits sur l'ordinateur du visiteur, au clic.
+
+- **PowerPoint** : le bouton charge à la demande (import dynamique, rien au chargement de la fiche) le
+  générateur `pptxgenjs` et un fichier de données de la leçon produit à la construction (`diapositives.json`
+  dans le dossier du diaporama : le plan de diapositives déjà calculé, avec les chemins des images). Les
+  images sont lues sur le site et converties en JPEG (ou PNG si transparence) par le navigateur (canvas),
+  à la largeur utile sur la diapositive. Le même code de rendu PowerPoint sert au navigateur et aux tests
+  (cœur sans `fs` ni `sharp`, images fournies par un « fournisseur » : navigateur ou Node). Pendant la
+  production, le bouton indique « Préparation… » ; en cas d'échec, un message clair.
+- **PDF** : le bouton ouvre le diaporama avec `?imprimer` ; la page attend images et polices puis lance
+  l'impression ; une ligne d'aide dit de choisir « Enregistrer au format PDF ». La mise en page d'impression
+  (une diapositive par page 16:9, notes absentes) ne change pas.
+- **Plus aucun fichier stocké** : `pnpm exports` ne produit plus de PDF ni de PowerPoint. Il devient un contrôle
+  de publication (`pnpm verifier-diaporamas`) qui garde les vérifications utiles : mise en page d'impression
+  (erreur) et débordements (avertissement), sur le contenu réel.
+- Noms de fichiers téléchargés inchangés (`<slug>.pptx`, `<slug>-en.pptx`).
+
 ## Approches considérées
 
 1. **Plan commun, trois rendus** (retenue) : contenu identique garanti, apparence du site, dépendance unique
