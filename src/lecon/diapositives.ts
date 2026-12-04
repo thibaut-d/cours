@@ -32,7 +32,7 @@ export const INTERLIGNE = 1.4;
  * en Luciole avec l'espacement du site (lettres 0,05 em, mots 0,16 em) : ≈ 0,57 en maigre, davantage en gras
  * (termes de liste, intertitres) ; 0,6 garde une marge.
  */
-const CHASSE = 0.6;
+export const CHASSE = 0.6;
 /** Taille d'une formule (multiple de la taille du texte). */
 export const TAILLE_FORMULE = 1.15;
 /** Hauteur fixe de l'image d'un « en savoir plus » (px). */
