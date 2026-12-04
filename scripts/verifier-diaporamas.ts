@@ -9,7 +9,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize, relative, sep } from 'node:path';
 import { chromium, type Browser } from '@playwright/test';
-import { controlerMiseEnPage } from '../src/exports/fichiers';
+import { controlerDiaporamasTrouves, controlerMiseEnPage } from '../src/exports/fichiers';
 
 const DIST = 'dist';
 const BASE = '/cours/'; // base du site (astro.config.mjs)
@@ -139,10 +139,10 @@ async function principal(): Promise<number> {
   }
   const debut = Date.now();
   const diaporamas = trouverDiaporamas(DIST);
+  const r: Resultat = { avertissements: [], erreurs: controlerDiaporamasTrouves(diaporamas) };
   const serveur = await servir();
   const origine = `http://127.0.0.1:${(serveur.address() as AddressInfo).port}`;
   const navigateur = await chromium.launch();
-  const r: Resultat = { avertissements: [], erreurs: [] };
   try {
     const file = [...diaporamas];
     await Promise.all(

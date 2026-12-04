@@ -1,8 +1,10 @@
 // Fournisseur d'images du PowerPoint fabriqué dans le navigateur : lit les images publiées par le site
-// (adresses de diapositives.json) et les pictogrammes, puis les convertit par canvas avec les mêmes règles
-// que le fournisseur Node (tailles-images.ts) : JPEG, ou PNG si l'image a de la transparence ; jamais de
-// WebP ni de SVG, que PowerPoint lit mal. Une image illisible donne `null` : la diapositive est produite
-// sans elle, le reste du fichier aussi.
+// (adresses de diapositives.json : variantes de 1200 px de la fiche) et les pictogrammes, puis les convertit
+// par canvas avec les mêmes règles que le fournisseur Node (tailles-images.ts) : JPEG, ou PNG si l'image a de
+// la transparence ; jamais de WebP ni de SVG, que PowerPoint lit mal. Une image illisible donne `null` : la
+// diapositive est produite sans elle, le reste du fichier aussi.
+// Mémoire (téléphone) : seul le fichier compressé de chaque image est gardé ; l'image décodée n'existe que le
+// temps de produire une taille, puis elle est libérée (`ImageBitmap.close`).
 import type { ImagePubliee } from './donnees';
 import type { DimensionsImage, FournisseurImages, ImageFournie } from './pptx';
 import { COTE_PICTO, QUALITE_JPEG, QUALITE_VIGNETTE, VIGNETTE, recadrageCouverture, tailleReduite } from './tailles-images';
@@ -29,6 +31,13 @@ function toile(largeur: number, hauteur: number): [HTMLCanvasElement, CanvasRend
   return [canvas, ctx];
 }
 
+/** Encode la toile, puis rend sa mémoire tout de suite (Safari limite la mémoire totale des toiles). */
+function encoder(canvas: HTMLCanvasElement, type: 'image/png' | 'image/jpeg', qualite?: number): string {
+  const data = canvas.toDataURL(type, qualite);
+  canvas.width = canvas.height = 0;
+  return data;
+}
+
 /** Vrai si un pixel au moins n'est pas opaque (lu sur une copie réduite, assez pour un fond transparent). */
 function aDeLaTransparence(source: Source): boolean {
   const cote = 256;
@@ -40,7 +49,7 @@ function aDeLaTransparence(source: Source): boolean {
   return false;
 }
 
-/** Décode une image par `<img>` (sait lire le SVG, que `createImageBitmap` refuse). */
+/** Décode un pictogramme par `<img>` (sait lire le SVG, que `createImageBitmap` refuse). */
 function charger(adresse: string): Promise<HTMLImageElement> {
   return new Promise((ok, echec) => {
     const img = new Image();
@@ -51,10 +60,21 @@ function charger(adresse: string): Promise<HTMLImageElement> {
   });
 }
 
-type Decodee = { source: Source; transparence: boolean };
+/** Image de la leçon téléchargée : fichier compressé et présence de transparence (mesurée une fois). */
+type Lue = { fichier: Blob; transparence: boolean };
+
+/** Décode `fichier`, le passe à `dessiner`, puis libère l'image décodée, même en cas d'erreur. */
+async function avecImage<T>(fichier: Blob, dessiner: (source: ImageBitmap) => T): Promise<T> {
+  const bitmap = await createImageBitmap(fichier);
+  try {
+    return dessiner(bitmap);
+  } finally {
+    bitmap.close();
+  }
+}
 
 export class ImagesNavigateur implements FournisseurImages {
-  private decodees = new Map<string, Promise<Decodee | null>>();
+  private lues = new Map<string, Promise<Lue | null>>();
   private cache = new Map<string, Promise<ImageFournie | null>>();
 
   /**
@@ -75,17 +95,21 @@ export class ImagesNavigateur implements FournisseurImages {
     return p;
   }
 
-  /** Image de la leçon décodée une fois (pour toutes ses tailles) ; `null` si absente ou illisible. */
-  private decoder(chemin: string): Promise<Decodee | null> {
-    let p = this.decodees.get(chemin);
+  /** Image de la leçon téléchargée une fois (pour toutes ses tailles) ; `null` si absente ou illisible. */
+  private lire(chemin: string): Promise<Lue | null> {
+    let p = this.lues.get(chemin);
     if (!p) {
       const publiee = this.images[chemin];
       p = publiee
-        ? charger(publiee.url)
-            .then((img) => ({ source: img as Source, transparence: aDeLaTransparence(img) }))
+        ? fetch(publiee.url)
+            .then((reponse) => {
+              if (!reponse.ok) throw new Error(`image illisible : ${publiee.url}`);
+              return reponse.blob();
+            })
+            .then(async (fichier) => ({ fichier, transparence: await avecImage(fichier, aDeLaTransparence) }))
             .catch(() => null)
         : Promise.resolve(null);
-      this.decodees.set(chemin, p);
+      this.lues.set(chemin, p);
     }
     return p;
   }
@@ -98,26 +122,28 @@ export class ImagesNavigateur implements FournisseurImages {
 
   image(chemin: string, largeurPx: number): Promise<ImageFournie | null> {
     return this.memoriser(`f:${chemin}:${largeurPx}`, async () => {
-      const decodee = await this.decoder(chemin);
-      if (!decodee) return null;
-      const { source, transparence } = decodee;
-      const { largeur, hauteur } = tailleReduite(largeurPx, { largeur: source.width, hauteur: source.height });
-      const [canvas, ctx] = toile(largeur, hauteur);
-      ctx.drawImage(source, 0, 0, largeur, hauteur);
-      const data = transparence ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', QUALITE_JPEG / 100);
-      return { data, largeur, hauteur };
+      const lue = await this.lire(chemin);
+      if (!lue) return null;
+      return avecImage(lue.fichier, (source) => {
+        const { largeur, hauteur } = tailleReduite(largeurPx, { largeur: source.width, hauteur: source.height });
+        const [canvas, ctx] = toile(largeur, hauteur);
+        ctx.drawImage(source, 0, 0, largeur, hauteur);
+        const data = lue.transparence ? encoder(canvas, 'image/png') : encoder(canvas, 'image/jpeg', QUALITE_JPEG / 100);
+        return { data, largeur, hauteur };
+      });
     });
   }
 
   vignette(chemin: string): Promise<ImageFournie | null> {
     return this.memoriser(`v:${chemin}`, async () => {
-      const decodee = await this.decoder(chemin);
-      if (!decodee) return null;
-      const { source } = decodee;
-      const zone = recadrageCouverture({ largeur: source.width, hauteur: source.height }, VIGNETTE);
-      const [canvas, ctx] = toile(VIGNETTE.largeur, VIGNETTE.hauteur);
-      ctx.drawImage(source, zone.x, zone.y, zone.largeur, zone.hauteur, 0, 0, VIGNETTE.largeur, VIGNETTE.hauteur);
-      return { data: canvas.toDataURL('image/jpeg', QUALITE_VIGNETTE / 100), ...VIGNETTE };
+      const lue = await this.lire(chemin);
+      if (!lue) return null;
+      return avecImage(lue.fichier, (source) => {
+        const zone = recadrageCouverture({ largeur: source.width, hauteur: source.height }, VIGNETTE);
+        const [canvas, ctx] = toile(VIGNETTE.largeur, VIGNETTE.hauteur);
+        ctx.drawImage(source, zone.x, zone.y, zone.largeur, zone.hauteur, 0, 0, VIGNETTE.largeur, VIGNETTE.hauteur);
+        return { data: encoder(canvas, 'image/jpeg', QUALITE_VIGNETTE / 100), ...VIGNETTE };
+      });
     });
   }
 
@@ -129,7 +155,7 @@ export class ImagesNavigateur implements FournisseurImages {
       const img = await charger(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
       const [canvas, ctx] = toile(COTE_PICTO, COTE_PICTO);
       ctx.drawImage(img, 0, 0, COTE_PICTO, COTE_PICTO);
-      return { data: canvas.toDataURL('image/png'), largeur: COTE_PICTO, hauteur: COTE_PICTO };
+      return { data: encoder(canvas, 'image/png'), largeur: COTE_PICTO, hauteur: COTE_PICTO };
     });
   }
 }

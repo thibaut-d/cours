@@ -5,7 +5,7 @@ import { planDiapositives, type Diapositive, type ImageLecon } from '../lecon/di
 import type { Lecon } from '../lecon/schema';
 import type { MetaPptx } from './pptx';
 
-/** Image de la leçon publiée par le site : adresse (base comprise) et dimensions de l'original. */
+/** Image de la leçon publiée par le site : adresse (base comprise) d'une variante réduite, dimensions de l'original. */
 export type ImagePubliee = { url: string; largeur: number; hauteur: number };
 
 export type DonneesDiapositives = {

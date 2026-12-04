@@ -115,7 +115,19 @@ export function activerDiaporama(racine: HTMLElement | null = document.querySele
   aller(numeroDepuisAdresse(location.hash, total), false);
   document.documentElement.classList.add('diaporama-actif');
   racine.classList.add('actif');
-  if (demandeImpression(location.search)) void imprimer(racine);
+  if (demandeImpression(location.search)) {
+    // Après l'impression (enregistrée ou annulée), l'aide n'a plus d'objet : la diapositive reprend toute la
+    // fenêtre, comme un diaporama ordinaire.
+    addEventListener(
+      'afterprint',
+      () => {
+        if (aide) aide.hidden = true;
+        ajuster();
+      },
+      { once: true },
+    );
+    void imprimer(racine);
+  }
 }
 
 /** `?imprimer` (bouton PDF de la fiche) : la page lance elle-même l'impression. */
@@ -124,13 +136,22 @@ export function demandeImpression(recherche: string): boolean {
 }
 
 /**
- * L'aide (« Enregistrer au format PDF », cachée à l'impression) est déjà affichée : charge toutes les images
- * — celles des diapositives cachées sont en chargement paresseux — et attend les polices, puis ouvre
- * l'impression une fois.
+ * L'aide (« Enregistrer au format PDF », cachée à l'impression) est déjà affichée : remplace chaque image par
+ * sa copie JPEG (`data-impression`, voir ImageCarte), charge toutes les images — celles des diapositives
+ * cachées sont en chargement paresseux — et attend les polices, puis ouvre l'impression une fois.
  */
 async function imprimer(racine: HTMLElement): Promise<void> {
   const images = [...racine.querySelectorAll('img')];
-  for (const img of images) img.loading = 'eager';
+  for (const img of images) {
+    img.loading = 'eager';
+    // Chromium recopie un JPEG tel quel dans le PDF mais y stocke un WebP décompressé (8 à 9 fois plus lourd).
+    const jpeg = img.dataset['impression'];
+    if (jpeg) {
+      img.removeAttribute('srcset');
+      img.removeAttribute('sizes');
+      img.src = jpeg;
+    }
+  }
   await Promise.all(
     images.map((img) =>
       img.complete

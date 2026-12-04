@@ -29,12 +29,18 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   [Conception](docs/superpowers/specs/2026-12-04-exports-diaporama-pdf-pptx-design.md),
   [plan](docs/superpowers/plans/2026-12-04-exports-diaporama-pdf-pptx.md),
   [exports dans le navigateur](docs/superpowers/plans/2026-12-04-exports-dans-le-navigateur.md).
-- **À surveiller : la taille du site publié.** Environ 511 Mo (build `APERCU=1`, le 2026-12-04) ; GitHub
+- **À surveiller : la taille du site publié.** Environ 408 Mo (build `APERCU=1`, le 2026-12-04) ; GitHub
   Pages limite le site publié à 1 Go. Les exports ne pèsent plus rien, puisqu'ils sont produits dans le
   navigateur. Contrôler la taille de l'artefact à chaque nouvelle leçon : l'essentiel vient des images.
-- **Plus tard (revue finale)** : étiquettes d'image qui se chevauchent rendues en repères numérotés dans le
-  diaporama et le PDF mais en textes sur l'image dans le PowerPoint (même règle à porter dans `pptx.ts`) ;
-  détail avec image suivi d'une diapositive « suite » de deux ou trois lignes (estimation prudente du plan).
+  Le PDF ajoute une copie JPEG de chaque image de diapositive (846 px de large, et 224 px pour les vignettes
+  de la mosaïque ; 37 Mo pour tout le site), que le diaporama imprime à la place du WebP : Chromium stocke
+  un WebP décompressé dans le PDF, qui pesait alors 8 à 9 fois plus (Rome : 37 Mo, 4,9 Mo en JPEG). Une
+  image avec transparence y aurait un fond blanc. Les originaux ne sont plus publiés (le PowerPoint lit la
+  variante de 1200 px de la fiche) : 512 Mo avant ces deux changements.
+- **Plus tard (revue finale)** : nombre de colonnes de la frise à porter dans le plan (`planDiapositives`)
+  au lieu de le décider dans `Diapositive.astro` et `pptx.ts` ; pastilles de la frise du PowerPoint posées
+  sous les dates plutôt qu'au bas de la rangée estimée ; liens des sources soulignés dans le PowerPoint
+  seulement. Préparer une fois le PowerPoint de Rome sur un téléphone réel (mémoire).
 - **Avertissements** : un débordement mesuré à la publication (texte trop long pour sa diapositive) n'est
   qu'un avertissement, pas une erreur : y revenir en raccourcissant la carte.
 

@@ -48,3 +48,11 @@ export function controlerMiseEnPage(m: MesureImpression): string[] {
   }
   return erreurs;
 }
+
+/**
+ * Aucun diaporama trouvé dans dist/ : la construction est incomplète ou ses chemins ont changé. Le contrôle
+ * ne doit pas réussir sans avoir rien vérifié.
+ */
+export function controlerDiaporamasTrouves(diaporamas: string[]): string[] {
+  return diaporamas.length === 0 ? ['aucun diaporama trouvé dans dist/'] : [];
+}

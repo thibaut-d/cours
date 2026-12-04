@@ -97,6 +97,41 @@ test('PowerPoint : rien de chargé avant le clic, « Préparation… » pendant,
   for (const m of pptx.medias) expect(m).toMatch(/\.(png|jpeg)$/);
 });
 
+test('PowerPoint : images lues dans une variante réduite déjà publiée pour la fiche, puis libérées', async ({ page }) => {
+  // Compte les images décodées (createImageBitmap) et celles libérées (close) pendant la préparation.
+  await page.addInitScript(() => {
+    const w = window as unknown as { bitmaps: { ouvertes: number; fermees: number } };
+    w.bitmaps = { ouvertes: 0, fermees: 0 };
+    const creer = window.createImageBitmap.bind(window);
+    window.createImageBitmap = (async (...args: Parameters<typeof createImageBitmap>) => {
+      const b = await creer(...args);
+      w.bitmaps.ouvertes++;
+      const fermer = b.close.bind(b);
+      b.close = () => {
+        w.bitmaps.fermees++;
+        fermer();
+      };
+      return b;
+    }) as typeof createImageBitmap;
+  });
+  await page.goto(fiche);
+  // Adresses des images de la fiche (variantes servies par srcset) : le PowerPoint n'en lit pas d'autre.
+  const variantes = await page.locator('figure.illustration img').evaluateAll((imgs) =>
+    imgs.flatMap((i) => [(i as HTMLImageElement).src, ...(i as HTMLImageElement).srcset.split(',').map((s) => new URL(s.trim().split(/\s+/)[0]!, location.href).href)]),
+  );
+  const donnees = (await (await page.request.get(`${fiche}diaporama/diapositives.json`)).json()) as { images: Record<string, { url: string }> };
+  const adresses = Object.values(donnees.images).map((i) => new URL(i.url, page.url()).href);
+  expect(adresses.length).toBeGreaterThan(0);
+  for (const a of adresses) expect(variantes).toContain(a);
+
+  const telechargement = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'PowerPoint' }).click();
+  await telechargement;
+  const bitmaps = await page.evaluate(() => (window as unknown as { bitmaps: { ouvertes: number; fermees: number } }).bitmaps);
+  expect(bitmaps.ouvertes).toBeGreaterThan(0);
+  expect(bitmaps.fermees).toBe(bitmaps.ouvertes);
+});
+
 test('PowerPoint anglais : nom suffixé -en, autant de diapositives que le diaporama', async ({ page }, info) => {
   await page.goto(ficheAnglaise);
   const telechargement = page.waitForEvent('download');
@@ -185,6 +220,50 @@ test('PDF : le diaporama s’ouvre en ?imprimer et lance l’impression une fois
   expect(boite.x + boite.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.emulateMedia({ media: 'print' });
   await expect(aide).toBeHidden();
+
+  // Images imprimées en JPEG (Chromium recopie un JPEG tel quel dans le PDF, mais stocke un WebP décompressé).
+  const imprimees = await page.locator('section.diapositive img').evaluateAll((imgs) => imgs.map((i) => (i as HTMLImageElement).currentSrc));
+  expect(imprimees.length).toBeGreaterThan(1);
+  for (const src of imprimees) expect(src).toMatch(/\.jpg$/);
+});
+
+test('PDF : le fichier enregistré reste léger (images JPEG)', async ({ page }) => {
+  await espionnerImpression(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${fiche}diaporama/?imprimer`);
+  await expect.poll(() => impressions(page).then((i) => i.length)).toBe(1);
+  await page.emulateMedia({ media: 'print' });
+  // Même moteur que « Enregistrer au format PDF » de Chrome, après le remplacement des images par imprimer().
+  const pdf = await page.pdf({ width: '1280px', height: '720px', printBackground: true });
+  expect(pdf.length).toBeLessThan(3_000_000);
+
+  // Le même diaporama imprimé avec ses WebP (sans `?imprimer`) : nettement plus lourd.
+  const webp = await page.context().newPage();
+  await webp.setViewportSize({ width: 1280, height: 800 });
+  await webp.goto(`${fiche}diaporama/`);
+  await webp.evaluate(() =>
+    Promise.all(
+      [...document.images].map((img) => {
+        img.loading = 'eager';
+        return img.complete ? null : new Promise((fin) => img.addEventListener('load', fin, { once: true }));
+      }),
+    ),
+  );
+  await webp.emulateMedia({ media: 'print' });
+  const pdfWebp = await webp.pdf({ width: '1280px', height: '720px', printBackground: true });
+  expect(pdf.length).toBeLessThan(pdfWebp.length * 0.8);
+});
+
+test('PDF : après l’impression, l’aide disparaît et la diapositive reprend toute la fenêtre', async ({ page }) => {
+  await espionnerImpression(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`${fiche}diaporama/?imprimer`);
+  await expect.poll(() => impressions(page).then((i) => i.length)).toBe(1);
+  await expect(page.locator('.aide-impression')).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await expect(page.locator('.aide-impression')).toBeHidden();
+  // 16:9 dans une fenêtre 16:9 : la diapositive la remplit, sans bande réservée en haut.
+  await expect.poll(async () => (await page.locator('section.diapositive.courante').boundingBox())!.height).toBeGreaterThan(719);
 });
 
 test('PDF anglais : aide en anglais ; diaporama ordinaire sans ?imprimer : ni aide ni impression', async ({ page }) => {
@@ -219,6 +298,28 @@ for (const taille of [
     expect(diapo.x).toBeGreaterThanOrEqual(-0.5);
     expect(diapo.x + diapo.width).toBeLessThanOrEqual(taille.width + 0.5);
   });
+
+test('boutons de la fiche : même largeur sur grand écran, 2 + 1 régulier sur téléphone', async ({ page }) => {
+  const boites = () =>
+    page.locator('.fiche-exports .bouton').evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, w: r.width })));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(fiche);
+  await expect(page.locator('button.telecharger-pptx')).toBeVisible();
+  const [d, p, x] = await boites();
+  // Une rangée de trois boutons de même largeur.
+  expect(p!.y).toBe(d!.y);
+  expect(x!.y).toBe(d!.y);
+  expect(Math.abs(p!.w - d!.w)).toBeLessThanOrEqual(1);
+  expect(Math.abs(x!.w - d!.w)).toBeLessThanOrEqual(1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const [d2, p2, x2] = await boites();
+  // Diaporama et PDF : deux moitiés égales ; PowerPoint seul sur la seconde ligne, toute la largeur.
+  expect(p2!.y).toBe(d2!.y);
+  expect(Math.abs(p2!.w - d2!.w)).toBeLessThanOrEqual(1);
+  expect(x2!.y).toBeGreaterThan(d2!.y);
+  expect(Math.abs(x2!.w - (p2!.x + p2!.w - d2!.x))).toBeLessThanOrEqual(1);
+});
 
 test.describe('sans JavaScript', () => {
   test.use({ javaScriptEnabled: false });

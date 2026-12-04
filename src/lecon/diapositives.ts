@@ -295,12 +295,6 @@ function miseEnPagePile(image: ImageLecon, ratios: RatiosImages): MiseEnPageImag
   return decider(image, largeur, largeur / ratio, ZONE_LARGEUR - largeur - ECART_COLONNES);
 }
 
-/** Largeur de la légende d'un détail empilé : la place à droite de l'image. */
-export function largeurLegendePile(image: ImageLecon, ratio: number): number {
-  const hauteur = HAUTEUR_IMAGE_DETAIL - ('credit' in image ? HAUTEUR_CREDIT : 0);
-  return ZONE_LARGEUR - Math.min(hauteur * ratio, ZONE_LARGEUR) - ECART_COLONNES;
-}
-
 /**
  * Image d'un détail à droite du texte : au plus `LARGEUR_IMAGE_COTE` de large et la hauteur disponible, crédit
  * et légende (dessous) compris. Renvoie aussi la hauteur de la boîte entière.

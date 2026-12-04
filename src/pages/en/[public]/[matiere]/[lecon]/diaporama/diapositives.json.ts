@@ -2,9 +2,10 @@
 // avec les proportions réelles des images, comme le diaporama voisin, et adresses publiées des images.
 // Une par diaporama anglais (mêmes adresses que index.astro).
 import type { APIRoute } from 'astro';
-import { donneesDiapositives } from '../../../../../../exports/donnees';
+import { donneesDiapositives, fichiersImages } from '../../../../../../exports/donnees';
 import { groupesVisibles } from '../../../../../../lib/lecons';
 import { resoudreImage } from '../../../../../../lib/images';
+import { variantePptx } from '../../../../../../lib/variantes';
 import { pagesDeLangue } from '../../../../../../lecon/pages';
 import type { Version } from '../../../../../../lecon/versions';
 
@@ -16,13 +17,16 @@ export async function getStaticPaths() {
   });
 }
 
-export const GET: APIRoute = ({ props }) => {
+export const GET: APIRoute = async ({ props }) => {
   const { version, slug } = props as { version: Version; slug: string };
-  // Adresse de l'original, que la construction publie de toute façon sous _astro/ (nom avec empreinte du
-  // contenu) : aucun fichier de plus sur le site, et les mêmes octets que ceux que lit le fournisseur Node.
+  // Adresse de la variante de 1200 px que la fiche publie déjà (srcset) plutôt que de l'original (jusqu'à
+  // 600 Ko) : moins à télécharger et à décoder sur un téléphone, aucun fichier de plus sur le site. Les
+  // dimensions restent celles de l'original, que le plan utilise (mêmes proportions).
+  const fichiers = [...fichiersImages(version.data)];
+  const adresses = new Map(await Promise.all(fichiers.map(async (f) => [f, await variantePptx(resoudreImage(version.id, f))] as const)));
   const donnees = donneesDiapositives(version.data, slug, (fichier) => {
     const image = resoudreImage(version.id, fichier);
-    return { url: image.src, largeur: image.width, hauteur: image.height };
+    return { url: adresses.get(fichier)!, largeur: image.width, hauteur: image.height };
   });
   return new Response(JSON.stringify(donnees), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
 };

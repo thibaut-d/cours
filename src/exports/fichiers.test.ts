@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Lecon } from '../lecon/schema';
-import { controlerMiseEnPage, nomExport, telechargements } from './fichiers';
+import { controlerDiaporamasTrouves, controlerMiseEnPage, nomExport, telechargements } from './fichiers';
 
 function lecon(extra: Partial<Lecon> = {}): Lecon {
   return {
@@ -68,4 +68,10 @@ describe('telechargements', () => {
       donnees: 'en/superieur/data-sciences/bi/diaporama/diapositives.json',
       nomPptx: 'bi-en.pptx',
     }));
+});
+
+describe('controlerDiaporamasTrouves', () => {
+  it('aucun diaporama dans dist/ : erreur (construction incomplète ou chemins changés)', () =>
+    expect(controlerDiaporamasTrouves([])).toEqual(['aucun diaporama trouvé dans dist/']));
+  it('au moins un diaporama : rien à signaler', () => expect(controlerDiaporamasTrouves(['6e/histoire/rome/diaporama/'])).toEqual([]));
 });
