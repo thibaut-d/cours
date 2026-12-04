@@ -18,9 +18,9 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 ## Diaporama, PDF et PowerPoint (2026-12-04)
 
 - **Fait** : chaque leçon, dans chaque langue, a un diaporama (`<fiche>diaporama/` : clavier, vue présentateur
-  avec notes sur la touche P, impression d'une diapositive par page). À chaque publication, `pnpm exports`
-  (après le build avec `APERCU=1`) écrit `<slug>.pdf` et `<slug>.pptx` (`<slug>-en.*` pour l'anglais) dans le
-  dossier de la fiche ; trois boutons sur la fiche (Diaporama, PDF, PowerPoint). Un « en savoir plus » ou une
+  avec notes sur la touche P, impression d'une diapositive par page). Le PDF vient de l'impression du
+  diaporama, le PowerPoint est fabriqué dans le navigateur au clic (aucun fichier dans `dist/`) ; à chaque
+  publication, `pnpm verifier-diaporamas` (après le build avec `APERCU=1`) contrôle la mise en page ; trois boutons sur la fiche (Diaporama, PDF, PowerPoint). Un « en savoir plus » ou une
   carte trop longue est coupé automatiquement en diapositives « suite ». Les `notes` d'une carte vont dans la
   vue présentateur et les notes du PowerPoint, jamais dans le PDF.
   [Conception](docs/superpowers/specs/2026-12-04-exports-diaporama-pdf-pptx-design.md),

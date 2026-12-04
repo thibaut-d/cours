@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Lecon } from '../lecon/schema';
-import { grouperVersions } from '../lecon/versions';
-import { compterPagesPdf, controlerMiseEnPage, exportsAProduire, liensExports, nomExport, telechargements } from './fichiers';
+import { controlerMiseEnPage, nomExport, telechargements } from './fichiers';
 
 function lecon(extra: Partial<Lecon> = {}): Lecon {
   return {
@@ -18,14 +17,6 @@ function lecon(extra: Partial<Lecon> = {}): Lecon {
   } as Lecon;
 }
 
-// Trois cas : bilingue (principale anglaise), anglaise seule, française seule (6e).
-const groupes = grouperVersions([
-  { id: 'superieur/data-sciences/bi/lecon', data: lecon({ titre: 'Bi EN' }) },
-  { id: 'superieur/data-sciences/bi/lecon.fr', data: lecon({ titre: 'Bi FR', langue: 'fr' }) },
-  { id: 'superieur/data-sciences/anglais/lecon', data: lecon({ titre: 'Anglais' }) },
-  { id: '6e/histoire/rome/lecon', data: lecon({ titre: 'Rome', langue: 'fr', public: '6e', matiere: 'histoire' }) },
-]);
-
 describe('nomExport', () => {
   it('français : le slug seul', () => {
     expect(nomExport('rome', 'fr', 'pdf')).toBe('rome.pdf');
@@ -34,57 +25,6 @@ describe('nomExport', () => {
   it('anglais : suffixe -en', () => {
     expect(nomExport('bi', 'en', 'pdf')).toBe('bi-en.pdf');
     expect(nomExport('bi', 'en', 'pptx')).toBe('bi-en.pptx');
-  });
-});
-
-describe('liensExports', () => {
-  it('fiche française : diaporama et fichiers dans le dossier de la fiche', () =>
-    expect(liensExports(lecon({ langue: 'fr', public: '6e', matiere: 'histoire' }), 'rome')).toEqual({
-      diaporama: '6e/histoire/rome/diaporama/',
-      pdf: '6e/histoire/rome/rome.pdf',
-      pptx: '6e/histoire/rome/rome.pptx',
-    }));
-  it('fiche anglaise : sous en/, fichiers suffixés', () =>
-    expect(liensExports(lecon(), 'bi')).toEqual({
-      diaporama: 'en/superieur/data-sciences/bi/diaporama/',
-      pdf: 'en/superieur/data-sciences/bi/bi-en.pdf',
-      pptx: 'en/superieur/data-sciences/bi/bi-en.pptx',
-    }));
-});
-
-describe('exportsAProduire', () => {
-  const exports = exportsAProduire(groupes);
-  const resume = exports.map((e) => `${e.langue} ${e.version.data.titre} ${e.pdf} ${e.pptx}`);
-
-  it('une production par version, jamais pour une redirection', () =>
-    expect(resume.sort()).toEqual(
-      [
-        'fr Bi FR superieur/data-sciences/bi/bi.pdf superieur/data-sciences/bi/bi.pptx',
-        'fr Rome 6e/histoire/rome/rome.pdf 6e/histoire/rome/rome.pptx',
-        'en Bi EN en/superieur/data-sciences/bi/bi-en.pdf en/superieur/data-sciences/bi/bi-en.pptx',
-        'en Anglais en/superieur/data-sciences/anglais/anglais-en.pdf en/superieur/data-sciences/anglais/anglais-en.pptx',
-      ].sort(),
-    ));
-
-  it('adresse du diaporama et dossier de la leçon', () => {
-    const rome = exports.find((e) => e.version.data.titre === 'Rome')!;
-    expect(rome.diaporama).toBe('6e/histoire/rome/diaporama/');
-    expect(rome.dossier).toBe('6e/histoire/rome');
-  });
-
-  it('la langue vient du contenu, pas du nom de fichier', () => {
-    const g = grouperVersions([
-      { id: 'superieur/x/y/lecon', data: lecon({ langue: 'fr' }) },
-      { id: 'superieur/x/y/leconen', data: lecon({ langue: 'en' }) },
-    ]);
-    expect(exportsAProduire(g).map((e) => e.pdf).sort()).toEqual(['en/superieur/data-sciences/y/y-en.pdf', 'superieur/data-sciences/y/y.pdf']);
-  });
-});
-
-describe('compterPagesPdf', () => {
-  it('compte les objets /Type /Page sans compter /Pages', () => {
-    const pdf = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Pages /Count 2 >>\n2 0 obj << /Type /Page >>\n3 0 obj <</Type/Page/Parent 1 0 R>>\n');
-    expect(compterPagesPdf(pdf)).toBe(2);
   });
 });
 

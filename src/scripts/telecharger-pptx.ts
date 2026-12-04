@@ -51,8 +51,9 @@ export function activerTelechargementPptx(): void {
       } catch (e) {
         console.error(e);
         if (erreur) {
-          erreur.textContent = erreur.dataset['message'] ?? '';
+          // Affiché avant d'écrire le texte : une région « alert » masquée n'annonce pas son contenu.
           erreur.hidden = false;
+          erreur.textContent = erreur.dataset['message'] ?? '';
         }
       } finally {
         bouton.disabled = false;

@@ -1,46 +1,41 @@
-// Production des exports à la publication (`pnpm exports`, après `pnpm build`) : pour chaque diaporama
-// présent dans dist/, le PDF (impression de la page par Chromium) et le PowerPoint (pptxgenjs), écrits dans
-// le dossier de la fiche. Un débordement de diapositive n'est qu'un avertissement ; le code de sortie est non
-// nul si une production plante ou si la mise en page imprimée est fausse (diapositive décalée, document plus
-// large qu'une page : tout le PDF serait réduit). À lancer depuis la racine du dépôt (pictogrammes dans public/).
+// Contrôle des diaporamas à la publication (`pnpm verifier-diaporamas`, après `pnpm build`) : chaque
+// diaporama présent dans dist/ est ouvert dans Chromium, en émulation d'impression. Une mise en page imprimée
+// fausse (diapositive décalée, document plus large qu'une page : tout le PDF serait réduit) est une erreur
+// (code de sortie 1) ; une diapositive qui déborde n'est qu'un avertissement. Le PDF est produit par
+// l'impression du diaporama chez le lecteur et le PowerPoint dans son navigateur : ce script n'écrit aucun
+// fichier et vérifie même qu'aucun .pdf ni .pptx n'est resté dans dist/.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize, relative, sep } from 'node:path';
 import { chromium, type Browser } from '@playwright/test';
-import sharp from 'sharp';
-import { parse } from 'yaml';
-import { ecrirePptx } from '../src/exports/images-node';
-import { compterPagesPdf, controlerMiseEnPage, exportsAProduire, type Production } from '../src/exports/fichiers';
-import { leconSchema } from '../src/lecon/schema';
-import { grouperVersions, type Version } from '../src/lecon/versions';
-import { typographierLecon } from '../src/lib/typographie';
+import { controlerMiseEnPage } from '../src/exports/fichiers';
 
-const racine = process.env['CONTENU_DIR'] ?? 'contenu';
 const DIST = 'dist';
 const BASE = '/cours/'; // base du site (astro.config.mjs)
 const PARALLELE = 4;
 
-function trouverLecons(dossier: string): string[] {
+/** Dossiers (relatifs à dist/, séparateur `/`) contenant un diaporama construit. */
+function trouverDiaporamas(dossier: string): string[] {
   const trouves: string[] = [];
   for (const e of readdirSync(dossier, { withFileTypes: true })) {
     const chemin = join(dossier, e.name);
-    if (e.isDirectory()) trouves.push(...trouverLecons(chemin));
-    else if (/^lecon(\.[a-z-]+)?\.yaml$/.test(e.name)) trouves.push(chemin);
+    if (!e.isDirectory()) continue;
+    if (e.name === 'diaporama' && existsSync(join(chemin, 'index.html'))) trouves.push(`${relative(DIST, chemin).split(sep).join('/')}/`);
+    else trouves.push(...trouverDiaporamas(chemin));
   }
   return trouves.sort();
 }
 
-/**
- * Les versions comme les voit le site : schéma puis typographie française. L'identifiant suit le chemin du
- * fichier (dossier + `lecon`, `lecon.fr`…) ; la langue vient du contenu, le regroupement du dossier.
- */
-function chargerVersions(): Version[] {
-  return trouverLecons(racine).map((fichier) => ({
-    id: relative(racine, fichier).split(sep).join('/').replace(/\.yaml$/, ''),
-    data: typographierLecon(leconSchema.parse(parse(readFileSync(fichier, 'utf8')))),
-  }));
+/** Fichiers .pdf ou .pptx présents dans dist/ : il ne doit y en avoir aucun. */
+function fichiersInterdits(dossier: string): string[] {
+  const trouves: string[] = [];
+  for (const e of readdirSync(dossier, { withFileTypes: true })) {
+    const chemin = join(dossier, e.name);
+    if (e.isDirectory()) trouves.push(...fichiersInterdits(chemin));
+    else if (/\.(pdf|pptx)$/i.test(e.name)) trouves.push(relative(DIST, chemin).split(sep).join('/'));
+  }
+  return trouves;
 }
 
 const TYPES: Record<string, string> = {
@@ -62,24 +57,9 @@ const TYPES: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-// Chromium recopie une image JPEG telle quelle dans le PDF, mais décompresse une image WebP et la stocke
-// sans perte (≈ 900 Ko pour 800 × 600) : servies en JPEG au seul navigateur qui imprime, les images
-// divisent la taille des PDF sans toucher au site publié.
-const QUALITE_JPEG = 85;
-const jpegs = new Map<string, Promise<Buffer>>();
-
-function enJpeg(fichier: string): Promise<Buffer> {
-  let jpeg = jpegs.get(fichier);
-  if (!jpeg) {
-    jpeg = sharp(fichier).flatten({ background: '#ffffff' }).jpeg({ quality: QUALITE_JPEG, mozjpeg: true }).toBuffer();
-    jpegs.set(fichier, jpeg);
-  }
-  return jpeg;
-}
-
 /** Petit serveur statique de dist/ sous la base du site, sur un port libre (jamais 4321). */
 function servir(): Promise<Server> {
-  const serveur = createServer(async (req, res) => {
+  const serveur = createServer((req, res) => {
     const url = decodeURIComponent((req.url ?? '/').split('?')[0]!);
     if (!url.startsWith(BASE)) {
       res.writeHead(404).end();
@@ -95,15 +75,6 @@ function servir(): Promise<Server> {
       res.writeHead(404).end();
       return;
     }
-    if (extname(fichier).toLowerCase() === '.webp') {
-      try {
-        const jpeg = await enJpeg(fichier);
-        res.writeHead(200, { 'Content-Type': 'image/jpeg' }).end(jpeg);
-      } catch {
-        res.writeHead(500).end();
-      }
-      return;
-    }
     res.writeHead(200, { 'Content-Type': TYPES[extname(fichier).toLowerCase()] ?? 'application/octet-stream' });
     res.end(readFileSync(fichier));
   });
@@ -112,11 +83,11 @@ function servir(): Promise<Server> {
 
 type Resultat = { avertissements: string[]; erreurs: string[] };
 
-/** PDF d'un diaporama, après chargement des images et des polices ; mesure aussi chaque diapositive. */
-async function produirePdf(navigateur: Browser, origine: string, p: Production, r: Resultat): Promise<void> {
+/** Mesure un diaporama en émulation d'impression, après chargement des images et des polices. */
+async function verifier(navigateur: Browser, origine: string, diaporama: string, r: Resultat): Promise<void> {
   const page = await navigateur.newPage({ viewport: { width: 1280, height: 720 } });
   try {
-    await page.goto(`${origine}${BASE}${p.diaporama}`, { waitUntil: 'load' });
+    await page.goto(`${origine}${BASE}${diaporama}`, { waitUntil: 'load' });
     await page.emulateMedia({ media: 'print' });
     await page.evaluate(async () => {
       const images = [...document.images];
@@ -142,8 +113,8 @@ async function produirePdf(navigateur: Browser, origine: string, p: Production, 
         return ok ? [] : [`diapositive ${(s as HTMLElement).dataset['numero']} (${(s as HTMLElement).dataset['type']}) : contenu ${c.scrollWidth} × ${c.scrollHeight} pour ${c.clientWidth} × ${c.clientHeight}`];
       }),
     );
-    for (const d of debordements) r.avertissements.push(`${p.diaporama} ${d}`);
-    // Géométrie de la page imprimée : un défaut ici touche toutes les pages, le PDF n'est pas écrit.
+    for (const d of debordements) r.avertissements.push(`${diaporama} ${d}`);
+    // Géométrie de la page imprimée : un défaut ici touche toutes les pages du PDF.
     const mesure = await page.evaluate(() => ({
       largeurDocument: document.documentElement.scrollWidth,
       diapositives: [...document.querySelectorAll<HTMLElement>('section.diapositive')].map((s) => {
@@ -154,29 +125,10 @@ async function produirePdf(navigateur: Browser, origine: string, p: Production, 
     const fautes = controlerMiseEnPage(mesure);
     if (fautes.length > 0) {
       // Une ligne par diapositive serait illisible : les trois premières suffisent à voir le défaut.
-      r.erreurs.push(`${p.pdf} : ${fautes.slice(0, 3).join(' ; ')}${fautes.length > 3 ? ` (et ${fautes.length - 3} autre(s))` : ''}`);
-      return;
+      r.erreurs.push(`${diaporama} : ${fautes.slice(0, 3).join(' ; ')}${fautes.length > 3 ? ` (et ${fautes.length - 3} autre(s))` : ''}`);
     }
-    const nbDiapositives = await page.locator('section.diapositive').count();
-    const pdf = await page.pdf({ width: '1280px', height: '720px', printBackground: true });
-    const nbPages = compterPagesPdf(pdf);
-    if (nbPages !== nbDiapositives) r.avertissements.push(`${p.pdf} : ${nbPages} pages pour ${nbDiapositives} diapositives`);
-    await writeFile(join(DIST, p.pdf), pdf);
   } finally {
     await page.close();
-  }
-}
-
-async function produire(navigateur: Browser, origine: string, p: Production, r: Resultat): Promise<void> {
-  try {
-    await produirePdf(navigateur, origine, p, r);
-  } catch (e) {
-    r.erreurs.push(`${p.pdf} : ${(e as Error).message}`);
-  }
-  try {
-    await ecrirePptx(p.version.data, p.langue, join(racine, p.dossier), join(DIST, p.pptx));
-  } catch (e) {
-    r.erreurs.push(`${p.pptx} : ${(e as Error).message}`);
   }
 }
 
@@ -186,27 +138,33 @@ async function principal(): Promise<number> {
     return 1;
   }
   const debut = Date.now();
-  // Seulement les leçons visibles dans cette construction : celles dont le diaporama existe dans dist/.
-  const productions = exportsAProduire(grouperVersions(chargerVersions())).filter((p) => existsSync(join(DIST, p.diaporama, 'index.html')));
+  const diaporamas = trouverDiaporamas(DIST);
   const serveur = await servir();
   const origine = `http://127.0.0.1:${(serveur.address() as AddressInfo).port}`;
   const navigateur = await chromium.launch();
   const r: Resultat = { avertissements: [], erreurs: [] };
   try {
-    const file = [...productions];
+    const file = [...diaporamas];
     await Promise.all(
       Array.from({ length: PARALLELE }, async () => {
-        for (let p = file.shift(); p; p = file.shift()) await produire(navigateur, origine, p, r);
+        for (let d = file.shift(); d; d = file.shift()) {
+          try {
+            await verifier(navigateur, origine, d, r);
+          } catch (e) {
+            r.erreurs.push(`${d} : ${(e as Error).message}`);
+          }
+        }
       }),
     );
   } finally {
     await navigateur.close();
     serveur.close();
   }
+  for (const f of fichiersInterdits(DIST)) r.erreurs.push(`${f} : aucun fichier .pdf ni .pptx ne doit être publié (le navigateur les produit)`);
   for (const a of r.avertissements) console.log(`avertissement : ${a}`);
   for (const e of r.erreurs) console.log(`ERREUR : ${e}`);
   const duree = ((Date.now() - debut) / 1000).toFixed(1);
-  console.log(`\n${productions.length} diaporama(s) exporté(s) en PDF et PowerPoint en ${duree} s, ${r.avertissements.length} avertissement(s), ${r.erreurs.length} erreur(s).`);
+  console.log(`\n${diaporamas.length} diaporama(s) vérifié(s) en ${duree} s, ${r.avertissements.length} avertissement(s), ${r.erreurs.length} erreur(s).`);
   return r.erreurs.length > 0 ? 1 : 0;
 }
 
