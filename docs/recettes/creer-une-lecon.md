@@ -255,19 +255,23 @@ Ce que le vérificateur a trouvé sur la leçon pilote (14 cartes, 21 points), �
 ## Diaporama, PDF et PowerPoint
 
 Rien à écrire : ils sortent de `lecon.yaml` (chaque langue a les siens). Le diaporama est à
-`<fiche>diaporama/` ; le PDF et le PowerPoint (`<slug>.pdf`, `<slug>.pptx`, `<slug>-en.*` pour l'anglais) sont
-produits à chaque publication et proposés par trois boutons sur la fiche. Le PowerPoint est une sortie, jamais
-une source : pour corriger une diapositive, on corrige la leçon.
+`<fiche>diaporama/`. Aucun PDF ni PowerPoint n'est stocké sur le site : le bouton « PDF » de la fiche ouvre
+`diaporama/?imprimer`, qui lance l'impression (choisir « Enregistrer au format PDF ») ; le bouton
+« PowerPoint » fabrique le fichier dans le navigateur au clic (`<slug>.pptx`, `<slug>-en.pptx` pour
+l'anglais ; caché sans JavaScript). Le PowerPoint est une sortie, jamais une source : pour corriger une
+diapositive, on corrige la leçon.
 
-Pour les produire en local :
+Pour contrôler en local ce que fait la publication :
 
 ```
 pnpm exec cross-env APERCU=1 astro build
-pnpm exports
+pnpm verifier-diaporamas
 ```
 
-Les fichiers sont écrits dans le dossier de la fiche, sous `dist/`. Les avertissements de débordement
-s'affichent à la fin de `pnpm exports`. Les notes de l'orateur : voir l'étape 3.
+`pnpm verifier-diaporamas` n'écrit aucun fichier. Une erreur de mise en page d'impression bloque la
+publication ; un débordement (texte trop long pour sa diapositive) n'est qu'un avertissement affiché à la
+fin ; la commande échoue si elle trouve un `.pdf` ou un `.pptx` dans `dist/`. Les notes de l'orateur : voir
+l'étape 3.
 
 ## Ajouter une traduction
 

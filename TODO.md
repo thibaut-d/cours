@@ -18,18 +18,20 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 ## Diaporama, PDF et PowerPoint (2026-12-04)
 
 - **Fait** : chaque leçon, dans chaque langue, a un diaporama (`<fiche>diaporama/` : clavier, vue présentateur
-  avec notes sur la touche P, impression d'une diapositive par page). Le PDF vient de l'impression du
-  diaporama, le PowerPoint est fabriqué dans le navigateur au clic (aucun fichier dans `dist/`) ; à chaque
-  publication, `pnpm verifier-diaporamas` (après le build avec `APERCU=1`) contrôle la mise en page ; trois boutons sur la fiche (Diaporama, PDF, PowerPoint). Un « en savoir plus » ou une
-  carte trop longue est coupé automatiquement en diapositives « suite ». Les `notes` d'une carte vont dans la
-  vue présentateur et les notes du PowerPoint, jamais dans le PDF.
+  avec notes sur la touche P, impression d'une diapositive par page). Aucun PDF ni PowerPoint n'est stocké :
+  le bouton « PDF » ouvre `diaporama/?imprimer`, qui lance l'impression (choisir « Enregistrer au format
+  PDF ») ; le bouton « PowerPoint » fabrique le fichier dans le navigateur au clic (il charge alors
+  `pptxgenjs` et `diaporama/diapositives.json` de la leçon ; caché sans JavaScript). À chaque publication,
+  `pnpm verifier-diaporamas` (après le build avec `APERCU=1`) contrôle la mise en page, n'écrit aucun fichier
+  et échoue s'il trouve un `.pdf` ou un `.pptx` dans `dist/`. Un « en savoir plus » ou une carte trop longue
+  est coupé automatiquement en diapositives « suite ». Les `notes` d'une carte vont dans la vue présentateur
+  et les notes du PowerPoint, jamais dans le PDF.
   [Conception](docs/superpowers/specs/2026-12-04-exports-diaporama-pdf-pptx-design.md),
-  [plan](docs/superpowers/plans/2026-12-04-exports-diaporama-pdf-pptx.md).
-- **À surveiller : la taille du site publié.** Les fichiers exportés pèsent environ 222 Mo par publication
-  (PDF 89 Mo, PowerPoint 133 Mo, le 2026-12-04) ; GitHub Pages limite le site publié à 1 Go. Contrôler la
-  taille de l'artefact à chaque nouvelle leçon ; si on approche de la limite, ne plus exporter les brouillons,
-  ou poser les images du PowerPoint à 1,5 fois leur largeur sur la diapositive au lieu de 2 (`DENSITE_IMAGE`
-  dans `src/exports/pptx.ts` ; net en projection 1080p, moins sur un écran haute densité).
+  [plan](docs/superpowers/plans/2026-12-04-exports-diaporama-pdf-pptx.md),
+  [exports dans le navigateur](docs/superpowers/plans/2026-12-04-exports-dans-le-navigateur.md).
+- **À surveiller : la taille du site publié.** Environ 511 Mo (build `APERCU=1`, le 2026-12-04) ; GitHub
+  Pages limite le site publié à 1 Go. Les exports ne pèsent plus rien, puisqu'ils sont produits dans le
+  navigateur. Contrôler la taille de l'artefact à chaque nouvelle leçon : l'essentiel vient des images.
 - **Plus tard (revue finale)** : étiquettes d'image qui se chevauchent rendues en repères numérotés dans le
   diaporama et le PDF mais en textes sur l'image dans le PowerPoint (même règle à porter dans `pptx.ts`) ;
   détail avec image suivi d'une diapositive « suite » de deux ou trois lignes (estimation prudente du plan).
