@@ -113,6 +113,16 @@ test('impression : toutes les diapositives, une par page', async ({ page }) => {
   await expect(page.locator('section.diapositive').filter({ visible: true })).toHaveCount(total);
   expect(await page.locator('section.diapositive').first().evaluate((s) => getComputedStyle(s).breakAfter)).toBe('page');
   await expect(page.locator('.commandes-diaporama')).toBeHidden();
+  // Mise en page imprimée : le document a exactement la largeur d'une page et chaque diapositive l'occupe
+  // entière depuis le bord gauche ; sinon Chromium réduit tout le PDF pour le faire tenir.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
+  const boites = await page.locator('section.diapositive').evaluateAll((sections) =>
+    sections.map((s) => {
+      const r = s.getBoundingClientRect();
+      return { x: Math.round(r.x), largeur: Math.round(r.width) };
+    }),
+  );
+  expect(boites.filter((b) => b.x !== 0 || b.largeur !== 1280)).toEqual([]);
 });
 
 test('sans JavaScript : les diapositives empilées, lisibles', async ({ browser }) => {
@@ -123,7 +133,34 @@ test('sans JavaScript : les diapositives empilées, lisibles', async ({ browser 
   await expect(page.locator('section.diapositive').filter({ visible: true })).toHaveCount(total);
   await expect(page.getByRole('link', { name: 'Revenir à la fiche' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Diapositive suivante' })).toBeHidden();
+  // À 1280 px, la diapositive occupe toute la largeur (pas réduite à la colonne de lecture de la fiche).
+  const boite = await page.locator('section.diapositive').first().boundingBox();
+  expect(Math.round(boite!.x)).toBe(0);
+  expect(Math.round(boite!.width)).toBe(1280);
+  // Plus étroit : le bord gauche reste atteignable (la page défile, rien ne part à gauche de l'écran).
+  await page.setViewportSize({ width: 1000, height: 720 });
+  expect(Math.round((await page.locator('section.diapositive').first().boundingBox())!.x)).toBeGreaterThanOrEqual(0);
   await contexte.close();
+});
+
+test('images nettes en projection 1080p : pas agrandies au-delà de leur taille réelle', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const numero = await page.goto(url).then(() =>
+    page.locator('section.diapositive[data-type="carte"]').filter({ has: page.locator('.diapo-image img') }).first().getAttribute('data-numero'),
+  );
+  await page.goto(`${url}#${numero}`);
+  const img = courante(page).locator('.diapo-image img');
+  await expect(img).toBeVisible();
+  await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
+  const { naturelle, affichee } = await img.evaluate((i: HTMLImageElement) => ({ naturelle: i.naturalWidth, affichee: i.getBoundingClientRect().width }));
+  expect(naturelle).toBeGreaterThanOrEqual(affichee);
+});
+
+test('une carte aux points vides n’affiche pas « 0 »', async ({ page }) => {
+  await page.goto(diaporamas[1]!);
+  const blocs = page.locator('section[data-type="carte"]').filter({ has: page.locator('h3', { hasText: /^modèle$/ }) }).locator('.diapo-blocs');
+  await expect(blocs).toHaveCount(1);
+  expect((await blocs.textContent())!.trim()).toMatch(/^Un modèle prédit la suite d.un texte\.$/);
 });
 
 test('en anglais : adresse anglaise, libellés anglais', async ({ page }) => {

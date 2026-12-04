@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Lecon } from '../lecon/schema';
 import { grouperVersions } from '../lecon/versions';
-import { compterPagesPdf, exportsAProduire, liensExports, nomExport } from './fichiers';
+import { compterPagesPdf, controlerMiseEnPage, exportsAProduire, liensExports, nomExport } from './fichiers';
 
 function lecon(extra: Partial<Lecon> = {}): Lecon {
   return {
@@ -85,5 +85,30 @@ describe('compterPagesPdf', () => {
   it('compte les objets /Type /Page sans compter /Pages', () => {
     const pdf = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Pages /Count 2 >>\n2 0 obj << /Type /Page >>\n3 0 obj <</Type/Page/Parent 1 0 R>>\n');
     expect(compterPagesPdf(pdf)).toBe(2);
+  });
+});
+
+describe('controlerMiseEnPage', () => {
+  const pleine = { numero: '1', x: 0, largeur: 1280, hauteur: 720 };
+
+  it('rien à redire : document de 1280 px, diapositives pleine page depuis le bord gauche', () => {
+    expect(controlerMiseEnPage({ largeurDocument: 1280, diapositives: [pleine, { ...pleine, numero: '2' }] })).toEqual([]);
+  });
+
+  it('document plus large que la page : Chromium réduirait tout le PDF', () => {
+    expect(controlerMiseEnPage({ largeurDocument: 1600, diapositives: [pleine] })).toEqual([
+      'mise en page imprimée fautive : document de 1600 px de large pour des pages de 1280 px',
+    ]);
+  });
+
+  it('diapositive décalée ou à la mauvaise taille (défaut constaté : colonne de lecture de la fiche)', () => {
+    expect(controlerMiseEnPage({ largeurDocument: 1280, diapositives: [pleine, { numero: '2', x: 320, largeur: 1280, hauteur: 720 }, { numero: '3', x: 0, largeur: 1024, hauteur: 576 }] })).toEqual([
+      'mise en page imprimée fautive : diapositive 2 à x = 320, 1280 × 720 px au lieu de x = 0, 1280 × 720',
+      'mise en page imprimée fautive : diapositive 3 à x = 0, 1024 × 576 px au lieu de x = 0, 1280 × 720',
+    ]);
+  });
+
+  it('aucune diapositive : erreur aussi', () => {
+    expect(controlerMiseEnPage({ largeurDocument: 1280, diapositives: [] })).toEqual(['mise en page imprimée fautive : aucune diapositive']);
   });
 });

@@ -81,6 +81,20 @@ test('les notes sont lisibles dans la vue présentateur, absentes de la vue proj
   await expect(page.locator('.pres-notes-texte')).not.toContainText(note);
 });
 
+test('portable 1280 × 800, note longue : chronomètre et boutons visibles, les notes défilent', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const n = await numeroAvecNote(page);
+  await page.goto(`${presentateur}#${n}`);
+  await expect(page.locator('.pres-notes-texte')).toContainText(note);
+  const hauteur = await page.evaluate(() => innerHeight);
+  for (const zone of ['.pres-chrono', '.pres-commandes']) {
+    const boite = (await page.locator(zone).boundingBox())!;
+    expect(boite.y + boite.height, zone).toBeLessThanOrEqual(hauteur);
+  }
+  // La zone de notes garde sa place et défile, au lieu de grandir et de pousser le reste hors de l'écran.
+  expect(await page.locator('.pres-notes-texte').evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
+});
+
 test('le chronomètre démarre et se remet à zéro', async ({ page }) => {
   await page.goto(presentateur);
   const duree = page.locator('.pres-duree');

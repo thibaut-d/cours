@@ -1,7 +1,8 @@
 // Production des exports à la publication (`pnpm exports`, après `pnpm build`) : pour chaque diaporama
 // présent dans dist/, le PDF (impression de la page par Chromium) et le PowerPoint (pptxgenjs), écrits dans
-// le dossier de la fiche. Un débordement de diapositive n'est qu'un avertissement ; le code de sortie n'est
-// non nul que si une production plante. À lancer depuis la racine du dépôt (pictogrammes lus dans public/).
+// le dossier de la fiche. Un débordement de diapositive n'est qu'un avertissement ; le code de sortie est non
+// nul si une production plante ou si la mise en page imprimée est fausse (diapositive décalée, document plus
+// large qu'une page : tout le PDF serait réduit). À lancer depuis la racine du dépôt (pictogrammes dans public/).
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
@@ -11,7 +12,7 @@ import { chromium, type Browser } from '@playwright/test';
 import sharp from 'sharp';
 import { parse } from 'yaml';
 import { ecrirePptx } from '../src/exports/pptx';
-import { compterPagesPdf, exportsAProduire, type Production } from '../src/exports/fichiers';
+import { compterPagesPdf, controlerMiseEnPage, exportsAProduire, type Production } from '../src/exports/fichiers';
 import { leconSchema } from '../src/lecon/schema';
 import { grouperVersions, type Version } from '../src/lecon/versions';
 import { typographierLecon } from '../src/lib/typographie';
@@ -142,6 +143,20 @@ async function produirePdf(navigateur: Browser, origine: string, p: Production, 
       }),
     );
     for (const d of debordements) r.avertissements.push(`${p.diaporama} ${d}`);
+    // Géométrie de la page imprimée : un défaut ici touche toutes les pages, le PDF n'est pas écrit.
+    const mesure = await page.evaluate(() => ({
+      largeurDocument: document.documentElement.scrollWidth,
+      diapositives: [...document.querySelectorAll<HTMLElement>('section.diapositive')].map((s) => {
+        const b = s.getBoundingClientRect();
+        return { numero: s.dataset['numero'] ?? '?', x: b.x, largeur: b.width, hauteur: b.height };
+      }),
+    }));
+    const fautes = controlerMiseEnPage(mesure);
+    if (fautes.length > 0) {
+      // Une ligne par diapositive serait illisible : les trois premières suffisent à voir le défaut.
+      r.erreurs.push(`${p.pdf} : ${fautes.slice(0, 3).join(' ; ')}${fautes.length > 3 ? ` (et ${fautes.length - 3} autre(s))` : ''}`);
+      return;
+    }
     const nbDiapositives = await page.locator('section.diapositive').count();
     const pdf = await page.pdf({ width: '1280px', height: '720px', printBackground: true });
     const nbPages = compterPagesPdf(pdf);

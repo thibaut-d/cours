@@ -45,3 +45,32 @@ export function exportsAProduire(groupes: GroupeLecon[]): Production[] {
 export function compterPagesPdf(pdf: Buffer): number {
   return pdf.toString('latin1').match(/\/Type\s*\/Page(?![a-zA-Z])/g)?.length ?? 0;
 }
+
+/** Mesures de la page imprimée (émulation « print », fenêtre de 1280 × 720) prises avant `page.pdf`. */
+export type MesureImpression = {
+  largeurDocument: number;
+  diapositives: { numero: string; x: number; largeur: number; hauteur: number }[];
+};
+
+const PAGE = { largeur: 1280, hauteur: 720 };
+
+/**
+ * Défauts de mise en page qui casseraient tout le PDF : document plus large qu'une page (Chromium réduirait
+ * chaque page pour le faire tenir), diapositive décalée ou pas à la taille de la page. Ce n'est pas un texte
+ * trop long : chaque message est une erreur de publication, pas un avertissement.
+ */
+export function controlerMiseEnPage(m: MesureImpression): string[] {
+  const prefixe = 'mise en page imprimée fautive : ';
+  if (m.diapositives.length === 0) return [`${prefixe}aucune diapositive`];
+  const erreurs: string[] = [];
+  if (Math.round(m.largeurDocument) !== PAGE.largeur) {
+    erreurs.push(`${prefixe}document de ${Math.round(m.largeurDocument)} px de large pour des pages de ${PAGE.largeur} px`);
+  }
+  for (const d of m.diapositives) {
+    const [x, l, h] = [d.x, d.largeur, d.hauteur].map(Math.round) as [number, number, number];
+    if (x !== 0 || l !== PAGE.largeur || h !== PAGE.hauteur) {
+      erreurs.push(`${prefixe}diapositive ${d.numero} à x = ${x}, ${l} × ${h} px au lieu de x = 0, ${PAGE.largeur} × ${PAGE.hauteur}`);
+    }
+  }
+  return erreurs;
+}
