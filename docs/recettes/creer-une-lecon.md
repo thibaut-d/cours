@@ -77,6 +77,12 @@ Pièges :
   lycée 10 à 20, supérieur 15 à 30. Ce sont des objectifs : `pnpm valider` avertit, ne bloque pas. Pour le
   micro-apprentissage, des chapitres plus courts que l'objectif sont acceptables ; le dire à l'auteur.
 - **Questions** : la réponse se déduit des cartes du chapitre, sans rien d'autre.
+- **Notes de l'orateur** : `notes` est le texte que l'orateur dit en présentant la carte (jamais affiché sur la
+  fiche). Il apparaît dans la vue présentateur du diaporama (touche P) et dans les notes du PowerPoint, jamais
+  dans le PDF. Les écrire pour quelqu'un qui n'a pas préparé : ce qu'il faut dire, un exemple, la transition.
+- **Contenu long** : rien à faire pour le diaporama. Un « en savoir plus » ou une carte trop long est coupé
+  automatiquement sur des diapositives « suite ». Un débordement mesuré à la publication n'est qu'un
+  avertissement : si une diapositive déborde, raccourcir la carte.
 
 ## 4. Écrire `lecon.yaml`
 
@@ -245,6 +251,23 @@ Ce que le vérificateur a trouvé sur la leçon pilote (14 cartes, 21 points), �
 3. Ses corrections reviennent aux étapes 3 à 6 ; ses remarques générales vont dans cette recette.
 4. Quand il valide : `statut: publie` (le schéma refuse alors tout `aGenerer` restant), contrôles complets,
    commit, push : GitHub Pages publie.
+
+## Diaporama, PDF et PowerPoint
+
+Rien à écrire : ils sortent de `lecon.yaml` (chaque langue a les siens). Le diaporama est à
+`<fiche>diaporama/` ; le PDF et le PowerPoint (`<slug>.pdf`, `<slug>.pptx`, `<slug>-en.*` pour l'anglais) sont
+produits à chaque publication et proposés par trois boutons sur la fiche. Le PowerPoint est une sortie, jamais
+une source : pour corriger une diapositive, on corrige la leçon.
+
+Pour les produire en local :
+
+```
+pnpm exec cross-env APERCU=1 astro build
+pnpm exports
+```
+
+Les fichiers sont écrits dans le dossier de la fiche, sous `dist/`. Les avertissements de débordement
+s'affichent à la fin de `pnpm exports`. Les notes de l'orateur : voir l'étape 3.
 
 ## Ajouter une traduction
 

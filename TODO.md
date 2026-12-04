@@ -15,6 +15,23 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   pourrait être allégée à environ 26 cartes.
 - **Génération d'images par Codex** depuis Claude (`codex exec`) : essai concluant le 2026-11-11.
 
+## Diaporama, PDF et PowerPoint (2026-12-04)
+
+- **Fait** : chaque leçon, dans chaque langue, a un diaporama (`<fiche>diaporama/` : clavier, vue présentateur
+  avec notes sur la touche P, impression d'une diapositive par page). À chaque publication, `pnpm exports`
+  (après le build avec `APERCU=1`) écrit `<slug>.pdf` et `<slug>.pptx` (`<slug>-en.*` pour l'anglais) dans le
+  dossier de la fiche ; trois boutons sur la fiche (Diaporama, PDF, PowerPoint). Un « en savoir plus » ou une
+  carte trop longue est coupé automatiquement en diapositives « suite ». Les `notes` d'une carte vont dans la
+  vue présentateur et les notes du PowerPoint, jamais dans le PDF.
+  [Conception](docs/superpowers/specs/2026-12-04-exports-diaporama-pdf-pptx-design.md),
+  [plan](docs/superpowers/plans/2026-12-04-exports-diaporama-pdf-pptx.md).
+- **À surveiller : la taille du site publié.** Les fichiers exportés pèsent environ 232 Mo par publication ;
+  GitHub Pages limite le site publié à 1 Go. Contrôler la taille de l'artefact à chaque nouvelle leçon ; si on
+  approche de la limite, ne plus exporter les brouillons, ou réduire la qualité des images du PDF et du
+  PowerPoint.
+- **Avertissements** : un débordement mesuré à la publication (texte trop long pour sa diapositive) n'est
+  qu'un avertissement, pas une erreur : y revenir en raccourcissant la carte.
+
 ## Langues FR et EN (2026-12-03)
 
 - **Fait** : sélecteur « FR | EN » sur tout le site, accueils `/cours/` et `/cours/en/`, fiches par langue,
@@ -111,7 +128,8 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 ## Feuille de route
 
 1. **Images** : relecture des leçons de 6e illustrées par l'auteur.
-2. **Diaporama, PDF et PowerPoint** générés depuis la même leçon (avec notes de l'orateur).
+2. ~~Diaporama, PDF et PowerPoint générés depuis la même leçon (avec notes de l'orateur)~~ : faits le
+   2026-12-04.
 3. ~~Recette « créer une leçon » et conversion du cours d'introduction au NLP~~ : faites le 2026-12-03.
 4. **Charte graphique** (ci-dessous).
 5. **Infographies** : un type de contenu à part entière (pour les dossiers destinés aux professeurs

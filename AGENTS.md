@@ -167,6 +167,9 @@ Décisions de l'auteur (2026-12-03). Conception :
 - Les liens internes passent par `lien()` (`src/lib/lien.ts`) : le site est servi sous `/cours`.
 - Les règles de lecture (police Luciole, tailles, espacements, couleurs, cibles tactiles ≥ 48 px, pas de
   défilement horizontal de 320 à 1280 px) sont dans `src/styles/` et testées par `e2e/`.
+- **Le diaporama, le PDF et le PowerPoint sont des sorties, jamais des sources** : ils sont produits à chaque
+  publication depuis `lecon.yaml`. Un défaut dans l'un d'eux se corrige dans la leçon (ou dans le code qui
+  les produit), jamais en retouchant le fichier exporté.
 - Poste de l'auteur : Windows 11, PowerShell et Git Bash.
 
 ## 9. Contrôles
