@@ -34,6 +34,8 @@ async function fabriquer(bouton: HTMLButtonElement): Promise<void> {
 export function activerTelechargementPptx(): void {
   for (const bouton of document.querySelectorAll<HTMLButtonElement>('button.telecharger-pptx')) {
     const erreur = document.getElementById(bouton.dataset['erreur'] ?? '');
+    // Rendu caché : il ne sert qu'avec ce script.
+    bouton.hidden = false;
     bouton.addEventListener('click', async () => {
       if (bouton.getAttribute('aria-busy') === 'true') return;
       // Un bouton désactivé perd le focus : on le lui rend à la fin, pour qui navigue au clavier.

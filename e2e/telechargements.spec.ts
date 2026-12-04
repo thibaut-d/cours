@@ -199,3 +199,34 @@ test('PDF anglais : aide en anglais ; diaporama ordinaire sans ?imprimer : ni ai
   await page.waitForTimeout(300);
   expect(await impressions(page)).toHaveLength(0);
 });
+
+for (const taille of [
+  { width: 1280, height: 800 },
+  { width: 1280, height: 720 },
+  { width: 390, height: 844 },
+  { width: 844, height: 390 },
+])
+  test(`PDF : l’aide ne recouvre jamais la diapositive (${taille.width} × ${taille.height})`, async ({ page }) => {
+    await espionnerImpression(page);
+    await page.setViewportSize(taille);
+    await page.goto(`${fiche}diaporama/?imprimer`);
+    await expect.poll(() => impressions(page).then((i) => i.length)).toBe(1);
+    const aide = (await page.locator('.aide-impression').boundingBox())!;
+    const diapo = (await page.locator('section.diapositive.courante').boundingBox())!;
+    // L'aide est entièrement au-dessus de la diapositive, et la diapositive tient dans la fenêtre.
+    expect(aide.y + aide.height).toBeLessThanOrEqual(diapo.y);
+    expect(diapo.y + diapo.height).toBeLessThanOrEqual(taille.height + 0.5);
+    expect(diapo.x).toBeGreaterThanOrEqual(-0.5);
+    expect(diapo.x + diapo.width).toBeLessThanOrEqual(taille.width + 0.5);
+  });
+
+test.describe('sans JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+  test('pas de bouton PowerPoint (il ne marcherait pas) ; diaporama et PDF restent des liens', async ({ page }) => {
+    await page.goto(fiche);
+    await expect(page.locator('button.telecharger-pptx')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'PowerPoint' })).toHaveCount(0);
+    await expect(page.locator('.fiche-exports a')).toHaveText(['Diaporama', 'PDF']);
+    await expect(page.locator('.fiche-exports a').first()).toBeVisible();
+  });
+});

@@ -63,7 +63,16 @@ export function activerDiaporama(racine: HTMLElement | null = document.querySele
     }
   };
 
-  const ajuster = () => racine.style.setProperty('--echelle', String(echelle(innerWidth, innerHeight)));
+  // `?imprimer` : l'aide du PDF s'affiche avant la mise à l'échelle, qui lui laisse sa bande en haut.
+  const aide = racine.querySelector<HTMLElement>('.aide-impression');
+  if (aide && demandeImpression(location.search)) aide.hidden = false;
+
+  // La diapositive occupe la fenêtre, moins la bande de l'aide quand elle est affichée : jamais recouverte.
+  const ajuster = () => {
+    const reserve = aide && !aide.hidden ? Math.ceil(aide.getBoundingClientRect().bottom) + 16 : 0;
+    racine.style.setProperty('--reserve', `${reserve}px`);
+    racine.style.setProperty('--echelle', String(echelle(innerWidth, innerHeight - reserve)));
+  };
 
   const agir = (action: Action) => {
     if (action === 'suivante') aller(courante + 1);
@@ -112,12 +121,11 @@ export function demandeImpression(recherche: string): boolean {
 }
 
 /**
- * Montre l'aide (« Enregistrer au format PDF », cachée à l'impression), charge toutes les images — celles des
- * diapositives cachées sont en chargement paresseux — et attend les polices, puis ouvre l'impression une fois.
+ * L'aide (« Enregistrer au format PDF », cachée à l'impression) est déjà affichée : charge toutes les images
+ * — celles des diapositives cachées sont en chargement paresseux — et attend les polices, puis ouvre
+ * l'impression une fois.
  */
 async function imprimer(racine: HTMLElement): Promise<void> {
-  const aide = racine.querySelector<HTMLElement>('.aide-impression');
-  if (aide) aide.hidden = false;
   const images = [...racine.querySelectorAll('img')];
   for (const img of images) img.loading = 'eager';
   await Promise.all(
