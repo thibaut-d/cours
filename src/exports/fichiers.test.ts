@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Lecon } from '../lecon/schema';
 import { grouperVersions } from '../lecon/versions';
-import { compterPagesPdf, controlerMiseEnPage, exportsAProduire, liensExports, nomExport } from './fichiers';
+import { compterPagesPdf, controlerMiseEnPage, exportsAProduire, liensExports, nomExport, telechargements } from './fichiers';
 
 function lecon(extra: Partial<Lecon> = {}): Lecon {
   return {
@@ -111,4 +111,21 @@ describe('controlerMiseEnPage', () => {
   it('aucune diapositive : erreur aussi', () => {
     expect(controlerMiseEnPage({ largeurDocument: 1280, diapositives: [] })).toEqual(['mise en page imprimée fautive : aucune diapositive']);
   });
+});
+
+describe('telechargements', () => {
+  it('fiche française : impression du diaporama, données du PowerPoint, nom sans suffixe', () =>
+    expect(telechargements(lecon({ langue: 'fr', public: '6e', matiere: 'histoire' }), 'rome')).toEqual({
+      diaporama: '6e/histoire/rome/diaporama/',
+      imprimer: '6e/histoire/rome/diaporama/?imprimer',
+      donnees: '6e/histoire/rome/diaporama/diapositives.json',
+      nomPptx: 'rome.pptx',
+    }));
+  it('fiche anglaise : sous en/, nom suffixé -en', () =>
+    expect(telechargements(lecon(), 'bi')).toEqual({
+      diaporama: 'en/superieur/data-sciences/bi/diaporama/',
+      imprimer: 'en/superieur/data-sciences/bi/diaporama/?imprimer',
+      donnees: 'en/superieur/data-sciences/bi/diaporama/diapositives.json',
+      nomPptx: 'bi-en.pptx',
+    }));
 });

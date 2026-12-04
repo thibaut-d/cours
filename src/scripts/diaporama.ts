@@ -103,4 +103,33 @@ export function activerDiaporama(racine: HTMLElement | null = document.querySele
   aller(numeroDepuisAdresse(location.hash, total), false);
   document.documentElement.classList.add('diaporama-actif');
   racine.classList.add('actif');
+  if (demandeImpression(location.search)) void imprimer(racine);
+}
+
+/** `?imprimer` (bouton PDF de la fiche) : la page lance elle-même l'impression. */
+export function demandeImpression(recherche: string): boolean {
+  return new URLSearchParams(recherche).has('imprimer');
+}
+
+/**
+ * Montre l'aide (« Enregistrer au format PDF », cachée à l'impression), charge toutes les images — celles des
+ * diapositives cachées sont en chargement paresseux — et attend les polices, puis ouvre l'impression une fois.
+ */
+async function imprimer(racine: HTMLElement): Promise<void> {
+  const aide = racine.querySelector<HTMLElement>('.aide-impression');
+  if (aide) aide.hidden = false;
+  const images = [...racine.querySelectorAll('img')];
+  for (const img of images) img.loading = 'eager';
+  await Promise.all(
+    images.map((img) =>
+      img.complete
+        ? null
+        : new Promise((fin) => {
+            img.addEventListener('load', fin, { once: true });
+            img.addEventListener('error', fin, { once: true });
+          }),
+    ),
+  );
+  await document.fonts.ready;
+  window.print();
 }

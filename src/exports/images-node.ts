@@ -5,18 +5,12 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import sharp from 'sharp';
-import { planDiapositives, type ImageLecon, type RatiosImages } from '../lecon/diapositives';
+import { planDiapositives, type RatiosImages } from '../lecon/diapositives';
 import type { Lecon } from '../lecon/schema';
 import type { Langue } from '../lecon/versions';
+import { fichiersImages } from './donnees';
 import { construirePptx, type DimensionsImage, type FournisseurImages, type ImageFournie } from './pptx';
-
-/**
- * Taille des images d'un PowerPoint : deux fois la largeur occupée sur la diapositive de 1280 px (net sur un
- * écran haute densité ou un projecteur 1080p, où la diapositive est agrandie 1,5 ×), 1280 px au plus.
- */
-export const DENSITE_IMAGE = 2;
-export const LARGEUR_IMAGE_MAX = 1280;
-const QUALITE_JPEG = 80;
+import { COTE_PICTO, DENSITE_IMAGE, LARGEUR_IMAGE_MAX, QUALITE_JPEG, QUALITE_VIGNETTE, VIGNETTE } from './tailles-images';
 
 type Dimensions = DimensionsImage & { transparence: boolean };
 
@@ -62,9 +56,10 @@ export class ImagesNode implements FournisseurImages {
    * même image posée à deux tailles est encodée deux fois, chaque taille une seule fois.
    */
   image(chemin: string, largeurPx: number): Promise<ImageFournie> {
+    // Règle commune aux deux fournisseurs (tailles-images.ts) : 2 × la largeur posée, 1280 px au plus.
     const cible = Math.min(LARGEUR_IMAGE_MAX, Math.ceil(largeurPx * DENSITE_IMAGE));
     return this.memoriser(`f:${chemin}:${cible}`, async () => {
-      const { transparence } = (await this.dimensions(chemin))!;
+      const { transparence } = await this.dimensions(chemin);
       const reduite = sharp(join(this.dossierLecon, chemin)).resize({ width: cible, withoutEnlargement: true });
       const encodee = transparence ? reduite.png({ compressionLevel: 9 }) : reduite.jpeg({ quality: QUALITE_JPEG, mozjpeg: true });
       const { data, info } = await encodee.toBuffer({ resolveWithObject: true });
@@ -76,8 +71,8 @@ export class ImagesNode implements FournisseurImages {
   /** Vignette 4:3 recadrée (mosaïque de la vue d'ensemble). */
   vignette(chemin: string): Promise<ImageFournie> {
     return this.memoriser(`v:${chemin}`, async () => {
-      const data = await sharp(join(this.dossierLecon, chemin)).resize(224, 168, { fit: 'cover' }).jpeg({ quality: 85 }).toBuffer();
-      return { data: `data:image/jpeg;base64,${data.toString('base64')}`, largeur: 224, hauteur: 168 };
+      const data = await sharp(join(this.dossierLecon, chemin)).resize(VIGNETTE.largeur, VIGNETTE.hauteur, { fit: 'cover' }).jpeg({ quality: QUALITE_VIGNETTE }).toBuffer();
+      return { data: `data:image/jpeg;base64,${data.toString('base64')}`, ...VIGNETTE };
     });
   }
 
@@ -85,27 +80,16 @@ export class ImagesNode implements FournisseurImages {
   picto(nom: string, couleur: string): Promise<ImageFournie> {
     return this.memoriser(`p:${nom}:${couleur}`, async () => {
       const svg = (await readFile(join(this.dossierPictos, `${nom}.svg`), 'utf8')).replaceAll('currentColor', `#${couleur}`);
-      const data = await sharp(Buffer.from(svg), { density: 768 }).resize(192, 192, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
-      return { data: `data:image/png;base64,${data.toString('base64')}`, largeur: 192, hauteur: 192 };
+      const data = await sharp(Buffer.from(svg), { density: 768 }).resize(COTE_PICTO, COTE_PICTO, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
+      return { data: `data:image/png;base64,${data.toString('base64')}`, largeur: COTE_PICTO, hauteur: COTE_PICTO };
     });
   }
 }
 
 /** Proportions de toutes les images de la leçon, lues d'avance (le plan les demande sans attendre). */
 export async function ratiosImages(lecon: Lecon, images: ImagesNode): Promise<RatiosImages> {
-  const fichiers = new Set<string>();
-  const ajouter = (image: ImageLecon | undefined) => {
-    if (image && 'fichier' in image) fichiers.add(image.fichier);
-  };
-  for (const chapitre of lecon.chapitres) {
-    for (const carte of chapitre.cartes) {
-      ajouter(carte.image);
-      ajouter(carte.enSavoirPlusImage);
-    }
-    for (const q of chapitre.questions ?? []) ajouter(q.image);
-  }
   const ratios = new Map<string, number>();
-  for (const f of fichiers) {
+  for (const f of fichiersImages(lecon)) {
     const d = await images.dimensions(f);
     ratios.set(f, d.largeur / d.hauteur);
   }

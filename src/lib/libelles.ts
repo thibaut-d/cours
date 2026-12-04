@@ -63,6 +63,9 @@ const LIBELLES = {
     remiseAZero: 'Remettre à zéro',
     pdf: 'PDF',
     powerpoint: 'PowerPoint',
+    preparation: 'Préparation…',
+    erreurPowerpoint: "Le PowerPoint n'a pas pu être préparé. Réessayez ou utilisez le PDF.",
+    aideImpression: "Choisissez « Enregistrer au format PDF » dans la fenêtre d'impression.",
   },
   en: {
     questions: 'Likely exam questions',
@@ -125,6 +128,9 @@ const LIBELLES = {
     remiseAZero: 'Reset',
     pdf: 'PDF',
     powerpoint: 'PowerPoint',
+    preparation: 'Preparing…',
+    erreurPowerpoint: 'The PowerPoint could not be prepared. Try again or use the PDF.',
+    aideImpression: 'Choose “Save as PDF” in the print dialog.',
   },
 } as const satisfies Record<Langue, Record<string, string>>;
 

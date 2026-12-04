@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionDeTouche, echelle, numeroDepuisAdresse, borner } from './diaporama';
+import { actionDeTouche, borner, demandeImpression, echelle, numeroDepuisAdresse } from './diaporama';
 
 describe('actionDeTouche', () => {
   it('flèches, espace et pages : suivante ou précédente', () => {
@@ -54,5 +54,16 @@ describe('echelle', () => {
     expect(echelle(1280, 1000)).toBe(1);
     expect(echelle(2000, 720)).toBe(1);
     expect(echelle(640, 720)).toBe(0.5);
+  });
+});
+
+describe('demandeImpression', () => {
+  it('?imprimer (bouton PDF), seul ou avec d’autres paramètres', () => {
+    expect(demandeImpression('?imprimer')).toBe(true);
+    expect(demandeImpression('?a=1&imprimer')).toBe(true);
+  });
+  it('sans le paramètre : diaporama ordinaire', () => {
+    expect(demandeImpression('')).toBe(false);
+    expect(demandeImpression('?imprimante')).toBe(false);
   });
 });

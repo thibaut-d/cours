@@ -15,6 +15,14 @@ describe('libelles', () => {
     expect(libelles('fr').public).toBe('Public');
     expect(libelles('en').matiere).toBe('Subject');
   });
+  it('textes exacts des téléchargements (PowerPoint fabriqué au clic, PDF par impression)', () => {
+    expect(libelles('fr').preparation).toBe('Préparation…');
+    expect(libelles('en').preparation).toBe('Preparing…');
+    expect(libelles('fr').erreurPowerpoint).toBe("Le PowerPoint n'a pas pu être préparé. Réessayez ou utilisez le PDF.");
+    expect(libelles('en').erreurPowerpoint).toBe('The PowerPoint could not be prepared. Try again or use the PDF.');
+    expect(libelles('fr').aideImpression).toBe("Choisissez « Enregistrer au format PDF » dans la fenêtre d'impression.");
+    expect(libelles('en').aideImpression).toBe('Choose “Save as PDF” in the print dialog.');
+  });
   it('libellePublic', () => {
     expect(libellePublic('superieur', 'en')).toBe('Higher education');
     expect(libellePublic('6e', 'en')).toBe('6e (France)');

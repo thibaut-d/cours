@@ -179,32 +179,26 @@ test("étiquettes d'image qui se chevauchent : repères numérotés et légende,
   await expect(page.locator('.etiquette', { hasText: 'Haut' })).toBeVisible();
 });
 
-// Boutons d'export : le PDF et le PowerPoint ne sont produits qu'à la publication (`pnpm exports`), le site
-// d'essai ne les a pas ; on vérifie les adresses, la langue et la taille des cibles.
+// Boutons d'export : diaporama, PDF (impression du diaporama), PowerPoint (fabriqué dans le navigateur, voir
+// telechargements.spec.ts) ; on vérifie les adresses, la langue et la taille des cibles.
 for (const cas of [
-  { fiche: url, libelles: ['Diaporama', 'PDF', 'PowerPoint'], fichiers: ['essai-publie.pdf', 'essai-publie.pptx'] },
-  {
-    fiche: '/cours/superieur/essai/essai-bilingue/',
-    libelles: ['Diaporama', 'PDF', 'PowerPoint'],
-    fichiers: ['essai-bilingue.pdf', 'essai-bilingue.pptx'],
-  },
-  {
-    fiche: '/cours/en/superieur/essai/essai-bilingue/',
-    libelles: ['Slides', 'PDF', 'PowerPoint'],
-    fichiers: ['essai-bilingue-en.pdf', 'essai-bilingue-en.pptx'],
-  },
+  { fiche: url, libelles: ['Diaporama', 'PDF', 'PowerPoint'], pptx: 'essai-publie.pptx' },
+  { fiche: '/cours/superieur/essai/essai-bilingue/', libelles: ['Diaporama', 'PDF', 'PowerPoint'], pptx: 'essai-bilingue.pptx' },
+  { fiche: '/cours/en/superieur/essai/essai-bilingue/', libelles: ['Slides', 'PDF', 'PowerPoint'], pptx: 'essai-bilingue-en.pptx' },
 ])
   test(`boutons diaporama, PDF, PowerPoint : ${cas.fiche}`, async ({ page }) => {
     await page.goto(cas.fiche);
     const liens = page.locator('.fiche-exports a');
-    await expect(liens).toHaveText(cas.libelles);
+    const pptx = page.locator('.fiche-exports button.telecharger-pptx');
+    await expect(liens).toHaveText(cas.libelles.slice(0, 2));
+    await expect(pptx).toHaveAccessibleName(cas.libelles[2]!);
     await expect(liens.nth(0)).toHaveAttribute('href', `${cas.fiche}diaporama/`);
-    await expect(liens.nth(0)).not.toHaveAttribute('download');
-    for (const [i, fichier] of cas.fichiers.entries()) {
-      await expect(liens.nth(i + 1)).toHaveAttribute('href', `${cas.fiche}${fichier}`);
-      await expect(liens.nth(i + 1)).toHaveAttribute('download', '');
-    }
-    for (const boite of await liens.evaluateAll((as) => as.map((a) => a.getBoundingClientRect())))
+    await expect(liens.nth(1)).toHaveAttribute('href', `${cas.fiche}diaporama/?imprimer`);
+    for (const lien of await liens.all()) await expect(lien).not.toHaveAttribute('download');
+    await expect(pptx).toHaveAttribute('data-donnees', `${cas.fiche}diaporama/diapositives.json`);
+    await expect(pptx).toHaveAttribute('data-nom', cas.pptx);
+    const cibles = page.locator('.fiche-exports .bouton');
+    for (const boite of await cibles.evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect())))
       expect(Math.min(boite.width, boite.height)).toBeGreaterThanOrEqual(44);
     await liens.nth(0).click();
     await expect(page).toHaveURL(new RegExp(`${cas.fiche}diaporama/`));

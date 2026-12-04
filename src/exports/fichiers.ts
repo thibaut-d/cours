@@ -1,6 +1,6 @@
 // Logique pure des exports (PDF, PowerPoint) : noms des fichiers, adresses relatives à la base du site,
-// liste des productions. Partagée par la fiche (boutons) et par `scripts/exports.ts`, pour que les liens
-// mènent exactement aux fichiers écrits.
+// liste des productions. Les boutons de la fiche (`telechargements`) et `scripts/exports.ts` (contrôle de
+// publication) en partagent les noms.
 import type { Lecon } from '../lecon/schema';
 import { pagesDeLangue } from '../lecon/pages';
 import { adresse, type GroupeLecon, type Langue, type Version } from '../lecon/versions';
@@ -20,6 +20,17 @@ export function liensExports(lecon: Lecon, slug: string): LiensExports {
     pdf: `${fiche}${nomExport(slug, lecon.langue, 'pdf')}`,
     pptx: `${fiche}${nomExport(slug, lecon.langue, 'pptx')}`,
   };
+}
+
+/**
+ * Boutons de la fiche (adresses relatives à la base) : diaporama, impression du diaporama pour le PDF,
+ * données du PowerPoint fabriqué dans le navigateur, et nom du fichier téléchargé.
+ */
+export type Telechargements = { diaporama: string; imprimer: string; donnees: string; nomPptx: string };
+
+export function telechargements(lecon: Lecon, slug: string): Telechargements {
+  const diaporama = `${adresse(lecon, slug, lecon.langue)}diaporama/`;
+  return { diaporama, imprimer: `${diaporama}?imprimer`, donnees: `${diaporama}diapositives.json`, nomPptx: nomExport(slug, lecon.langue, 'pptx') };
 }
 
 export type Production = LiensExports & {
