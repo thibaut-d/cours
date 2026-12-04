@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { planDiapositives } from '../lecon/diapositives';
+import sharp from 'sharp';
+import { LARGEUR_IMAGE, planDiapositives } from '../lecon/diapositives';
 import { leconSchema, type Lecon } from '../lecon/schema';
 import type { Langue } from '../lecon/versions';
 import { typographierLecon } from '../lib/typographie';
@@ -20,6 +21,7 @@ function leconEssai(fichier: string, etiquettes: number): Lecon {
   premiere!.notes = NOTES;
   premiere!.formule = 'y = a × x + b';
   premiere!.enSavoirPlus = 'An introduction.\n\n- tokens: the units of text\n- vocabulary: the set of known tokens';
+  premiere!.enSavoirPlusImage = { fichier: 'essai.webp', alt: 'Schéma', credit: 'generee' };
   if (seconde?.image) {
     seconde.image.etiquettes = Array.from({ length: etiquettes }, (_, i) => ({ texte: `repère ${i + 1}`, x: 10 + i * 10, y: 50 }));
   }
@@ -28,13 +30,17 @@ function leconEssai(fichier: string, etiquettes: number): Lecon {
 
 /** Contenu d'une archive zip (lecture du répertoire central ; entrées stockées ou compressées « deflate »). */
 function lireZip(chemin: string): Map<string, string> {
+  return new Map([...lireZipBrut(chemin)].map(([nom, data]) => [nom, data.toString('utf8')]));
+}
+
+function lireZipBrut(chemin: string): Map<string, Buffer> {
   const zip = readFileSync(chemin);
   let fin = zip.length - 22;
   while (fin >= 0 && zip.readUInt32LE(fin) !== 0x06054b50) fin--;
   if (fin < 0) throw new Error('archive zip illisible');
   const nombre = zip.readUInt16LE(fin + 10);
   let pos = zip.readUInt32LE(fin + 16);
-  const fichiers = new Map<string, string>();
+  const fichiers = new Map<string, Buffer>();
   for (let i = 0; i < nombre; i++) {
     const methode = zip.readUInt16LE(pos + 10);
     const taille = zip.readUInt32LE(pos + 20);
@@ -45,7 +51,7 @@ function lireZip(chemin: string): Map<string, string> {
     const nom = zip.toString('utf8', pos + 46, pos + 46 + longNom);
     const debut = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
     const brut = zip.subarray(debut, debut + taille);
-    fichiers.set(nom, (methode === 8 ? inflateRawSync(brut) : brut).toString('utf8'));
+    fichiers.set(nom, methode === 8 ? inflateRawSync(brut) : brut);
     pos += 46 + longNom + longExtra + longCommentaire;
   }
   return fichiers;
@@ -78,7 +84,7 @@ describe('ecrirePptx', () => {
     expect(notes.some((x) => x.includes(attendu))).toBe(true);
   });
 
-  it('insère les images en PNG ou JPEG, les étiquettes en texte et la formule à chasse fixe', async () => {
+  it('insère les images en PNG ou JPEG, les étiquettes en texte et la formule dans la police du thème', async () => {
     const { zip, textes } = await produire('lecon.yaml', 'en', 2);
     const medias = [...zip.keys()].filter((n) => n.startsWith('ppt/media/'));
     expect(medias.some((n) => /\.(png|jpe?g)$/.test(n))).toBe(true);
@@ -86,12 +92,30 @@ describe('ecrirePptx', () => {
     expect(textes).toContain('repère 1');
     expect(textes).toContain('repère 2');
     expect(textes).toContain('y = a × x + b');
-    expect(textes).toContain('Consolas');
+    // Formule : police du thème (Luciole), comme dans le diaporama et le PDF ; aucune police propre.
+    expect(textes).not.toContain('Consolas');
+    expect(textes).not.toMatch(/<a:latin typeface=/);
     // Luciole déclarée dans le thème, avec son repli (famille sans empattement), jamais texte par texte.
     expect(zip.get('ppt/theme/theme1.xml')).toContain('<a:latin typeface="Luciole" pitchFamily="34" charset="0"/>');
     expect(textes).not.toContain('typeface="Luciole"');
     // Terme et définition d'un élément de liste dans le même paragraphe.
     expect(textes).toMatch(/<a:p>(?:(?!<\/a:p>).)*<a:t>tokens<\/a:t>(?:(?!<\/a:p>).)*the units of text/s);
+  });
+
+  it('images en JPEG à deux fois leur largeur sur la diapositive, au plus (1280 px au plus)', async () => {
+    await produire('lecon.yaml', 'en', 2);
+    const medias = lireZipBrut(join(dossierSortie, 'en-2.pptx'));
+    // L'image d'essai (800 × 600, sans transparence) est posée en colonne de carte (564 px) et en détail.
+    const photos = [...medias.entries()].filter(([n]) => n.startsWith('ppt/media/') && /\.jpe?g$/.test(n));
+    expect(photos.length).toBeGreaterThan(0);
+    for (const [, data] of photos) {
+      const { width, format } = await sharp(data).metadata();
+      expect(format).toBe('jpeg');
+      expect(width).toBeLessThanOrEqual(2 * LARGEUR_IMAGE);
+    }
+    // Un détail (image de 300 px de haut, crédit compris) : une image plus petite que celle de la carte.
+    const largeurs = await Promise.all(photos.map(async ([, d]) => (await sharp(d).metadata()).width!));
+    expect(Math.min(...largeurs)).toBeLessThan(Math.max(...largeurs));
   });
 
   it('au-delà de cinq étiquettes : des numéros sur l’image et une légende', async () => {

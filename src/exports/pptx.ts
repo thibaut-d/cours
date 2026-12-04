@@ -61,8 +61,6 @@ const PALETTE = ['8a3b12', '1f5f6b', '5b3f8c', '2f6b2f', '9a2e4d', '5c4a1c'];
  * (pptxgenjs y ajoute des variantes asiatiques) dérègle le placement des lettres quand elle manque.
  */
 const POLICE_THEME = 'Luciole" pitchFamily="34" charset="0';
-/** Formules des cartes et des « en savoir plus » : texte à chasse fixe. */
-const POLICE_FORMULE = 'Consolas';
 
 const NOTE_GENERATION: Record<Langue, string> = {
   fr: 'Ce fichier est produit depuis le site ; corriger la leçon, pas ce fichier.',
@@ -102,10 +100,20 @@ function largeurTexte(texte: string, taille: number): number {
 // ——— Images ———
 
 type ImagePrete = { data: string; largeur: number; hauteur: number };
+type Dimensions = { largeur: number; hauteur: number; transparence: boolean };
+
+/**
+ * Taille des images d'un PowerPoint : deux fois la largeur occupée sur la diapositive de 1280 px (net sur un
+ * écran haute densité ou un projecteur 1080p, où la diapositive est agrandie 1,5 ×), 1280 px au plus.
+ */
+const DENSITE_IMAGE = 2;
+const LARGEUR_IMAGE_MAX = 1280;
+const QUALITE_JPEG = 80;
 
 /** Convertit les images de la leçon (WebP) et les pictogrammes (SVG) en PNG ou JPEG, une seule fois chacun. */
 class Images {
   private cache = new Map<string, Promise<ImagePrete>>();
+  private dimensionsLues = new Map<string, Promise<Dimensions>>();
   constructor(private dossierLecon: string) {}
 
   private memoriser(cle: string, faire: () => Promise<ImagePrete>): Promise<ImagePrete> {
@@ -114,14 +122,31 @@ class Images {
     return p;
   }
 
-  /** Image de carte, réduite à 1024 px de large : JPEG sans transparence (fichier léger), PNG sinon. */
-  fichier(fichier: string): Promise<ImagePrete> {
-    return this.memoriser(`f:${fichier}`, async () => {
-      const source = sharp(join(this.dossierLecon, fichier));
-      const { hasAlpha } = await source.metadata();
-      const reduite = source.resize({ width: 1024, withoutEnlargement: true });
-      const { data, info } = await (hasAlpha ? reduite.png() : reduite.jpeg({ quality: 82 })).toBuffer({ resolveWithObject: true });
-      const type = hasAlpha ? 'png' : 'jpeg';
+  /** Dimensions et transparence de l'original, lues une fois (proportions de l'image sur la diapositive). */
+  dimensions(fichier: string): Promise<Dimensions> {
+    let p = this.dimensionsLues.get(fichier);
+    if (!p) {
+      p = sharp(join(this.dossierLecon, fichier))
+        .metadata()
+        .then((m) => ({ largeur: m.width!, hauteur: m.height!, transparence: m.hasAlpha === true }));
+      this.dimensionsLues.set(fichier, p);
+    }
+    return p;
+  }
+
+  /**
+   * Image de carte ou de détail, à la largeur qu'elle occupe sur la diapositive (`largeurPx`) fois deux, sans
+   * agrandir l'original : JPEG sans transparence (fichier léger), PNG seulement si l'image en a besoin. Une
+   * même image posée à deux tailles est encodée deux fois, chaque taille une seule fois.
+   */
+  fichier(fichier: string, largeurPx: number): Promise<ImagePrete> {
+    const cible = Math.min(LARGEUR_IMAGE_MAX, Math.ceil(largeurPx * DENSITE_IMAGE));
+    return this.memoriser(`f:${fichier}:${cible}`, async () => {
+      const { transparence } = await this.dimensions(fichier);
+      const reduite = sharp(join(this.dossierLecon, fichier)).resize({ width: cible, withoutEnlargement: true });
+      const encodee = transparence ? reduite.png({ compressionLevel: 9 }) : reduite.jpeg({ quality: QUALITE_JPEG, mozjpeg: true });
+      const { data, info } = await encodee.toBuffer({ resolveWithObject: true });
+      const type = transparence ? 'png' : 'jpeg';
       return { data: `image/${type};base64,${data.toString('base64')}`, largeur: info.width, hauteur: info.height };
     });
   }
@@ -269,8 +294,8 @@ class Rendu {
     const lignes = texte.split('\n');
     const taille = TAILLE * TAILLE_FORMULE;
     const runs: Runs = lignes.map((l, i) => ({ text: l, options: { breakLine: i < lignes.length - 1 } }));
+    // Police du thème (Luciole), comme le diaporama et le PDF : l'estimation du plan est mesurée sur elle.
     this.texte(slide, runs, x, y, largeur, h, {
-      fontFace: POLICE_FORMULE,
       fontSize: pt(taille),
       lineSpacing: pt(taille) * INTERLIGNE,
       charSpacing: 0,
@@ -324,7 +349,7 @@ class Rendu {
   /** Image (ou cadre « à générer » d'un brouillon) dans le cadre donné, avec ses étiquettes. */
   private async cadre(slide: Slide, image: ImageLecon, x: number, y: number, l: number, h: number): Promise<void> {
     if ('fichier' in image) {
-      const prete = await this.images.fichier(image.fichier);
+      const prete = await this.images.fichier(image.fichier, l);
       slide.addImage({ data: prete.data, x: po(x), y: po(y), w: po(l), h: po(h), altText: image.alt });
     } else {
       slide.addText(this.t.imageAGenerer, {
@@ -402,8 +427,8 @@ class Rendu {
 
   private async ratio(image: ImageLecon): Promise<number> {
     if (!('fichier' in image)) return 4 / 3;
-    const prete = await this.images.fichier(image.fichier);
-    return prete.largeur / prete.hauteur;
+    const { largeur, hauteur } = await this.images.dimensions(image.fichier);
+    return largeur / hauteur;
   }
 
   /** Image en colonne (carte, réponse) : centrée verticalement, légende et crédit dessous, tout dans `h`. */

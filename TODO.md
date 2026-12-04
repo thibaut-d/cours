@@ -25,10 +25,14 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   vue présentateur et les notes du PowerPoint, jamais dans le PDF.
   [Conception](docs/superpowers/specs/2026-12-04-exports-diaporama-pdf-pptx-design.md),
   [plan](docs/superpowers/plans/2026-12-04-exports-diaporama-pdf-pptx.md).
-- **À surveiller : la taille du site publié.** Les fichiers exportés pèsent environ 232 Mo par publication ;
-  GitHub Pages limite le site publié à 1 Go. Contrôler la taille de l'artefact à chaque nouvelle leçon ; si on
-  approche de la limite, ne plus exporter les brouillons, ou réduire la qualité des images du PDF et du
-  PowerPoint.
+- **À surveiller : la taille du site publié.** Les fichiers exportés pèsent environ 222 Mo par publication
+  (PDF 89 Mo, PowerPoint 133 Mo, le 2026-12-04) ; GitHub Pages limite le site publié à 1 Go. Contrôler la
+  taille de l'artefact à chaque nouvelle leçon ; si on approche de la limite, ne plus exporter les brouillons,
+  ou poser les images du PowerPoint à 1,5 fois leur largeur sur la diapositive au lieu de 2 (`DENSITE_IMAGE`
+  dans `src/exports/pptx.ts` ; net en projection 1080p, moins sur un écran haute densité).
+- **Plus tard (revue finale)** : étiquettes d'image qui se chevauchent rendues en repères numérotés dans le
+  diaporama et le PDF mais en textes sur l'image dans le PowerPoint (même règle à porter dans `pptx.ts`) ;
+  détail avec image suivi d'une diapositive « suite » de deux ou trois lignes (estimation prudente du plan).
 - **Avertissements** : un débordement mesuré à la publication (texte trop long pour sa diapositive) n'est
   qu'un avertissement, pas une erreur : y revenir en raccourcissant la carte.
 
