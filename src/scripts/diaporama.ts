@@ -107,6 +107,9 @@ export function activerDiaporama(racine: HTMLElement | null = document.querySele
   });
   addEventListener('hashchange', () => aller(numeroDepuisAdresse(location.hash, total)));
   addEventListener('resize', ajuster);
+  // La hauteur de l'aide change sans que la fenêtre bouge : police Luciole chargée après la première mesure
+  // (texte plus large, une ligne de plus sur un téléphone en paysage). On remesure à chaque changement.
+  if (aide && !aide.hidden && typeof ResizeObserver !== 'undefined') new ResizeObserver(ajuster).observe(aide);
 
   ajuster();
   aller(numeroDepuisAdresse(location.hash, total), false);
