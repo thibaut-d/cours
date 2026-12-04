@@ -178,3 +178,34 @@ test("étiquettes d'image qui se chevauchent : repères numérotés et légende,
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(page.locator('.etiquette', { hasText: 'Haut' })).toBeVisible();
 });
+
+// Boutons d'export : le PDF et le PowerPoint ne sont produits qu'à la publication (`pnpm exports`), le site
+// d'essai ne les a pas ; on vérifie les adresses, la langue et la taille des cibles.
+for (const cas of [
+  { fiche: url, libelles: ['Diaporama', 'PDF', 'PowerPoint'], fichiers: ['essai-publie.pdf', 'essai-publie.pptx'] },
+  {
+    fiche: '/cours/superieur/essai/essai-bilingue/',
+    libelles: ['Diaporama', 'PDF', 'PowerPoint'],
+    fichiers: ['essai-bilingue.pdf', 'essai-bilingue.pptx'],
+  },
+  {
+    fiche: '/cours/en/superieur/essai/essai-bilingue/',
+    libelles: ['Slides', 'PDF', 'PowerPoint'],
+    fichiers: ['essai-bilingue-en.pdf', 'essai-bilingue-en.pptx'],
+  },
+])
+  test(`boutons diaporama, PDF, PowerPoint : ${cas.fiche}`, async ({ page }) => {
+    await page.goto(cas.fiche);
+    const liens = page.locator('.fiche-exports a');
+    await expect(liens).toHaveText(cas.libelles);
+    await expect(liens.nth(0)).toHaveAttribute('href', `${cas.fiche}diaporama/`);
+    await expect(liens.nth(0)).not.toHaveAttribute('download');
+    for (const [i, fichier] of cas.fichiers.entries()) {
+      await expect(liens.nth(i + 1)).toHaveAttribute('href', `${cas.fiche}${fichier}`);
+      await expect(liens.nth(i + 1)).toHaveAttribute('download', '');
+    }
+    for (const boite of await liens.evaluateAll((as) => as.map((a) => a.getBoundingClientRect())))
+      expect(Math.min(boite.width, boite.height)).toBeGreaterThanOrEqual(44);
+    await liens.nth(0).click();
+    await expect(page).toHaveURL(new RegExp(`${cas.fiche}diaporama/`));
+  });

@@ -61,6 +61,8 @@ const LIBELLES = {
     finDuDiaporama: 'Fin du diaporama',
     chronometre: 'Chronomètre',
     remiseAZero: 'Remettre à zéro',
+    pdf: 'PDF',
+    powerpoint: 'PowerPoint',
   },
   en: {
     questions: 'Likely exam questions',
@@ -121,6 +123,8 @@ const LIBELLES = {
     finDuDiaporama: 'End of the slides',
     chronometre: 'Timer',
     remiseAZero: 'Reset',
+    pdf: 'PDF',
+    powerpoint: 'PowerPoint',
   },
 } as const satisfies Record<Langue, Record<string, string>>;
 
