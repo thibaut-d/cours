@@ -73,10 +73,12 @@ describe('estimerLignes', () => {
     expect(estimerLignes('Bonjour', 1000, 28)).toBe(1);
   });
 
-  it('coupe un texte long selon la largeur moyenne d’un caractère (0,55 × taille)', () => {
-    // 0,55 × 20 = 11 px par caractère : 110 px = 10 caractères par ligne.
-    expect(estimerLignes('aaaa bbbb cccc dddd', 110, 20)).toBe(2);
-    expect(estimerLignes('aaaa bbbb cccc dddd eeee', 110, 20)).toBe(3);
+  it('coupe un texte long selon la largeur moyenne d’un caractère (0,6 × taille)', () => {
+    // 0,6 × 20 = 12 px par caractère : 120 px = 10 caractères par ligne.
+    expect(estimerLignes('aaaa bbbb cccc dddd', 120, 20)).toBe(2);
+    expect(estimerLignes('aaaa bbbb cccc dddd eeee', 120, 20)).toBe(3);
+    expect(estimerLignes('aaaa bbbbb', 120, 20)).toBe(1);
+    expect(estimerLignes('aaaa bbbbb', 119, 20)).toBe(2);
   });
 
   it('compte une formule à une ligne par ligne, à 1,15 × taille', () => {
@@ -207,7 +209,7 @@ describe('planDiapositives', () => {
 
   it('réduit seulement l’image quand cela suffit', () => {
     // Chaque point tient sur une ligne à côté d'une image réduite, sur deux à côté d'une image pleine.
-    const points = Array.from({ length: 10 }, (_, i) => `Point ${i + 1} : une idée courte, utile à retenir`);
+    const points = Array.from({ length: 10 }, (_, i) => `Point ${i + 1} : une idée courte, à retenir`);
     const plan = planDiapositives(lecon([{ titre: 'C', cartes: [{ motCle: 'm', points, image: IMAGE }] }]), 'fr');
     const cartes = plan.filter((d) => d.type === 'carte' || d.type === 'suite-carte');
     expect(cartes).toHaveLength(1);
@@ -226,5 +228,20 @@ describe('planDiapositives', () => {
     const plan = planDiapositives(lecon([{ titre: 'C', cartes: [{ motCle: 'm', phrases: ['Une phrase.'] }] }]), 'fr');
     expect(plan.map((d) => d.type)).toEqual(['titre', 'chapitre', 'carte', 'sources']);
     expect(plan[2]).toMatchObject({ partie: 'entiere', imageReduite: false });
+  });
+
+  it('répartit une longue liste de sources sur plusieurs diapositives, chacune tenant dans la zone', () => {
+    const sources = Array.from({ length: 40 }, (_, i) => ({
+      libelle: `Source ${i + 1} : un ouvrage de référence au titre assez long pour occuper toute une ligne de la diapositive`,
+    }));
+    const plan = planDiapositives(lecon([{ titre: 'C', cartes: [{ motCle: 'm' }] }], { sources }), 'fr');
+    const pages = plan.filter((d): d is Extract<Diapositive, { type: 'sources' }> => d.type === 'sources');
+    expect(pages.length).toBeGreaterThanOrEqual(3);
+    expect(pages.flatMap((p) => p.sources)).toEqual(sources);
+    expect(pages.map((p) => p.suite)).toEqual([false, ...pages.slice(1).map(() => true)]);
+    for (const p of pages) {
+      const lignes = p.sources.reduce((s, src) => s + estimerLignes(src.libelle, LARGEUR - 2 * MARGE - 1.5 * TAILLE, TAILLE_MIN), 0);
+      expect(lignes * TAILLE_MIN * INTERLIGNE).toBeLessThanOrEqual(HAUTEUR - 2 * MARGE - Math.ceil(2 * TAILLE * INTERLIGNE));
+    }
   });
 });

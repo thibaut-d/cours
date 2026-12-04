@@ -27,8 +27,12 @@ export const MARGE = 56;
 
 /** Interligne du texte (multiple de la taille). */
 export const INTERLIGNE = 1.4;
-/** Largeur moyenne d'un caractère (multiple de la taille). */
-const CHASSE = 0.55;
+/**
+ * Largeur moyenne d'un caractère (multiple de la taille). Mesurée dans Chromium sur le texte réel des leçons,
+ * en Luciole avec l'espacement du site (lettres 0,05 em, mots 0,16 em) : ≈ 0,57 en maigre, davantage en gras
+ * (termes de liste, intertitres) ; 0,6 garde une marge.
+ */
+const CHASSE = 0.6;
 /** Taille d'une formule (multiple de la taille du texte). */
 export const TAILLE_FORMULE = 1.15;
 /** Hauteur fixe de l'image d'un « en savoir plus » (px). */
@@ -46,7 +50,7 @@ export const ECART_COLONNES = 40;
 export const LARGEUR_IMAGE = Math.floor((ZONE_LARGEUR - ECART_COLONNES) / 2);
 export const LARGEUR_IMAGE_REDUITE = Math.round(LARGEUR / 3);
 /** Retrait des éléments d'une liste (px). */
-const RETRAIT_LISTE = Math.round(1.5 * TAILLE);
+export const RETRAIT_LISTE = Math.round(1.5 * TAILLE);
 
 /** Toute diapositive peut porter les notes de l'orateur (celles de la carte, sur sa première diapositive). */
 type AvecNotes = { notes?: string };
@@ -65,7 +69,8 @@ export type Diapositive = AvecNotes &
     | { type: 'formule'; texte: string }
     | { type: 'question'; question: string; numero: number; image?: ImageLecon }
     | { type: 'reponse'; question: string; reponse: string; numero: number; image?: ImageLecon }
-    | { type: 'sources'; sources: Source[] }
+    // Une longue liste de sources se répartit sur plusieurs diapositives (`suite` sur les suivantes).
+    | { type: 'sources'; sources: Source[]; suite: boolean }
   );
 
 // ——— Estimation de la place ———
@@ -260,6 +265,15 @@ function diapositivesCarte(carte: CarteLecon, rang: number, total: number): Diap
   return sorties;
 }
 
+// ——— Sources ———
+
+/** Sources groupées page par page : titre (hauteur d'un en-tête) puis liste en `TAILLE_MIN`, une source jamais coupée. */
+function pagesSources(sources: Source[]): Source[][] {
+  const mesure = (groupe: Source[]) =>
+    groupe.reduce((s, src) => s + lignesTexte(src.libelle, ZONE_LARGEUR - RETRAIT_LISTE, TAILLE_MIN), 0) * TAILLE_MIN * INTERLIGNE;
+  return sources.length > 0 ? grouper(sources, mesure, ZONE_HAUTEUR - ENTETE) : [[]];
+}
+
 // ——— Plan complet ———
 
 /** Plan de diapositives d'une version de leçon (`lecon` est déjà la version dans la langue `langue`). */
@@ -284,6 +298,6 @@ export function planDiapositives(lecon: Lecon, langue: Langue): Diapositive[] {
       plan.push({ type: 'reponse', question: q.question, reponse: q.reponse, numero: i + 1, ...image });
     });
   });
-  plan.push({ type: 'sources', sources: lecon.sources });
+  pagesSources(lecon.sources).forEach((sources, i) => plan.push({ type: 'sources', sources, suite: i > 0 }));
   return plan;
 }

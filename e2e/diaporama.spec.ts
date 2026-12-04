@@ -1,0 +1,155 @@
+import { expect, test, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+const fiche = '/cours/6e/histoire/essai-publie/';
+const url = `${fiche}diaporama/`;
+const anglais = '/cours/en/superieur/essai/essai-bilingue/diaporama/';
+
+// Tous les diaporamas du contenu d'essai, dont une leçon aux cartes longues (détails « suite », carte réduite).
+const diaporamas = [
+  url,
+  '/cours/professeurs/intelligence-artificielle/essai-ia-professeurs/diaporama/',
+  '/cours/college/svt/essai-svt-college/diaporama/',
+  '/cours/superieur/essai/essai-bilingue/diaporama/',
+  anglais,
+  '/cours/en/superieur/data-sciences/essai-anglais/diaporama/',
+];
+
+const courante = (page: Page) => page.locator('section.diapositive.courante');
+
+test.use({ viewport: { width: 1280, height: 720 } });
+
+test('navigation au clavier, numéro dans l’adresse, Échap revient à la fiche', async ({ page }) => {
+  await page.goto(url);
+  const total = await page.locator('section.diapositive').count();
+  expect(total).toBeGreaterThan(10);
+  await expect(courante(page)).toHaveAttribute('data-numero', '1');
+  await expect(page.locator('section.diapositive').filter({ visible: true })).toHaveCount(1);
+
+  const etapes: [string, number][] = [
+    ['ArrowRight', 2],
+    ['PageDown', 3],
+    [' ', 4],
+    ['ArrowDown', 5],
+    ['ArrowLeft', 4],
+    ['PageUp', 3],
+    ['ArrowUp', 2],
+    ['End', total],
+    ['ArrowRight', total],
+    ['Home', 1],
+    ['ArrowLeft', 1],
+    ['ArrowRight', 2],
+  ];
+  for (const [touche, numero] of etapes) {
+    await page.keyboard.press(touche === ' ' ? 'Space' : touche);
+    await expect(courante(page)).toHaveAttribute('data-numero', String(numero));
+  }
+  await expect(page).toHaveURL(/#2$/);
+  await expect(courante(page).locator('.numero-diapositive')).toHaveText(`2 / ${total}`);
+
+  await page.reload();
+  await expect(courante(page)).toHaveAttribute('data-numero', '2');
+
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(new RegExp(`${fiche}$`));
+});
+
+test('boutons précédente et suivante', async ({ page }) => {
+  await page.goto(`${url}#3`);
+  await page.getByRole('button', { name: 'Diapositive suivante' }).click();
+  await expect(courante(page)).toHaveAttribute('data-numero', '4');
+  await page.getByRole('button', { name: 'Diapositive précédente' }).click();
+  await expect(courante(page)).toHaveAttribute('data-numero', '3');
+});
+
+test('diapositive mise à l’échelle de la fenêtre, 16:9', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(url);
+  const boite = await courante(page).boundingBox();
+  expect(Math.round(boite!.width)).toBe(1920);
+  expect(Math.round(boite!.height)).toBe(1080);
+});
+
+for (const adresse of diaporamas)
+  test(`aucune diapositive ne déborde à 1280 × 720 : ${adresse}`, async ({ page }) => {
+    await page.goto(adresse);
+    // En impression, toutes les diapositives sont affichées à taille réelle (c'est aussi le rendu du PDF).
+    await page.emulateMedia({ media: 'print' });
+    await page.evaluate(() => document.fonts.ready);
+    const debordements = await page.locator('section.diapositive').evaluateAll((sections) =>
+      sections.flatMap((s) => {
+        const c = s.querySelector<HTMLElement>('.diapositive-contenu')!;
+        const r = s.getBoundingClientRect();
+        const ok = c.scrollHeight <= c.clientHeight && c.scrollWidth <= c.clientWidth && Math.round(r.width) === 1280 && Math.round(r.height) === 720;
+        return ok ? [] : [`${s.dataset['numero']} (${s.dataset['type']}) : ${c.scrollWidth}×${c.scrollHeight}`];
+      }),
+    );
+    expect(debordements).toEqual([]);
+  });
+
+test('les détails longs se répartissent sur plusieurs diapositives', async ({ page }) => {
+  await page.goto(diaporamas[1]!);
+  expect(await page.locator('section[data-type="detail"]').count()).toBeGreaterThanOrEqual(2);
+  expect(await page.locator('section[data-type="suite-carte"]').count()).toBeGreaterThanOrEqual(1);
+});
+
+test("notes de l'orateur jamais affichées, ni à l'écran ni à l'impression", async ({ page }) => {
+  await page.goto(url);
+  const note = page.locator('aside.notes', { hasText: 'NOTE-ORATEUR-ESSAI' });
+  await expect(note).toHaveCount(1);
+  const numero = await note.evaluate((n) => n.closest('section')!.dataset['numero']);
+  await page.goto(`${url}#${numero}`);
+  await expect(courante(page)).toHaveAttribute('data-numero', numero!);
+  await expect(note).toBeHidden();
+  await page.emulateMedia({ media: 'print' });
+  await expect(note).toBeHidden();
+  await expect(page.getByText('NOTE-ORATEUR-ESSAI')).toBeHidden();
+});
+
+test('impression : toutes les diapositives, une par page', async ({ page }) => {
+  await page.goto(url);
+  await page.emulateMedia({ media: 'print' });
+  const total = await page.locator('section.diapositive').count();
+  await expect(page.locator('section.diapositive').filter({ visible: true })).toHaveCount(total);
+  expect(await page.locator('section.diapositive').first().evaluate((s) => getComputedStyle(s).breakAfter)).toBe('page');
+  await expect(page.locator('.commandes-diaporama')).toBeHidden();
+});
+
+test('sans JavaScript : les diapositives empilées, lisibles', async ({ browser }) => {
+  const contexte = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 720 } });
+  const page = await contexte.newPage();
+  await page.goto(url);
+  const total = await page.locator('section.diapositive').count();
+  await expect(page.locator('section.diapositive').filter({ visible: true })).toHaveCount(total);
+  await expect(page.getByRole('link', { name: 'Revenir à la fiche' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Diapositive suivante' })).toBeHidden();
+  await contexte.close();
+});
+
+test('en anglais : adresse anglaise, libellés anglais', async ({ page }) => {
+  await page.goto(anglais);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page).toHaveTitle(/Slides/);
+  await page.keyboard.press('ArrowRight');
+  await expect(courante(page)).toContainText('Chapter 1');
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/cours\/en\/superieur\/essai\/essai-bilingue\/$/);
+});
+
+test('pas de diaporama français pour une leçon anglaise seule', async ({ page }) => {
+  const reponse = await page.goto('/cours/superieur/data-sciences/essai-anglais/diaporama/');
+  expect(reponse?.status()).toBe(404);
+});
+
+for (const [adresse, numero] of [
+  [url, 1],
+  [url, 6],
+  [url, 9],
+  [diaporamas[1]!, 4],
+  [anglais, 1],
+] as const)
+  test(`axe sans violation : ${adresse}#${numero}`, async ({ page }) => {
+    await page.goto(`${adresse}#${numero}`);
+    await expect(courante(page)).toHaveAttribute('data-numero', String(numero));
+    expect(await new AxeBuilder({ page }).analyze().then((r) => r.violations)).toEqual([]);
+  });

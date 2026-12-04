@@ -1,0 +1,88 @@
+// Diaporama d'une leçon : une diapositive de 1280 × 720 à la fois, mise à l'échelle de la fenêtre (bandes
+// neutres autour), navigation au clavier et par boutons, numéro dans l'adresse (`#n`) pour qu'un
+// rechargement revienne à la même diapositive. Sans JavaScript, les diapositives restent empilées.
+import { HAUTEUR, LARGEUR } from '../lecon/diapositives';
+
+export type Action = 'suivante' | 'precedente' | 'debut' | 'fin' | 'fiche';
+
+// Les télécommandes de présentation envoient PageDown / PageUp.
+const TOUCHES: Record<string, Action> = {
+  ArrowRight: 'suivante',
+  ArrowDown: 'suivante',
+  ' ': 'suivante',
+  PageDown: 'suivante',
+  ArrowLeft: 'precedente',
+  ArrowUp: 'precedente',
+  PageUp: 'precedente',
+  Home: 'debut',
+  End: 'fin',
+  Escape: 'fiche',
+};
+
+export function actionDeTouche(touche: string): Action | undefined {
+  return TOUCHES[touche];
+}
+
+export function borner(numero: number, total: number): number {
+  return Math.min(Math.max(numero, 1), Math.max(total, 1));
+}
+
+/** Numéro de diapositive lu dans l'adresse (`#3`) ; 1 si absent ou illisible. */
+export function numeroDepuisAdresse(hash: string, total: number): number {
+  const texte = hash.replace(/^#/, '');
+  if (!/^\d+$/.test(texte)) return 1;
+  return borner(Number(texte), total);
+}
+
+/** Facteur d'échelle pour que la diapositive tienne entière dans la fenêtre. */
+export function echelle(largeurFenetre: number, hauteurFenetre: number): number {
+  return Math.min(largeurFenetre / LARGEUR, hauteurFenetre / HAUTEUR);
+}
+
+export function activerDiaporama(racine: HTMLElement | null = document.querySelector<HTMLElement>('.diaporama')): void {
+  if (!racine) return;
+  const diapositives = [...racine.querySelectorAll<HTMLElement>('section.diapositive')];
+  const total = diapositives.length;
+  if (total === 0) return;
+  const etat = racine.querySelector<HTMLElement>('.etat-diaporama');
+  let courante = 0;
+
+  const aller = (numero: number) => {
+    const n = borner(numero, total);
+    diapositives.forEach((d, i) => d.classList.toggle('courante', i === n - 1));
+    if (n !== courante) {
+      courante = n;
+      if (etat) etat.textContent = `${n} / ${total}`;
+      if (location.hash !== `#${n}`) history.replaceState(null, '', `#${n}`);
+    }
+  };
+
+  const ajuster = () => racine.style.setProperty('--echelle', String(echelle(innerWidth, innerHeight)));
+
+  const agir = (action: Action) => {
+    if (action === 'suivante') aller(courante + 1);
+    else if (action === 'precedente') aller(courante - 1);
+    else if (action === 'debut') aller(1);
+    else if (action === 'fin') aller(total);
+    else if (racine.dataset['fiche']) location.href = racine.dataset['fiche'];
+  };
+
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
+    // Espace sur un bouton ou un lien : c'est lui qu'on active, pas la diapositive suivante.
+    if (e.key === ' ' && (e.target as Element | null)?.closest?.('a, button')) return;
+    const action = actionDeTouche(e.key);
+    if (!action) return;
+    e.preventDefault();
+    agir(action);
+  });
+  racine.querySelector('.diapo-precedente')?.addEventListener('click', () => agir('precedente'));
+  racine.querySelector('.diapo-suivante')?.addEventListener('click', () => agir('suivante'));
+  addEventListener('hashchange', () => aller(numeroDepuisAdresse(location.hash, total)));
+  addEventListener('resize', ajuster);
+
+  ajuster();
+  aller(numeroDepuisAdresse(location.hash, total));
+  document.documentElement.classList.add('diaporama-actif');
+  racine.classList.add('actif');
+}
