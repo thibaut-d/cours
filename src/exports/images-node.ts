@@ -38,13 +38,16 @@ export class ImagesNode implements FournisseurImages {
     return p;
   }
 
-  /** Dimensions et transparence de l'original, lues une fois (proportions de l'image sur la diapositive). */
+  /**
+   * Dimensions et transparence de l'original, lues une fois (proportions de l'image sur la diapositive). La
+   * transparence est celle des pixels (au moins un n'est pas opaque), pas la seule présence d'un canal alpha :
+   * même règle que le fournisseur du navigateur, pour que les deux choisissent le même format.
+   */
   dimensions(chemin: string): Promise<Dimensions> {
     let p = this.dimensionsLues.get(chemin);
     if (!p) {
-      p = sharp(join(this.dossierLecon, chemin))
-        .metadata()
-        .then((m) => ({ largeur: m.width!, hauteur: m.height!, transparence: m.hasAlpha === true }));
+      const image = sharp(join(this.dossierLecon, chemin));
+      p = Promise.all([image.metadata(), image.stats()]).then(([m, stats]) => ({ largeur: m.width!, hauteur: m.height!, transparence: !stats.isOpaque }));
       this.dimensionsLues.set(chemin, p);
     }
     return p;

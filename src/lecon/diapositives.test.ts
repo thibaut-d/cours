@@ -247,6 +247,18 @@ describe('planDiapositives', () => {
     }
   });
 
+  it('décide les colonnes de la vue d’ensemble : frise, une par période et trois au plus ; mosaïque, deux jusqu’à quatre cartes', () => {
+    const periodes = (n: number) => Array.from({ length: n }, (_, i) => ({ libelle: `Période ${i + 1}`, dates: `${i}` }));
+    const cartes = (n: number) => Array.from({ length: n }, (_, i) => ({ motCle: `m${i}` }));
+    const colonnes = (chapitre: Lecon['chapitres'][number]) =>
+      planDiapositives(lecon([chapitre]), 'fr').find((d): d is Extract<Diapositive, { type: 'ensemble' }> => d.type === 'ensemble')!.colonnes;
+    expect(colonnes({ titre: 'C', cartes: cartes(2), ensemble: { type: 'frise', periodes: periodes(2) } })).toBe(2);
+    expect(colonnes({ titre: 'C', cartes: cartes(2), ensemble: { type: 'frise', periodes: periodes(4) } })).toBe(3);
+    expect(colonnes({ titre: 'C', cartes: cartes(1), ensemble: { type: 'mosaique' } })).toBe(1);
+    expect(colonnes({ titre: 'C', cartes: cartes(4), ensemble: { type: 'mosaique' } })).toBe(2);
+    expect(colonnes({ titre: 'C', cartes: cartes(5), ensemble: { type: 'mosaique' } })).toBe(3);
+  });
+
   it('montre l’image d’une question seulement avec sa réponse, comme sur la fiche', () => {
     const questions = [{ question: 'Pourquoi ?', reponse: 'Parce que.', image: IMAGE }];
     const plan = planDiapositives(lecon([{ titre: 'C', cartes: [{ motCle: 'm' }], questions }]), 'fr');

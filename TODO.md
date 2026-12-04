@@ -37,10 +37,16 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   un WebP décompressé dans le PDF, qui pesait alors 8 à 9 fois plus (Rome : 37 Mo, 4,9 Mo en JPEG). Une
   image avec transparence y aurait un fond blanc. Les originaux ne sont plus publiés (le PowerPoint lit la
   variante de 1200 px de la fiche) : 512 Mo avant ces deux changements.
-- **Plus tard (revue finale)** : nombre de colonnes de la frise à porter dans le plan (`planDiapositives`)
-  au lieu de le décider dans `Diapositive.astro` et `pptx.ts` ; pastilles de la frise du PowerPoint posées
-  sous les dates plutôt qu'au bas de la rangée estimée ; liens des sources soulignés dans le PowerPoint
-  seulement. Préparer une fois le PowerPoint de Rome sur un téléphone réel (mémoire).
+- **Fait (2026-12-04, revue finale)** : colonnes de la vue d'ensemble (frise et mosaïque) décidées par le plan ;
+  liens des sources et crédits soulignés dans la couleur du texte, au diaporama, au PDF et au PowerPoint
+  (PowerPoint souligne toujours un lien posé sur du texte) ; même choix JPEG ou PNG sous Node et dans le
+  navigateur (opacité réelle des pixels). Pastilles de la frise : le PowerPoint les place déjà comme le
+  diaporama (alignées sous les dates de la période la plus haute de la rangée) ; un écart sous les dates
+  n'apparaît que si Luciole n'est pas installée (police de repli plus étroite, texte sur moins de lignes).
+  PowerPoint de Rome préparé en émulation de téléphone (Pixel 7, processeur ralenti 4 ×) : 9 à 11 s, pic du
+  tas JavaScript 12 Mo, fichier de 7,9 Mo.
+- **À faire une fois** : préparer le PowerPoint de Rome sur un téléphone réel, de préférence un iPhone
+  (Safari limite la mémoire des toiles, que l'émulation ne mesure pas).
 - **Avertissements** : un débordement mesuré à la publication (texte trop long pour sa diapositive) n'est
   qu'un avertissement, pas une erreur : y revenir en raccourcissant la carte.
 

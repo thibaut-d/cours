@@ -129,7 +129,8 @@ export type Diapositive = AvecNotes &
         cote?: DetailCote;
         suite: boolean;
       }
-    | { type: 'ensemble'; chapitre: Chapitre }
+    // `colonnes` : colonnes de la frise (une par période) ou de la mosaïque (une vignette par carte).
+    | { type: 'ensemble'; chapitre: Chapitre; colonnes: number }
     | { type: 'formule'; texte: string }
     // L'image d'une question est sur la diapositive de la réponse seulement (elle pourrait la trahir).
     | { type: 'question'; question: string; numero: number }
@@ -669,6 +670,19 @@ function pagesSources(sources: Source[]): Source[][] {
   return sources.length > 0 ? equilibrer(grouper(sources, mesure, limite), mesure, limite) : [[]];
 }
 
+// ——— Vue d'ensemble ———
+
+/**
+ * Colonnes de la vue d'ensemble d'un chapitre. Frise : une par période, trois au plus, pour ne jamais couper
+ * un mot ni laisser une colonne vide. Mosaïque : deux jusqu'à quatre cartes (une seule carte : une colonne),
+ * trois au-delà.
+ */
+export function colonnesEnsemble(chapitre: Chapitre): number {
+  if (chapitre.ensemble?.type === 'frise') return Math.min(3, chapitre.ensemble.periodes.length);
+  const n = chapitre.cartes.length;
+  return n <= 4 ? Math.min(2, n) : 3;
+}
+
 // ——— Plan complet ———
 
 /**
@@ -689,7 +703,7 @@ export function planDiapositives(lecon: Lecon, langue: Langue, ratios: RatiosIma
   lecon.chapitres.forEach((chapitre, ic) => {
     plan.push({ type: 'chapitre', titre: chapitre.titre, numero: ic + 1 });
     chapitre.cartes.forEach((carte, i) => plan.push(...diapositivesCarte(carte, i + 1, chapitre.cartes.length, ratios)));
-    if (chapitre.ensemble) plan.push({ type: 'ensemble', chapitre });
+    if (chapitre.ensemble) plan.push({ type: 'ensemble', chapitre, colonnes: colonnesEnsemble(chapitre) });
     if (chapitre.formule) plan.push({ type: 'formule', texte: chapitre.formule });
     chapitre.questions?.forEach((q, i) => {
       const image = q.image ? { image: q.image, miseEnPage: miseEnPageColonne(q.image, LARGEUR_IMAGE, ratios) } : {};

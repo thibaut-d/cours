@@ -127,6 +127,18 @@ export type FournisseurImages = {
   picto(nom: string, couleur: string): Promise<ImageFournie | null>;
 };
 
+// ——— Liens ———
+
+/**
+ * Lien d'une diapositive (source, crédit), comme dans le diaporama : souligné, dans la couleur du texte qui
+ * l'entoure. PowerPoint souligne toujours un lien posé sur du texte (il ignore u="none") : le diaporama le
+ * souligne donc aussi, comme le site souligne ses liens dans le texte. La couleur posée sur le morceau fait
+ * écrire à pptxgenjs l'extension « hlinkClr = tx », sans laquelle PowerPoint prend le bleu des liens du thème.
+ */
+function lien(url: string, couleur: string): OptionsTexte {
+  return { hyperlink: { url }, color: couleur, underline: { style: 'sng' } };
+}
+
 // ——— Rendu ———
 
 class Rendu {
@@ -309,7 +321,7 @@ class Rendu {
   private credit(image: ImageLecon): Runs | undefined {
     if (!('credit' in image)) return undefined;
     if (image.credit === 'generee') return [{ text: this.t.imageGeneree }];
-    return [{ text: `${image.credit.auteur} — ${image.credit.licence}`, options: { hyperlink: { url: image.credit.url } } }];
+    return [{ text: `${image.credit.auteur} — ${image.credit.licence}`, options: lien(image.credit.url, ENCRE_DOUCE) }];
   }
 
   /**
@@ -569,12 +581,12 @@ class Rendu {
     this.rectangle(slide, MARGE, y + hTitre + 16, ZONE_LARGEUR, 4, ENCRE);
   }
 
-  async ensemble(slide: Slide, chapitre: Chapitre): Promise<void> {
+  /** Vue d'ensemble : frise ou mosaïque, sur les colonnes décidées par le plan. */
+  async ensemble(slide: Slide, chapitre: Chapitre, colonnes: number): Promise<void> {
     const hEtiquette = TAILLE_MIN * INTERLIGNE;
     const ensemble = chapitre.ensemble;
     if (ensemble?.type === 'frise') {
-      // Frise : une colonne par période (trois au plus), un filet épais et une puce par période.
-      const colonnes = Math.min(3, ensemble.periodes.length);
+      // Frise : un filet épais et une puce par période.
       const lc = (ZONE_LARGEUR - (colonnes - 1) * ECART_COLONNES) / colonnes;
       const hPeriode = (p: (typeof ensemble.periodes)[number]) =>
         6 + 16 + hauteurBloc(p.libelle, lc) + hauteurBloc(p.dates, lc, TAILLE_MIN) + (p.carte ? 8 + 44 : 0);
@@ -598,7 +610,10 @@ class Rendu {
             { text: p.dates, options: { fontSize: pt(TAILLE_MIN), color: ENCRE_DOUCE, lineSpacing: pt(TAILLE_MIN) * INTERLIGNE } },
           ];
           this.texte(slide, runs, x, y + 6 + 16, lc, hl + hd);
-          // Pastilles d'une rangée alignées en bas de la rangée, comme dans le diaporama.
+          // Pastilles d'une rangée alignées en bas de la rangée, comme dans le diaporama (margin-top: auto) :
+          // juste sous les dates de la période la plus haute, à la hauteur estimée par le plan. L'écart qui
+          // reste sous des dates plus courtes est celui du diaporama ; un écart sous toutes les dates vient
+          // d'une police de repli plus étroite que Luciole (texte sur moins de lignes que l'estimation).
           const yp = y + hRangees[ir]! - 44;
           if (p.carte) {
             this.pastille(slide, p.carte, x, yp, 44, TAILLE_MIN, couleur);
@@ -613,7 +628,6 @@ class Rendu {
 
     // Mosaïque : vignette à gauche (pastille sur son coin), mot-clé à droite.
     const cartes = chapitre.cartes;
-    const colonnes = cartes.length <= 4 ? Math.min(2, cartes.length) : 3;
     const lc = (ZONE_LARGEUR - (colonnes - 1) * 16) / colonnes;
     const hLigne = TAILLE_MIN * 1.3;
     const legende = (c: CarteLecon) => c.motCle ?? c.phrases?.[0] ?? c.points?.[0] ?? c.formule ?? '';
@@ -729,7 +743,7 @@ class Rendu {
     const puce = { indent: pt(RETRAIT_LISTE) };
     const runs: Runs = d.sources.map((s, i) => ({
       text: s.libelle,
-      options: { bullet: puce, breakLine: i < d.sources.length - 1, ...(s.url ? { hyperlink: { url: s.url } } : {}) },
+      options: { bullet: puce, breakLine: i < d.sources.length - 1, ...(s.url ? lien(s.url, ENCRE) : {}) },
     }));
     this.texte(slide, runs, MARGE, MARGE + ENTETE, ZONE_LARGEUR, ZONE_HAUTEUR - ENTETE, { fontSize: pt(TAILLE_MIN) });
   }
@@ -745,7 +759,7 @@ class Rendu {
       case 'detail':
         return this.carte(slide, d);
       case 'ensemble':
-        return this.ensemble(slide, d.chapitre);
+        return this.ensemble(slide, d.chapitre, d.colonnes);
       case 'formule':
         return this.formule(slide, d.texte);
       case 'question':

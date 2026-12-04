@@ -5,7 +5,7 @@ import { inflateRawSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import sharp from 'sharp';
-import { LARGEUR_IMAGE, planDiapositives } from '../lecon/diapositives';
+import { LARGEUR_IMAGE, planDiapositives, type Chapitre, type Diapositive } from '../lecon/diapositives';
 import { leconSchema, type Lecon } from '../lecon/schema';
 import type { Langue } from '../lecon/versions';
 import { typographierLecon } from '../lib/typographie';
@@ -186,5 +186,123 @@ describe('étiquettes : le PowerPoint suit la décision du plan', () => {
     expect(xml).toContain('<a:t>repère 1</a:t>');
     expect(xml).toContain('<a:t>repère 2</a:t>');
     expect(xml).not.toMatch(/<a:t>1\.<\/a:t>/);
+  });
+});
+
+// ——— Vue d'ensemble et sources : le PowerPoint suit le plan et le diaporama ———
+
+const PIXEL = { data: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', largeur: 1, hauteur: 1 };
+const IMAGES_MINIMALES: FournisseurImages = {
+  dimensions: async () => ({ largeur: 4, hauteur: 3 }),
+  image: async () => PIXEL,
+  vignette: async () => PIXEL,
+  picto: async () => PIXEL,
+};
+
+/** XML de la diapositive PowerPoint d'une seule diapositive du plan. */
+async function xmlDe(d: Diapositive, nom: string): Promise<string> {
+  const pptx = await construirePptx([d], { titre: 'Essai', langue: 'fr', slug: 'essai' }, IMAGES_MINIMALES);
+  const sortie = join(dossierSortie, `${nom}.pptx`);
+  writeFileSync(sortie, (await pptx.write({ outputType: 'nodebuffer' })) as Buffer);
+  return lireZip(sortie).get('ppt/slides/slide1.xml')!;
+}
+
+/** Formes du XML : position et taille en pixels de la diapositive de référence, texte éventuel. */
+function formes(xml: string): { x: number; y: number; l: number; h: number; geometrie: string; texte: string }[] {
+  const px = (emu: string) => Number(emu) / 9525;
+  return [...xml.matchAll(/<p:(?:sp|pic)>.*?<\/p:(?:sp|pic)>/gs)].map(([f]) => {
+    const off = /<a:off x="(\d+)" y="(\d+)"\/>/.exec(f)!;
+    const ext = /<a:ext cx="(\d+)" cy="(\d+)"\/>/.exec(f)!;
+    return {
+      x: px(off[1]!),
+      y: px(off[2]!),
+      l: px(ext[1]!),
+      h: px(ext[2]!),
+      geometrie: f.startsWith('<p:pic>') ? 'image' : (/prst="(\w+)"/.exec(f)?.[1] ?? ''),
+      texte: [...f.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((m) => m[1]).join(''),
+    };
+  });
+}
+
+function frise(periodes: { libelle: string; dates: string; carte?: number }[]): Chapitre {
+  return {
+    titre: 'C',
+    cartes: [{ motCle: 'un', picto: 'epee' }, { motCle: 'deux' }, { motCle: 'trois' }, { motCle: 'quatre' }],
+    ensemble: { type: 'frise', periodes },
+  } as Chapitre;
+}
+
+describe('vue d’ensemble : le PowerPoint suit le plan', () => {
+  it('frise : autant de colonnes que le plan en décide', async () => {
+    const periodes = [1, 2, 3, 4].map((i) => ({ libelle: `Période ${i}`, dates: `${i}`, carte: i }));
+    for (const colonnes of [2, 3]) {
+      const xml = await xmlDe({ type: 'ensemble', chapitre: frise(periodes), colonnes }, `frise-${colonnes}`);
+      // Une puce de 24 px par période, posée au début de sa colonne.
+      const puces = formes(xml).filter((f) => f.geometrie === 'ellipse' && Math.round(f.l) === 24);
+      expect(puces).toHaveLength(4);
+      expect(new Set(puces.map((p) => Math.round(p.x))).size).toBe(colonnes);
+    }
+  });
+
+  it('mosaïque : autant de colonnes que le plan en décide', async () => {
+    const chapitre = { titre: 'C', cartes: [1, 2, 3].map((i) => ({ motCle: `carte ${i}` })), ensemble: { type: 'mosaique' } } as Chapitre;
+    for (const colonnes of [1, 3]) {
+      const xml = await xmlDe({ type: 'ensemble', chapitre, colonnes }, `mosaique-${colonnes}`);
+      const fonds = formes(xml).filter((f) => f.geometrie === 'roundRect');
+      expect(new Set(fonds.map((f) => Math.round(f.x))).size).toBe(colonnes);
+    }
+  });
+
+  it('les rendus ne décident pas le nombre de colonnes (il vient du plan)', () => {
+    for (const fichier of [join('src', 'exports', 'pptx.ts'), join('src', 'components', 'Diapositive.astro')]) {
+      const source = readFileSync(join(process.cwd(), fichier), 'utf8');
+      expect(source).not.toMatch(/Math\.min\(\s*[23]\s*,/);
+    }
+  });
+
+  it('frise : pastilles d’une rangée alignées juste sous les dates de la plus haute période, comme le diaporama', async () => {
+    // Un libellé long (deux lignes) et un court : dans le diaporama (.periode-carte, margin-top: auto), les
+    // pastilles d'une rangée s'alignent sous les dates de la période la plus haute.
+    const periodes = [
+      { libelle: 'un libellé assez long pour tenir sur deux lignes', dates: 'de 58 à 51 av. J.-C.', carte: 1 },
+      { libelle: 'court', dates: '52 av. J.-C.', carte: 2 },
+    ];
+    const xml = await xmlDe({ type: 'ensemble', chapitre: frise(periodes), colonnes: 2 }, 'frise-pastilles');
+    const f = formes(xml);
+    const texte = (debut: string) => f.find((x) => x.texte.startsWith(debut))!;
+    const pastille = (n: string) => f.find((x) => x.geometrie === 'ellipse' && x.texte === n)!;
+    const long = texte('un libellé');
+    expect(texte('court').h).toBeLessThan(long.h);
+    // 8 px sous le bas du texte (libellé puis dates) de la plus haute, sans rien d'autre (pas de reste estimé).
+    expect(pastille('1').y).toBeCloseTo(long.y + long.h + 8, 0);
+    expect(pastille('2').y).toBeCloseTo(pastille('1').y, 0);
+    // Le picto de la carte, centré sur la pastille.
+    const picto = f.find((x) => x.geometrie === 'image')!;
+    expect(picto.y + picto.h / 2).toBeCloseTo(pastille('1').y + pastille('1').h / 2, 0);
+  });
+});
+
+describe('liens : même apparence que dans le diaporama', () => {
+  /** Propriétés du morceau de texte `texte` (balise a:rPr et son contenu). */
+  const proprietes = (xml: string, texte: string) => new RegExp(`<a:r><a:rPr[^>]*>(?:(?!</a:rPr>).)*</a:rPr><a:t>${texte}</a:t>`, 's').exec(xml)![0];
+  /** Lien comme dans le diaporama : souligné, couleur du texte gardée par PowerPoint (pas le bleu du thème). */
+  function commeLeSite(run: string, couleur: string): void {
+    expect(run).toContain('<a:hlinkClick');
+    expect(run).toMatch(/ u="sng"/);
+    expect(run.toLowerCase()).toContain(`<a:srgbclr val="${couleur}"`);
+    expect(run).toMatch(/hlinkClr[^>]*val="tx"/);
+  }
+
+  it('sources : liens soulignés, dans la couleur du texte', async () => {
+    const xml = await xmlDe({ type: 'sources', sources: [{ libelle: 'Un livre', url: 'https://exemple.org/livre' }, { libelle: 'Sans lien' }], suite: false }, 'sources');
+    commeLeSite(proprietes(xml, 'Un livre'), '1e1e1e');
+  });
+
+  it('crédit d’une image : lien souligné, dans la couleur douce du crédit', async () => {
+    const image = { fichier: 'x.webp', alt: 'alt', credit: { auteur: 'Auteur', licence: 'CC BY 4.0', url: 'https://exemple.org/image' } };
+    const carte = { motCle: 'm', phrases: ['Une phrase.'], image };
+    const d: Diapositive = { type: 'carte', carte, rang: 1, total: 1, imageReduite: false, partie: 'entiere', miseEnPage: { etiquettesNumerotees: false, colonnesLegende: 1 } };
+    const xml = await xmlDe(d, 'credit');
+    commeLeSite(proprietes(xml, 'Auteur — CC BY 4.0'), '4a4a4a');
   });
 });

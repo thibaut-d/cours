@@ -38,13 +38,16 @@ function encoder(canvas: HTMLCanvasElement, type: 'image/png' | 'image/jpeg', qu
   return data;
 }
 
-/** Vrai si un pixel au moins n'est pas opaque (lu sur une copie réduite, assez pour un fond transparent). */
+/**
+ * Vrai si un pixel au moins n'est pas opaque, lu à pleine taille (une copie réduite pourrait sauter un pixel
+ * isolé) : même règle que le fournisseur Node (`stats().isOpaque` de sharp). La variante lue fait 1200 px de
+ * large au plus : environ 4 Mo de pixels, rendus aussitôt.
+ */
 function aDeLaTransparence(source: Source): boolean {
-  const cote = 256;
-  const echelle = Math.min(1, cote / Math.max(source.width, source.height));
-  const [, ctx] = toile(Math.max(1, Math.round(source.width * echelle)), Math.max(1, Math.round(source.height * echelle)));
-  ctx.drawImage(source, 0, 0, ctx.canvas.width, ctx.canvas.height);
-  const { data } = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
+  const [canvas, ctx] = toile(source.width, source.height);
+  ctx.drawImage(source, 0, 0);
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  canvas.width = canvas.height = 0;
   for (let i = 3; i < data.length; i += 4) if (data[i]! < 255) return true;
   return false;
 }
