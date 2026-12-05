@@ -103,6 +103,24 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 - **À relire par l'auteur** : les 18 leçons illustrées, disponibles en aperçu. Passer une leçon à
   `statut: publie` après validation de l'auteur.
 
+## Cours de NLP à jour (2026-12-05)
+
+- **Fait** : le cours passe à 7 leçons (nouvelles : « LLMs and agents today » et « Retrieval-augmented
+  generation », anglais et français, schémas dans les « en savoir plus »), leçons anciennes mises à jour
+  (faits datés, renvois, ordre du parcours). [Conception](docs/superpowers/specs/2026-12-05-nlp-a-jour-design.md),
+  [plan](docs/superpowers/plans/2026-12-05-nlp-a-jour.md). Revue finale
+  (`.superpowers/sdd/2026-12-05-nlp-a-jour/revue-finale.md`) : constats de contenu corrigés dans les deux
+  langues (I1 doublons recherche vectorielle et formule cosinus, gardée dans « Text analysis » avec renvois
+  ailleurs, filtrage par métadonnées ajouté au RAG ; m1 à m8, m11 à m13 ; m14 : les sept « en savoir
+  plus » trop longs raccourcis).
+- **Reste** : (1) régénérer par Codex deux schémas dont le prompt est en commentaire dans `lecon.yaml`,
+  puis mettre à jour `fichier`, `alt` des deux langues et `images.json` : `nlp-rag/01-retrieval-augmented-gene-detail.webp`
+  (disposition en colonnes lisible sur téléphone) et `nlp-llm-agents/06-reasoning-models-detail.webp`
+  (courbe qui ne part pas de zéro) ; (2) côté site (I2) : image cliquable pour l'agrandir, diaporama en
+  portrait sur téléphone ; (3) en option (m8), une image propre pour la première carte de `nlp-rag`, qui
+  partage encore celle de la carte RAG de « Text analysis » ; (4) m10 laissé tel quel (le schéma montre ce
+  qui se passerait sans l'arrêt) ; (5) relecture par l'auteur, puis publication des leçons 2 à 7.
+
 ## Cours Introduction to NLP et recette (2026-12-03)
 
 - **Fait** : la [recette « créer une leçon »](docs/recettes/creer-une-lecon.md) (avec la consigne type du
