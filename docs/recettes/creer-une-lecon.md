@@ -162,6 +162,33 @@ Le reste est une image générée par **Codex** ; Claude ne génère jamais d'im
 Pour un concept abstrait, une scène concrète qui le montre (un multi-outils pour « un modèle, plusieurs
 tâches », des billes groupées par couleur dans un cube pour l'embedding). Écrans : vus de côté ou flous.
 
+**Modèle de schéma** (Codex écrit un texte propre ; ce qui fait refuser un schéma, c'est la disposition ou
+le sens) :
+
+> Teaching card for a university course. One single 4:3 landscape image that must stay readable on a phone
+> screen (390 px wide) and on a projected slide. Simple clean technical diagram on a light background, flat
+> shapes, very large bold sans-serif lettering, each label on one line, generous spacing. The diagram fills
+> the whole image: no thin strip, no large empty margins. *<La disposition exacte : quelles boîtes, où, dans
+> quel ordre ; pour une chaîne de plus de 4 étapes, deux colonnes lues de haut en bas ou deux rangées ;
+> chaque flèche dite « from X to Y », par exemple « the arrow from "one vector" goes only to the first
+> "decoder" box »>*. The labels read exactly: *"…", "…"* (sigles et noms propres dans leur casse :
+> "RLHF", "RNN", "BERT" ; le reste en minuscules). Must not contain: any other text, letter, digit,
+> number on axes, logo, brand mark, *<ce qui serait faux>*.
+
+Règles tirées des refus (cours de NLP, 2026-12-05) :
+- **Peu de libellés** (une dizaine au plus) : au-delà, ils deviennent trop petits une fois l'image réduite
+  dans une carte ; découper en deux schémas ou passer le détail dans le texte.
+- **Remplir l'image** : une chaîne en une seule ligne donne une bande de quelques pixels de haut sur
+  téléphone (refusé deux fois) ; la demander en colonnes ou en deux rangées.
+- **Dire chaque liaison** : sans « from X to Y », une flèche peut arriver entre deux boîtes et fausser le
+  schéma (refusé deux fois sur le même schéma).
+- **Ce qui est mis en valeur** : nommer le mot à surligner et dire « only this word » (un générateur a
+  surligné « loan » au lieu de « bank »).
+- **Courbes** : dire où la courbe commence et finit (« starts well above zero ») ; pas de graduation
+  chiffrée, sauf si elle porte l'idée.
+- **Vérifier sur la page** : regarder le schéma livré dans la carte à 390 px de large, pas seulement en
+  plein format ; sur la fiche, toute image s'ouvre aussi en grand (« Agrandir l'image »).
+
 **Lancer Codex** (arrière-plan, environ une minute par image) :
 
 1. `node scripts/livrer-images.mjs --consigne contenu/<public>/<matiere>/<slug>` écrit

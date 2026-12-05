@@ -148,7 +148,9 @@ Décisions de l'auteur (2026-12-03). Conception :
   passé. Carte de fiche en 4:3 paysage.
 - **Texte dans une image** (décision du 2026-11-12) : permis seulement dans un schéma ou une infographie,
   jamais dans une photo ou une reconstitution. Chaque mot est vérifié (une faute → image régénérée) et tout
-  le texte de l'image est repris dans `alt`. Gros caractères, sans empattement, minuscules, peu de mots.
+  le texte de l'image est repris dans `alt`. Gros caractères, sans empattement, minuscules (sauf les sigles
+  et les noms propres : « RLHF », « BERT », « Paris »), peu de mots ; le schéma remplit l'image et reste
+  lisible sur un téléphone (modèle de prompt de schéma dans la recette « créer une leçon », étape 5).
 - **Livraison** : le fichier va dans le dossier de la leçon ; dans `lecon.yaml`, `aGenerer` est remplacé
   par `fichier` (chemin relatif à la leçon) et `credit: generee`, `alt` est conservé. Une leçon publiée ne
   peut plus contenir d'`aGenerer` (le schéma le refuse).
