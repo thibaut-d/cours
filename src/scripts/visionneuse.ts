@@ -8,7 +8,8 @@ import { ajusterEtiquettes } from './etiquettes';
 
 export function activerVisionneuse(racine: ParentNode = document): void {
   const liens = [...racine.querySelectorAll<HTMLAnchorElement>('a.agrandir')];
-  if (liens.length === 0) return;
+  // Navigateur sans <dialog> modal : le lien garde son comportement (il ouvre le fichier de l'image).
+  if (liens.length === 0 || typeof HTMLDialogElement === 'undefined' || typeof HTMLDialogElement.prototype.showModal !== 'function') return;
 
   let dialogue: HTMLDialogElement | undefined;
   let ouvrant: HTMLAnchorElement | undefined;
@@ -34,8 +35,10 @@ export function activerVisionneuse(racine: ParentNode = document): void {
     barre.append(fermer);
     const zone = document.createElement('div');
     zone.className = 'visionneuse-zone';
-    // Focalisable : au clavier, les flèches font défiler une image plus grande que l'écran.
+    // Focalisable : au clavier, les flèches font défiler une image plus grande que l'écran. Groupe nommé
+    // d'après l'image (texte alternatif posé à l'ouverture), pour que le lecteur d'écran l'annonce.
     zone.tabIndex = 0;
+    zone.setAttribute('role', 'group');
     // Un toucher sur le fond sombre (hors de l'image) ferme aussi.
     zone.addEventListener('click', (e) => {
       if (e.target === zone) d.close();
@@ -59,6 +62,7 @@ export function activerVisionneuse(racine: ParentNode = document): void {
     dialogue ??= creer(lien);
     ouvrant = lien;
     const zone = dialogue.querySelector<HTMLElement>('.visionneuse-zone')!;
+    zone.setAttribute('aria-label', imageSource.alt);
 
     // Proportions de l'image : la taille affichée se calcule en CSS (largeur de la fenêtre, hauteur, portrait).
     const l = imageSource.naturalWidth || Number(imageSource.getAttribute('width')) || 4;

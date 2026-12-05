@@ -28,6 +28,8 @@ test("un lien « Agrandir l'image » ouvre l'image en grand, avec ses étiquette
   await lien.click();
   const dialogue = visionneuse(page);
   await expect(dialogue).toBeVisible();
+  // La page derrière ne défile plus tant que la visionneuse est ouverte.
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).toBe('hidden');
   const image = dialogue.getByRole('img', { name: 'Un dégradé de couleurs avec deux villes proches' });
   await expect(image).toBeVisible();
   // L'image affichée vient de la plus grande variante, et elle est plus grande que dans la carte.
@@ -47,8 +49,41 @@ test("un lien « Agrandir l'image » ouvre l'image en grand, avec ses étiquette
   await page.keyboard.press('Escape');
   await expect(dialogue).toBeHidden();
   await expect(lien).toBeFocused();
-  // La page ne défile plus derrière la visionneuse fermée : la fiche redevient la page.
-  expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).not.toBe('hidden');
+  // Visionneuse fermée : la page défile de nouveau.
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).not.toBe('hidden');
+});
+
+test('chaque lien a un nom distinct, qui commence par le texte visible et nomme l’image', async ({ page }) => {
+  await page.goto(fiche);
+  const noms = await page.locator('main a.agrandir').evaluateAll((as) => as.map((a) => a.getAttribute('aria-label')));
+  expect(noms.length).toBeGreaterThan(1);
+  for (const n of noms) expect(n).toMatch(/^Agrandir l'image : ./);
+  await expect(figureEstuaire(page).getByRole('link', { name: "Agrandir l'image : Un dégradé de couleurs avec deux villes proches", exact: true })).toBeVisible();
+});
+
+test('plus de cinq étiquettes : repères numérotés sur l’image agrandie, avec la légende', async ({ page }) => {
+  await page.goto('/cours/professeurs/intelligence-artificielle/essai-ia-professeurs/');
+  const figure = page.locator('article.carte figure.illustration', { has: page.locator('.legende-image li', { hasText: 'Corpus' }) });
+  await figure.getByRole('link', { name: /^Agrandir l'image/ }).click();
+  const dialogue = visionneuse(page);
+  await expect(dialogue).toBeVisible();
+  await expect(dialogue.locator('.etiquette')).toHaveText(['1', '2', '3', '4', '5', '6']);
+  await expect(dialogue.locator('.etiquette').first()).toBeVisible();
+  await expect(dialogue.locator('.legende-image li')).toHaveText(['Corpus', 'Jetons', 'Prédiction', 'Erreur', 'Ajustement', 'Test']);
+  await expect(dialogue.locator('.legende-image')).toBeVisible();
+  // La zone de l'image est un groupe nommé d'après l'image.
+  await expect(dialogue.getByRole('group', { name: "Un dégradé de couleurs pour l'essai" })).toBeVisible();
+  expect(await new AxeBuilder({ page }).analyze().then((r) => r.violations)).toEqual([]);
+});
+
+test('sans <dialog> modal, le lien ouvre simplement le fichier de l’image', async ({ page }) => {
+  await page.addInitScript(() => {
+    // Simulation d'un navigateur ancien.
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+  });
+  await page.goto(fiche);
+  await figureEstuaire(page).getByRole('link', { name: /^Agrandir l'image/ }).click();
+  await expect(page).toHaveURL(/\.webp$/);
 });
 
 test('au clavier : Entrée ouvre, le bouton Fermer ferme et le focus revient au lien', async ({ page }) => {
