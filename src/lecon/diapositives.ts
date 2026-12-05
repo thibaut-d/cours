@@ -61,8 +61,6 @@ export const LARGEUR_IMAGE_REDUITE = Math.round(LARGEUR / 3);
 export const RETRAIT_LISTE = Math.round(1.5 * TAILLE);
 /** Image d'un détail à droite du texte : au plus 45 % de la largeur de la zone. */
 export const LARGEUR_IMAGE_COTE = Math.floor(0.45 * ZONE_LARGEUR);
-/** Hauteur du crédit sous une image : une ligne de petit texte et 4 px d'écart. */
-export const HAUTEUR_CREDIT = Math.ceil(4 + TAILLE_MIN * INTERLIGNE);
 /** Proportions supposées d'une image dont on ne connaît pas les dimensions (image à générer d'un brouillon). */
 export const RATIO_DEFAUT = 4 / 3;
 
@@ -274,6 +272,34 @@ export function hauteurLegende(image: ImageLecon, miseEnPage: MiseEnPageImage | 
   return dispositionLegende((image.etiquettes ?? []).map((e) => e.texte), largeur).hauteur;
 }
 
+/** Texte du crédit d'une image, comme ImageCarte.astro et le PowerPoint le posent (le libellé d'une image générée est court). */
+function texteCredit(image: ImageLecon): string | undefined {
+  if (!('credit' in image)) return undefined;
+  return image.credit === 'generee' ? 'Image générée' : `${image.credit.auteur} — ${image.credit.licence}`;
+}
+
+/**
+ * Hauteur du crédit sous une image de `largeur` px (0 sans crédit) : 4 px d'écart et autant de lignes de petit
+ * texte qu'il en faut à cette largeur ; un crédit long passe sur deux lignes sous une image étroite.
+ */
+export function hauteurCredit(image: ImageLecon, largeur: number): number {
+  const texte = texteCredit(image);
+  if (texte === undefined) return 0;
+  return Math.ceil(4 + Math.max(1, lignesTexte(texte, largeur, TAILLE_MIN)) * TAILLE_MIN * INTERLIGNE);
+}
+
+/** Image réduite pour tenir, crédit compris (mesuré à la largeur de l'image), dans `largeurMax` × `hauteurMax`. */
+export function tailleAvecCredit(image: ImageLecon, ratio: number, largeurMax: number, hauteurMax: number): { largeur: number; hauteur: number } {
+  let taille = tailleImage(ratio, largeurMax, hauteurMax - hauteurCredit(image, largeurMax));
+  // Plus étroite, l'image peut faire passer le crédit à la ligne : on la réduit d'autant.
+  for (let i = 0; i < 3; i++) {
+    const credit = hauteurCredit(image, taille.largeur);
+    if (taille.hauteur + credit <= hauteurMax + 0.5) break;
+    taille = tailleImage(ratio, largeurMax, hauteurMax - credit);
+  }
+  return taille;
+}
+
 function decider(image: ImageLecon, largeur: number, hauteur: number, largeurLegende: number): MiseEnPageImage {
   const etiquettes = image.etiquettes ?? [];
   const numerotees = etiquettesNumerotees(etiquettes, largeur, hauteur);
@@ -283,17 +309,15 @@ function decider(image: ImageLecon, largeur: number, hauteur: number, largeurLeg
 
 /** Image en colonne (carte, réponse) : la largeur de la colonne, la hauteur de la zone moins le crédit. */
 function miseEnPageColonne(image: ImageLecon, largeurColonne: number, ratios: RatiosImages): MiseEnPageImage {
-  const credit = 'credit' in image ? HAUTEUR_CREDIT : 0;
-  const { largeur, hauteur } = tailleImage(ratioImage(image, ratios), largeurColonne, ZONE_HAUTEUR - credit);
+  const { largeur, hauteur } = tailleAvecCredit(image, ratioImage(image, ratios), largeurColonne, ZONE_HAUTEUR);
   return decider(image, largeur, hauteur, largeurColonne);
 }
 
 /** Image d'un détail empilée après le premier bloc : hauteur fixe, crédit compris, légende à droite. */
 function miseEnPagePile(image: ImageLecon, ratios: RatiosImages): MiseEnPageImage {
   const ratio = ratioImage(image, ratios);
-  const hauteur = HAUTEUR_IMAGE_DETAIL - ('credit' in image ? HAUTEUR_CREDIT : 0);
-  const largeur = Math.min(hauteur * ratio, ZONE_LARGEUR);
-  return decider(image, largeur, largeur / ratio, ZONE_LARGEUR - largeur - ECART_COLONNES);
+  const { largeur, hauteur } = tailleAvecCredit(image, ratio, ZONE_LARGEUR, HAUTEUR_IMAGE_DETAIL);
+  return decider(image, largeur, hauteur, ZONE_LARGEUR - largeur - ECART_COLONNES);
 }
 
 /**
@@ -306,25 +330,21 @@ function imageCote(
   largeurMax = LARGEUR_IMAGE_COTE,
 ): { cote: Omit<DetailCote, 'blocs'>; boite: number; miseEnPage: MiseEnPageImage } {
   const ratio = ratioImage(image, ratios);
-  const credit = 'credit' in image ? HAUTEUR_CREDIT : 0;
   const textes = (image.etiquettes ?? []).map((e) => e.texte);
-  let { largeur, hauteur } = tailleImage(ratio, largeurMax, DISPONIBLE_DETAIL - credit);
+  let { largeur, hauteur } = tailleAvecCredit(image, ratio, largeurMax, DISPONIBLE_DETAIL);
   const miseEnPage = decider(image, largeur, hauteur, largeur);
-  // La légende se met sous l'image, à sa largeur : l'image rétrécit pour lui laisser la place.
-  for (let i = 0; i < 3 && miseEnPage.etiquettesNumerotees; i++) {
-    const legende = ESPACE_LEGENDE + dispositionLegende(textes, largeur).hauteur;
-    if (hauteur + legende + credit <= DISPONIBLE_DETAIL) break;
-    ({ largeur, hauteur } = tailleImage(ratio, largeurMax, DISPONIBLE_DETAIL - credit - legende));
+  const legendeA = (l: number) => (miseEnPage.etiquettesNumerotees ? ESPACE_LEGENDE + dispositionLegende(textes, l).hauteur : 0);
+  // Légende et crédit se mettent sous l'image, à sa largeur (plus étroite, ils peuvent prendre une ligne de
+  // plus) : l'image rétrécit pour leur laisser la place.
+  for (let i = 0; i < 4; i++) {
+    const dessous = legendeA(largeur) + hauteurCredit(image, largeur);
+    if (hauteur + dessous <= DISPONIBLE_DETAIL) break;
+    ({ largeur, hauteur } = tailleImage(ratio, largeurMax, DISPONIBLE_DETAIL - dessous));
   }
   largeur = Math.floor(largeur);
   const cote = { largeur, hauteur: largeur / ratio };
-  let legende = 0;
-  if (miseEnPage.etiquettesNumerotees) {
-    const d = dispositionLegende(textes, largeur);
-    miseEnPage.colonnesLegende = d.colonnes;
-    legende = ESPACE_LEGENDE + d.hauteur;
-  }
-  return { cote, boite: cote.hauteur + legende + credit, miseEnPage };
+  if (miseEnPage.etiquettesNumerotees) miseEnPage.colonnesLegende = dispositionLegende(textes, largeur).colonnes;
+  return { cote, boite: cote.hauteur + legendeA(largeur) + hauteurCredit(image, largeur), miseEnPage };
 }
 
 // ——— Répartition des « en savoir plus » ———
@@ -473,7 +493,7 @@ function hauteurPage(blocs: BlocEnSavoirPlus[], p: PremiereDetail): number {
  */
 export function hauteurContenuDetail(d: Extract<Diapositive, { type: 'detail' }>): number {
   if (d.cote) {
-    const credit = d.image && 'credit' in d.image ? HAUTEUR_CREDIT : 0;
+    const credit = d.image ? hauteurCredit(d.image, d.cote.largeur) : 0;
     const legende = d.image ? hauteurLegende(d.image, d.miseEnPage, d.cote.largeur) : 0;
     const boite = d.cote.hauteur + (legende > 0 ? ESPACE_LEGENDE + legende : 0) + credit;
     return hauteurCote(d.blocs, d.cote.blocs, ZONE_LARGEUR - ECART_COLONNES - d.cote.largeur, boite);

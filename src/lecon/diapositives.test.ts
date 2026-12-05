@@ -15,6 +15,7 @@ import {
   etiquettesNumerotees,
   hauteurBlocs,
   hauteurContenuDetail as hauteurDetail,
+  hauteurCredit,
   planDiapositives,
   type Diapositive,
 } from './diapositives';
@@ -395,6 +396,43 @@ describe('détail avec image', () => {
     };
     const [d] = details(planDiapositives(lecon([{ titre: 'C', cartes: [carte] }]), 'fr', ratio43));
     expect(hauteurDetail(d!)).toBeLessThanOrEqual(DISPONIBLE_DETAIL);
+  });
+
+  // Carte des Gaulois (6e, Empire romain) : le crédit, long, passe sur deux lignes sous l'image à droite du
+  // texte ; compté pour une seule ligne, la diapositive débordait de 29 px.
+  it('compte un crédit long sur plusieurs lignes sous l’image à droite du texte', () => {
+    const credit = { auteur: 'Ancient World Mapping Center ; Natural Earth', licence: 'ODbL', url: 'https://github.com/AWMC/geodata' };
+    const image = {
+      fichier: 'x.webp',
+      alt: 'alt',
+      credit,
+      etiquettes: [
+        { texte: 'Arvernes', x: 44.4, y: 62 },
+        { texte: 'Éduens', x: 50.5, y: 52 },
+        { texte: 'Gaule romaine', x: 45, y: 86 },
+        { texte: 'Rhin', x: 75, y: 21 },
+        { texte: 'Germains', x: 86, y: 36 },
+      ],
+    };
+    const carte: Carte = {
+      motCle: 'Gaulois',
+      enSavoirPlus: [
+        'La Gaule compte une soixantaine de peuples. Chacun a son territoire, ses chefs et sa ville principale. Au sud, une partie de la Gaule est déjà romaine.',
+        '## Comment vivent-ils ?',
+        'Les Gaulois sont des paysans, des artisans habiles et des guerriers. Certains vivent dans de grandes villes fortifiées sur des collines, les oppidums.',
+      ].join('\n\n'),
+      enSavoirPlusImage: image,
+    };
+    const plan = (c: typeof credit) => details(planDiapositives(lecon([{ titre: 'C', cartes: [{ ...carte, enSavoirPlusImage: { ...image, credit: c } }] }]), 'fr', ratio43));
+    const [d] = plan(credit);
+    expect(d!.cote).toBeDefined();
+    // Même image avec un crédit court : la boîte sous le texte compte une ligne de crédit de plus avec le long.
+    const [court] = plan({ ...credit, auteur: 'AWMC' });
+    const lignes = (x: Extract<Diapositive, { type: 'detail' }>) => Math.floor((hauteurCredit(x.image!, x.cote!.largeur) - 4) / (TAILLE_MIN * INTERLIGNE));
+    expect(lignes(court!)).toBe(1);
+    expect(lignes(d!)).toBeGreaterThanOrEqual(2);
+    expect(hauteurDetail(d!)).toBeGreaterThan(hauteurDetail({ ...d!, image: court!.image! }));
+    for (const x of plan(credit)) expect(hauteurDetail(x)).toBeLessThanOrEqual(DISPONIBLE_DETAIL - 4);
   });
 });
 

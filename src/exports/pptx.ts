@@ -15,7 +15,6 @@ import {
   ENTETE,
   ESPACE_LEGENDE,
   HAUTEUR,
-  HAUTEUR_CREDIT,
   HAUTEUR_IMAGE_DETAIL,
   INTERLIGNE,
   INTERLIGNE_ETIQUETTE,
@@ -32,9 +31,11 @@ import {
   ZONE_LARGEUR,
   estimerLignes,
   hauteurBlocs,
+  hauteurCredit,
   hauteurLegende,
   largeurTexteCarte,
   retraitLegende,
+  tailleAvecCredit,
   tailleEtiquette,
   type CarteLecon,
   type Chapitre,
@@ -416,7 +417,7 @@ class Rendu {
   private poserCredit(slide: Slide, image: ImageLecon, x: number, y: number, l: number): void {
     const credit = this.credit(image);
     if (credit) {
-      this.texte(slide, credit, x, y, l, TAILLE_MIN * INTERLIGNE, { fontSize: pt(TAILLE_MIN), color: ENCRE_DOUCE, align: 'right', charSpacing: 0 });
+      this.texte(slide, credit, x, y, l, hauteurCredit(image, l) - 4, { fontSize: pt(TAILLE_MIN), color: ENCRE_DOUCE, align: 'right', charSpacing: 0 });
     }
   }
 
@@ -432,15 +433,10 @@ class Rendu {
     const ratio = await this.ratio(image);
     if (ratio === null) return;
     const hLegende = this.hauteurLegende(image, miseEnPage, l);
-    const hCredit = 'credit' in image ? HAUTEUR_CREDIT : 0;
     const espace = hLegende > 0 ? ESPACE_LEGENDE : 0;
-    let li = l;
-    let hi = l / ratio;
-    const max = h - hLegende - espace - hCredit;
-    if (hi > max) {
-      hi = max;
-      li = hi * ratio;
-    }
+    // Le crédit se mesure à la largeur de l'image (plus étroite, il peut passer à la ligne), comme dans le plan.
+    const { largeur: li, hauteur: hi } = tailleAvecCredit(image, ratio, l, h - hLegende - espace);
+    const hCredit = hauteurCredit(image, li);
     const haut = y + (h - (hi + espace + hLegende + hCredit)) / 2;
     if (!(await this.cadre(slide, image, miseEnPage, x, haut, li, hi))) return;
     this.legende(slide, image, miseEnPage, x, haut + hi + espace, l);
@@ -451,10 +447,9 @@ class Rendu {
   async imageDetail(slide: Slide, image: ImageLecon, miseEnPage: MiseEnPageImage | undefined, x: number, y: number, largeur: number): Promise<void> {
     const ratio = await this.ratio(image);
     if (ratio === null) return;
-    const hCredit = 'credit' in image ? HAUTEUR_CREDIT : 0;
-    const hi = HAUTEUR_IMAGE_DETAIL - hCredit;
-    const li = Math.min(hi * ratio, largeur);
-    if (!(await this.cadre(slide, image, miseEnPage, x, y, li, li / ratio))) return;
+    const { largeur: li, hauteur: hImage } = tailleAvecCredit(image, ratio, largeur, HAUTEUR_IMAGE_DETAIL);
+    const hi = HAUTEUR_IMAGE_DETAIL - hauteurCredit(image, li);
+    if (!(await this.cadre(slide, image, miseEnPage, x, y, li, hImage))) return;
     const xl = x + li + ECART_COLONNES;
     const hLegende = this.hauteurLegende(image, miseEnPage, x + largeur - xl);
     this.legende(slide, image, miseEnPage, xl, y + Math.max(0, (hi - hLegende) / 2), x + largeur - xl);
@@ -536,7 +531,7 @@ class Rendu {
         await this.blocs(slide, aCote, MARGE, haut + ENTETE, largeurTexte, couleur);
         await this.imageCote(slide, d.image, d.miseEnPage, MARGE + ZONE_LARGEUR - li, haut + ENTETE, li, hi);
         const hLegende = this.hauteurLegende(d.image, d.miseEnPage, li);
-        const boite = hi + (hLegende > 0 ? ESPACE_LEGENDE + hLegende : 0) + ('credit' in d.image ? HAUTEUR_CREDIT : 0);
+        const boite = hi + (hLegende > 0 ? ESPACE_LEGENDE + hLegende : 0) + hauteurCredit(d.image, li);
         const hRangee = Math.max(boite, hauteurBlocs(aCote, largeurTexte));
         await this.blocs(slide, d.blocs.slice(n), MARGE, haut + ENTETE + hRangee + ECART, ZONE_LARGEUR, couleur);
         return;
