@@ -18,6 +18,9 @@ jobs:
     permissions:
       contents: read
       pages: read
+    # `secrets` n'est pas lisible dans un `if` d'étape : on passe par cette variable (comme Brindilo).
+    env:
+      HAS_DEPLOY_KEY: ${{ secrets.SEEDWY_DEPLOY_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -48,6 +51,30 @@ jobs:
       # Contrôle des diaporamas construits (Chromium déjà installé plus haut) : mise en page d'impression
       # fausse = échec ; débordement = avertissement du journal. N'écrit aucun fichier dans dist/.
       - run: pnpm verifier-diaporamas
+      # Envoi sur le VPS OVH (seedwy.com/cours/), en plus de GitHub Pages pendant la bascule : même montage
+      # que Brindilo (scripts/deployer-vps.sh). Tant que le secret SEEDWY_DEPLOY_KEY n'existe pas, ces
+      # étapes sont sautées et le job reste vert. Hôte, clé et empreinte du serveur : secrets, jamais dans
+      # le dépôt.
+      - name: Clé et empreinte du serveur
+        if: env.HAS_DEPLOY_KEY == 'true'
+        run: |
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/seedwy_deploy" && chmod 600 "$RUNNER_TEMP/seedwy_deploy"
+          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/seedwy_known_hosts"
+        env:
+          DEPLOY_KEY: ${{ secrets.SEEDWY_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SEEDWY_KNOWN_HOSTS }}
+      - name: Toujours la tête de main ?
+        id: tete
+        if: env.HAS_DEPLOY_KEY == 'true'
+        run: |
+          head=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$head" = "$GITHUB_SHA" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else echo "go=false" >> "$GITHUB_OUTPUT"; echo "main est déjà à $head : le plus récent déploiera."; fi
+      - run: bash scripts/deployer-vps.sh
+        if: env.HAS_DEPLOY_KEY == 'true' && steps.tete.outputs.go == 'true' && github.ref == 'refs/heads/main'
+        env:
+          DEPLOY_HOST: ${{ secrets.SEEDWY_DEPLOY_HOST }}
+          DEPLOY_KEY: ${{ runner.temp }}/seedwy_deploy
+          DEPLOY_KNOWN_HOSTS: ${{ runner.temp }}/seedwy_known_hosts
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
