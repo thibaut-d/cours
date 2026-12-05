@@ -77,12 +77,16 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 - **Site** : étiquettes d'image qui passent en repères numérotés et légende quand elles se chevauchent ;
   typographie française au rendu (`src/lib/typographie.ts`, espaces insécables) ; avertissement de
   `pnpm valider` pour une ligne de formule de plus de 28 caractères.
-- **Cartes gardées faute de mieux** (Codex n'a pas su les refaire justes) : empire-romain 02, 03 (détail),
-  15, 26 (détail) ; premiers-humains 05, 11, 15 ; monotheisme-juif 10 (détail). Le détail des provinces
-  (empire-romain 10) est retiré.
-- **Cartes dessinées d'après Natural Earth** : monde grec, Nunavut. **À redessiner de même** : sud du Mali
-  (points de Bamako et Sikasso environ 0,7° trop au nord, peu d'océan) ; occupation-espace 15 « monde
-  habité » (le delta du Mékong tombe sur du peu peuplé, le delta du fleuve Rouge n'est pas en rouge).
+- **Fait (2026-12-05) : cartes redessinées par code** (Python et Pillow, par Codex, d'après des données réelles ;
+  consignes et scripts dans `sources/_travail/<leçon>/cartes-code/`, rapport `.superpowers/cartes-rapport.md`) :
+  empire-romain 02 (trois étapes, AWMC), 03 détail (Gaule, peuples en limites approximatives), 15 (frontière sur
+  terre seulement), détail des provinces vers 200 rétabli (`10-provinces-detail`) ; premiers-humains 05 détail
+  (Europe il y a 21 000 ans : glaciers DATED-1, mer à −120 m d'après ETOPO1), 11, 15 (passage de Béring) ;
+  monotheisme-juif 10 détail ; sud du Mali (Bamako et Sikasso à leur place, plus d'océan) ; monde habité
+  (densité réelle Kontur 2023 : deltas du Mékong et du fleuve Rouge en rouge). Avec les cartes du monde grec et du
+  Nunavut, toutes les cartes de géographie historique des leçons de 6e sont tirées de données.
+- **Reste (cartes)** : empire-romain 26 (détail de l'aqueduc, un schéma, pas une carte) gardé ; dans la carte des
+  provinces, les petites provinces alpines sont fondues dans l'Italie.
 - **À vérifier à la main** (pages refusées aux outils) : Eduscol 4791 et le BO, CIFOR-ICRAF, Britannica,
   bibliothèque numérique de l'ONU, Statistique Canada. Chiffre de l'Égypte (population-mondiale) : source
   plus faible depuis que la page de la CIA est morte.
