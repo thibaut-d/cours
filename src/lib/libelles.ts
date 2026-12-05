@@ -66,6 +66,10 @@ const LIBELLES = {
     preparation: 'Préparation…',
     erreurPowerpoint: "Le PowerPoint n'a pas pu être préparé. Réessayez ou utilisez le PDF.",
     aideImpression: "Choisissez « Enregistrer au format PDF » dans la fenêtre d'impression.",
+    agrandirImage: "Agrandir l'image",
+    imageAgrandie: 'Image agrandie',
+    tournerTelephone: 'Tournez le téléphone pour agrandir la diapositive',
+    masquerConseil: 'Masquer ce conseil',
   },
   en: {
     questions: 'Likely exam questions',
@@ -131,6 +135,10 @@ const LIBELLES = {
     preparation: 'Preparing…',
     erreurPowerpoint: 'The PowerPoint could not be prepared. Try again or use the PDF.',
     aideImpression: 'Choose “Save as PDF” in the print dialog.',
+    agrandirImage: 'Enlarge image',
+    imageAgrandie: 'Enlarged image',
+    tournerTelephone: 'Turn your phone to enlarge the slide',
+    masquerConseil: 'Hide this tip',
   },
 } as const satisfies Record<Langue, Record<string, string>>;
 

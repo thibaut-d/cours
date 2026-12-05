@@ -3,7 +3,8 @@ import { seChevauchent } from '../lib/chevauchement';
 // Étiquettes posées sur une image : leur taille de police est fixe, l'image rétrécit avec l'écran. Quand deux
 // étiquettes se recouvrent à la largeur actuelle, la figure passe en repères numérotés avec une légende sous
 // l'image (comme pour les images de plus de 5 étiquettes) ; elle revient aux textes dès qu'il y a la place.
-function ajuster(figure: HTMLElement): void {
+// Exportée pour la visionneuse, qui refait ce choix sur l'image agrandie.
+export function ajusterEtiquettes(figure: HTMLElement): void {
   const etiquettes = [...figure.querySelectorAll<HTMLElement>('.etiquette')];
   const legende = figure.querySelector<HTMLElement>('.legende-image');
   if (!legende || etiquettes.length < 2) return;
@@ -25,7 +26,7 @@ function ajuster(figure: HTMLElement): void {
 export function activerEtiquettes(racine: ParentNode = document): void {
   const figures = [...racine.querySelectorAll<HTMLElement>('figure.etiquettes-auto')];
   if (figures.length === 0) return;
-  const tout = () => figures.forEach(ajuster);
+  const tout = () => figures.forEach(ajusterEtiquettes);
   tout();
   // La largeur de chaque image (écran, rotation) et les réglages de lecture (taille du texte, espacement).
   const largeurs = new WeakMap<Element, number>();
@@ -35,7 +36,7 @@ export function activerEtiquettes(racine: ParentNode = document): void {
       if (largeurs.get(e.target) === l) continue;
       largeurs.set(e.target, l);
       const figure = e.target.closest<HTMLElement>('figure.etiquettes-auto');
-      if (figure) ajuster(figure);
+      if (figure) ajusterEtiquettes(figure);
     }
   });
   figures.forEach((f) => {

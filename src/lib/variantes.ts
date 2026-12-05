@@ -31,3 +31,12 @@ export async function variantePptx(source: ImageMetadata): Promise<string> {
   const variante = await getImage({ src: source, width: Math.min(LARGEUR_LUE_PPTX, source.width) });
   return variante.src;
 }
+
+/**
+ * Adresse de la plus grande variante WebP de la fiche (`largeur`, la dernière du `srcset`) : même réglages,
+ * donc le même fichier. Le lien « Agrandir l'image » y mène sans JavaScript, et la visionneuse l'affiche.
+ */
+export async function varianteAgrandie(source: ImageMetadata, largeur: number): Promise<string> {
+  const variante = await getImage({ src: source, width: Math.min(largeur, source.width) });
+  return variante.src;
+}

@@ -3,6 +3,7 @@
 // rechargement revienne à la même diapositive. Sans JavaScript, les diapositives restent empilées.
 import { HAUTEUR, LARGEUR } from '../lecon/diapositives';
 import { messageAller, numeroDuMessage } from './canal';
+import { inviteRotationMasquee, masquerInviteRotation } from '../lib/visionneuse';
 
 export type Action = 'suivante' | 'precedente' | 'debut' | 'fin' | 'fiche' | 'presentateur';
 
@@ -111,6 +112,17 @@ export function activerDiaporama(racine: HTMLElement | null = document.querySele
   // (texte plus large, une ligne de plus sur un téléphone en paysage). On remesure à chaque changement.
   if (aide && !aide.hidden && typeof ResizeObserver !== 'undefined') new ResizeObserver(ajuster).observe(aide);
 
+  // Invite « tournez le téléphone » (portrait étroit, diaporama.css) : fermée, elle ne revient pas de la session.
+  const invite = racine.querySelector<HTMLElement>('.invite-rotation');
+  if (invite) {
+    const stockage = sessionOuRien();
+    if (inviteRotationMasquee(stockage)) invite.hidden = true;
+    invite.querySelector('.invite-rotation-fermer')?.addEventListener('click', () => {
+      invite.hidden = true;
+      masquerInviteRotation(stockage);
+    });
+  }
+
   ajuster();
   aller(numeroDepuisAdresse(location.hash, total), false);
   document.documentElement.classList.add('diaporama-actif');
@@ -164,4 +176,13 @@ async function imprimer(racine: HTMLElement): Promise<void> {
   );
   await document.fonts.ready;
   window.print();
+}
+
+/** sessionStorage, ou rien s'il est refusé (certains navigateurs lèvent une erreur rien qu'à y accéder). */
+function sessionOuRien(): Storage | undefined {
+  try {
+    return sessionStorage;
+  } catch {
+    return undefined;
+  }
 }

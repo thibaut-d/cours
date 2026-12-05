@@ -37,6 +37,16 @@ describe('libelles', () => {
     expect(libellePublic('professeurs', 'en')).toBe('Teachers');
     expect(libellePublic('tout-public', 'en')).toBe('General public');
   });
+  it('textes exacts de la visionneuse d’images et de l’invite de rotation du diaporama', () => {
+    expect(libelles('fr').agrandirImage).toBe("Agrandir l'image");
+    expect(libelles('en').agrandirImage).toBe('Enlarge image');
+    expect(libelles('fr').imageAgrandie).toBe('Image agrandie');
+    expect(libelles('en').imageAgrandie).toBe('Enlarged image');
+    expect(libelles('fr').tournerTelephone).toBe('Tournez le téléphone pour agrandir la diapositive');
+    expect(libelles('en').tournerTelephone).toBe('Turn your phone to enlarge the slide');
+    expect(libelles('fr').masquerConseil).toBe('Masquer ce conseil');
+    expect(libelles('en').masquerConseil).toBe('Hide this tip');
+  });
   it("aucun libellé anglais n'écrit « collège » ni « lycée »", () => {
     for (const p of PUBLICS) expect(libellePublic(p.id, 'en')).not.toMatch(/coll[èe]ge|lyc[ée]e/i);
   });
