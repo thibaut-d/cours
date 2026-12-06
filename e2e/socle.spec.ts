@@ -18,6 +18,13 @@ test('accueil servi sous /cours/', async ({ page }) => {
   expect(await new AxeBuilder({ page }).analyze().then((r) => r.violations)).toEqual([]);
 });
 
+test('aucune feuille Tailwind sur les cours', async ({ page }) => {
+  await page.goto('/cours/');
+  const css = await page.evaluate(() => [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules].map((r) => r.cssText); } catch { return []; } }).join('\n'));
+  expect(css).not.toContain('--tw-');
+  await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+});
+
 test('zoom non bloqué', async ({ page }) => {
   await page.goto('/cours/');
   const vp = await page.locator('meta[name=viewport]').getAttribute('content');
