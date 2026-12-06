@@ -51,7 +51,9 @@ Le dépôt est public. **Aucun détail personnel** sur l'auteur, sa famille ou u
 versionné, un commit, une image ou le site. Le contexte personnel est dans `prive/` (ignoré par Git) : le
 lire pour comprendre le besoin, ne jamais en recopier quoi que ce soit. Exception (2026-12-03) : les
 articles publics de l'auteur peuvent être cités en source comme les autres, sans les présenter comme les
-siens. `sources/` (scans, fiches, cours
+siens. Exception (2026-12-06, portail seedwy.com) : l'identité professionnelle de l'auteur est permise sur le
+site et dans le dépôt (nom, métier, parcours, liens professionnels : GitHub, LinkedIn, Medium) ; rien sur sa
+famille ni sur sa vie privée. `sources/` (scans, fiches, cours
 fournis) n'est jamais versionné ; le site publie une reformulation, jamais une copie.
 
 Les crochets Git de `.githooks/` (activés par `pnpm install`) refusent tout commit dont un fichier ou le
