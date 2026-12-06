@@ -75,7 +75,8 @@ test('sélecteur : cibles >= 44 px, focus visible au clavier', async ({ page }) 
     expect(box.width).toBeGreaterThanOrEqual(44);
   }
   const lienEN = selecteur(page, 'Langue').getByRole('link', { name: 'EN' });
-  // Dans l'en-tête du portail, juste après le logo.
+  // Dans l'en-tête du portail : lien d'évitement, logo, puis le sélecteur.
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await expect(lienEN).toBeFocused();
@@ -161,4 +162,30 @@ test("accueil anglais : aucun filtre n'écrit « Collège » (faux ami), les cyc
   expect(boutons).toContain('Middle school');
   expect(boutons).toContain('6e (France)');
   expect(boutons.join(' ')).not.toMatch(/Coll[èe]ge/);
+});
+
+for (const [adresse, libelle] of [
+  ['/cours/6e/histoire/essai-publie/', 'Aller au contenu'],
+  ['/cours/en/superieur/essai/essai-bilingue/', 'Skip to content'],
+] as const)
+  test(`lien d’évitement « ${libelle} » : premier Tab, visible au focus, mène au contenu`, async ({ page }) => {
+    await page.goto(adresse);
+    const lien = page.getByRole('link', { name: libelle });
+    expect((await lien.boundingBox())!.y).toBeLessThan(0);
+    await page.keyboard.press('Tab');
+    await expect(lien).toBeFocused();
+    const box = (await lien.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(await lien.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/#contenu$/);
+    await expect(page.locator('main#contenu')).toBeFocused();
+    await axeSansViolation(page);
+  });
+
+test('titre de l’accueil : suit le réglage d’espacement des lettres', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('cours-reglages', JSON.stringify({ taille: 'normale', espacement: 'aere', fond: 'creme', vitesse: 1 })));
+  await page.goto('/cours/');
+  const { lettres, taille } = await page.locator('h1').evaluate((el) => ({ lettres: parseFloat(getComputedStyle(el).letterSpacing), taille: parseFloat(getComputedStyle(el).fontSize) }));
+  expect(lettres).toBeCloseTo(0.12 * taille, 1);
 });

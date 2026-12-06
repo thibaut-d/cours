@@ -179,10 +179,16 @@ Décisions de l'auteur (2026-12-03). Conception :
   `src/portail/` (licence MIT, `src/portail/LICENCE-astrowind.txt`). Les pages de cours (`Base.astro`, hors
   `nu`) montrent l'en-tête et le pied de page du portail (slot `controles` : langue et réglages de lecture) et
   chargent Tailwind ; le preflight de Tailwind est défait sous `main` (`@layer base`), le CSS des cours reste
-  hors couche. Le texte des leçons est en Luciole, avec la typographie de lecture sur `main` ; toute longueur
+  hors couche. Tailwind est importé aussi en mode `nu` : le diaporama, la vue présentateur et le PDF n'ont ni
+  en-tête ni thème sombre, mais leur preflight est neutralisé par ce même bloc de réinitialisation sous `main`,
+  et les diapositives en dépendent (puces de `.diapo-points`…) : l'enveloppe `<main>` de `Diaporama.astro` et le
+  bloc `revert` de `global.css` sont donc indispensables aux diapositives et au PDF. Les classes utilitaires
+  Tailwind dans le contenu d'une leçon ne suivent pas le réglage de taille (unités rem) : sous `main`, écrire du
+  CSS de cours avec `calc(N * var(--rem-lecture))`. Le texte des leçons est en Luciole, avec la typographie de lecture sur `main` ; toute longueur
   du contenu s'écrit `calc(N * var(--rem-lecture))`, pour que le réglage de taille agrandisse le contenu et
   pas l'en-tête. Thème sombre : classe `.dark` (mécanisme du portail), jetons dans `global.css` ; le réglage
-  « fond » ne s'applique qu'au thème clair. Diaporama, vue présentateur et PDF (`nu`) n'en dépendent pas.
+  « fond » ne s'applique qu'au thème clair. Diaporama, vue présentateur et PDF (`nu`) n'utilisent ni l'en-tête ni
+  le thème sombre du portail.
 
 ## 9. Contrôles
 

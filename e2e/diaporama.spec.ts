@@ -70,6 +70,13 @@ test('diapositive mise à l’échelle de la fenêtre, 16:9', async ({ page }) =
   expect(Math.round(boite!.height)).toBe(1080);
 });
 
+test('les puces des listes de points sont affichées (le preflight de Tailwind est défait sous <main>)', async ({ page }) => {
+  await page.goto(url);
+  const puces = page.locator('.diapo-points > li');
+  expect(await puces.count()).toBeGreaterThan(0);
+  expect(await puces.first().evaluate((el) => getComputedStyle(el).listStyleType)).toBe('disc');
+});
+
 for (const adresse of diaporamas)
   test(`aucune diapositive ne déborde à 1280 × 720 : ${adresse}`, async ({ page }) => {
     await page.goto(adresse);
