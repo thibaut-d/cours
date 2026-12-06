@@ -124,6 +124,18 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 - **À relire par l'auteur** : les 18 leçons illustrées, disponibles en aperçu. Passer une leçon à
   `statut: publie` après validation de l'auteur.
 
+## Sujets et cours « Vision transformers » (2026-12-06)
+
+- **Fait** : sujets en étiquettes filtrables sur l'accueil (rangée « Sujet » : NLP, LLM, vision par
+  ordinateur ; champ `sujets`, liste fermée dans `src/lecon/sujets.ts`, adresse `?sujet=`). Cours
+  « Vision transformers » écrit en brouillon, 4 leçons en anglais et en français
+  (`contenu/superieur/data-sciences/vit-attention`, `vit-transformer-block`, `vit-vision-transformer`,
+  `vit-after-vit`), schémas Codex relus image par image, chiffres vérifiés par un agent distinct.
+  [Conception](docs/superpowers/specs/2026-12-06-sujets-et-cours-vit-design.md),
+  [plan](docs/superpowers/plans/2026-12-06-sujets-et-cours-vit.md).
+- **Reste** : relecture des 4 leçons par l'auteur, puis `statut: publie`. Chapitres courts (3 à 6 cartes,
+  sous l'objectif 15-30 du supérieur) : à confirmer par l'auteur.
+
 ## Cours de NLP à jour (2026-12-05)
 
 - **Fait (2026-12-06)** : 113 « en savoir plus » relus dans les 7 leçons. Huit schémas de détail
