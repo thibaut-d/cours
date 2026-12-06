@@ -28,6 +28,9 @@ trap 'rm -rf "$STAGE_DIR"' EXIT
 
 if [ -n "${ROLLBACK_TO:-}" ]; then
   RELEASE="$ROLLBACK_TO"
+  # Une version inconnue laisserait current pointer dans le vide (la vérification finale ne compare que le texte du lien).
+  rsync --list-only --rsh="$RSH" "$REMOTE:site/releases/$RELEASE/" >/dev/null 2>&1 \
+    || { echo "Version inconnue sur le serveur : site/releases/$RELEASE" >&2; exit 1; }
 else
   [ -f "$DIST/index.html" ] || { echo "Pas de $DIST/index.html : construire le site d'abord." >&2; exit 1; }
   RELEASE="$(date -u +%Y%m%dT%H%M%SZ)"
