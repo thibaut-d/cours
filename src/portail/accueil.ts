@@ -20,7 +20,7 @@ export type Boite = {
 const dateFrancaise = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** « 6 décembre 2026 », avec « 1er » pour le premier du mois. */
-const enFrancais = (d: Date) => dateFrancaise.format(d).replace(/^1 /, '1er ');
+export const enFrancais = (d: Date) => dateFrancaise.format(d).replace(/^1 /, '1er ');
 
 /** `nbLecons` : leçons visibles dans la construction ; `dernierBillet` : date du billet le plus récent, s'il y en a un. */
 export function boitesAccueil(nbLecons: number, dernierBillet?: Date): Boite[] {

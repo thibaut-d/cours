@@ -69,7 +69,7 @@ for (const largeur of [390, 1280]) {
         expect(hrefs).toEqual(b.hrefs);
       }
       await expect(boites.nth(2)).toContainText(/\d+ leçons?, en français et en anglais/);
-      await expect(boites.nth(3).locator('svg')).toHaveCount(1); // seulement la flèche : pas de ligne « résultat » sans billet
+      await expect(boites.nth(3)).toContainText(/Dernier article : \d/); // date du billet le plus récent
       const debordement = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
       expect(debordement).toBe(false);
       await axeSansViolation(page);
