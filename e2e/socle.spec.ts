@@ -4,7 +4,8 @@ import AxeBuilder from '@axe-core/playwright';
 test('accueil servi sous /cours/', async ({ page }) => {
   await page.goto('/cours/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
-  const ff = await page.locator('body').evaluate((e) => getComputedStyle(e).fontFamily);
+  // Texte des cours : <main> (l'en-tête et le pied de page du portail sont en Inter).
+  const ff = await page.locator('main').evaluate((e) => getComputedStyle(e).fontFamily);
   expect(ff).toContain('Luciole');
   // Le fichier de police est réellement chargé (et non le repli système).
   const chargee = await page.evaluate(async () => {
@@ -18,11 +19,31 @@ test('accueil servi sous /cours/', async ({ page }) => {
   expect(await new AxeBuilder({ page }).analyze().then((r) => r.violations)).toEqual([]);
 });
 
-test('aucune feuille Tailwind sur les cours', async ({ page }) => {
+// Les cours prennent l'en-tête et le pied de page du portail (police Inter), le texte des leçons reste en Luciole.
+test('cours : en-tête du portail, texte des leçons en Luciole', async ({ page }) => {
   await page.goto('/cours/');
-  const css = await page.evaluate(() => [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules].map((r) => r.cssText); } catch { return []; } }).join('\n'));
-  expect(css).not.toContain('--tw-');
-  await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+  await expect(page.locator('header a[href="/blog/"]').first()).toBeAttached();
+  await expect(page.locator('footer').first()).toBeAttached();
+  expect(await page.locator('main').evaluate((e) => getComputedStyle(e).fontFamily)).toContain('Luciole');
+  expect(await page.locator('header').first().evaluate((e) => getComputedStyle(e).fontFamily)).toContain('Inter');
+});
+
+test('diaporama : ni en-tête ni pied de page du portail', async ({ page }) => {
+  for (const url of ['/cours/6e/histoire/essai-publie/diaporama/', '/cours/6e/histoire/essai-publie/diaporama/presentateur/']) {
+    await page.goto(url);
+    await expect(page.locator('#header')).toHaveCount(0);
+    await expect(page.locator('footer')).toHaveCount(0);
+    await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+  }
+});
+
+test('thème sombre sur une leçon : Axe sans violation', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  for (const url of ['/cours/6e/histoire/essai-publie/', '/cours/']) {
+    await page.goto(url);
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    expect(await new AxeBuilder({ page }).analyze().then((r) => r.violations), url).toEqual([]);
+  }
 });
 
 test('zoom non bloqué', async ({ page }) => {

@@ -22,6 +22,64 @@ test('réglages : taille, fond, accessibilité du panneau ouvert', async ({ page
   expect(await new AxeBuilder({ page }).analyze().then((r) => r.violations)).toEqual([]);
 });
 
+test('réglage très grande taille : le texte grossit, pas l’en-tête', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/cours/');
+  const tailles = () =>
+    page.evaluate(() => {
+      const px = (s: string) => parseFloat(getComputedStyle(document.querySelector(s)!).fontSize);
+      return { tuile: px('.tuile-titre'), entete: px('#header a'), hauteur: document.querySelector('#header')!.getBoundingClientRect().height };
+    });
+  const avant = await tailles();
+  await page.getByRole('button', { name: 'Réglages' }).click();
+  await page.getByRole('radio', { name: 'Très grande' }).check();
+  await page.getByRole('button', { name: 'Fermer', exact: true }).click();
+  const apres = await tailles();
+  expect(apres.tuile).toBeGreaterThan(avant.tuile * 1.2);
+  expect(apres.entete).toBe(avant.entete);
+  expect(apres.hauteur).toBe(avant.hauteur);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('fond crème ou blanc : sans effet en thème sombre, le panneau le dit', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto(url);
+  const fond = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const sombre = await fond();
+  await page.getByRole('button', { name: 'Réglages' }).click();
+  await expect(page.getByText('En thème sombre, le fond est celui du thème.')).toBeVisible();
+  await page.getByRole('radio', { name: 'Blanc' }).check();
+  await expect(page.locator('html')).toHaveAttribute('data-fond', 'blanc');
+  expect(await fond()).toBe(sombre);
+});
+
+test('en-tête : sélecteur de langue et réglages atteignables au clavier, menu mobile replié', async ({ page }) => {
+  await page.goto(url);
+  const cibles = [page.getByRole('navigation', { name: 'Langue' }).getByRole('link', { name: 'EN' }), page.getByRole('button', { name: 'Réglages' })];
+  for (const cible of cibles) {
+    await expect(cible).toBeVisible();
+    let atteinte = false;
+    for (let i = 0; i < 8 && !atteinte; i++) {
+      await page.keyboard.press('Tab');
+      atteinte = await cible.evaluate((e) => e === document.activeElement);
+    }
+    expect(atteinte).toBe(true);
+  }
+});
+
+test('menu mobile ouvert puis refermé : sélecteur de langue et réglages toujours visibles', async ({ page }) => {
+  await page.goto(url);
+  const menu = page.getByRole('button', { name: 'Ouvrir ou fermer le menu' });
+  const langue = page.getByRole('navigation', { name: 'Langue' });
+  for (const etat of ['true', 'false']) {
+    await menu.click();
+    await expect(menu).toHaveAttribute('aria-expanded', etat);
+    await expect(page.getByRole('navigation', { name: 'Navigation principale' })).toBeVisible({ visible: etat === 'true' });
+    await expect(langue.getByRole('link', { name: 'EN' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Réglages' })).toBeVisible();
+  }
+});
+
 test('le bouton Réglages est sur chaque page', async ({ page }) => {
   await page.goto('/cours/');
   await expect(page.getByRole('button', { name: 'Réglages' })).toBeVisible();

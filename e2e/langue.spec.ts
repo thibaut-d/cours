@@ -75,7 +75,8 @@ test('sélecteur : cibles >= 44 px, focus visible au clavier', async ({ page }) 
     expect(box.width).toBeGreaterThanOrEqual(44);
   }
   const lienEN = selecteur(page, 'Langue').getByRole('link', { name: 'EN' });
-  // Premier élément focalisable de la page.
+  // Dans l'en-tête du portail, juste après le logo.
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await expect(lienEN).toBeFocused();
   expect(await lienEN.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none');
