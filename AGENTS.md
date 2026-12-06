@@ -189,7 +189,8 @@ Décisions de l'auteur (2026-12-03). Conception :
   pas l'en-tête. Thème sombre : classe `.dark` (mécanisme du portail), jetons dans `global.css` ; le réglage
   « fond » ne s'applique qu'au thème clair. L'espacement de lecture (lettres et mots, réglage « espacement »)
   ne vaut que pour le texte des leçons ; tuiles, pastilles, boutons, filtres et fil d'Ariane, en police du
-  portail, gardent un espacement normal (décision de l'auteur, 2026-12-06). Diaporama, vue présentateur et PDF (`nu`) n'utilisent ni l'en-tête ni
+  portail, gardent un espacement normal (décision de l'auteur, 2026-12-06). Le titre d'une leçon et ses titres de
+  chapitre restent en Luciole : on navigue en police du portail, on lit en Luciole (décision du 2026-12-06). Diaporama, vue présentateur et PDF (`nu`) n'utilisent ni l'en-tête ni
   le thème sombre du portail.
 
 ## 9. Contrôles

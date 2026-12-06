@@ -30,8 +30,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   thème sombre) ; leçons toujours en Luciole. Règles dans AGENTS.md § 8. Diaporama, PDF et PowerPoint inchangés.
 - **Reste (seedwy)** : le CV, l'import des articles Medium, les autres domaines.
 - **Décidé (2026-12-06)** : espacement normal pour tuiles, pastilles, boutons et filtres ; l'espacement de lecture
-  reste au texte des leçons. **À décider par l'auteur** : titre h1 des leçons en Luciole ou dans la police du
-  portail.
+  reste au texte des leçons ; titre et titres de chapitre des leçons gardés en Luciole.
 
 ## Diaporama, PDF et PowerPoint (2026-12-04)
 
