@@ -113,7 +113,7 @@ sources:
 chapitres: […]
 ```
 
-- **Pictogrammes** : `public/pictos/<nom>.svg`, 24 × 24, `fill="currentColor"`, formes pleines simples. En
+- **Pictogrammes** : `public/cours/pictos/<nom>.svg`, 24 × 24, `fill="currentColor"`, formes pleines simples. En
   créer un s'il manque, puis le regarder en grand (rendu de contrôle) : s'il ne se reconnaît pas à 96 px, le
   refaire plus simple.
 - **Images** : chaque visuel que le site ne dessine pas est commandé par `aGenerer` (étape 5).

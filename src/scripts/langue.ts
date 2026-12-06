@@ -9,7 +9,7 @@ export const CLE_LANGUE = 'cours-langue';
 type Lecture = Pick<Storage, 'getItem'>;
 type Ecriture = Pick<Storage, 'setItem'>;
 
-/** Accueil d'une langue, avec la base du site (`/cours/` ou `/cours/en/`). */
+/** Accueil d'une langue, avec le préfixe des cours (`/cours/` ou `/cours/en/`). */
 export function accueil(langue: Langue): string {
   return lien(langue === 'en' ? 'en/' : '');
 }

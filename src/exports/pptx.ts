@@ -124,7 +124,7 @@ export type FournisseurImages = {
   image(chemin: string, largeurPx: number): Promise<ImageFournie | null>;
   /** Vignette 4:3 recadrée, 224 × 168 px (mosaïque de la vue d'ensemble). */
   vignette(chemin: string): Promise<ImageFournie | null>;
-  /** Pictogramme `public/pictos/<nom>.svg`, `currentColor` remplacé par `couleur` (hexadécimal sans « # »). */
+  /** Pictogramme `public/cours/pictos/<nom>.svg`, `currentColor` remplacé par `couleur` (hexadécimal sans « # »). */
   picto(nom: string, couleur: string): Promise<ImageFournie | null>;
 };
 

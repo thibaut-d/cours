@@ -76,7 +76,7 @@ for (const fichier of fichiers) {
         problemes.push(`image utilisée par aucune carte (ligne « image: » perdue ?) : ${o}`);
       }
       for (const p of pictos(r.data)) {
-        if (!existsSync(join('public', 'pictos', `${p}.svg`))) problemes.push(`pictogramme introuvable : public/pictos/${p}.svg`);
+        if (!existsSync(join('public', 'cours', 'pictos', `${p}.svg`))) problemes.push(`pictogramme introuvable : public/cours/pictos/${p}.svg`);
       }
       conseils = avertissements(r.data);
       valides.push({ id: nom.replace(/\.yaml$/, ''), data: r.data });

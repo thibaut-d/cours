@@ -25,11 +25,11 @@ export class ImagesNode implements FournisseurImages {
 
   /**
    * `dossierLecon` : dossier où sont lus les chemins d'images de la leçon ; `dossierPictos` : dossier des
-   * pictogrammes SVG (par défaut `public/pictos/` du dépôt).
+   * pictogrammes SVG (par défaut `public/cours/pictos/` du dépôt).
    */
   constructor(
     private dossierLecon: string,
-    private dossierPictos = join(process.cwd(), 'public', 'pictos'),
+    private dossierPictos = join(process.cwd(), 'public', 'cours', 'pictos'),
   ) {}
 
   private memoriser(cle: string, faire: () => Promise<ImageFournie>): Promise<ImageFournie> {

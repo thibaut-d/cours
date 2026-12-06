@@ -1,9 +1,9 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 
-// GitHub Pages du dépôt public thibaut-d/cours : tout lien interne passe par la base.
+// Site entier de seedwy.com, servi à la racine ; les cours vivent sous `/cours/` (src/pages/cours/,
+// public/cours/) et leurs liens passent par lien() (src/lib/lien.ts).
 export default defineConfig({
-  site: 'https://thibaut-d.github.io',
-  base: '/cours',
+  site: 'https://seedwy.com',
   output: 'static',
 });

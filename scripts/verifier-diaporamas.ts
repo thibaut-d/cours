@@ -12,7 +12,7 @@ import { chromium, type Browser } from '@playwright/test';
 import { controlerDiaporamasTrouves, controlerMiseEnPage } from '../src/exports/fichiers';
 
 const DIST = 'dist';
-const BASE = '/cours/'; // base du site (astro.config.mjs)
+const BASE = '/'; // site servi à la racine (astro.config.mjs) ; les diaporamas sont sous dist/cours/
 const PARALLELE = 4;
 
 /** Dossiers (relatifs à dist/, séparateur `/`) contenant un diaporama construit. */
@@ -57,7 +57,7 @@ const TYPES: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-/** Petit serveur statique de dist/ sous la base du site, sur un port libre (jamais 4321). */
+/** Petit serveur statique de dist/ à la racine du site, sur un port libre (jamais 4321). */
 function servir(): Promise<Server> {
   const serveur = createServer((req, res) => {
     const url = decodeURIComponent((req.url ?? '/').split('?')[0]!);

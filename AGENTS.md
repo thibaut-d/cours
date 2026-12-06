@@ -105,7 +105,7 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
     par étape, l'auteur choisit les coupures) ; `- terme: sens` liste de définitions ; le reste en paragraphes
     courts. Format : `src/lib/en-savoir-plus.ts`.
 - **Questions qui peuvent tomber** en fin de chapitre, réponse visible dessous. Pas d'autre exercice.
-- Aucun emoji (pictogrammes SVG de `public/pictos/`, en `currentColor`) ; jamais d'italique ni de souligné
+- Aucun emoji (pictogrammes SVG de `public/cours/pictos/`, en `currentColor`) ; jamais d'italique ni de souligné
   pour mettre en valeur, seulement le gras.
 - Les visuels qui portent du texte (frise, carte de géographie, tableau, schéma simple) sont **de préférence
   dessinés par le site** à partir des données de la leçon. Un visuel complexe (schéma de SVT avec flèches,
@@ -168,7 +168,7 @@ Décisions de l'auteur (2026-12-03). Conception :
 
 - Astro (sortie statique), TypeScript, pnpm. Tout est en français : textes du site (tutoiement, phrases
   courtes), commentaires, identifiants (`lien`, `Base`, `--taille-phrase`…), messages de commit.
-- Les liens internes passent par `lien()` (`src/lib/lien.ts`) : le site est servi sous `/cours`.
+- Les liens internes passent par `lien()` (`src/lib/lien.ts`) : les cours sont servis sous `/cours/` (le site, à la racine de seedwy.com) ; `lienSite()` pour les pages hors des cours.
 - Les règles de lecture (police Luciole, tailles, espacements, couleurs, cibles tactiles ≥ 48 px, pas de
   défilement horizontal de 320 à 1280 px) sont dans `src/styles/` et testées par `e2e/`.
 - **Le diaporama, le PDF et le PowerPoint sont des sorties, jamais des sources** : ils sont produits depuis

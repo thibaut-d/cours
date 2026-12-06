@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 // Les deux pages `diapositives.json` (français, anglais) délèguent à un seul module : seule la langue change.
 const pages = [
-  join('src', 'pages', '[public]', '[matiere]', '[lecon]', 'diaporama', 'diapositives.json.ts'),
-  join('src', 'pages', 'en', '[public]', '[matiere]', '[lecon]', 'diaporama', 'diapositives.json.ts'),
+  join('src', 'pages', 'cours', '[public]', '[matiere]', '[lecon]', 'diaporama', 'diapositives.json.ts'),
+  join('src', 'pages', 'cours', 'en', '[public]', '[matiere]', '[lecon]', 'diaporama', 'diapositives.json.ts'),
 ].map((f) => readFileSync(join(process.cwd(), f), 'utf8'));
 
 describe('pages diapositives.json', () => {
