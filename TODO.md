@@ -9,6 +9,12 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   (`docs/superpowers/specs/2026-11-12-navigation-publics-design.md`).
 - **Fait** : socle du site et fiche défilante (plan `docs/superpowers/plans/2026-11-10-socle-et-fiche.md`),
   publication automatique sur GitHub Pages, icône du site.
+- **Hébergement (2026-12-06)** : le site est servi par le VPS OVH à https://seedwy.com/cours/ (même montage
+  que Brindilo : `deploy/seedwy.caddy`, `scripts/deployer-vps.sh`, secrets `SEEDWY_*`), GitHub Pages restant
+  publié en parallèle pendant la bascule. **À décider par l'auteur** : retirer GitHub Pages ; pousser le commit
+  local « Edge Caddy: mount /srv/seedwy » du dépôt hyphagraph sur le serveur (sinon un redéploiement de
+  l'edge depuis `main` de hyphagraph retirerait le montage) ; le portail seedwy.com (la racine renvoie vers
+  /cours/ en attendant).
 - **Leçons** : tout le programme d'histoire (10 leçons) et de géographie (8 leçons) de 6e est écrit en
   brouillon, faits et chiffres vérifiés par un agent distinct. Les rapports de vérification des textes
   sont résumés dans le message de fin de session du 2026-11-12. « Rome, du mythe à l'histoire » (34 cartes)
