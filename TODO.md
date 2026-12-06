@@ -12,11 +12,10 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 - **Hébergement (2026-12-06)** : tout seedwy.com (portail, blog, cours sous /cours/) est servi par le VPS
   OVH depuis `/srv/seedwy/site/current` (même montage que Brindilo : `deploy/seedwy.caddy`,
   `scripts/deployer-vps.sh`, secrets `SEEDWY_*` ; versions dans `site/releases/<horodatage>/`). GitHub Pages
-  ne sert plus qu'une redirection vers seedwy.com. **Reste à faire par l'auteur, sur le serveur** : créer
-  `/srv/seedwy/site/releases/` (propriété de `seedwy-deploy`) avant le premier envoi ; faire élaguer
-  `site/releases/` par la tâche cron (au lieu de `cours/releases/`) ; installer le nouveau `seedwy.caddy`
-  dans `/srv/caddy-sites/` (garder l'ancien en `.bak`, valider, recharger) ; supprimer plus tard l'ancien
-  dossier `/srv/seedwy/cours/`. **À décider par l'auteur** : pousser le commit local « Edge Caddy: mount
+  ne sert plus qu'une redirection vers seedwy.com (la CI ne le publie plus). Fait le 2026-12-06 sur le
+  serveur : dossier `site/releases/`, cron d'élagage sur `site/releases/`, nouveau `seedwy.caddy` installé
+  (ancien gardé en `seedwy.caddy.bak`). **Reste à l'auteur** : supprimer, quand il veut, l'ancien dossier
+  `/srv/seedwy/cours/` et le `.bak` (plus de retour arrière du Caddy ensuite). **À décider par l'auteur** : pousser le commit local « Edge Caddy: mount
   /srv/seedwy » du dépôt hyphagraph sur le serveur (sinon un redéploiement de l'edge depuis `main` de
   hyphagraph retirerait le montage).
 - **Leçons** : tout le programme d'histoire (10 leçons) et de géographie (8 leçons) de 6e est écrit en
