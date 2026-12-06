@@ -175,6 +175,14 @@ Décisions de l'auteur (2026-12-03). Conception :
   `lecon.yaml` (PDF par l'impression du diaporama, PowerPoint dans le navigateur, rien de stocké). Un défaut dans l'un d'eux se corrige dans la leçon (ou dans le code qui
   les produit), jamais en retouchant le fichier exporté.
 - Poste de l'auteur : Windows 11, PowerShell et Git Bash.
+- **Design commun du portail et des cours** : les deux partagent les composants dérivés d'AstroWind de
+  `src/portail/` (licence MIT, `src/portail/LICENCE-astrowind.txt`). Les pages de cours (`Base.astro`, hors
+  `nu`) montrent l'en-tête et le pied de page du portail (slot `controles` : langue et réglages de lecture) et
+  chargent Tailwind ; le preflight de Tailwind est défait sous `main` (`@layer base`), le CSS des cours reste
+  hors couche. Le texte des leçons est en Luciole, avec la typographie de lecture sur `main` ; toute longueur
+  du contenu s'écrit `calc(N * var(--rem-lecture))`, pour que le réglage de taille agrandisse le contenu et
+  pas l'en-tête. Thème sombre : classe `.dark` (mécanisme du portail), jetons dans `global.css` ; le réglage
+  « fond » ne s'applique qu'au thème clair. Diaporama, vue présentateur et PDF (`nu`) n'en dépendent pas.
 
 ## 9. Contrôles
 

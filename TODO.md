@@ -24,6 +24,14 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   pourrait être allégée à environ 26 cartes.
 - **Génération d'images par Codex** depuis Claude (`codex exec`) : essai concluant le 2026-11-11.
 
+## Seedwy, étape 2 : design commun (2026-12-06)
+
+- **Fait** : cours et portail sur les mêmes composants AstroWind (en-tête, pied de page, tuiles, boutons,
+  thème sombre) ; leçons toujours en Luciole. Règles dans AGENTS.md § 8. Diaporama, PDF et PowerPoint inchangés.
+- **Reste (seedwy)** : le CV, l'import des articles Medium, les autres domaines.
+- **À décider par l'auteur** : garder l'espacement des lettres et des mots de lecture sur les titres de tuiles
+  et les boutons, ou un espacement normal ; titre h1 des leçons en Luciole ou dans la police du portail.
+
 ## Diaporama, PDF et PowerPoint (2026-12-04)
 
 - **Fait** : chaque leçon, dans chaque langue, a un diaporama (`<fiche>diaporama/` : clavier, vue présentateur
