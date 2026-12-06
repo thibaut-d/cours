@@ -12,6 +12,8 @@ export type Boite = {
   description: string;
   etiquettes: string[];
   image: ImageMetadata;
+  /** Description de l'image si elle porte un sens (capture) ; vide pour une illustration décorative. */
+  alt?: string;
   liens: { libelle: string; href: string }[];
   /** Un fait vérifiable (nombre de leçons, date du dernier article), affiché sous la description. */
   resultat?: string;
@@ -31,6 +33,7 @@ export function boitesAccueil(nbLecons: number, dernierBillet?: Date): Boite[] {
         'Un graphe de connaissances construit à partir de documents sourcés : les contradictions restent visibles, chaque conclusion remonte à sa source en deux clics.',
       etiquettes: ['Graphe de connaissances', 'IA encadrée', 'Code ouvert'],
       image: algiagraph,
+      alt: "Page d'accueil d'Algiagraph",
       liens: [
         { libelle: 'Visiter Algiagraph', href: 'https://algiagraph.com' },
         { libelle: 'Voir le code sur GitHub', href: 'https://github.com/thibaut-d/hyphagraph' },
@@ -41,6 +44,7 @@ export function boitesAccueil(nbLecons: number, dernierBillet?: Date): Boite[] {
       description: 'Le compagnon du piment : des fiches de variétés documentées et un guide pour semer.',
       etiquettes: ['Jardin', 'Fiches', 'Guide'],
       image: brindilo,
+      alt: "Page d'accueil de Brindilo",
       liens: [{ libelle: 'Visiter Brindilo', href: 'https://brindilo.com' }],
     },
     {
