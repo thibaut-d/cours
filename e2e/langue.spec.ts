@@ -183,9 +183,16 @@ for (const [adresse, libelle] of [
     await axeSansViolation(page);
   });
 
-test('titre de l’accueil : suit le réglage d’espacement des lettres', async ({ page }) => {
+test('réglage « aéré » : le texte des cartes s’écarte, pas les tuiles, pastilles ni boutons', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('cours-reglages', JSON.stringify({ taille: 'normale', espacement: 'aere', fond: 'creme', vitesse: 1 })));
   await page.goto('/cours/');
-  const { lettres, taille } = await page.locator('h1').evaluate((el) => ({ lettres: parseFloat(getComputedStyle(el).letterSpacing), taille: parseFloat(getComputedStyle(el).fontSize) }));
-  expect(lettres).toBeCloseTo(0.12 * taille, 1);
+  const espace = (sel: string) => page.locator(sel).first().evaluate((el) => parseFloat(getComputedStyle(el).letterSpacing) || 0);
+  expect(await espace('.tuile-titre')).toBe(0);
+  expect(await espace('.tuile-etiquette')).toBe(0);
+  expect(await espace('.filtre')).toBe(0);
+  await page.locator('.tuile-lecon').first().click();
+  expect(await espace('.fiche-exports .bouton')).toBe(0);
+  // L'espacement en em est calculé sur <main>, puis hérité en pixels par le texte des cartes.
+  const taille = await page.locator('main').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(await espace('article.carte p')).toBeCloseTo(0.12 * taille, 1);
 });

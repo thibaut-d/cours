@@ -187,7 +187,9 @@ Décisions de l'auteur (2026-12-03). Conception :
   CSS de cours avec `calc(N * var(--rem-lecture))`. Le texte des leçons est en Luciole, avec la typographie de lecture sur `main` ; toute longueur
   du contenu s'écrit `calc(N * var(--rem-lecture))`, pour que le réglage de taille agrandisse le contenu et
   pas l'en-tête. Thème sombre : classe `.dark` (mécanisme du portail), jetons dans `global.css` ; le réglage
-  « fond » ne s'applique qu'au thème clair. Diaporama, vue présentateur et PDF (`nu`) n'utilisent ni l'en-tête ni
+  « fond » ne s'applique qu'au thème clair. L'espacement de lecture (lettres et mots, réglage « espacement »)
+  ne vaut que pour le texte des leçons ; tuiles, pastilles, boutons, filtres et fil d'Ariane, en police du
+  portail, gardent un espacement normal (décision de l'auteur, 2026-12-06). Diaporama, vue présentateur et PDF (`nu`) n'utilisent ni l'en-tête ni
   le thème sombre du portail.
 
 ## 9. Contrôles
