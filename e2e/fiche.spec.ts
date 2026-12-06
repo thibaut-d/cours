@@ -203,3 +203,70 @@ for (const cas of [
     await liens.nth(0).click();
     await expect(page).toHaveURL(new RegExp(`${cas.fiche}diaporama/`));
   });
+
+// Page de leçon aux couleurs du portail (étape 2) : cartes en cadres arrondis sur fond de carte, boutons
+// d'export en boutons du portail (Diaporama principal, PDF et PowerPoint secondaires), texte des cartes en
+// Luciole ; la leçon d'essai la plus complète (frise, mosaïque, questions, « en savoir plus », image
+// agrandissable), en clair et en sombre.
+for (const largeur of [390, 1280])
+  for (const theme of ['light', 'dark'] as const)
+    test(`leçon au modèle du portail à ${largeur}px, thème ${theme === 'dark' ? 'sombre' : 'clair'}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.setViewportSize({ width: largeur, height: 900 });
+      await page.goto(url);
+      if (theme === 'dark') await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+      else await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+      await expect(page.locator('.frise')).toBeVisible();
+      await expect(page.locator('.mosaique')).toBeVisible();
+      await expect(page.locator('.questions')).toBeVisible();
+      await expect(page.getByRole('link', { name: "Agrandir l'image" }).first()).toBeVisible();
+      await expect(page.locator('button.telecharger-pptx')).toBeVisible();
+      for (const resume of await page.locator('details.en-savoir-plus summary').all()) await resume.click();
+      await expect(page.locator('.esp-corps').first()).toBeVisible();
+
+      const mesures = await page.evaluate(() => {
+        const st = (e: Element) => getComputedStyle(e);
+        const fondPage = st(document.body).backgroundColor;
+        const cadres = [...document.querySelectorAll('article.carte, .ensemble, section.questions')].map((e) => ({
+          rayon: parseFloat(st(e).borderTopLeftRadius),
+          fond: st(e).backgroundColor,
+        }));
+        const boutons = [...document.querySelectorAll('.fiche-exports .bouton')].map((e) => ({
+          rayon: parseFloat(st(e).borderTopLeftRadius),
+          haut: e.getBoundingClientRect().height,
+          fond: st(e).backgroundColor,
+        }));
+        const polices = [...document.querySelectorAll('article.carte :is(.mot-cle, .phrase, .points li, .esp-corps p)')].map((e) => st(e).fontFamily);
+        return { fondPage, cadres, boutons, polices };
+      });
+      expect(mesures.cadres.length).toBeGreaterThan(3);
+      for (const c of mesures.cadres) {
+        expect(c.rayon).toBeGreaterThanOrEqual(12);
+        expect(c.fond).not.toBe(mesures.fondPage);
+      }
+      const [diaporama, pdf, pptx] = mesures.boutons;
+      for (const b of mesures.boutons) expect(b.rayon).toBeGreaterThanOrEqual(b.haut / 2 - 1);
+      expect(diaporama!.fond).toBe('rgb(27, 122, 69)'); // vert primaire du portail
+      for (const b of [pdf!, pptx!]) expect(b.fond).not.toBe(diaporama!.fond);
+      expect(mesures.polices.length).toBeGreaterThan(5);
+      for (const p of mesures.polices) expect(p).toContain('Luciole');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(await new AxeBuilder({ page }).analyze().then((r) => r.violations)).toEqual([]);
+    });
+
+test('visionneuse en thème sombre : Axe sans violation, focus du bouton Fermer visible', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url);
+  await page.getByRole('link', { name: "Agrandir l'image" }).first().focus();
+  await page.keyboard.press('Enter');
+  const dialogue = page.getByRole('dialog', { name: 'Image agrandie' });
+  await expect(dialogue).toBeVisible();
+  const fermer = dialogue.getByRole('button', { name: 'Fermer' });
+  await expect(fermer).toBeFocused();
+  // Le contour de focus se distingue du fond de la visionneuse.
+  const [contour, fond] = await fermer.evaluate((b) => [getComputedStyle(b).outlineColor, getComputedStyle(b.closest('dialog')!).backgroundColor]);
+  expect(contour).not.toBe(fond);
+  expect(contour).not.toBe('rgb(8, 9, 10)');
+  expect(await new AxeBuilder({ page }).include('dialog[open]').analyze().then((r) => r.violations)).toEqual([]);
+});
