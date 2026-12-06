@@ -175,3 +175,26 @@ for (const largeur of [320, 390])
     await page.goto('/cours/?public=professeurs&matiere=svt');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
+
+for (const largeur of [390, 1280])
+  for (const theme of ['light', 'dark'] as const)
+    test(`accueil au modèle du portail à ${largeur}px, thème ${theme === 'dark' ? 'sombre' : 'clair'} : chapeau, filtres en pastilles, tuiles en cartes`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.setViewportSize({ width: largeur, height: 900 });
+      await page.goto('/cours/');
+      if (theme === 'dark') await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+      else await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+      await expect(page.getByText('Des cours illustrés, faciles à lire.')).toBeVisible();
+      const mesures = await page.evaluate(() => {
+        const rayon = (e: Element) => parseFloat(getComputedStyle(e).borderTopLeftRadius);
+        return {
+          tuiles: [...document.querySelectorAll('.tuile-lecon')].map((e) => ({ rayon: rayon(e), large: e.getBoundingClientRect().width })),
+          filtres: [...document.querySelectorAll('.filtres button')].map((e) => ({ rayon: rayon(e), haut: e.getBoundingClientRect().height })),
+        };
+      });
+      expect(mesures.tuiles.length).toBeGreaterThan(3);
+      for (const t of mesures.tuiles) expect(t.rayon).toBeGreaterThanOrEqual(12);
+      for (const f of mesures.filtres) expect(f.rayon).toBeGreaterThanOrEqual(f.haut / 2 - 1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await axeSansViolation(page);
+    });

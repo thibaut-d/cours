@@ -14,6 +14,8 @@ export interface Headline {
   title?: string;
   subtitle?: string;
   tagline?: string;
+  /** Balise du titre : h2 par défaut, h1 quand le titre est celui de la page. */
+  tag?: 'h1' | 'h2';
   classes?: Record<string, string>;
 }
 
