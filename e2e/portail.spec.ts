@@ -45,3 +45,34 @@ test('portail : police Inter servie par le site, pied de page avec le code ouver
   await expect(page.locator('footer a[href="https://github.com/thibaut-d"]')).toBeVisible();
   expect(externes).toEqual([]);
 });
+
+const BOITES = [
+  { titre: 'Algiagraph', hrefs: ['https://algiagraph.com', 'https://github.com/thibaut-d/hyphagraph'] },
+  { titre: 'Brindilo', hrefs: ['https://brindilo.com'] },
+  { titre: 'Cours', hrefs: ['/cours/'] },
+  { titre: 'Blog', hrefs: ['/blog/'] },
+];
+
+for (const largeur of [390, 1280]) {
+  for (const schema of ['light', 'dark'] as const) {
+    test(`accueil à ${largeur} px (${schema}) : quatre boîtes, liens, pas de défilement horizontal, Axe`, async ({ page }) => {
+      await page.setViewportSize({ width: largeur, height: 900 });
+      await page.emulateMedia({ colorScheme: schema });
+      await page.goto('/');
+      const boites = page.locator('#projets article');
+      await expect(boites).toHaveCount(4);
+      for (const [i, b] of BOITES.entries()) {
+        const boite = boites.nth(i);
+        await expect(boite).toBeVisible();
+        await expect(boite.locator('h2')).toHaveText(b.titre);
+        const hrefs = await boite.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+        expect(hrefs).toEqual(b.hrefs);
+      }
+      await expect(boites.nth(2)).toContainText(/\d+ leçons?, en français et en anglais/);
+      await expect(boites.nth(3).locator('svg')).toHaveCount(1); // seulement la flèche : pas de ligne « résultat » sans billet
+      const debordement = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+      expect(debordement).toBe(false);
+      await axeSansViolation(page);
+    });
+  }
+}

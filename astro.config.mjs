@@ -28,7 +28,7 @@ export default defineConfig({
     // Icônes du jeu Tabler, limitées à celles que le portail utilise.
     icon({
       include: {
-        tabler: ['seedling', 'moon', 'sun', 'rss', 'brand-github'],
+        tabler: ['seedling', 'moon', 'sun', 'rss', 'brand-github', 'trending-up', 'arrow-right'],
       },
     }),
   ],
