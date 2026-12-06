@@ -72,7 +72,7 @@ test('accueil : « Derniers articles » et date du dernier billet dans la boîte
   await expect(section.locator('h2')).toHaveText('Derniers articles');
   await expect(section.locator('article')).toHaveCount(2);
   await expect(section.locator('a[href="/blog/essai-complet/"]').first()).toBeVisible();
-  await expect(page.locator('#projets article').nth(3)).toContainText('Dernier article : 1er février 2026');
+  await expect(page.locator('#projets article').nth(1)).toContainText('Dernier article : 1er février 2026');
   await axeSansViolation(page);
 });
 

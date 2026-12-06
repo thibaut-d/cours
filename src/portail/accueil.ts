@@ -28,6 +28,22 @@ export const enFrancais = (d: Date) => dateFrancaise.format(d).replace(/^1 /, '1
 export function boitesAccueil(nbLecons: number, dernierBillet?: Date): Boite[] {
   return [
     {
+      titre: 'Cours',
+      description: 'Des leçons illustrées du collège au master, en français et en anglais.',
+      etiquettes: ['Leçons illustrées', 'Du collège au master', 'Dyslexie'],
+      image: cours,
+      liens: [{ libelle: 'Parcourir les cours', href: lien('') }],
+      resultat: `${nbLecons} ${nbLecons > 1 ? 'leçons' : 'leçon'}, en français et en anglais`,
+    },
+    {
+      titre: 'Blog',
+      description: 'Des articles de fond, de courtes introductions, des cours en PDF ou PowerPoint.',
+      etiquettes: ['Articles', 'Introductions', 'Cours à télécharger'],
+      image: blog,
+      liens: [{ libelle: 'Lire le blog', href: lienSite('blog/') }],
+      ...(dernierBillet ? { resultat: `Dernier article : ${enFrancais(dernierBillet)}` } : {}),
+    },
+    {
       titre: 'Algiagraph',
       description:
         'Un graphe de connaissances construit à partir de documents sourcés : les contradictions restent visibles, chaque conclusion remonte à sa source en deux clics.',
@@ -46,22 +62,6 @@ export function boitesAccueil(nbLecons: number, dernierBillet?: Date): Boite[] {
       image: brindilo,
       alt: "Page d'accueil de Brindilo",
       liens: [{ libelle: 'Visiter Brindilo', href: 'https://brindilo.com' }],
-    },
-    {
-      titre: 'Cours',
-      description: 'Des leçons illustrées du collège au master, en français et en anglais.',
-      etiquettes: ['Leçons illustrées', 'Du collège au master', 'Dyslexie'],
-      image: cours,
-      liens: [{ libelle: 'Parcourir les cours', href: lien('') }],
-      resultat: `${nbLecons} ${nbLecons > 1 ? 'leçons' : 'leçon'}, en français et en anglais`,
-    },
-    {
-      titre: 'Blog',
-      description: 'Des articles de fond, de courtes introductions, des cours en PDF ou PowerPoint.',
-      etiquettes: ['Articles', 'Introductions', 'Cours à télécharger'],
-      image: blog,
-      liens: [{ libelle: 'Lire le blog', href: lienSite('blog/') }],
-      ...(dernierBillet ? { resultat: `Dernier article : ${enFrancais(dernierBillet)}` } : {}),
     },
   ];
 }

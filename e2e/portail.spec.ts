@@ -47,10 +47,10 @@ test('portail : police Inter servie par le site, pied de page avec le code ouver
 });
 
 const BOITES = [
-  { titre: 'Algiagraph', hrefs: ['https://algiagraph.com', 'https://github.com/thibaut-d/hyphagraph'] },
-  { titre: 'Brindilo', hrefs: ['https://brindilo.com'] },
   { titre: 'Cours', hrefs: ['/cours/'] },
   { titre: 'Blog', hrefs: ['/blog/'] },
+  { titre: 'Algiagraph', hrefs: ['https://algiagraph.com', 'https://github.com/thibaut-d/hyphagraph'] },
+  { titre: 'Brindilo', hrefs: ['https://brindilo.com'] },
 ];
 
 for (const largeur of [390, 1280]) {
@@ -68,8 +68,8 @@ for (const largeur of [390, 1280]) {
         const hrefs = await boite.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
         expect(hrefs).toEqual(b.hrefs);
       }
-      await expect(boites.nth(2)).toContainText(/\d+ leçons?, en français et en anglais/);
-      await expect(boites.nth(3)).toContainText(/Dernier article : \d/); // date du billet le plus récent
+      await expect(boites.nth(0)).toContainText(/\d+ leçons?, en français et en anglais/);
+      await expect(boites.nth(1)).toContainText(/Dernier article : \d/); // date du billet le plus récent
       const debordement = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
       expect(debordement).toBe(false);
       await axeSansViolation(page);
