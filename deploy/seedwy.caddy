@@ -1,13 +1,14 @@
 # seedwy.com sur le VPS OVH, sur le modèle de Brindilo (dépôt capsicum, docs/decisions/0008).
-# Copié dans /srv/caddy-sites/ sur le serveur ; le Caddy du compose `hyphagraph-dev` l'importe
-# (`import /etc/caddy/sites/*.caddy`). Le service caddy doit monter /srv/seedwy en lecture seule.
-# Tout changement de ce fichier se recharge à la main :
-#   docker exec hyphagraph-dev-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
-# Le contenu se déploie sans recharger : rsync dans /srv/seedwy/cours/releases/<horodatage>, puis
-# bascule du lien relatif /srv/seedwy/cours/current (scripts/deployer-vps.sh).
+# Copié dans /srv/caddy-sites/ sur le serveur ; le Caddy d'entrée (conteneur hyphagraph-edge-caddy-1)
+# l'importe avec les autres sites (`import /etc/caddy/sites/*.caddy`) et monte /srv/seedwy en lecture seule.
+# Tout changement de ce fichier se valide puis se recharge à la main :
+#   docker exec hyphagraph-edge-caddy-1 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+#   docker exec hyphagraph-edge-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+# Le contenu se déploie sans recharger : rsync dans /srv/seedwy/site/releases/<horodatage>, puis
+# bascule du lien relatif /srv/seedwy/site/current (scripts/deployer-vps.sh).
 #
-# Pour l'instant seedwy.com ne sert que les cours, sous /cours/ (la base du site Astro) ; la racine
-# renvoie vers /cours/ en attendant le portail seedwy.com.
+# Depuis le 2026-12-06, tout seedwy.com est servi depuis /srv/seedwy/site/current : le portail et le blog
+# à la racine, les cours sous /cours/ (dist/ du site Astro tel quel).
 
 www.seedwy.com {
 	redir https://seedwy.com{uri} permanent
@@ -22,25 +23,41 @@ seedwy.com {
 		-Server
 	}
 
-	# En attendant le portail : la racine mène aux cours.
-	redir / /cours/ 302
+	root * /srv/seedwy/site/current
+
 	redir /cours /cours/ 308
 
-	handle_path /cours/* {
-		root * /srv/seedwy/cours/current
+	# Fichiers à empreinte (Astro, dont la police Inter dans /_astro/fonts/) et polices des cours : un an.
+	@immutable path /_astro/* /cours/fonts/*
+	header @immutable Cache-Control "public, max-age=31536000, immutable"
 
-		# Fichiers à empreinte (Astro) et polices : cache d'un an.
-		@immutable path /_astro/* /fonts/*
-		header @immutable Cache-Control "public, max-age=31536000, immutable"
+	# Pages, données des diaporamas et flux RSS : toujours revalidés.
+	@revalidate path *.html */ *.json /rss.xml
+	header @revalidate Cache-Control "no-cache"
 
-		# Pages et données des diaporamas : toujours revalidées.
-		@revalidate path *.html */ *.json
-		header @revalidate Cache-Control "no-cache"
+	@manifest path /cours/manifest.webmanifest
+	header @manifest Content-Type "application/manifest+json"
 
-		@manifest path /manifest.webmanifest
-		header @manifest Content-Type "application/manifest+json"
+	try_files {path} {path}/index.html {path}.html
+	file_server
 
-		try_files {path} {path}/index.html {path}.html
-		file_server
+	# Page introuvable : la page 404 du site (dist/404.html), avec le code 404.
+	handle_errors {
+		@introuvable expression {err.status_code} == 404
+		handle @introuvable {
+			root * /srv/seedwy/site/current
+			# Les en-têtes du bloc principal ne s'appliquent pas ici : on les redonne.
+			header {
+				X-Content-Type-Options nosniff
+				Referrer-Policy strict-origin-when-cross-origin
+				Cache-Control "no-cache"
+				-Server
+			}
+			rewrite * /404.html
+			file_server {
+				status 404
+			}
+		}
+		respond "{err.status_code} {err.status_text}"
 	}
 }

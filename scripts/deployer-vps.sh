@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Déploie dist/ (le site de cours, base /cours/) sur le VPS OVH, sous seedwy.com/cours/, sans recharger
-# Caddy — même montage que Brindilo (dépôt capsicum, scripts/deploy-vps.sh) :
-#   1. envoie dist/ dans cours/releases/<horodatage>/ (rsync ; les fichiers identiques à la version en
-#      ligne deviennent des liens durs côté serveur grâce à --link-dest) ;
-#   2. bascule le lien relatif cours/current vers cette version (atomique pour les visiteurs).
+# Déploie dist/ (tout seedwy.com : portail, blog, cours sous /cours/) sur le VPS OVH, sans recharger Caddy —
+# même montage que Brindilo (dépôt capsicum, scripts/deploy-vps.sh) :
+#   1. envoie dist/ dans site/releases/<horodatage>/ (rsync ; les fichiers identiques à la version en
+#      ligne deviennent des liens durs côté serveur grâce à --link-dest, sauf au tout premier envoi) ;
+#   2. bascule le lien relatif site/current vers cette version (atomique pour les visiteurs).
+# Caddy sert /srv/seedwy/site/current à la racine de seedwy.com (deploy/seedwy.caddy).
 # La clé de déploiement est bridée côté serveur par `rrsync /srv/seedwy` : chemins relatifs à
-# /srv/seedwy, rsync seulement. Les anciennes versions sont élaguées par une tâche cron du serveur.
+# /srv/seedwy, rsync seulement. Le dossier site/releases/ doit exister sur le serveur. Les anciennes
+# versions sont élaguées par une tâche cron du serveur.
 #
 # Usage : DEPLOY_HOST=<hôte> DEPLOY_KEY=<fichier de clé> [DEPLOY_KNOWN_HOSTS=<fichier>] scripts/deployer-vps.sh
-# Retour arrière : relancer avec ROLLBACK_TO=<horodatage>.
+# Retour arrière : relancer avec ROLLBACK_TO=<horodatage> (une version présente dans site/releases/).
 set -euo pipefail
 
 : "${DEPLOY_HOST:?DEPLOY_HOST manquant}"
@@ -29,19 +31,26 @@ if [ -n "${ROLLBACK_TO:-}" ]; then
 else
   [ -f "$DIST/index.html" ] || { echo "Pas de $DIST/index.html : construire le site d'abord." >&2; exit 1; }
   RELEASE="$(date -u +%Y%m%dT%H%M%SZ)"
-  # --link-dest : chemin ancré à la racine de /srv/seedwy, comme l'exige rrsync.
-  rsync -a --delete --rsh="$RSH" --link-dest=/cours/current/ "$DIST/" "$REMOTE:cours/releases/$RELEASE/"
+  # --link-dest seulement si site/current existe déjà : au tout premier envoi, il n'y a rien à réutiliser.
+  # Chemin ancré à la racine de /srv/seedwy, comme l'exige rrsync.
+  LINK_DEST=()
+  if rsync -l --list-only --rsh="$RSH" "$REMOTE:site/current" >/dev/null 2>&1; then
+    LINK_DEST=(--link-dest=/site/current/)
+  else
+    echo "Pas encore de site/current : premier envoi, sans --link-dest."
+  fi
+  rsync -a --delete --rsh="$RSH" ${LINK_DEST[@]+"${LINK_DEST[@]}"} "$DIST/" "$REMOTE:site/releases/$RELEASE/"
 fi
 
 ln -s "releases/$RELEASE" "$STAGE_DIR/current"
-# On synchronise le contenu de STAGE_DIR (le seul lien) vers cours/ : rsync remplace le lien existant.
-# Viser `…:cours/current` directement ferait entrer rsync dans le dossier pointé (constaté sur Brindilo).
-rsync -rl --include=current --exclude='*' --rsh="$RSH" "$STAGE_DIR/" "$REMOTE:cours/"
+# On synchronise le contenu de STAGE_DIR (le seul lien) vers site/ : rsync remplace le lien existant.
+# Viser `…:site/current` directement ferait entrer rsync dans le dossier pointé (constaté sur Brindilo).
+rsync -rl --include=current --exclude='*' --rsh="$RSH" "$STAGE_DIR/" "$REMOTE:site/"
 
 # Vérification : on relit la cible du lien sur le serveur (rrsync permet --list-only).
-LIVE="$(rsync -l --list-only --rsh="$RSH" "$REMOTE:cours/current" | sed -n 's/.* -> //p')"
+LIVE="$(rsync -l --list-only --rsh="$RSH" "$REMOTE:site/current" | sed -n 's/.* -> //p')"
 if [ "$LIVE" != "releases/$RELEASE" ]; then
-  echo "Échec de la bascule : cours/current pointe sur « $LIVE », attendu « releases/$RELEASE »." >&2
+  echo "Échec de la bascule : site/current pointe sur « $LIVE », attendu « releases/$RELEASE »." >&2
   exit 1
 fi
-echo "En ligne : cours/releases/$RELEASE"
+echo "En ligne : site/releases/$RELEASE"

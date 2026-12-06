@@ -76,3 +76,14 @@ for (const largeur of [390, 1280]) {
     });
   }
 }
+
+// Caddy sert dist/404.html pour toute adresse inconnue (deploy/seedwy.caddy) ; astro preview fait de même.
+for (const adresse of ['/404.html', '/page-qui-n-existe-pas/', '/cours/lecon-qui-n-existe-pas/']) {
+  test(`page introuvable (${adresse}) : message, liens vers l'accueil et les cours, Axe`, async ({ page }) => {
+    await page.goto(adresse);
+    await expect(page.locator('h1')).toHaveText('Page introuvable');
+    await expect(page.locator('main a[href="/"]')).toHaveText("Retour à l'accueil");
+    await expect(page.locator('main a[href="/cours/"]')).toHaveText('Voir les cours');
+    await axeSansViolation(page);
+  });
+}
