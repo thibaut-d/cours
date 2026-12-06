@@ -8,6 +8,7 @@ function lecon(extra: Partial<Lecon> = {}): Lecon {
     public: 'superieur',
     matiere: 'data-sciences',
     matiereLibelle: 'Data',
+    sujets: [],
     ordre: 1,
     langue: 'en',
     statut: 'publie',
@@ -75,6 +76,16 @@ describe('aligner', () => {
     t.chapitres[0]!.cartes[0]!.phrases = ['autre phrase'];
     t.chapitres[0]!.cartes[1]!.formule = 'g';
     expect(aligner(lecon(), t)).toEqual([]);
+  });
+
+  it('sujets différents', () => {
+    const p = copie();
+    p.sujets = ['nlp', 'llm'];
+    const t = copie();
+    t.sujets = ['nlp'];
+    expect(aligner(p, t)).toEqual(['sujets : « nlp » au lieu de « nlp, llm »']);
+    t.sujets = ['nlp', 'llm'];
+    expect(aligner(p, t)).toEqual([]);
   });
 
   it('nombre de chapitres', () => {

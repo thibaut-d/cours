@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { IDS_PUBLICS } from './publics';
+import { IDS_SUJETS } from './sujets';
 
 const slug = z.string().regex(/^[a-z0-9-]+$/);
 const texte = z.string().min(1);
@@ -69,6 +70,11 @@ export const leconSchema = z
     public: z.enum(IDS_PUBLICS),
     matiere: slug,
     matiereLibelle: z.string(),
+    // Sujets transversaux (liste fermée de `sujets.ts`), identiques dans toutes les langues d'une leçon.
+    sujets: z
+      .array(z.enum(IDS_SUJETS))
+      .refine((s) => new Set(s).size === s.length, { message: 'sujet en double' })
+      .default([]),
     ordre: z.number().int().min(1),
     langue: z.enum(['fr', 'en']).default('fr'),
     statut: z.enum(['brouillon', 'publie']),

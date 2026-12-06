@@ -101,6 +101,7 @@ titre: <6 mots au plus au collège>
 public: <valeur de src/lecon/publics.ts>
 matiere: <slug>
 matiereLibelle: <le même pour toutes les leçons de la matière>
+sujets: [<facultatif : identifiants de src/lecon/sujets.ts>]
 ordre: <rang dans la matière>
 langue: <fr|en, celle de la source, sans traduction>
 statut: brouillon
@@ -113,6 +114,10 @@ sources:
 chapitres: […]
 ```
 
+- **Sujets** (facultatif) : étiquettes transversales filtrables sur l'accueil (rangée « Sujet »), prises dans
+  la liste fermée de `src/lecon/sujets.ts` (`nlp`, `llm`, `computer-vision`) ; un nouveau sujet s'ajoute dans
+  ce fichier (identifiant et libellés fr et en). Mêmes sujets dans toutes les langues d'une leçon
+  (`pnpm valider` le vérifie). Sans sujet, omettre le champ.
 - **Pictogrammes** : `public/cours/pictos/<nom>.svg`, 24 × 24, `fill="currentColor"`, formes pleines simples. En
   créer un s'il manque, puis le regarder en grand (rendu de contrôle) : s'il ne se reconnaît pas à 96 px, le
   refaire plus simple.

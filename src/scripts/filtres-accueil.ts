@@ -11,8 +11,8 @@ function lireStockage(): Filtres | null {
     const brut: unknown = JSON.parse(localStorage.getItem(CLE) ?? 'null');
     if (typeof brut !== 'object' || brut === null) return null;
     const liste = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-    const { publics, matieres } = brut as Record<string, unknown>;
-    return { publics: liste(publics), matieres: liste(matieres) };
+    const { publics, matieres, sujets } = brut as Record<string, unknown>;
+    return { publics: liste(publics), matieres: liste(matieres), sujets: liste(sujets) };
   } catch {
     return null;
   }
@@ -30,9 +30,12 @@ export function activerFiltres(): void {
   const bloc = document.querySelector<HTMLElement>('.filtres');
   if (!bloc) return; // aucune leçon publiée
   const boutons = [...bloc.querySelectorAll<HTMLButtonElement>('button[data-filtre]')];
-  const valeurs = (nom: 'public' | 'matiere') =>
+  const valeurs = (nom: 'public' | 'matiere' | 'sujet') =>
     boutons.filter((b) => b.dataset.filtre === nom).map((b) => b.dataset.valeur ?? '');
-  const connus = { publics: valeurs('public'), matieres: valeurs('matiere') };
+  const connus = { publics: valeurs('public'), matieres: valeurs('matiere'), sujets: valeurs('sujet') };
+  // Nom du bouton (`data-filtre`) → liste des filtres qu'il modifie.
+  const cleDe = (b: HTMLButtonElement): keyof Filtres =>
+    b.dataset.filtre === 'public' ? 'publics' : b.dataset.filtre === 'sujet' ? 'sujets' : 'matieres';
   const tuiles = [...document.querySelectorAll<HTMLElement>('li[data-matiere]')];
   const groupes = [...document.querySelectorAll<HTMLElement>('[data-groupe]')];
   const message = document.querySelector<HTMLElement>('[data-message-vide]');
@@ -42,17 +45,22 @@ export function activerFiltres(): void {
   const ranger = (f: Filtres): Filtres => ({
     publics: connus.publics.filter((v) => f.publics.includes(v)),
     matieres: connus.matieres.filter((v) => f.matieres.includes(v)),
+    sujets: connus.sujets.filter((v) => f.sujets.includes(v)),
   });
 
-  let filtres = ranger(nettoyer(lireAdresse(location.search) ?? lireStockage() ?? { publics: [], matieres: [] }, connus.publics, connus.matieres));
+  const aucun: Filtres = { publics: [], matieres: [], sujets: [] };
+  let filtres = ranger(
+    nettoyer(lireAdresse(location.search) ?? lireStockage() ?? aucun, connus.publics, connus.matieres, connus.sujets),
+  );
 
   function appliquer(): void {
     for (const b of boutons) {
-      const liste = b.dataset.filtre === 'public' ? filtres.publics : filtres.matieres;
+      const liste = filtres[cleDe(b)];
       b.setAttribute('aria-pressed', String(liste.includes(b.dataset.valeur ?? '')));
     }
     for (const t of tuiles) {
-      t.hidden = !estMontree({ public: t.dataset.public as PublicId, matiere: t.dataset.matiere ?? '' }, filtres);
+      const sujets = (t.dataset.sujets ?? '').split(' ').filter((v) => v !== '');
+      t.hidden = !estMontree({ public: t.dataset.public as PublicId, matiere: t.dataset.matiere ?? '', sujets }, filtres);
     }
     for (const g of groupes) g.hidden = !g.querySelector('li[data-matiere]:not([hidden])');
     if (message) message.hidden = !tuiles.every((t) => t.hidden);
@@ -71,13 +79,13 @@ export function activerFiltres(): void {
 
   for (const b of boutons) {
     b.addEventListener('click', () => {
-      const cle = b.dataset.filtre === 'public' ? 'publics' : 'matieres';
+      const cle = cleDe(b);
       const valeur = b.dataset.valeur ?? '';
       const liste = filtres[cle].includes(valeur) ? filtres[cle].filter((v) => v !== valeur) : [...filtres[cle], valeur];
       changer({ ...filtres, [cle]: liste });
     });
   }
-  toutVoir?.addEventListener('click', () => changer({ publics: [], matieres: [] }));
+  toutVoir?.addEventListener('click', () => changer(aucun));
 
   appliquer();
   enregistrer();

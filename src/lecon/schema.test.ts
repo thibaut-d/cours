@@ -33,6 +33,11 @@ describe('leconSchema', () => {
       chapitres: [{ ...base.chapitres[0], ensemble: { type: 'frise', periodes: [{ libelle: 'a', dates: 'x', carte: 1 }, { libelle: 'b', dates: 'y' }] } }],
     }).success).toBe(true));
   it('langue par défaut fr', () => expect(leconSchema.parse(base).langue).toBe('fr'));
+  it('sujets : aucun par défaut', () => expect(leconSchema.parse(base).sujets).toEqual([]));
+  it('sujets : accepte des identifiants connus', () =>
+    expect(leconSchema.parse({ ...base, sujets: ['nlp', 'computer-vision'] }).sujets).toEqual(['nlp', 'computer-vision']));
+  it('sujets : refuse un identifiant inconnu', () => expect(leconSchema.safeParse({ ...base, sujets: ['nlp', 'chimie'] }).success).toBe(false));
+  it('sujets : refuse un doublon', () => expect(leconSchema.safeParse({ ...base, sujets: ['nlp', 'nlp'] }).success).toBe(false));
 
   const avecImageDetail = (statut: string, image: unknown) => ({
     ...base,

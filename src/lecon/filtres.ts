@@ -1,9 +1,10 @@
 // Logique pure des filtres (sans DOM ni Astro) : utilisée à la construction du site et dans le navigateur.
 import type { EntreeLecon } from './catalogue';
 import { libellePublic, PUBLICS, trouverPublic, type PublicId } from './publics';
+import { libelleSujet, SUJETS, type SujetId } from './sujets';
 import type { Langue } from './versions';
 
-export type Filtres = { publics: string[]; matieres: string[] };
+export type Filtres = { publics: string[]; matieres: string[]; sujets: string[] };
 
 /** Les boutons publics sous lesquels une leçon de public `p` apparaît. */
 export function publicsCorrespondants(p: PublicId): PublicId[] {
@@ -36,33 +37,44 @@ export function boutonsMatieres(lecons: EntreeLecon[], langue: Langue = 'fr'): {
     .sort((a, b) => a.libelle.localeCompare(b.libelle, langue));
 }
 
-/** Une leçon est montrée si elle satisfait le filtre public ET le filtre matière (un filtre vide laisse tout passer). */
-export function estMontree(lecon: { public: PublicId; matiere: string }, f: Filtres): boolean {
+/** Boutons sujets des leçons données, dans l'ordre de `SUJETS` ; seulement les sujets portés par une leçon. */
+export function boutonsSujets(lecons: EntreeLecon[], langue: Langue = 'fr'): { id: SujetId; libelle: string }[] {
+  const presents = new Set<SujetId>(lecons.flatMap((l) => l.data.sujets));
+  return SUJETS.filter((s) => presents.has(s.id)).map((s) => ({ id: s.id, libelle: libelleSujet(s.id, langue) }));
+}
+
+/**
+ * Une leçon est montrée si elle satisfait le filtre public ET le filtre matière ET le filtre sujet (un filtre
+ * vide laisse tout passer ; pour les sujets, un sujet commun suffit).
+ */
+export function estMontree(lecon: { public: PublicId; matiere: string; sujets: readonly string[] }, f: Filtres): boolean {
   const correspondants: string[] = publicsCorrespondants(lecon.public);
   const publicOk = f.publics.length === 0 || f.publics.some((p) => correspondants.includes(p));
   const matiereOk = f.matieres.length === 0 || f.matieres.includes(lecon.matiere);
-  return publicOk && matiereOk;
+  const sujetOk = f.sujets.length === 0 || f.sujets.some((s) => lecon.sujets.includes(s));
+  return publicOk && matiereOk && sujetOk;
 }
 
 /** Retire les valeurs inconnues et les doublons. */
-export function nettoyer(f: Filtres, publics: string[], matieres: string[]): Filtres {
+export function nettoyer(f: Filtres, publics: string[], matieres: string[], sujets: string[]): Filtres {
   const garder = (valeurs: string[], connues: string[]) => [...new Set(valeurs)].filter((v) => connues.includes(v));
-  return { publics: garder(f.publics, publics), matieres: garder(f.matieres, matieres) };
+  return { publics: garder(f.publics, publics), matieres: garder(f.matieres, matieres), sujets: garder(f.sujets, sujets) };
 }
 
-/** Lit `?public=6e,5e&matiere=histoire` ; `null` si aucun des deux paramètres n'est présent. */
+/** Lit `?public=6e,5e&matiere=histoire&sujet=nlp` ; `null` si aucun de ces paramètres n'est présent. */
 export function lireAdresse(search: string): Filtres | null {
   const params = new URLSearchParams(search);
-  if (!params.has('public') && !params.has('matiere')) return null;
+  if (!params.has('public') && !params.has('matiere') && !params.has('sujet')) return null;
   const liste = (nom: string) => (params.get(nom) ?? '').split(',').filter((v) => v !== '');
-  return { publics: liste('public'), matieres: liste('matiere') };
+  return { publics: liste('public'), matieres: liste('matiere'), sujets: liste('sujet') };
 }
 
-/** `''` sans filtre, sinon `?public=…&matiere=…` (paramètre vide omis). */
+/** `''` sans filtre, sinon `?public=…&matiere=…&sujet=…` (paramètre vide omis). */
 export function ecrireAdresse(f: Filtres): string {
   const morceaux: string[] = [];
   if (f.publics.length > 0) morceaux.push(`public=${f.publics.map(encodeURIComponent).join(',')}`);
   if (f.matieres.length > 0) morceaux.push(`matiere=${f.matieres.map(encodeURIComponent).join(',')}`);
+  if (f.sujets.length > 0) morceaux.push(`sujet=${f.sujets.map(encodeURIComponent).join(',')}`);
   return morceaux.length > 0 ? `?${morceaux.join('&')}` : '';
 }
 

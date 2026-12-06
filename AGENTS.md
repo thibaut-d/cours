@@ -81,7 +81,7 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
 `lecon.yaml` remplace l'ancien `niveau`. Valeurs (`src/lecon/publics.ts`) : classes `cp`, `ce1`, `ce2`, `cm1`,
 `cm2`, `6e`, `5e`, `4e`, `3e`, `2de`, `1re`, `tle` ; cycles `primaire`, `college`, `lycee`, `superieur` ;
 à part `professeurs`, `tout-public`. Deux leçons de même `matiere` partagent le même `matiereLibelle`
-(`pnpm valider` échoue sinon). Sur l'accueil, une classe montre aussi les leçons de son cycle. Modèles : les deux leçons de `contenu/6e/histoire/`.
+(`pnpm valider` échoue sinon). Sur l'accueil, une classe montre aussi les leçons de son cycle. Champ facultatif `sujets` (liste fermée de `src/lecon/sujets.ts` : `nlp`, `llm`, `computer-vision`), filtrable sur l'accueil, identique dans toutes les langues d'une leçon. Modèles : les deux leçons de `contenu/6e/histoire/`.
 
 - **Entrées** : fichiers de `sources/` ou d'un dossier désigné par l'auteur (scans, fiches A4, PowerPoint), ou
   un sujet seul : chercher alors ce que le **programme officiel** attend à ce niveau (Bulletin officiel,

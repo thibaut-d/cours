@@ -14,6 +14,7 @@ const PUBLIEES = [HISTOIRE_6E, SVT_COLLEGE, IA_PROFESSEURS, SUPERIEUR];
 const tuile = (page: Page, titre: string) => page.getByRole('link', { name: new RegExp(`^${titre}`) });
 const boutonPublic = (page: Page, nom: string) => page.getByRole('group', { name: 'Public' }).getByRole('button', { name: nom, exact: true });
 const boutonMatiere = (page: Page, nom: string) => page.getByRole('group', { name: 'Matière' }).getByRole('button', { name: nom, exact: true });
+const boutonSujet = (page: Page, nom: string) => page.getByRole('group', { name: 'Sujet' }).getByRole('button', { name: nom, exact: true });
 const toutVoir = (page: Page) => page.getByRole('button', { name: 'Tout voir' });
 
 async function seulesVisibles(page: Page, visibles: string[]) {
@@ -40,6 +41,55 @@ test('boutons publics : seulement ceux qui montrent une leçon, dans l’ordre s
   expect(noms.map((n) => n.trim())).toEqual(['Collège', '6e', '5e', '4e', '3e', 'Supérieur', 'Professeurs']);
   const matieres = await page.getByRole('group', { name: 'Matière' }).getByRole('button').allInnerTexts();
   expect(matieres.map((n) => n.trim())).toEqual(['Data sciences', 'Histoire', 'Intelligence artificielle', "Matière d'essai", 'SVT']);
+});
+
+test('rangée Sujet : seulement les sujets portés par une leçon, dans l’ordre de la liste', async ({ page }) => {
+  await page.goto('/cours/');
+  await expect(page.getByRole('group', { name: 'Sujet' })).toBeVisible();
+  const noms = await page.getByRole('group', { name: 'Sujet' }).getByRole('button').allInnerTexts();
+  expect(noms.map((n) => n.trim())).toEqual(['NLP', 'LLM', 'Vision par ordinateur']);
+  await page.goto('/cours/en/');
+  const nomsAnglais = await page.getByRole('group', { name: 'Topic' }).getByRole('button').allInnerTexts();
+  expect(nomsAnglais.map((n) => n.trim())).toEqual(['NLP', 'LLMs', 'Computer vision']);
+});
+
+test('filtrer par sujet : un sujet commun suffit, adresse ?sujet=, combinaison avec le public, « Tout voir »', async ({ page }) => {
+  await page.goto('/cours/');
+  await boutonSujet(page, 'LLM').click();
+  await expect(boutonSujet(page, 'LLM')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/\/cours\/\?sujet=llm$/);
+  await seulesVisibles(page, [SUPERIEUR]);
+  await axeSansViolation(page);
+
+  await boutonSujet(page, 'Vision par ordinateur').click();
+  await expect(page).toHaveURL(/\/cours\/\?sujet=llm,computer-vision$/);
+  await seulesVisibles(page, [SUPERIEUR, IA_PROFESSEURS]);
+
+  await boutonPublic(page, 'Professeurs').click();
+  await expect(page).toHaveURL(/\/cours\/\?public=professeurs&sujet=llm,computer-vision$/);
+  await seulesVisibles(page, [IA_PROFESSEURS]);
+
+  await page.goto('/cours/?sujet=nlp,inconnu');
+  await expect(page).toHaveURL(/\/cours\/\?sujet=nlp$/);
+  await seulesVisibles(page, [SUPERIEUR]);
+
+  await toutVoir(page).click();
+  await expect(page).toHaveURL(/\/cours\/$/);
+  await expect(boutonSujet(page, 'NLP')).toHaveAttribute('aria-pressed', 'false');
+  await seulesVisibles(page, PUBLIEES);
+});
+
+test('pastilles de sujet : sur la tuile et en tête de leçon', async ({ page }) => {
+  await page.goto('/cours/');
+  await expect(tuile(page, SUPERIEUR).locator('.tuile-etiquette')).toHaveText(['Supérieur', 'Data sciences', 'NLP', 'LLM', 'en anglais']);
+  await expect(tuile(page, IA_PROFESSEURS).locator('.tuile-etiquette')).toHaveText(['Professeurs', 'Intelligence artificielle', 'Vision par ordinateur']);
+  await expect(tuile(page, HISTOIRE_6E).locator('.tuile-etiquette')).toHaveText(['6e', 'Histoire']);
+
+  await page.goto('/cours/professeurs/intelligence-artificielle/essai-ia-professeurs/');
+  await expect(page.locator('.fiche-niveau .fiche-etiquette')).toHaveText(['Professeurs', 'Intelligence artificielle', 'Vision par ordinateur']);
+  await axeSansViolation(page);
+  await page.goto('/cours/en/superieur/data-sciences/essai-anglais/');
+  await expect(page.locator('.fiche-niveau .fiche-etiquette')).toHaveText(['Higher education', 'Data sciences', 'NLP', 'LLMs']);
 });
 
 test('filtrer par public puis par matière, mémoire, puis « Tout voir »', async ({ page }) => {

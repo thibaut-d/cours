@@ -26,6 +26,15 @@ describe('controlerTraductions', () => {
     expect(controlerTraductions([v('a/b/c/lecon', 'fr'), v('a/b/c/lecon.fr', 'fr')]).map((p) => p.message)).toEqual(
       ['même langue « fr » que lecon.yaml'],
     ));
+  it('signale une traduction dont les sujets diffèrent', () => {
+    const principale = v('a/b/c/lecon', 'en');
+    principale.data.sujets = ['nlp', 'llm'];
+    const traduction = v('a/b/c/lecon.fr', 'fr');
+    traduction.data.sujets = ['nlp'];
+    expect(controlerTraductions([principale, traduction])).toEqual([
+      { id: 'a/b/c/lecon.fr', message: 'sujets : « nlp » au lieu de « nlp, llm »' },
+    ]);
+  });
   it('préfixe les écarts d\'alignement', () =>
     expect(controlerTraductions([v('a/b/c/lecon', 'en', 2), v('a/b/c/lecon.fr', 'fr', 1)])).toEqual([
       { id: 'a/b/c/lecon.fr', message: 'chapitre 1 : 1 cartes au lieu de 2' },

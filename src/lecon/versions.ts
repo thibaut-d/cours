@@ -72,6 +72,9 @@ export function aligner(principale: Lecon, traduction: Lecon): string[] {
       messages.push(`${champ} : « ${traduction[champ]} » au lieu de « ${principale[champ]} »`);
     }
   }
+  if (principale.sujets.join(',') !== traduction.sujets.join(',')) {
+    messages.push(`sujets : « ${traduction.sujets.join(', ')} » au lieu de « ${principale.sujets.join(', ')} »`);
+  }
   if (principale.chapitres.length !== traduction.chapitres.length) {
     messages.push(`chapitres : ${traduction.chapitres.length} au lieu de ${principale.chapitres.length}`);
   }
