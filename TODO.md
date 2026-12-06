@@ -126,6 +126,11 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Cours de NLP à jour (2026-12-05)
 
+- **Fait (2026-12-06)** : 113 « en savoir plus » relus dans les 7 leçons. Huit schémas de détail
+  dessinés par code, communs aux versions française et anglaise, avec descriptions dans les deux
+  langues : sentiment par aspect, matrice documents-termes, moyenne des vecteurs de tokens,
+  convolution et max pooling, étiquettes BIO, boucle d'entraînement RLHF, fusion par rang réciproque
+  et répartition entraînement / validation / test.
 - **Fait** : le cours passe à 7 leçons (nouvelles : « LLMs and agents today » et « Retrieval-augmented
   generation », anglais et français, schémas dans les « en savoir plus »), leçons anciennes mises à jour
   (faits datés, renvois, ordre du parcours). [Conception](docs/superpowers/specs/2026-12-05-nlp-a-jour-design.md),
