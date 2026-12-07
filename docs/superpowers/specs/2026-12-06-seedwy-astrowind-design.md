@@ -104,7 +104,7 @@ en gardant ce qui aide à la lecture.
     il faut l'adapter).
   - *Brindilo* — « Le compagnon du piment : des fiches de variétés documentées et un guide pour semer. »
     Étiquettes : Jardin, Fiches, Guide. Lien : https://brindilo.com.
-  - *Cours* — leçons illustrées du collège au master, en français et en anglais. Lien : `/cours/`.
+  - *Cours* — leçons courtes et illustrées, du collège au master, pensées pour apprendre par petites séquences et rester lisibles pour les enfants dyslexiques. Lien : `/cours/`.
   - *Blog* — articles de fond, courtes introductions, cours en PDF ou PowerPoint. Lien : `/blog/`.
   - Ligne « résultat » : un fait vérifiable, calculé quand c'est possible (nombre de leçons publiées, date du
     dernier article). Pour Algiagraph et Brindilo, pas de ligne tant que l'auteur n'en fournit pas.

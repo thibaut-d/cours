@@ -29,7 +29,8 @@ export function boitesAccueil(nbLecons: number, dernierBillet?: Date): Boite[] {
   return [
     {
       titre: 'Cours',
-      description: 'Des leçons illustrées du collège au master, en français et en anglais.',
+      description:
+        'Des leçons courtes et illustrées, du collège au master, pensées pour apprendre par petites séquences et rester lisibles pour les enfants dyslexiques.',
       etiquettes: ['Leçons illustrées', 'Du collège au master', 'Dyslexie'],
       image: cours,
       liens: [{ libelle: 'Parcourir les cours', href: lien('') }],
