@@ -438,6 +438,8 @@ analysée montre soit les rôles (sujet, verbe, COD…), soit les classes (déte
 les deux, le rôle est le grand cadre et la classe le petit : `[sujet:[pronom:Il]] [verbe:dort].` Dans une leçon
 sur les rôles, un pronom sujet porte toujours `sujet`. Un verbe suivi d'un infinitif : deux cadres `verbe`
 (`[verbe:aime] [verbe:nager]`), seul le premier est conjugué. Un rôle pas encore enseigné reste un `groupe`.
+Exception : dans une phrase complexe, la conjonction garde son cadre (`conj-coord`, `conj-sub`) entre les
+propositions, à côté des rôles.
 
 Ajouter une étiquette : une ligne dans `ETIQUETTES` (identifiant, libellé, famille ; libellé court facultatif)
 et les tests de `src/lib/grammaire.test.ts`. Le diaporama et le PDF montrent la phrase en liste
