@@ -199,7 +199,7 @@ Ordre (chaque leçon s'appuie sur les précédentes ; une notion est apprise au 
 | 9 | `nom-et-determinant` | Le nom et le déterminant | nom commun, nom propre ; articles définis et indéfinis ; déterminants possessifs et démonstratifs ; genre et nombre |
 | 10 | `groupe-nominal` | Le groupe nominal | nom noyau ; adjectif ; accords dans le GN ; pluriels -s, -x, -al/-aux ; féminins |
 | 11 | `les-pronoms` | Les pronoms | le pronom remplace un nom ; pronoms personnels ; l'antécédent ; le / la / les / lui / leur ; déterminant ou pronom ? |
-| 12 | `mots-invariables` | Les mots qui ne changent pas | adverbe ; préposition ; conjonctions de coordination (mais, ou, et, donc, or, ni, car) ; conjonctions de subordination (quand, parce que, si…) ; interjection |
+| 12 | `mots-invariables` | Les mots qui ne changent pas | adverbe ; préposition ; conjonctions de coordination (mais, ou, et, or, ni, car ; « donc » est un adverbe, même si le moyen mnémotechnique de la classe le cite) ; conjonctions de subordination (quand, parce que, si…) ; interjection |
 | 13 | `homophones-verbes` | a ou à, et ou est… | a/à, as/a, et/est/es, son/sont, on/ont, ai : le test de l'imparfait et du remplacement |
 | 14 | `imparfait-et-futur` | L'imparfait et le futur | terminaisons ; -cer, -ger à l'imparfait ; futurs irréguliers ; à quoi ils servent |
 | 15 | `passe-compose` | Le passé composé et le plus-que-parfait | auxiliaire + participe passé ; être ou avoir ; participes en -é, -i, -u, -s, -t ; le plus-que-parfait (avait + participe) |
