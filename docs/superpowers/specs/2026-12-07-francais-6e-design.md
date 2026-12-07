@@ -243,7 +243,9 @@ cartes, et ajuster les titres ; il garde l'ordre des dépendances.
   pour une idée abstraite, comme la même personne dans deux rôles pour « classe et fonction » ; un schéma de
   formation d'un mot). Jamais de texte de grammaire dans une image générée : les phrases, tableaux de
   conjugaison et étiquettes sont dessinés par le site (`analyse`, `points`, `formule`, listes). Photoréaliste,
-  4:3, par Codex, chacune regardée. Une carte sans image est acceptable quand la phrase analysée en tient lieu.
+  4:3, par Codex, chacune regardée. **Chaque carte a son image** (règle de l'auteur du 2026-12-07, AGENTS.md
+  § 6 : « aucune carte sans image ») : pour une carte de grammaire, la scène de sa phrase d'exemple, de sorte
+  que la vue d'ensemble du chapitre serve de fiche de révision visuelle.
 - **Pas de copie** du classeur ni du prototype : exemples et phrases écrits pour le site.
 
 ## Ordre du travail
