@@ -190,7 +190,9 @@ test('réglage « aéré » : le texte des cartes s’écarte, pas les tuiles, p
   expect(await espace('.tuile-titre')).toBe(0);
   expect(await espace('.tuile-etiquette')).toBe(0);
   expect(await espace('.filtre')).toBe(0);
-  await page.locator('.tuile-lecon').first().click();
+  // Page de leçon connue (un clic sur une tuile laissait parfois lire l'accueil avant la navigation).
+  await page.goto('/cours/6e/histoire/essai-publie/');
+  await page.locator('.fiche-exports .bouton').first().waitFor();
   expect(await espace('.fiche-exports .bouton')).toBe(0);
   // L'espacement en em est calculé sur <main>, puis hérité en pixels par le texte des cartes.
   const taille = await page.locator('main').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
