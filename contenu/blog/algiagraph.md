@@ -122,9 +122,9 @@ C'est là que portent les efforts.
   graphe, pour que « Ba-Duan-Jin » et « Baduanjin » ne fassent qu'une. Il faut aussi savoir ne pas fusionner :
   le Baduanjin est une sorte de qigong, pas un synonyme. Il doit rester distinct, relié au qigong par « est une
   sorte de ».
-- **Des entités plus simples.** L'IA invente des noms composés, comme « consommation postopératoire
+- **Des entités plus simples.** L'extraction produit souvent des noms composés, comme « consommation postopératoire
   d'opioïdes ». Le moteur ramène ces noms à l'entité de base et range le modificateur dans la portée du
-  résultat (ici le moment : postopératoire). Une même notion ne se retrouve plus éclatée sous plusieurs noms.
+  résultat (ici, le moment : « postopératoire »). Une même notion ne se retrouve plus éclatée sous plusieurs noms.
 - **Des rôles et des critères mieux normalisés.** « Sommeil », « qualité du sommeil » et « troubles du
   sommeil » relèvent d'un même domaine sans être synonymes. Un questionnaire comme le FIQ mêle douleur,
   fonction et fatigue : il doit être lu à part. Il faut aussi relier les publications d'un même essai, pour
@@ -132,8 +132,8 @@ C'est là que portent les efforts.
 - **Des embeddings, pour aller plus loin que le dictionnaire.** Aujourd'hui, les candidats synonymes sont
   repérés par des mots en commun. Une représentation des termes par vecteurs (des embeddings) rapprocherait
   des formulations qui ne partagent aucun mot. Elle permettrait aussi d'analyser la proximité de sens entre
-  concepts à l'échelle du graphe. Mais proche ne veut pas dire identique : le Baduanjin est très proche du
-  qigong sans en être un synonyme. Ces rapprochements resteraient donc des propositions, vérifiées avant
+  concepts à l'échelle du graphe. Mais proche ne veut pas dire identique : un médicament et sa classe
+  thérapeutique sont très proches sans être synonymes. Ces rapprochements resteraient donc des propositions, vérifiées avant
   toute fusion.
 
 ![Un nuage de points lumineux où des grappes se rapprochent, examinées à la loupe.](./algiagraph/embeddings.webp)
