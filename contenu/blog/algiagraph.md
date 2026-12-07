@@ -9,10 +9,6 @@ categorie: article
 etiquettes: [AlgiaGraph, RAG, Graphes, Douleur chronique]
 image: ./algiagraph/couverture.webp
 auteur: Thibaut Deveraux
-telechargements:
-  - libelle: AlgiaGraph, présentation et annexes
-    format: pdf
-    href: https://drive.google.com/file/d/1L7MmuXOmCN2l861vjUGVSY9NItrMTv9V/view?usp=sharing
 ---
 
 La douleur chronique fait l'objet de milliers d'études : traitements, exercices, thérapies, symptômes. Rien
@@ -137,6 +133,8 @@ C'est là que portent les efforts.
   toute fusion.
 
 ![Un nuage de points lumineux où des grappes se rapprochent, examinées à la loupe.](./algiagraph/embeddings.webp)
+
+**[Télécharger la présentation et ses annexes (PDF)](https://drive.google.com/file/d/1L7MmuXOmCN2l861vjUGVSY9NItrMTv9V/view?usp=sharing)**
 
 Le PDF ci-dessus détaille la démarche. Il a trois annexes : des méthodes RAG aux choix de conception, une
 feuille de route, et une visite du prototype en treize écrans.
