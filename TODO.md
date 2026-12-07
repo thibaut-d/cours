@@ -72,9 +72,15 @@ grammaire, orthographe, conjugaison, vocabulaire, puis outils de lecture ; exerc
   parcours entier (21 points corrigés). Publiées en brouillon. Consignes des agents et rapports dans
   `.superpowers/sdd/2026-12-07-francais-6e/` (ignoré par Git), journal `progress.md`.
 - **Reste** : relecture par l'auteur (commencer par la leçon pilote « Le mot et la phrase »), puis
-  `statut: publie`. Les leçons 1 à 5 ont été écrites et vérifiées par le modèle le plus puissant, les leçons 6 à 31
-  par un modèle intermédiaire (limite d'usage atteinte le 2026-12-07) : une seconde vérification des leçons 6 à
-  31 par le modèle le plus puissant serait utile quand il redevient disponible.
+  `statut: publie`. **Seconde vérification faite le 2026-12-08** (demande de l'auteur) : les leçons 6 à 31
+  relues par le modèle le plus puissant (rapports `verif2-NN.md`, 11 à 20 points par leçon), toutes corrigées,
+  puis une vague d'alignement entre leçons. Arbitrages : radical du 2e groupe « fini- / finiss- » (Eduscol) ;
+  futur = radical + r + marque de personne, conditionnel = « début du futur » + -ais… ; un mot n'a qu'une classe
+  dans une phrase mais peut en changer d'une phrase à l'autre ; discours défini par la situation, non par
+  « je » ; prénom suivi d'une virgule = on appelle quelqu'un, pas le sujet. Outil : une étoile après une
+  apostrophe (`d'*Ali`) est reconnue et une étoile mal placée est signalée par `pnpm valider`.
+- **À dire à l'auteur** : l'épithète et le complément du nom sont des rôles dessinés en violet (famille des
+  classes de mots), comme le prévoyait la conception ; à changer si cela gêne.
 - **Mineurs laissés** (site) : « Voir la réponse » ne marque pas les bons boutons ; pas de règle d'impression qui
   cache les exercices ; hauteur d'une phrase analysée dans une diapositive de réponse non mesurée ; annonce au
   lecteur d'écran d'une réponse partielle juste. Images : leçon 26 carte 20 (geste vers le sol), leçon 5 carte
