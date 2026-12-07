@@ -28,7 +28,13 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 - **Fait** : tout le programme de SVT de 6e en vigueur en 2026-2027 (BO n° 25 du 22 juin 2023 ; le programme
   du 11 juin 2026 ne s'applique en 6e qu'à la rentrée 2027) : 10 leçons en brouillon dans `contenu/6e/svt/`
-  (environ 320 cartes, 280 images), avec toutes les notions du classeur de l'élève (transcription dans `prive/`).
+  (417 cartes, toutes illustrées), avec toutes les notions du classeur de l'élève (transcription dans `prive/`).
+- **Fait (2026-12-07, demande de l'auteur)** : chaque mot à retenir a sa carte et son image (règle ajoutée à
+  AGENTS.md § 6). Pour chaque leçon, liste des mots attendus (classeur, programme, manuels de 6e), cartes ajoutées
+  (environ 95), cartes sans image illustrées (44), puis vérification par un agent distinct et corrections.
+- **À regarder (site, pas SVT)** : le test e2e « réglage « aéré » » (`e2e/langue.spec.ts:186`) échoue une fois
+  sur deux : l'espacement des lettres n'est pas nul sur `.fiche-exports .bouton` (2,52 px). Constaté le 2026-12-07
+  pendant qu'une autre session modifiait les fiches ; non corrigé.
   Chaque leçon : rédaction, images par Codex regardées une à une, vérification par un agent distinct,
   corrections, contrôles. [Conception](docs/superpowers/specs/2026-12-07-svt-6e-design.md),
   [plan](docs/superpowers/plans/2026-12-07-svt-6e.md).
