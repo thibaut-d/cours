@@ -44,6 +44,28 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   session construit en même temps, les tests échouent en masse. Lancer alors Playwright avec une configuration
   qui construit dans un dossier à part (modèle : `playwright.t4.config.ts`, `--outDir` et port distincts).
 
+## Français de 6e, repris depuis la base (2026-12-07)
+
+[Conception](docs/superpowers/specs/2026-12-07-francais-6e-design.md),
+[plan](docs/superpowers/plans/2026-12-07-francais-6e.md). Parcours de 31 leçons (`contenu/6e/francais/`),
+grammaire, orthographe, conjugaison, vocabulaire, puis outils de lecture ; exercices interactifs repliés
+(« S'entraîner ») et phrases analysées dessinées par le site.
+
+- **Fait** : le site (analyseur `src/lib/grammaire.ts`, champs `exercices` et `analyse`, contrôles de
+  `pnpm valider`, composants `PhraseAnalysee` et `Exercices`, script `src/scripts/exercices.ts`, règles dans
+  AGENTS.md § 6 et la recette). Leçons 1 à 5 écrites, vérifiées par un agent distinct, corrigées, publiées en
+  brouillon.
+- **En cours** : leçons 6 à 9 (textes écrits, images et vérification à finir). Consignes de travail des agents
+  dans `.superpowers/sdd/2026-12-07-francais-6e/` (`lecon-brief.md`, `verif-brief.md`, `finir-brief.md`,
+  ignorées par Git) et journal `progress.md`.
+- **Reste** : leçons 10 à 31 ; **une image par carte** dans les leçons 1 à 5 (règle de l'auteur du
+  2026-12-07, ajoutée après leur écriture : elles n'en ont qu'une carte sur trois environ) ; revue finale du
+  parcours (Task 36 du plan) ; relecture par l'auteur, puis `statut: publie`.
+- **À dire à l'auteur** : la couleur des classes de mots est un violet foncé (`#6d28d9`) plutôt que clair, pour
+  le contraste des étiquettes ; les homophones sont gardés bien qu'absents du programme de 2025 (exigés en
+  classe) ; « Voir la réponse » d'un exercice à toucher montre la réponse en texte sans marquer les boutons
+  (amélioration possible).
+
 ## Seedwy, étape 2 : design commun (2026-12-06)
 
 - **Fait** : cours et portail sur les mêmes composants AstroWind (en-tête, pied de page, tuiles, boutons,
