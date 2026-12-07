@@ -1,6 +1,8 @@
 export type Famille = 'sujet' | 'verbe' | 'complement' | 'circonstanciel' | 'classe' | 'repere';
 
-export const ETIQUETTES = {
+type EntreeEtiquette = { libelle: string; court?: string; famille: Famille };
+
+const TABLE_ETIQUETTES = {
   sujet: { libelle: 'sujet', famille: 'sujet' },
   verbe: { libelle: 'verbe', famille: 'verbe' },
   cod: { libelle: 'COD', famille: 'complement' },
@@ -14,8 +16,8 @@ export const ETIQUETTES = {
   det: { libelle: 'déterminant', famille: 'classe' },
   nom: { libelle: 'nom', famille: 'classe' },
   adj: { libelle: 'adjectif', famille: 'classe' },
-  epithete: { libelle: 'épithète', famille: 'complement' },
-  cdn: { libelle: 'complément du nom', famille: 'complement' },
+  epithete: { libelle: 'épithète', famille: 'classe' },
+  cdn: { libelle: 'complément du nom', famille: 'classe' },
   pronom: { libelle: 'pronom', famille: 'classe' },
   adverbe: { libelle: 'adverbe', famille: 'classe' },
   preposition: { libelle: 'préposition', famille: 'classe' },
@@ -27,9 +29,11 @@ export const ETIQUETTES = {
   subordonnee: { libelle: 'proposition subordonnée', famille: 'repere' },
   antecedent: { libelle: 'antécédent', famille: 'repere' },
   mot: { libelle: 'mot', famille: 'repere' },
-} as const satisfies Record<string, { libelle: string; court?: string; famille: Famille }>;
+} as const satisfies Record<string, EntreeEtiquette>;
 
-export type Etiquette = keyof typeof ETIQUETTES;
+export type Etiquette = keyof typeof TABLE_ETIQUETTES;
+
+export const ETIQUETTES: Record<Etiquette, EntreeEtiquette> = TABLE_ETIQUETTES;
 
 export type Segment = { texte: string; bouton: boolean; juste: boolean };
 export type Groupe = { etiquette: Etiquette | null; texte: string; enfants: Groupe[] };
@@ -147,5 +151,5 @@ export function analyseEnPoints(texte: string): string[] {
 
 /** Minuscules, espaces nettoyés, accents conservés. */
 export function normaliserReponse(s: string): string {
-  return s.trim().replace(/\s+/g, ' ').toLowerCase();
+  return s.normalize('NFC').replace(/’/g, "'").trim().replace(/\s+/g, ' ').toLowerCase();
 }

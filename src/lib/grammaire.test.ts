@@ -60,10 +60,29 @@ describe('ETIQUETTES', () => {
   });
 });
 
+describe('familles des étiquettes', () => {
+  it('suit la table de la spec', () => {
+    const attendu: Record<string, string[]> = {
+      sujet: ['sujet'],
+      verbe: ['verbe'],
+      complement: ['cod', 'coi', 'attribut'],
+      circonstanciel: ['cc', 'cc-lieu', 'cc-temps', 'cc-cause', 'cc-maniere'],
+      classe: ['det', 'nom', 'adj', 'epithete', 'cdn', 'pronom', 'adverbe', 'preposition', 'conj-coord', 'conj-sub', 'interjection'],
+      repere: ['prop', 'principale', 'subordonnee', 'antecedent', 'mot'],
+    };
+    for (const [famille, noms] of Object.entries(attendu))
+      for (const n of noms) expect(ETIQUETTES[n as keyof typeof ETIQUETTES].famille, n).toBe(famille);
+  });
+});
+
 describe('normaliserReponse', () => {
   it('met en minuscules et nettoie les espaces', () => {
     expect(normaliserReponse('  Chantons ')).toBe('chantons');
     expect(normaliserReponse('Le   Chat')).toBe('le chat');
+  });
+  it('unifie les formes Unicode et les apostrophes', () => {
+    expect(normaliserReponse('é')).toBe(normaliserReponse('é'));
+    expect(normaliserReponse('l’arbre')).toBe(normaliserReponse("l'arbre"));
   });
   it('conserve les accents', () => {
     expect(normaliserReponse('à')).not.toBe(normaliserReponse('a'));
