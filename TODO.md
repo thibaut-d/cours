@@ -24,6 +24,26 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   pourrait être allégée à environ 26 cartes.
 - **Génération d'images par Codex** depuis Claude (`codex exec`) : essai concluant le 2026-11-11.
 
+## SVT de 6e (2026-12-07)
+
+- **Fait** : tout le programme de SVT de 6e en vigueur en 2026-2027 (BO n° 25 du 22 juin 2023 ; le programme
+  du 11 juin 2026 ne s'applique en 6e qu'à la rentrée 2027) : 10 leçons en brouillon dans `contenu/6e/svt/`
+  (environ 320 cartes, 280 images), avec toutes les notions du classeur de l'élève (transcription dans `prive/`).
+  Chaque leçon : rédaction, images par Codex regardées une à une, vérification par un agent distinct,
+  corrections, contrôles. [Conception](docs/superpowers/specs/2026-12-07-svt-6e-design.md),
+  [plan](docs/superpowers/plans/2026-12-07-svt-6e.md).
+- **Images qui ne sont pas de Codex** : deux planches anatomiques (appareils masculin et féminin) reprises de
+  Wikimedia Commons (université de Genève, CC BY-SA 4.0, libellés français ajoutés), car Codex refuse de les
+  dessiner ; les « bandes du réchauffement » d'Ed Hawkins (CC BY 4.0) ; deux schémas d'« outils du scientifique »
+  (21, 24) retouchés en Python après génération (rapport ×10 exact, traits de légende).
+- **À relire par l'auteur** : le ton de « Puberté et reproduction » (carte « respect et consentement ») ;
+  « terre-et-climat » à mettre à jour début 2027 (bilan annuel Copernicus : le record d'année la plus chaude
+  peut changer ; la leçon ne cite de rang que dans un « en savoir plus » daté) ; les chapitres courts (5 cartes)
+  laissés pour le micro-apprentissage ; passer les leçons en `statut: publie`.
+- **Pour les sessions parallèles** : `pnpm e2e` construit et sert `dist/` sur le port 4321 ; quand une autre
+  session construit en même temps, les tests échouent en masse. Lancer alors Playwright avec une configuration
+  qui construit dans un dossier à part (modèle : `playwright.t4.config.ts`, `--outDir` et port distincts).
+
 ## Seedwy, étape 2 : design commun (2026-12-06)
 
 - **Fait** : cours et portail sur les mêmes composants AstroWind (en-tête, pied de page, tuiles, boutons,

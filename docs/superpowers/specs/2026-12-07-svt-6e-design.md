@@ -1,6 +1,6 @@
 # SVT de 6e : tout le programme de l'année — design
 
-Date : 2026-12-07. Statut : validé par l'auteur (« vas-y en totale autonomie »), décisions de détail prises par
+Date : 2026-12-07. Statut : validé par l'auteur (« vas-y en totale autonomie »), réalisé le jour même (10 leçons en brouillon) ;
 Claude et marquées comme telles.
 
 ## Intention
