@@ -433,6 +433,12 @@ fermée, `ETIQUETTES` de `src/lib/grammaire.ts` ; `pnpm valider` refuse les autr
 | classes de mots (violet, cadre fin) | `det`, `nom`, `adj`, `epithete`, `cdn` (complément du nom), `pronom`, `adverbe`, `preposition`, `conj-coord`, `conj-sub`, `interjection` |
 | repères (gris, cadre fin) | `prop`, `principale`, `subordonnee`, `antecedent`, `mot`, `groupe` (groupe de mots) |
 
+**Rôles ou classes, jamais mélangés** (règle tirée de la revue du parcours de français, 2026-12-07) : une phrase
+analysée montre soit les rôles (sujet, verbe, COD…), soit les classes (déterminant, nom, pronom…). Pour montrer
+les deux, le rôle est le grand cadre et la classe le petit : `[sujet:[pronom:Il]] [verbe:dort].` Dans une leçon
+sur les rôles, un pronom sujet porte toujours `sujet`. Un verbe suivi d'un infinitif : deux cadres `verbe`
+(`[verbe:aime] [verbe:nager]`), seul le premier est conjugué. Un rôle pas encore enseigné reste un `groupe`.
+
 Ajouter une étiquette : une ligne dans `ETIQUETTES` (identifiant, libellé, famille ; libellé court facultatif)
 et les tests de `src/lib/grammaire.test.ts`. Le diaporama et le PDF montrent la phrase en liste
 (« Le petit chat : sujet »), comme le PowerPoint.
