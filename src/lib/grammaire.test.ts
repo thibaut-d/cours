@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { analyserPhrase, analyseEnPoints, decouperPhrase, ETIQUETTES, normaliserReponse, texteBrut } from './grammaire';
+
+const boutons = (p: string) => decouperPhrase(p).filter((s) => s.bouton);
+
+describe('decouperPhrase', () => {
+  it('fait un bouton par mot ou par groupe entre crochets', () => {
+    const segs = decouperPhrase('[Le petit chat] *dort [sur le lit].');
+    expect(boutons('[Le petit chat] *dort [sur le lit].').map((s) => s.texte)).toEqual(['Le petit chat', 'dort', 'sur le lit']);
+    expect(boutons('[Le petit chat] *dort [sur le lit].').map((s) => s.juste)).toEqual([false, true, false]);
+    expect(segs.find((s) => s.texte === '.')).toEqual({ texte: '.', bouton: false, juste: false });
+  });
+  it('marque juste seulement le mot précédé de *', () => {
+    const b = boutons('Le chat voit *le chien.');
+    expect(b.map((s) => s.juste)).toEqual([false, false, false, true, false]);
+  });
+  it('accepte * après le crochet ouvrant', () => {
+    expect(boutons('[*sur le lit]')).toEqual([{ texte: 'sur le lit', bouton: true, juste: true }]);
+  });
+  it("garde l'apostrophe dans le mot", () => {
+    expect(boutons("l'arbre").map((s) => s.texte)).toEqual(["l'arbre"]);
+  });
+  it('sépare la ponctuation et les guillemets', () => {
+    const segs = decouperPhrase('« Viens ! » dit-il, …');
+    expect(segs.filter((s) => s.bouton).map((s) => s.texte)).toEqual(['Viens', 'dit-il']);
+    expect(segs.filter((s) => !s.bouton && s.texte.trim()).map((s) => s.texte)).toEqual(['«', '!', '»', ',', '…']);
+  });
+  it('lance si un crochet est ouvert', () => {
+    expect(() => decouperPhrase('[Le chat')).toThrow();
+  });
+});
+
+describe('analyserPhrase', () => {
+  const t = '[sujet:[det:Le] [adj:petit] [nom:chat]] [verbe:dort] dehors.';
+  it('découpe en groupes et enfants', () => {
+    const g = analyserPhrase(t);
+    expect(g.map((x) => x.etiquette)).toEqual(['sujet', 'verbe', null]);
+    expect(g[0]!.enfants.map((x) => x.etiquette)).toEqual(['det', 'adj', 'nom']);
+    expect(g[2]!.texte).toBe('dehors.');
+  });
+  it('refuse trop d’imbrication, étiquette inconnue, crochet ouvert', () => {
+    expect(() => analyserPhrase('[sujet:[det:[nom:x]]]')).toThrow();
+    expect(() => analyserPhrase('[foo:x]')).toThrow();
+    expect(() => analyserPhrase('[sujet:x')).toThrow();
+    expect(() => analyserPhrase('x]')).toThrow();
+  });
+  it('rend le texte brut', () => {
+    expect(texteBrut(analyserPhrase(t))).toBe('Le petit chat dort dehors.');
+    expect(texteBrut(analyserPhrase('[sujet:Le chat] [verbe:dort].'))).toBe('Le chat dort.');
+  });
+  it('rend les points', () => {
+    expect(analyseEnPoints('[sujet:Le chat] [verbe:dort].')).toEqual(['Le chat : sujet', 'dort : verbe']);
+  });
+});
+
+describe('ETIQUETTES', () => {
+  it('contient les libellés attendus', () => {
+    expect(ETIQUETTES['cc-lieu']).toEqual({ libelle: 'complément circonstanciel de lieu', court: 'CC de lieu', famille: 'circonstanciel' });
+    expect(Object.keys(ETIQUETTES)).toHaveLength(26);
+  });
+});
+
+describe('normaliserReponse', () => {
+  it('met en minuscules et nettoie les espaces', () => {
+    expect(normaliserReponse('  Chantons ')).toBe('chantons');
+    expect(normaliserReponse('Le   Chat')).toBe('le chat');
+  });
+  it('conserve les accents', () => {
+    expect(normaliserReponse('à')).not.toBe(normaliserReponse('a'));
+  });
+});
