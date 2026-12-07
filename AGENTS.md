@@ -87,6 +87,10 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
   un sujet seul : chercher alors ce que le **programme officiel** attend à ce niveau (Bulletin officiel,
   Eduscol) et garder ces sources dans `sources:` de la leçon. Supérieur : l'ordre et les intitulés de l'auteur.
 - **Langue** : celle du cours d'origine (`langue: fr` ou `en`) ; une traduction s'ajoute à part (§ 6 bis).
+- **Chaque mot à retenir a sa carte et son image** (règle de l'auteur, 2026-12-07) : un mot de vocabulaire
+  que l'élève peut avoir à connaître (classeur, programme, manuels du niveau) est le mot-clé d'une carte, avec
+  une image qui le montre ; la vue d'ensemble du chapitre sert alors de fiche de révision visuelle. Un élève
+  dyslexique retient mal un mot rencontré seulement dans une phrase. Aucune carte sans image.
 - **Une idée par carte**, mots-clés en **minuscules grasses**, phrases courtes. Les objectifs de nombre de
   cartes et de longueur par public (`OBJECTIFS`, `src/lecon/avertissements.ts` ; une classe ou un cycle suit son cycle,
   le primaire suit le collège, `professeurs` et `tout-public` suivent le supérieur) sont des **objectifs, pas des
