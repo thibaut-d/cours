@@ -65,4 +65,14 @@ describe('leconSchema', () => {
   });
   it('accepte une image de « en savoir plus » à générer dans un brouillon', () =>
     expect(leconSchema.safeParse(avecImageDetail('brouillon', { aGenerer: 'un schéma', alt: 'schéma' })).success).toBe(true));
+
+  const avecExercices = (exercices: unknown[]) => ({ ...base, chapitres: [{ titre: 'c', cartes: [{ motCle: 'm', exercices }] }] });
+  it('accepte des exercices de chaque type', () =>
+    expect(leconSchema.safeParse(avecExercices([
+      { type: 'toucher', phrase: '[*Le chat] dort.', indice: 'i' },
+      { type: 'choisir', choix: ['a', 'b'], reponse: 'a', indice: 'i' },
+      { type: 'ecrire', phrase: 'Il ___.', reponse: ['dort', 'rêve'], indice: 'i' },
+    ])).success).toBe(true));
+  it('refuse un type d\'exercice inconnu', () =>
+    expect(leconSchema.safeParse(avecExercices([{ type: 'glisser', phrase: 'x', indice: 'i' }])).success).toBe(false));
 });

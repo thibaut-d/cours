@@ -3,6 +3,7 @@ import { dirname, join, relative } from 'node:path';
 import { parse } from 'yaml';
 import { avertissements } from '../src/lecon/avertissements';
 import { libellesIncoherents, type EntreeLecon } from '../src/lecon/catalogue';
+import { controlerExercices } from '../src/lecon/exercices';
 import { imagesOrphelines } from '../src/lecon/images-orphelines';
 import { controlerTraductions } from '../src/lecon/traductions';
 import { leconSchema, type Lecon } from '../src/lecon/schema';
@@ -79,6 +80,9 @@ for (const fichier of fichiers) {
         if (!existsSync(join('public', 'cours', 'pictos', `${p}.svg`))) problemes.push(`pictogramme introuvable : public/cours/pictos/${p}.svg`);
       }
       conseils = avertissements(r.data);
+      const ex = controlerExercices(r.data);
+      problemes.push(...ex.erreurs);
+      conseils.push(...ex.avertissements);
       valides.push({ id: nom.replace(/\.yaml$/, ''), data: r.data });
     }
   } catch (e) {

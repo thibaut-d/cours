@@ -29,6 +29,29 @@ const imageAGenerer = z.object({
 
 const image = z.union([imageFichier, imageAGenerer]);
 
+const analyse = z.union([texte, z.array(texte).min(1)]);
+
+const exerciceBase = { consigne: z.string().optional(), indice: texte, explication: z.string().optional() };
+
+const exercice = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('toucher'), ...exerciceBase, phrase: texte }),
+  z.object({
+    type: z.literal('choisir'),
+    ...exerciceBase,
+    phrase: z.string().optional(),
+    choix: z.array(texte).min(2).max(4),
+    reponse: texte,
+  }),
+  z.object({
+    type: z.literal('ecrire'),
+    ...exerciceBase,
+    phrase: texte,
+    reponse: z.union([texte, z.array(texte).min(1)]),
+  }),
+]);
+
+export type Exercice = z.infer<typeof exercice>;
+
 const carte = z
   .object({
     picto: slug.optional(),
@@ -41,8 +64,10 @@ const carte = z
     enSavoirPlusImage: image.optional(),
     notes: z.string().optional(),
     image: image.optional(),
+    analyse: analyse.optional(),
+    exercices: z.array(exercice).min(1).optional(),
   })
-  .refine((c) => c.image || c.motCle || c.phrases || c.points || c.formule, {
+  .refine((c) => c.image || c.motCle || c.phrases || c.points || c.formule || c.exercices, {
     message: 'Une carte doit avoir au moins une image, un mot-clé, des phrases, des points ou une formule.',
   });
 
@@ -61,7 +86,7 @@ const chapitre = z.object({
   cartes: z.array(carte).min(1),
   ensemble: ensemble.optional(),
   formule: z.string().optional(),
-  questions: z.array(z.object({ question: z.string(), reponse: z.string(), image: image.optional() })).optional(),
+  questions: z.array(z.object({ question: z.string(), reponse: z.string(), image: image.optional(), analyse: analyse.optional() })).optional(),
 });
 
 export const leconSchema = z
