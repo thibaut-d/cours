@@ -17,6 +17,7 @@ import {
   hauteurContenuDetail as hauteurDetail,
   hauteurCredit,
   planDiapositives,
+  pointsCarte,
   type Diapositive,
 } from './diapositives';
 
@@ -208,6 +209,30 @@ describe('planDiapositives', () => {
     const suites = plan.filter((d): d is Extract<Diapositive, { type: 'suite-carte' }> => d.type === 'suite-carte');
     expect(suites.flatMap((s) => s.points ?? [])).toEqual(points);
     expect(suites.filter((s) => s.formule === 'a = b + c')).toHaveLength(1);
+  });
+
+  it('rend une phrase analysée en liste « groupe : rôle », après les points', () => {
+    const carte: Carte = { motCle: 'Phrase', points: ['Un point'], analyse: '[sujet:[det:Le] [nom:chat]] [verbe:dort] [cc-lieu:sur le lit].' };
+    expect(pointsCarte(carte)).toEqual(['Un point', 'Le chat : sujet', 'dort : verbe', 'sur le lit : complément circonstanciel de lieu']);
+    expect(pointsCarte({ motCle: 'm', analyse: ['[sujet:Il] [verbe:pleut].', '[sujet:Tu] [verbe:ris].'] })).toEqual([
+      'Il : sujet',
+      'pleut : verbe',
+      'Tu : sujet',
+      'ris : verbe',
+    ]);
+    // Une carte trop longue : les analyses passent sur les suites, comme les points.
+    const points = Array.from({ length: 12 }, (_, i) => `Point ${i + 1} : une idée importante qui prend une bonne ligne de texte`);
+    const plan = planDiapositives(lecon([{ titre: 'C', cartes: [{ ...carte, points }] }]), 'fr');
+    const suites = plan.filter((d): d is Extract<Diapositive, { type: 'suite-carte' }> => d.type === 'suite-carte');
+    expect(suites.flatMap((s) => s.points ?? [])).toContain('Le chat : sujet');
+  });
+
+  it('ajoute à la réponse d’une question la phrase analysée, en liste', () => {
+    const plan = planDiapositives(
+      lecon([{ titre: 'C', cartes: [{ motCle: 'm' }], questions: [{ question: 'Q ?', reponse: 'R.', analyse: '[sujet:Le chat] [verbe:dort].' }] }]),
+      'fr',
+    );
+    expect(plan.find((d) => d.type === 'reponse')).toMatchObject({ reponse: 'R.', points: ['Le chat : sujet', 'dort : verbe'] });
   });
 
   it('réduit seulement l’image quand cela suffit', () => {

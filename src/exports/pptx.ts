@@ -34,6 +34,7 @@ import {
   hauteurCredit,
   hauteurLegende,
   largeurTexteCarte,
+  pointsCarte,
   retraitLegende,
   tailleAvecCredit,
   tailleEtiquette,
@@ -542,7 +543,7 @@ class Rendu {
 
     const blocs: BlocEnSavoirPlus[] = [];
     if (d.type === 'carte') blocs.push(...(d.carte.phrases ?? []).map((texte): BlocEnSavoirPlus => ({ type: 'paragraphe', texte })));
-    const points = d.type === 'carte' ? (d.partie === 'entiere' ? d.carte.points : undefined) : d.points;
+    const points = d.type === 'carte' ? (d.partie === 'entiere' ? pointsCarte(d.carte) : undefined) : d.points;
     if (points?.length) blocs.push({ type: 'liste', items: points.map((texte) => ({ texte })) });
     const formule = d.type === 'carte' ? (d.partie === 'entiere' ? d.carte.formule : undefined) : d.formule;
     if (formule) blocs.push({ type: 'formule', texte: formule });
@@ -698,7 +699,12 @@ class Rendu {
     const tailleQuestion = d.type === 'question' ? 40 : 32;
     const hQuestion = estimerLignes(d.question, largeur, tailleQuestion) * tailleQuestion * 1.3;
     const lReponse = largeur - 26;
-    const hReponse = d.type === 'reponse' ? hEtiquette + 8 + hauteurBloc(d.reponse, lReponse, 32) : 0;
+    const hTexteReponse = d.type === 'reponse' ? hauteurBloc(d.reponse, lReponse, 32) : 0;
+    // Phrase analysée de la réponse : une liste « groupe : rôle » sous le texte.
+    const liste: BlocEnSavoirPlus | undefined =
+      d.type === 'reponse' && d.points ? { type: 'liste', items: d.points.map((texte) => ({ texte })) } : undefined;
+    const hListe = liste ? ECART + hauteurBloc(liste, lReponse) : 0;
+    const hReponse = d.type === 'reponse' ? hEtiquette + 8 + hTexteReponse + hListe : 0;
     const total = hEtiquette + ECART + hQuestion + (hReponse > 0 ? ECART + hReponse : 0);
     let y = MARGE + Math.max(0, (ZONE_HAUTEUR - total) / 2);
     y += this.etiquette(slide, `${this.t.question} ${d.numero}`, MARGE, y, largeur) + ECART;
@@ -714,7 +720,8 @@ class Rendu {
     this.rectangle(slide, MARGE, y, 6, hReponse, FILET);
     const x = MARGE + 26;
     y += this.etiquette(slide, this.t.reponse, x, y, lReponse) + 8;
-    this.texte(slide, d.reponse, x, y, lReponse, hReponse - hEtiquette - 8, { fontSize: pt(32), lineSpacing: pt(32) * INTERLIGNE });
+    this.texte(slide, d.reponse, x, y, lReponse, hTexteReponse, { fontSize: pt(32), lineSpacing: pt(32) * INTERLIGNE });
+    if (liste) await this.blocs(slide, [liste], x, y + hTexteReponse + ECART, lReponse, ENCRE);
   }
 
   sources(slide: Slide, d: Extract<Diapositive, { type: 'sources' }>): void {

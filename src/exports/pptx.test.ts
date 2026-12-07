@@ -73,6 +73,20 @@ async function produire(fichier: string, langue: Langue, etiquettes: number) {
 }
 
 describe('ecrirePptx', () => {
+  it('phrases analysées (carte et réponse) : en liste « groupe : rôle »', async () => {
+    const dossier = join(process.cwd(), 'e2e', 'contenu-test', '6e', 'francais', 'essai-francais');
+    const lecon = typographierLecon(leconSchema.parse(parse(readFileSync(join(dossier, 'lecon.yaml'), 'utf8'))));
+    const sortie = join(dossierSortie, 'francais.pptx');
+    await ecrirePptx(lecon, 'fr', dossier, sortie);
+    const zip = lireZip(sortie);
+    const textes = [...zip.entries()].filter(([n]) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).map(([, x]) => x).join('\n');
+    // Typographie française : espace insécable avant le deux-points.
+    expect(textes).toMatch(/Le petit chat\s:\ssujet/u);
+    expect(textes).toMatch(/sur le lit\s:\scomplément circonstanciel de lieu/u);
+    expect(textes).toMatch(/Le chat\s:\ssujet/u);
+    expect(textes).not.toContain('[sujet:');
+  });
+
   it.each([
     ['lecon.yaml', 'en', 'This file is generated from the site; edit the lesson, not this file.'],
     ['lecon.fr.yaml', 'fr', 'Ce fichier est produit depuis le site ; corriger la leçon, pas ce fichier.'],

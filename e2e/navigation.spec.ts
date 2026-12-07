@@ -40,7 +40,7 @@ test('boutons publics : seulement ceux qui montrent une leçon, dans l’ordre s
   const noms = await page.getByRole('group', { name: 'Public' }).getByRole('button').allInnerTexts();
   expect(noms.map((n) => n.trim())).toEqual(['Collège', '6e', '5e', '4e', '3e', 'Supérieur', 'Professeurs']);
   const matieres = await page.getByRole('group', { name: 'Matière' }).getByRole('button').allInnerTexts();
-  expect(matieres.map((n) => n.trim())).toEqual(['Data sciences', 'Histoire', 'Intelligence artificielle', "Matière d'essai", 'SVT']);
+  expect(matieres.map((n) => n.trim())).toEqual(['Data sciences', 'Français', 'Histoire', 'Intelligence artificielle', "Matière d'essai", 'SVT']);
 });
 
 test('rangée Sujet : seulement les sujets portés par une leçon, dans l’ordre de la liste', async ({ page }) => {

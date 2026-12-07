@@ -13,6 +13,7 @@ import type { Lecon } from './schema';
 import type { Langue } from './versions';
 import { seChevauchent, type Boite } from '../lib/chevauchement';
 import { blocsEnSavoirPlus, type BlocEnSavoirPlus } from '../lib/en-savoir-plus';
+import { analyseEnPoints } from '../lib/grammaire';
 
 export type Chapitre = Lecon['chapitres'][number];
 export type CarteLecon = Chapitre['cartes'][number];
@@ -132,7 +133,8 @@ export type Diapositive = AvecNotes &
     | { type: 'formule'; texte: string }
     // L'image d'une question est sur la diapositive de la réponse seulement (elle pourrait la trahir).
     | { type: 'question'; question: string; numero: number }
-    | { type: 'reponse'; question: string; reponse: string; numero: number; image?: ImageLecon; miseEnPage?: MiseEnPageImage }
+    // `points` : la phrase analysée de la réponse, en liste « groupe : rôle ».
+    | { type: 'reponse'; question: string; reponse: string; points?: string[]; numero: number; image?: ImageLecon; miseEnPage?: MiseEnPageImage }
     // Une longue liste de sources se répartit sur plusieurs diapositives (`suite` sur les suivantes).
     | { type: 'sources'; sources: Source[]; suite: boolean }
   );
@@ -612,11 +614,22 @@ function repartir(blocs: BlocEnSavoirPlus[], premiere: PremiereDetail): Repartit
 
 // ——— Cartes trop longues ———
 
+/** Phrases analysées en liste « Le petit chat : sujet » (les exports ne les dessinent pas). */
+function analysesEnPoints(analyse: string | string[] | undefined): string[] {
+  return analyse === undefined ? [] : [analyse].flat().flatMap(analyseEnPoints);
+}
+
+/** Points d'une carte dans les exports : ses points, puis ses phrases analysées en liste. */
+export function pointsCarte(carte: CarteLecon): string[] {
+  return [...(carte.points ?? []), ...analysesEnPoints(carte.analyse)];
+}
+
 /** Hauteur du texte d'une carte (phrases, points, formule) sur une colonne de `largeurPx`. */
 function hauteurTexteCarte(carte: CarteLecon, largeurPx: number, avecSuite: boolean): number {
   const blocs: BlocEnSavoirPlus[] = (carte.phrases ?? []).map((texte) => ({ type: 'paragraphe', texte }));
   if (avecSuite) {
-    if (carte.points?.length) blocs.push({ type: 'liste', items: carte.points.map((texte) => ({ texte })) });
+    const points = pointsCarte(carte);
+    if (points.length) blocs.push({ type: 'liste', items: points.map((texte) => ({ texte })) });
     if (carte.formule) blocs.push({ type: 'formule', texte: carte.formule });
   }
   return ENTETE + (blocs.length > 0 ? ECART : 0) + hauteurPile(blocs, largeurPx);
@@ -633,7 +646,8 @@ function suitesCarte(carte: CarteLecon, rang: number): Diapositive[] {
   const disponible = ZONE_HAUTEUR - ENTETE - ECART - JAMBAGE;
   const liste = (points: string[]) => (points.length > 0 ? hauteur({ type: 'liste', items: points.map((texte) => ({ texte })) }, ZONE_LARGEUR) : 0);
   const formule = carte.formule ? hauteur({ type: 'formule', texte: carte.formule }, ZONE_LARGEUR) : 0;
-  let groupes = carte.points?.length ? grouper(carte.points, liste, disponible) : [];
+  const points = pointsCarte(carte);
+  let groupes = points.length ? grouper(points, liste, disponible) : [];
   // La formule va sur le dernier groupe s'il la contient, sinon sur une page à elle, que l'équilibrage remplit.
   const avecFormule = (points: string[]) => liste(points) + (points.length > 0 ? ECART : 0) + formule;
   if (carte.formule && (groupes.length === 0 || avecFormule(groupes[groupes.length - 1]!) > disponible)) groupes.push([]);
@@ -728,7 +742,8 @@ export function planDiapositives(lecon: Lecon, langue: Langue, ratios: RatiosIma
     chapitre.questions?.forEach((q, i) => {
       const image = q.image ? { image: q.image, miseEnPage: miseEnPageColonne(q.image, LARGEUR_IMAGE, ratios) } : {};
       plan.push({ type: 'question', question: q.question, numero: i + 1 });
-      plan.push({ type: 'reponse', question: q.question, reponse: q.reponse, numero: i + 1, ...image });
+      const points = analysesEnPoints(q.analyse);
+      plan.push({ type: 'reponse', question: q.question, reponse: q.reponse, ...(points.length ? { points } : {}), numero: i + 1, ...image });
     });
   });
   pagesSources(lecon.sources).forEach((sources, i) => plan.push({ type: 'sources', sources, suite: i > 0 }));
