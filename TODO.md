@@ -24,6 +24,14 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
   pourrait être allégée à environ 26 cartes.
 - **Génération d'images par Codex** depuis Claude (`codex exec`) : essai concluant le 2026-11-11.
 
+## Notions du classeur de 6e : leçons complétées (2026-12-07)
+
+- **Fait** : « Où vivent les humains ? » complétée (densité et son calcul, Brésil / Australie, contrainte
+  naturelle, natalité, mortalité, fécondité, croissance démographique, front pionnier, pays émergents),
+  vérifiée par un agent distinct. [Plan](docs/superpowers/plans/2026-12-07-6e-notions-du-classeur.md).
+  **Reste** : relecture de l'auteur du nouveau chapitre « Naissances, décès et croissance » (4 cartes seulement,
+  volontairement court) ; commits locaux non poussés.
+
 ## SVT de 6e (2026-12-07)
 
 - **Fait** : tout le programme de SVT de 6e en vigueur en 2026-2027 (BO n° 25 du 22 juin 2023 ; le programme
