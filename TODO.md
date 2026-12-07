@@ -67,14 +67,18 @@ grammaire, orthographe, conjugaison, vocabulaire, puis outils de lecture ; exerc
 
 - **Fait** : le site (analyseur `src/lib/grammaire.ts`, champs `exercices` et `analyse`, contrôles de
   `pnpm valider`, composants `PhraseAnalysee` et `Exercices`, script `src/scripts/exercices.ts`, règles dans
-  AGENTS.md § 6 et la recette). Leçons 1 à 5 écrites, vérifiées par un agent distinct, corrigées, publiées en
-  brouillon.
-- **En cours** : leçons 6 à 9 (textes écrits, images et vérification à finir). Consignes de travail des agents
-  dans `.superpowers/sdd/2026-12-07-francais-6e/` (`lecon-brief.md`, `verif-brief.md`, `finir-brief.md`,
-  ignorées par Git) et journal `progress.md`.
-- **Reste** : leçons 10 à 31 ; **une image par carte** dans les leçons 1 à 5 (règle de l'auteur du
-  2026-12-07, ajoutée après leur écriture : elles n'en ont qu'une carte sur trois environ) ; revue finale du
-  parcours (Task 36 du plan) ; relecture par l'auteur, puis `statut: publie`.
+  AGENTS.md § 6 et la recette). **Les 31 leçons** écrites (environ 700 cartes, une image par carte, environ
+  3 000 items d'exercice), chacune vérifiée par un agent distinct puis corrigée, et une revue de cohérence du
+  parcours entier (21 points corrigés). Publiées en brouillon. Consignes des agents et rapports dans
+  `.superpowers/sdd/2026-12-07-francais-6e/` (ignoré par Git), journal `progress.md`.
+- **Reste** : relecture par l'auteur (commencer par la leçon pilote « Le mot et la phrase »), puis
+  `statut: publie`. Les leçons 1 à 5 ont été écrites et vérifiées par le modèle le plus puissant, les leçons 6 à 31
+  par un modèle intermédiaire (limite d'usage atteinte le 2026-12-07) : une seconde vérification des leçons 6 à
+  31 par le modèle le plus puissant serait utile quand il redevient disponible.
+- **Mineurs laissés** (site) : « Voir la réponse » ne marque pas les bons boutons ; pas de règle d'impression qui
+  cache les exercices ; hauteur d'une phrase analysée dans une diapositive de réponse non mesurée ; annonce au
+  lecteur d'écran d'une réponse partielle juste. Images : leçon 26 carte 20 (geste vers le sol), leçon 5 carte
+  « professeure » devenue « maîtresse » sans nouvelle image.
 - **À dire à l'auteur** : la couleur des classes de mots est un violet foncé (`#6d28d9`) plutôt que clair, pour
   le contraste des étiquettes ; les homophones sont gardés bien qu'absents du programme de 2025 (exigés en
   classe) ; « Voir la réponse » d'un exercice à toucher montre la réponse en texte sans marquer les boutons
