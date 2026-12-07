@@ -20,6 +20,14 @@ describe('decouperPhrase', () => {
   it("garde l'apostrophe dans le mot", () => {
     expect(boutons("l'arbre").map((s) => s.texte)).toEqual(["l'arbre"]);
   });
+  it("reconnaît l'étoile après une apostrophe", () => {
+    expect(boutons("Le *chat d'*Ali boit.").map((s) => [s.texte, s.juste])).toEqual([
+      ['Le', false], ['chat', true], ["d'Ali", true], ['boit', false],
+    ]);
+    expect(boutons("l'*arbre qu'*il d’*Ali").map((s) => [s.texte, s.juste])).toEqual([
+      ["l'arbre", true], ["qu'il", true], ['d’Ali', true],
+    ]);
+  });
   it('sépare la ponctuation et les guillemets', () => {
     const segs = decouperPhrase('« Viens ! » dit-il, …');
     expect(segs.filter((s) => s.bouton).map((s) => s.texte)).toEqual(['Viens', 'dit-il']);

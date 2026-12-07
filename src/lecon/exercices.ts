@@ -30,7 +30,11 @@ export function controlerExercices(lecon: Lecon): { erreurs: string[]; avertisse
         if (ex.phrase !== undefined && nbTrous(ex.phrase) > 1) erreurs.push(`${item} : plus d'un « ___ » dans la phrase`);
         if (ex.type === 'toucher') {
           try {
-            if (!decouperPhrase(ex.phrase).some((s) => s.juste)) erreurs.push(`${item} : aucun bouton juste (« * ») dans la phrase`);
+            const segs = decouperPhrase(ex.phrase);
+            if (!segs.some((s) => s.juste)) erreurs.push(`${item} : aucun bouton juste (« * ») dans la phrase`);
+            for (const s of segs) {
+              if (s.bouton && s.texte.includes('*')) erreurs.push(`${item} : étoile mal placée dans le bouton « ${s.texte} »`);
+            }
           } catch (e) {
             erreurs.push(`${item} : ${(e as Error).message}`);
           }

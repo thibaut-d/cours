@@ -76,8 +76,13 @@ export function decouperPhrase(phrase: string): Segment[] {
       let fin = mot.length;
       while (fin > 0 && FERMANTES.includes(mot[fin - 1]!)) fin--;
       let coeur = mot.slice(0, fin);
-      const juste = coeur.startsWith('*');
+      let juste = coeur.startsWith('*');
       if (juste) coeur = coeur.slice(1);
+      else if (/^\p{L}+['’]\*/u.test(coeur)) {
+        // étoile après une élision : « d'*Ali » = bouton juste « d'Ali »
+        coeur = coeur.replace(/^(\p{L}+['’])\*/u, '$1');
+        juste = true;
+      }
       ajouter(coeur, true, juste);
       ajouter(mot.slice(fin));
     }

@@ -20,6 +20,11 @@ describe('controlerExercices', () => {
     expect(r.erreurs).toHaveLength(1);
     expect(r.erreurs[0]).toMatch(/chapitre 1.*carte 1/);
   });
+  it('toucher : étoile mal placée', () => {
+    const r = controlerExercices(lecon([{ ...toucher, phrase: 'Le *chat do*rt.' }]));
+    expect(r.erreurs).toHaveLength(1);
+    expect(r.erreurs[0]).toMatch(/chapitre 1.*carte 1.*exercice 1.*étoile/);
+  });
   it('crochet non fermé', () => {
     const r = controlerExercices(lecon([{ ...toucher, phrase: '[*Le chat dort.' }]));
     expect(r.erreurs[0]).toContain('chapitre');
