@@ -104,7 +104,18 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
   - **Mise en page aérée** : blocs séparés par une ligne vide ; `## …` intertitre ; `= …` formule (une ligne
     par étape, l'auteur choisit les coupures) ; `- terme: sens` liste de définitions ; le reste en paragraphes
     courts. Format : `src/lib/en-savoir-plus.ts`.
-- **Questions qui peuvent tomber** en fin de chapitre, réponse visible dessous. Pas d'autre exercice.
+- **Questions qui peuvent tomber** en fin de chapitre, réponse visible dessous.
+- **Exercices interactifs** (champ `exercices` d'une carte) : repliés sous la carte, dans le bloc
+  « S'entraîner », après le « en savoir plus ». Trois types seulement : `toucher` (les mots de la phrase sont
+  des boutons, les bons marqués d'un `*`), `choisir` (deux à quatre boutons) et `ecrire` (un champ court à la
+  place du `___`). Chaque item a un `indice` (la méthode, jamais la réponse) ; `explication` facultative. Rien
+  n'est enregistré (ni score ni progression) ; caché sans JavaScript ; absents du diaporama, du PDF et du
+  PowerPoint. 3 à 6 items par carte conseillés.
+- **Phrases analysées** (champ `analyse` d'une carte ou d'une question) : une phrase dont les groupes sont
+  encadrés et nommés, **dessinée par le site**, jamais une image générée. `[etiquette:texte]`, un seul niveau
+  d'imbrication ; liste fermée d'étiquettes et familles de couleur dans `src/lib/grammaire.ts`
+  (`ETIQUETTES`) ; `pnpm valider` refuse une étiquette inconnue. Syntaxe et pièges : recette, section
+  « Exercices et phrases analysées ».
 - Aucun emoji (pictogrammes SVG de `public/cours/pictos/`, en `currentColor`) ; jamais d'italique ni de souligné
   pour mettre en valeur, seulement le gras.
 - Les visuels qui portent du texte (frise, carte de géographie, tableau, schéma simple) sont **de préférence

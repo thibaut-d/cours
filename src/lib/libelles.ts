@@ -73,6 +73,16 @@ const LIBELLES = {
     imageAgrandie: 'Image agrandie',
     tournerTelephone: 'Tournez le téléphone pour agrandir la diapositive',
     masquerConseil: 'Masquer ce conseil',
+    sEntrainer: "S'entraîner",
+    juste: 'Juste !',
+    essaieEncore: 'Pas encore.',
+    voirLaReponse: 'Voir la réponse',
+    recommencer: 'Recommencer',
+    valider: 'Valider',
+    ecouterExercice: 'Écouter',
+    // Le blanc d'une phrase d'exercice, lu à voix haute (`blanc` est déjà la couleur de fond).
+    blancLu: 'blanc',
+    taReponse: 'Ta réponse',
   },
   en: {
     questions: 'Likely exam questions',
@@ -145,6 +155,15 @@ const LIBELLES = {
     imageAgrandie: 'Enlarged image',
     tournerTelephone: 'Turn your phone to enlarge the slide',
     masquerConseil: 'Hide this tip',
+    sEntrainer: 'Practise',
+    juste: 'Correct!',
+    essaieEncore: 'Not yet.',
+    voirLaReponse: 'Show the answer',
+    recommencer: 'Start again',
+    valider: 'Check',
+    ecouterExercice: 'Listen',
+    blancLu: 'blank',
+    taReponse: 'Your answer',
   },
 } as const satisfies Record<Langue, Record<string, string>>;
 

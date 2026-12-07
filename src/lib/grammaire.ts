@@ -29,6 +29,7 @@ const TABLE_ETIQUETTES = {
   subordonnee: { libelle: 'proposition subordonnée', famille: 'repere' },
   antecedent: { libelle: 'antécédent', famille: 'repere' },
   mot: { libelle: 'mot', famille: 'repere' },
+  groupe: { libelle: 'groupe de mots', famille: 'repere' },
 } as const satisfies Record<string, EntreeEtiquette>;
 
 export type Etiquette = keyof typeof TABLE_ETIQUETTES;

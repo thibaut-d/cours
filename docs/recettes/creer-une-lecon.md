@@ -345,3 +345,121 @@ Ce qui a marché sur les cinq leçons NLP (après validation de la leçon pilote
 - **Contrôle des mots coupés** sur les vraies leçons, en plus du test e2e : servir l'aperçu, puis pour chaque
   légende de la vue d'ensemble vérifier qu'aucun mot n'occupe deux lignes (`Range.getClientRects()`), à 320,
   390 et 1280 px.
+
+## Exercices et phrases analysées
+
+Deux champs facultatifs d'une carte, pensés pour le français mais permis partout. Règle : AGENTS.md § 6 ;
+conception : `docs/superpowers/specs/2026-12-07-francais-6e-design.md` (A1, A2, C). Code :
+`src/lib/grammaire.ts` (découpage, étiquettes), `src/lecon/exercices.ts` (contrôles de `pnpm valider`),
+`src/components/Exercices.astro` et `src/scripts/exercices.ts` (bloc « S'entraîner »).
+
+### Les exercices (`exercices`)
+
+Sur la fiche, un bloc replié « S'entraîner (n) » sous la carte, après le « en savoir plus ». Juste : coche,
+« Juste ! » et l'`explication` ; faux : croix, « Pas encore. » et l'`indice`, on réessaie ; au deuxième essai
+faux, « Voir la réponse ». Un bouton « Recommencer » par bloc, un bouton « Écouter » par item (consigne puis
+phrase, le blanc lu « blanc »). Rien n'est enregistré ; le diaporama, le PDF et le PowerPoint ignorent les
+exercices.
+
+Trois types, jamais plus. Champs communs : `consigne` (obligatoire au premier item ; ensuite facultative si
+celle d'avant vaut encore), `indice` (obligatoire : rappelle la méthode, jamais la réponse), `explication`
+(facultative, montrée après la réussite).
+
+```yaml
+exercices:
+  # toucher : chaque mot est un bouton ; [des mots entre crochets] forment un seul bouton ; la ponctuation
+  # n'est pas un bouton. Les bons boutons portent un * (un ou plusieurs ; réussi quand tous sont touchés).
+  - type: toucher
+    consigne: Touche le sujet.
+    phrase: "[*Le petit chat] dort [sur le lit]."
+    indice: Demande-toi « qui est-ce qui dort ? ».
+    explication: C'est le petit chat qui dort.
+  - type: toucher
+    consigne: Touche les deux verbes.
+    phrase: Le chat *mange, puis le chat *dort.
+    indice: Le verbe dit ce que fait le chat.
+  # choisir : deux à quatre choix ; un ___ au plus dans la phrase (rempli par le bon choix). Sans ___,
+  # c'est une question à choix ; sans phrase, la consigne seule.
+  - type: choisir
+    consigne: Choisis le bon mot.
+    phrase: Il ___ un vélo.
+    choix: [a, à]
+    reponse: a
+    indice: Remplace par « avait » : si ça marche, c'est le verbe.
+  # ecrire : un champ court à la place du ___ (un seul). Majuscules et espaces autour ignorés ; accents et
+  # lettres comptent (c'est de l'orthographe). Liste si plusieurs réponses sont justes.
+  - type: ecrire
+    consigne: Écris le verbe au présent.
+    phrase: Nous ___ (chanter) ensemble.
+    reponse: chantons
+    indice: Avec « nous », le verbe finit par -ons.
+  - type: ecrire
+    consigne: Écris le verbe aller au passé composé.
+    phrase: Hier, nous ___ au parc.
+    reponse: [sommes allés, sommes allées]
+    indice: Avec l'auxiliaire être, le participe s'accorde avec le sujet.
+```
+
+- **Le `*` marque la place, pas le mot** : « Le chat voit *le chien » : seul le second « le » est juste, même
+  si le mot revient. Pas de champ `reponse` pour `toucher`.
+- `pnpm valider` refuse : un `toucher` sans `*`, une `reponse` de `choisir` absente des `choix`, plus d'un
+  `___`, un `ecrire` sans `___`, un crochet non fermé, un premier item sans consigne ; il avertit au-delà de
+  6 items.
+
+### Les phrases analysées (`analyse`)
+
+Une phrase dont les groupes sont encadrés et nommés, dessinée par le site (jamais une image : une faute serait
+grave et invisible). Une chaîne, ou une liste pour comparer deux phrases ; aussi permise sous une question
+(sous la réponse).
+
+```yaml
+analyse:
+  - "[sujet:Le petit chat] [verbe:dort] [cc-lieu:sur le lit]."
+  # Un niveau d'imbrication, pas plus : des petits cadres dans le grand.
+  - "[sujet:[det:Le] [adj:petit] [nom:chat]] [verbe:dort]."
+  # Leçon 1, avant les rôles : de simples groupes de mots.
+  - "[groupe:Le chien] [groupe:court] [groupe:dans le jardin]."
+```
+
+Les mots hors crochets restent sans cadre. Au-delà d'un niveau, faire deux phrases analysées. Étiquettes (liste
+fermée, `ETIQUETTES` de `src/lib/grammaire.ts` ; `pnpm valider` refuse les autres) et couleur de leur famille :
+
+| Famille (couleur, forme) | Étiquettes (libellé affiché) |
+| --- | --- |
+| sujet (bleu, cadre plein) | `sujet` |
+| verbe (rouge, trait épais) | `verbe` |
+| compléments du verbe (vert) | `cod` (COD), `coi` (COI), `attribut` (attribut du sujet) |
+| circonstanciel (orange, tirets : on peut le déplacer ou l'enlever) | `cc`, `cc-lieu`, `cc-temps`, `cc-cause`, `cc-maniere` (complément circonstanciel…, « CC de lieu » sur écran étroit) |
+| classes de mots (violet, cadre fin) | `det`, `nom`, `adj`, `epithete`, `cdn` (complément du nom), `pronom`, `adverbe`, `preposition`, `conj-coord`, `conj-sub`, `interjection` |
+| repères (gris, cadre fin) | `prop`, `principale`, `subordonnee`, `antecedent`, `mot`, `groupe` (groupe de mots) |
+
+Ajouter une étiquette : une ligne dans `ETIQUETTES` (identifiant, libellé, famille ; libellé court facultatif)
+et les tests de `src/lib/grammaire.test.ts`. Le diaporama et le PDF montrent la phrase en liste
+(« Le petit chat : sujet »), comme le PowerPoint.
+
+### Règles d'écriture (spec § C)
+
+- **Partir du sens et du concret** : une phrase d'exemple qui raconte une scène visible, souvent illustrée ;
+  puis le mot de grammaire ; puis le test.
+- **Une notion = une définition courte + un test** (changer le temps pour le verbe, « c'est… qui » pour le
+  sujet, l'imparfait pour « a / à »). Le test est la `formule` de la carte. Définition : ce que la chose est,
+  aucun mot difficile non expliqué, une quinzaine de mots au plus.
+- **Progresser lentement** : une seule difficulté nouvelle par carte, les cas particuliers après le cas
+  général, dans des cartes à part ; chapitres de 6 à 10 cartes ; 2 ou 3 chapitres par leçon.
+- **Exercices** : la plupart des cartes de notion ont 3 à 5 items, du plus facile au plus difficile ; d'abord
+  reconnaître (`toucher`, `choisir`), puis produire (`ecrire`). Phrases courtes, vocabulaire simple et concret,
+  jamais piégeuses ; un seul point travaillé par item.
+- **Phrase analysée** dès qu'une carte parle d'un rôle dans la phrase.
+- **Images** seulement quand elles portent le sens ; jamais de texte de grammaire dans une image générée
+  (phrases, conjugaisons et étiquettes sont dessinées par le site).
+- **Pas de copie** des sources : exemples et phrases écrits pour le site.
+
+### Pièges
+
+- **Guillemets YAML** : une `phrase` ou une `analyse` qui commence par `[` ou `*`, ou qui contient « : »
+  (deux-points suivi d'une espace), doit être entre guillemets doubles, sinon YAML la lit comme une liste, un
+  alias ou une clé (`pnpm valider` : « expected string »). Toute `analyse` commence par `[` : toujours entre
+  guillemets.
+- Dans une `analyse`, le deux-points de `[sujet:…]` est collé à l'étiquette ; un « : » de ponctuation dans la
+  phrase reste possible hors crochets, entre guillemets.
+- Un `___` est fait de trois soulignés (ou plus) ; un seul par phrase.

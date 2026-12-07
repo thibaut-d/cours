@@ -56,7 +56,9 @@ describe('analyserPhrase', () => {
 describe('ETIQUETTES', () => {
   it('contient les libellés attendus', () => {
     expect(ETIQUETTES['cc-lieu']).toEqual({ libelle: 'complément circonstanciel de lieu', court: 'CC de lieu', famille: 'circonstanciel' });
-    expect(Object.keys(ETIQUETTES)).toHaveLength(26);
+    expect(Object.keys(ETIQUETTES)).toHaveLength(27);
+    // Leçon 1 : « groupe de mots », avant que les rôles soient appris.
+    expect(ETIQUETTES.groupe).toEqual({ libelle: 'groupe de mots', famille: 'repere' });
   });
 });
 
@@ -68,7 +70,7 @@ describe('familles des étiquettes', () => {
       complement: ['cod', 'coi', 'attribut'],
       circonstanciel: ['cc', 'cc-lieu', 'cc-temps', 'cc-cause', 'cc-maniere'],
       classe: ['det', 'nom', 'adj', 'epithete', 'cdn', 'pronom', 'adverbe', 'preposition', 'conj-coord', 'conj-sub', 'interjection'],
-      repere: ['prop', 'principale', 'subordonnee', 'antecedent', 'mot'],
+      repere: ['prop', 'principale', 'subordonnee', 'antecedent', 'mot', 'groupe'],
     };
     for (const [famille, noms] of Object.entries(attendu))
       for (const n of noms) expect(ETIQUETTES[n as keyof typeof ETIQUETTES].famille, n).toBe(famille);
