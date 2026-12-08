@@ -204,6 +204,20 @@ grammaire, orthographe, conjugaison, vocabulaire, puis outils de lecture ; exerc
 
 ## Cours de NLP à jour (2026-12-05)
 
+- **Fait (2026-12-08, demande de l'auteur)** : 18 cartes (architectures, LLM et agents, projet réel) ont un
+  schéma dessiné par code à la place d'une photo ou d'un schéma « enfantin » de Codex, et une phrase plus
+  précise, en anglais et en français ; vérifiées deux fois par un agent distinct. Source des schémas (non
+  versionnée) : `sources/_travail/nlp-schemas/schemas.html` (SVG rendu par Playwright, cadrage centré
+  calculé). Les mêmes schémas illustrent les 19 diapositives ajoutées au diaporama de l'auteur
+  (`sources/cours/introduction-au-nlp-fac-16x9/complet/Introduction to NLP (2026).pptx`, section
+  « LLMs & Agents » et trois diapositives « The same project in 2026 »), à téléverser sur le Drive par
+  l'auteur. **Reste** : les autres schémas Codex du cours (dont les images des « en savoir plus ») sont
+  encore dans l'ancien style.
+- **Décidé par l'auteur (2026-12-08)** : les schémas des cours du supérieur suivent la charte du diaporama
+  du cours, pas un style de dessin pour enfants : fond blanc, aplats, traits fins, police Montserrat, bleu,
+  violet, rose, rouge, orange, gris ; centrés avec des marges égales ; chaque schéma montre un cas
+  concret ou le mécanisme. Les diapositives ajoutées gardent la mise en page de l'auteur : titre, phrase
+  au-dessus, schéma centré dessous.
 - **Fait (2026-12-06)** : 113 « en savoir plus » relus dans les 7 leçons. Huit schémas de détail
   dessinés par code, communs aux versions française et anglaise, avec descriptions dans les deux
   langues : sentiment par aspect, matrice documents-termes, moyenne des vecteurs de tokens,
