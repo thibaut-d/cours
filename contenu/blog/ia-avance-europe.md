@@ -101,6 +101,17 @@ La Chine diffuse largement des modèles à poids ouverts, que chacun peut télé
 Cela réduit la dépendance du monde envers les fournisseurs américains et limite leur capacité à capter la
 valeur créée par l'IA. Ces modèles restent toutefois en retrait sur les tâches les plus exigeantes.
 
+Pour qu'un modèle soit bon, il lui faut avant tout de bonnes données d'entraînement. Les textes du web ne
+suffisent plus : les grands laboratoires paient des experts (médecins, juristes, développeurs) pour rédiger et
+corriger des réponses, et ils produisent des exercices dont le résultat se vérifie automatiquement. C'est long
+et coûteux. Il existe pourtant un raccourci : entraîner son modèle sur les réponses d'un modèle plus avancé. On
+parle de « distillation ».
+
+La Chine est accusée d'avoir comblé une partie de son retard de cette façon, alors que les conditions
+d'utilisation des modèles américains l'interdisent. En février 2026, Anthropic a ainsi affirmé que DeepSeek,
+Moonshot et MiniMax avaient obtenu plus de 16 millions de réponses de Claude, au moyen d'environ 24 000 comptes
+frauduleux.
+
 L'Europe a des acteurs prometteurs, comme Mistral AI, ou AMI Labs autour de Yann LeCun. Mais un épisode récent
 est parlant : en septembre, Mistral a fait d'un modèle chinois, GLM 5.3, le choix par défaut de son application
 web de code. Son outil en ligne de commande est revenu à un modèle maison en novembre. Cela montre
@@ -130,6 +141,8 @@ Et dans votre entreprise, comment arbitrez-vous entre confidentialité, souverai
 
 - GovAI, [« Delays to Frontier AI in the EU and UK »](https://governance.ai/research-paper/delays-to-frontier-ai-in-the-eu-and-uk),
   juin 2026.
+- Anthropic, [« Detecting and preventing distillation attacks »](https://www.anthropic.com/news/detecting-and-preventing-distillation-attacks),
+  février 2026.
 - Next, [« Mistral met GLM 5.3 par défaut dans Vibe Code »](https://next.ink/257689/mistral-met-glm-5-3-par-defaut-dans-vibe-code-et-relance-le-proces-en-renoncement/),
   25 septembre 2026.
 - Mistral, [configuration de l'outil en ligne de commande Vibe](https://docs.mistral.ai/fr/vibe/code/cli/configuration).
