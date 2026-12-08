@@ -6,6 +6,7 @@ extrait: >-
   comprendre les architectures, puis les LLM, les agents et le RAG, jusqu’à un projet réel.
 categorie: cours-et-manifestes
 etiquettes: [NLP, LLM, RAG, Agents]
+image: ./cours-nlp/couverture.webp
 auteur: Thibaut Deveraux
 telechargements:
   - libelle: Diaporama du cours
