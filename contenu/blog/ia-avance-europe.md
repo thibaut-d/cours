@@ -11,8 +11,8 @@ image: ./ia-avance-europe/couverture.webp
 auteur: Thibaut Deveraux
 ---
 
-Pour vendre, une entreprise joue sur trois grands leviers : son prix, la qualité que lui prêtent ses clients
-(sa marque, son service, ce qu'ils espèrent y gagner) et sa force commerciale. Aucun ne se juge vraiment seul :
+Pour vendre, une entreprise joue sur plusieurs grands leviers : son prix, la qualité que lui prêtent ses clients
+(sa marque, son service, ce qu'ils espèrent y gagner), sa force commerciale... Aucun ne se juge vraiment seul :
 c'est face aux concurrents qu'ils font la différence.
 
 Un avantage concurrentiel n'est donc qu'une avance, à un moment donné. Elle peut tenir à une meilleure
