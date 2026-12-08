@@ -11,7 +11,7 @@ auteur: Thibaut Deveraux
 telechargements:
   - libelle: Diaporama du cours
     format: pptx
-    href: https://docs.google.com/presentation/d/1Bgj5igg7vZtmeYpnxDlGe4YxSZARnCM1/edit?usp=drive_link&rtpof=true&sd=true
+    href: https://docs.google.com/presentation/d/1XCK9UAsvz3A5RZuem3Tsk1kIk9AeeB1K/edit?usp=drive_link&rtpof=true&sd=true
 ---
 
 Ce cours présente le traitement automatique des langues (NLP, pour Natural Language Processing) à des
