@@ -92,6 +92,9 @@ grammaire, orthographe, conjugaison, vocabulaire, puis outils de lecture ; exerc
 
 ## Seedwy, étape 2 : design commun (2026-12-06)
 
+- **Décidé (2026-12-09)** : les articles signés par l'auteur peuvent mentionner sa famille en termes généraux
+  (par exemple un lien de parenté). Les informations sensibles et les détails identifiants restent exclus. Règle dans
+  AGENTS.md § 4 et dans la conception du portail.
 - **Fait** : cours et portail sur les mêmes composants AstroWind (en-tête, pied de page, tuiles, boutons,
   thème sombre) ; leçons toujours en Luciole. Règles dans AGENTS.md § 8. Diaporama, PDF et PowerPoint inchangés.
 - **Reste (seedwy)** : le CV, l'import des articles Medium, les autres domaines.

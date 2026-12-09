@@ -38,14 +38,16 @@ Tailwind 4), sans rien perdre de ce qui aide les lecteurs dyslexiques.
   `diapositives.json`.
 - Dégrader les exports (diaporama, PDF, PowerPoint) : leur mise en page est réglée et contrôlée par
   `pnpm verifier-diaporamas`.
-- Publier quoi que ce soit sur la famille ou la vie privée de l'auteur (AGENTS.md § 4).
+- Publier des informations sensibles sur la vie privée de l'auteur ou des détails qui permettraient d'identifier
+  un proche ou un élève (AGENTS.md § 4).
 
 ## Contraintes
 
 - Règles du dépôt : AGENTS.md et CLAUDE.md (une question à la fois, commits sans co-auteur, contrôle vie privée
   avant push, images générées seulement par Codex, port 4321 interdit, `sources/` jamais versionné).
-- Vie privée (AGENTS.md § 4, 2026-12-06) : identité professionnelle de l'auteur permise (nom, métier,
-  parcours, liens GitHub/LinkedIn/Medium) ; rien sur sa famille.
+- Vie privée (AGENTS.md § 4) : identité professionnelle de l'auteur permise (nom, métier, parcours, liens
+  GitHub/LinkedIn/Medium). Depuis le 2026-12-09, l'auteur peut aussi évoquer sa famille en termes généraux dans
+  les articles de blog qu'il signe, par exemple mentionner un lien de parenté.
 - Contrôles verts à chaque étape : `pnpm check && pnpm test && pnpm valider && pnpm build`, e2e Playwright
   (port 4329 par configuration temporaire), `pnpm verifier-diaporamas`.
 - Polices des cours servies en local, jamais de CDN (règle existante). La police d'AstroWind (Inter variable,
