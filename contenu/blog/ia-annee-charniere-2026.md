@@ -7,7 +7,7 @@ extrait: >-
 categorie: article
 etiquettes: [IA]
 auteur: Thibaut Deveraux
-brouillon: true
+brouillon: false
 ---
 
 Dans la première illustration de son bilan de novembre, METR dessine un cercle vert. Il représente un
