@@ -22,8 +22,6 @@ telechargements:
 
 Un enfant qui entre au collège à 11 ans en 2027 aura 21 ans en 2037. Imaginons que, pour son premier emploi, il participe au réaménagement d’une place. Dans la matinée, une intelligence artificielle a dessiné trois projets si réalistes qu’on s’y croirait. Sur les trois, pourtant, une terrasse occupe l’endroit où, à 16 h 30, les enfants attendent le car.
 
-[Voir la présentation en 12 diapositives](#presentation)
-
 Quand je pense à mon fils, c’est ce détail qui m’intéresse. À 21 ans, aura-t-il le réflexe d’aller sur la place à la sortie des classes ? Osera-t-il interrompre la réunion pour raconter ce qu’il a vu ? Et si c’est lui qui a une meilleure idée, saura-t-il la montrer aux autres ?
 
 ## Qui pourra proposer quelque chose en 2037 ?
