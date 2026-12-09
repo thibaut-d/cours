@@ -93,7 +93,8 @@ grammaire, orthographe, conjugaison, vocabulaire, puis outils de lecture ; exerc
 ## Seedwy, étape 2 : design commun (2026-12-06)
 
 - **Publié (2026-12-09)** après validation de l’auteur : billet « 2026, l’année où l’IA a dépassé des spécialistes sur certaines tâches »,
-  avec les profils 2025 et 2026 recadrés de la première figure de METR (`contenu/blog/ia-annee-charniere-2026.md`).
+  avec une couverture et les profils 2025 et 2026 recadrés de la première figure de METR
+  (`contenu/blog/ia-annee-charniere-2026.md`).
 - **Décidé (2026-12-09)** : les articles signés par l'auteur peuvent mentionner sa famille en termes généraux
   (par exemple un lien de parenté). Les informations sensibles et les détails identifiants restent exclus. Règle dans
   AGENTS.md § 4 et dans la conception du portail.

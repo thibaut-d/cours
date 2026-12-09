@@ -6,6 +6,7 @@ extrait: >-
   spécialistes, et parfois mieux. Le bilan de novembre de METR montre où ce basculement a eu lieu.
 categorie: article
 etiquettes: [IA]
+image: ./ia-annee-charniere-2026/couverture.webp
 auteur: Thibaut Deveraux
 brouillon: false
 ---
