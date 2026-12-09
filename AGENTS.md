@@ -60,7 +60,10 @@ qui permettraient d'identifier un proche ou un élève restent exclus. `sources/
 fournis) n'est jamais versionné ; le site publie une reformulation, jamais une copie.
 
 Les crochets Git de `.githooks/` (activés par `pnpm install`) refusent tout commit dont un fichier ou le
-message contient un terme de `prive/mots-interdits.txt`. Ne jamais les contourner (`--no-verify` interdit).
+message contient un terme de `prive/mots-interdits.txt`. Pour une formule de parenté générale autorisée, le
+commentaire `# autorise-blog` placé juste au-dessus du terme simple limite son exception au contenu des billets
+`contenu/blog/*.md`. Les noms, les détails identifiants, les chemins et les messages de commit restent contrôlés.
+Ne jamais contourner ces crochets (`--no-verify` interdit).
 
 ## 5. Commits et publication
 
@@ -75,7 +78,7 @@ message contient un terme de `prive/mots-interdits.txt`. Ne jamais les contourne
   publiés aussi (`APERCU: '1'` dans le workflow) pour que l'auteur relise en ligne. Quand le site aura
   d'autres lecteurs, revenir à « relecture avant publication » et retirer `APERCU`.
 - Avant un push, contrôle vie privée de ce qui part :
-  `git log -p origin/main..HEAD | node scripts/verifier-prive.mjs --stdin`.
+  `node scripts/verifier-prive.mjs --commits origin/main..HEAD`.
 
 ## 6. Écrire une leçon
 

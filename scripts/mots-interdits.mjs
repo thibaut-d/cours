@@ -3,12 +3,12 @@
 const METACARACTERES = /[\\^$.*+?()[\]{}|]/;
 const METACARACTERES_GLOBAL = /[\\^$.*+?()[\]{}|]/g;
 
-/** Une ligne = un motif. Lignes vides et commentaires (#) ignorés. */
-export function chargerMotifs(texte) {
-  return texte
-    .split(/\r?\n/)
-    .map((l) => l.normalize('NFC').trim())
-    .filter((l) => l !== '' && !l.startsWith('#'))
+/** Le commentaire `# autorise-blog` exempte le terme simple qui le suit dans les billets du blog. */
+export function chargerMotifs(texte, { blog = false } = {}) {
+  return texte.normalize('NFC').split(/\r?\n/).map((l) => l.trim())
+    .filter((l, i, lignes) => l !== '' && !l.startsWith('#') && !(
+      blog && lignes[i - 1] === '# autorise-blog' && !METACARACTERES.test(l)
+    ))
     .map((l) => {
       // \b de JS ignore les lettres accentuées : bornes Unicode explicites pour les termes simples.
       const source = METACARACTERES.test(l)
