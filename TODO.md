@@ -95,7 +95,8 @@ grammaire, orthographe, conjugaison, vocabulaire, puis outils de lecture ; exerc
 - **Fait (2026-12-09)** : billet « À l’heure de l’IA, à quel monde préparons-nous nos enfants ? » publié avec son
   diaporama intégré et les téléchargements PPTX et PDF en tête d’article.
 - **Publié (2026-12-09)** après validation de l’auteur : billet « 2026, l’année où l’IA a dépassé des spécialistes sur certaines tâches »,
-  avec une couverture et les profils 2025 et 2026 recadrés de la première figure de METR
+  avec une couverture qui reprend les profils 2025 et 2026 de METR au même agrandissement dans les deux
+  panneaux, et la comparaison recadrée dans le billet
   (`contenu/blog/ia-annee-charniere-2026.md`).
 - **Décidé (2026-12-09)** : les articles signés par l'auteur peuvent mentionner sa famille en termes généraux
   (par exemple un lien de parenté). Les informations sensibles et les détails identifiants restent exclus. Règle dans
