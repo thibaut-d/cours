@@ -1,0 +1,150 @@
+"""Réception du formulaire Seedwy derrière Caddy, envoi TLS au MX du domaine."""
+
+from collections import defaultdict, deque
+from email.headerregistry import Address
+from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
+from html import escape
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import ip_address
+import os
+import smtplib
+import ssl
+from threading import Lock
+from time import monotonic
+from urllib.parse import parse_qs
+
+
+COURS = {
+    'comprendre-et-agir': 'Comprendre et agir',
+    'dessiner-a-dessein': 'Dessiner à dessein',
+    'comprendre-les-relations-humaines': 'Comprendre les relations humaines',
+}
+ORIGINE = 'https://seedwy.com'
+ROUTE = '/contact/envoyer'
+TAILLE_MAX = 49_152
+FENETRE = 600
+CONNEXION_TLS = ssl.create_default_context()
+
+
+class Limite:
+    def __init__(self):
+        self.par_adresse = defaultdict(deque)
+        self.globale = deque()
+        self.verrou = Lock()
+
+    def accepte(self, adresse):
+        with self.verrou:
+            maintenant = monotonic()
+            for file in (*self.par_adresse.values(), self.globale):
+                while file and file[0] <= maintenant - FENETRE:
+                    file.popleft()
+            self.par_adresse = defaultdict(deque, ((a, f) for a, f in self.par_adresse.items() if f))
+            if len(self.globale) >= 30 or len(self.par_adresse.get(adresse, ())) >= 3:
+                return False
+            self.globale.append(maintenant)
+            self.par_adresse[adresse].append(maintenant)
+            return True
+
+
+def lire_champs(corps):
+    champs = parse_qs(corps.decode('utf-8'), keep_blank_values=True, max_num_fields=4, encoding='utf-8', errors='strict')
+    if set(champs) - {'cours', 'message', 'email', 'site'} or any(len(v) != 1 for v in champs.values()):
+        raise ValueError('Champs inattendus')
+    return {cle: valeurs[0].strip() for cle, valeurs in champs.items()}
+
+
+def message_mail(cours, texte, reponse, expediteur, destinataire):
+    mail = EmailMessage()
+    mail['From'] = Address(display_name='Retours Seedwy', addr_spec=expediteur)
+    mail['To'] = Address(addr_spec=destinataire)
+    mail['Subject'] = f'Seedwy · Retour sur {cours}'
+    mail['Date'] = formatdate()
+    mail['Message-ID'] = make_msgid(domain='seedwy.com')
+    if reponse:
+        adresse = Address(addr_spec=reponse)
+        if not adresse.username or not adresse.domain or len(reponse) > 254:
+            raise ValueError('Adresse de réponse invalide')
+        mail['Reply-To'] = adresse
+    mail.set_content(texte)
+    return mail
+
+
+class Contact(BaseHTTPRequestHandler):
+    timeout = 8
+    limite = Limite()
+
+    def log_message(self, *_):
+        pass
+
+    def repondre(self, code, titre, texte):
+        page = (
+            '<!doctype html><html lang="fr"><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            f'<title>{escape(titre)} – Seedwy</title>'
+            '<main style="max-width:40rem;margin:10vh auto;padding:0 1rem;font:1rem/1.6 system-ui">'
+            f'<h1>{escape(titre)}</h1><p>{escape(texte)}</p>'
+            '<p><a href="/contact/">Retour au formulaire</a></p></main>'
+        ).encode()
+        self.send_response(code)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(page)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(page)
+
+    def do_POST(self):
+        if self.path != ROUTE:
+            return self.repondre(404, 'Page introuvable', 'Utilisez le formulaire de Seedwy.')
+        if self.headers.get('Origin') != ORIGINE:
+            return self.repondre(403, 'Origine refusée', 'Ouvrez le formulaire sur Seedwy.')
+        if self.headers.get_content_type() != 'application/x-www-form-urlencoded':
+            return self.repondre(415, 'Format refusé', 'Utilisez le formulaire de Seedwy.')
+        try:
+            longueur = int(self.headers.get('Content-Length', '0'))
+            adresse = ip_address(self.headers.get('X-Seedwy-IP', ''))
+        except ValueError:
+            return self.repondre(400, 'Envoi invalide', 'Réessayez depuis le formulaire.')
+        if not 0 < longueur <= TAILLE_MAX:
+            return self.repondre(413, 'Message trop long', 'Le message doit rester sous 4 000 caractères.')
+        if not self.limite.accepte(adresse):
+            return self.repondre(429, 'Trop de tentatives', 'Réessayez dans quelques minutes.')
+        try:
+            champs = lire_champs(self.rfile.read(longueur))
+            if champs.get('site'):
+                return self.repondre(400, 'Envoi invalide', 'Réessayez depuis le formulaire.')
+            cours, texte = COURS.get(champs.get('cours')), champs.get('message', '')
+            if not cours or not 1 <= len(texte) <= 4000:
+                raise ValueError('Cours ou message invalide')
+            mail = message_mail(cours, texte, champs.get('email', ''), self.server.expediteur, self.server.destinataire)
+        except ValueError:
+            return self.repondre(400, 'Champs à vérifier', 'Vérifiez le cours, le message et l’adresse de réponse.')
+        try:
+            self.server.envoyer(mail)
+        except (OSError, smtplib.SMTPException):
+            return self.repondre(503, 'Le retour n’a pas été envoyé', 'Revenez au formulaire et réessayez plus tard.')
+        return self.repondre(200, 'Merci pour votre retour', 'Votre message a été transmis.')
+
+
+def main():
+    mx = os.environ['CONTACT_MX']
+
+    def envoyer(mail):
+        smtp = smtplib.SMTP(mx, 25, local_hostname='seedwy.com', timeout=8)
+        try:
+            smtp.ehlo()
+            smtp.starttls(context=CONNEXION_TLS)
+            smtp.ehlo()
+            smtp.send_message(mail)
+        finally:
+            smtp.close()
+
+    with ThreadingHTTPServer(('0.0.0.0', 8080), Contact) as serveur:
+        serveur.expediteur = os.environ['CONTACT_FROM']
+        serveur.destinataire = os.environ['CONTACT_TO']
+        serveur.envoyer = envoyer
+        serveur.serve_forever()
+
+
+if __name__ == '__main__':
+    main()
