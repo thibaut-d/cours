@@ -16,3 +16,7 @@ Les onze leçons ont été relues en français et en anglais, avec leurs approfo
 Les 22 fiches ont été contrôlées à 390 et 1280 px. À 390 px, les 17 formules qui nécessitaient un défilement dans leur encadré tiennent désormais en largeur. À 320 px, les pages restent dans la fenêtre et toutes les images de cartes et de détails se chargent.
 
 Les 74 questions de révision ont été confrontées aux cartes. Les corrections précisent notamment les hypothèses du calcul de précision moyenne, les différences entre architectures ViT et les critères de choix sur le jeu de validation.
+
+## Lecture guidée des dix autres leçons
+
+Après la leçon sur l’attention, les 91 cartes des dix autres leçons ont été relues en français et en anglais, avec leurs schémas et leurs approfondissements. La première lecture permet notamment de relier quatre détections à deux trajectoires, de recalculer la réponse d’un filtre à chaque position, de suivre un jeton dans le bloc transformer et de lire le changement de fenêtre dans Swin. Dans les applications, les exemples explicitent l’appariement des objets, la construction de la courbe précision-rappel et le passage d’un pixel aux coordonnées est et nord.
