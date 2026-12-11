@@ -180,6 +180,9 @@ Décisions de l'auteur (2026-12-03). Conception :
 - **Vérification** : chaque image est regardée par l'agent qui l'a commandée ou par un vérificateur ; elle
   est refusée (et régénérée) si elle est fausse, anachronique, décorative, ou contient du texte non permis
   ou mal écrit.
+- **Avant publication, y compris sur le blog** (demande de l'auteur, 2026-12-11) : vérifier à la taille
+  d'origine l'anatomie des personnes, en particulier les bras et les mains, et la cohérence de la scène.
+  Corriger les défauts visibles, puis vérifier aussi le recadrage de l'image dans la page.
 - Images reprises d'un cours fourni : gardées seulement si la licence permet la republication (avec
   `credit: { auteur, licence, url }`), sinon régénérées.
 - L'outillage du lot d'images (format WebP, taille, manifeste des prompts) est le prochain plan : voir

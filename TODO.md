@@ -98,6 +98,7 @@ grammaire, orthographe, conjugaison, vocabulaire, puis outils de lecture ; exerc
 - **Publié (2026-12-11)** après relecture de l’auteur : « Comprendre et agir », « Dessiner à dessein », puis
   « Comprendre les relations humaines ». Chaque billet renvoie au manifeste, au PDF et au formulaire de retour.
   Les trois billets ont une couverture illustrée dans le style du manifeste, visible aussi dans les listes du blog.
+  L'anatomie a été revérifiée sur les trois couvertures et l'illustration de l'exposé sur les volcans a été corrigée.
 - **Fait (2026-12-09)** : billet « À l’heure de l’IA, à quel monde préparons-nous nos enfants ? » publié avec son
   diaporama intégré et les téléchargements PPTX et PDF en tête d’article. Depuis le 2026-12-11, les liens vers
   les trois cours figurent dans l’ordre à la fin du manifeste.
