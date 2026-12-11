@@ -2,6 +2,11 @@
 
 Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir à jour en fin de session.
 
+## Ingénierie LLM en entreprise (2026-12-11)
+
+- Priorité de l’auteur : intégrer et exploiter les LLM et les agents en entreprise, au niveau ingénieur IA.
+- Deux leçons bilingues en brouillon à relire : [Intégrer un LLM à une application](contenu/superieur/data-sciences/integrer-un-llm/lecon.yaml) (extraction de tickets de maintenance) et [Brancher des outils métier à un agent](contenu/superieur/data-sciences/integrer-des-outils/lecon.yaml) (décision de départ en visite). Les cas et exercices s’appuient sur le manuel et le carnet de TP « Des LLM aux agents en production ».
+
 ## Où on en est (2026-11-12)
 
 - **Navigation faite** : page d'accueil unique avec toutes les leçons, filtres par public et par matière
