@@ -10,7 +10,7 @@ Décision du 11 décembre 2026. Commencer par les cours visuels français et ang
 
 | État | Cours | Preuve de compréhension |
 | --- | --- | --- |
-| Brouillon bilingue | [Décider si on déploie un classifieur](../../../contenu/superieur/data-sciences/deployer-un-classifieur/lecon.yaml) | Retrouver les 45 unités de surcoût, distinguer rappel et exactitude, expliquer ce que le jeu de test permet de conclure. |
+| Brouillon bilingue | [Décider si on déploie un classifieur](../../../contenu/superieur/data-sciences/deployer-un-classifieur/lecon.yaml) | Suivre une pièce du score à son inspection, remplir la matrice, expliquer le paradoxe des 45 bonnes décisions et des 45 unités de surcoût, puis évaluer un nouveau seuil et défendre le retour arrière. |
 | Brouillon bilingue | [Diagnostiquer un assistant RAG](../../../contenu/superieur/data-sciences/diagnostiquer-un-assistant-rag/lecon.yaml) | Distinguer une procédure trop bas dans le classement d’une réponse en contradiction avec la procédure transmise. Proposer un rejeu qui distingue les deux causes. |
 | À rédiger | Retrouver la version qui a produit une décision | Relier la prédiction au jeu de données, aux poids, au prétraitement et au seuil. Pour le RAG, retrouver aussi le corpus, l’index, le prompt et le contrat d’outil. |
 | À rédiger | Évaluer un assistant aux réponses variables | Choisir entre vérification exacte, jugement humain et contrôle de l’état final. Examiner les désaccords d’un juge automatique sur des cas réservés. |
