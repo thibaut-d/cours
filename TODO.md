@@ -10,7 +10,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Parcours MLOps et LLMOps (2026-12-11)
 
-- [Plan de rédaction et références](docs/superpowers/plans/2026-12-11-mlops-llmops.md). Deux premiers cours bilingues en brouillon à relire : décision de déployer un classifieur et diagnostic d’un assistant RAG. La rédaction des cours précède les TP. Le cours sur le classifieur suit maintenant une rondelle du score jusqu’au retour arrière, en six chapitres et 21 cartes. La relecture auteur reste à faire.
+- [Plan de rédaction et références](docs/superpowers/plans/2026-12-11-mlops-llmops.md). Deux premiers cours bilingues en brouillon à relire : décision de déployer un classifieur et diagnostic d’un assistant RAG. La rédaction des cours précède les TP. Le cours sur le classifieur suit maintenant une rondelle du score jusqu’au retour arrière, en six chapitres et 21 cartes. Relecture pédagogique du classifieur : les deux seuils, le passage de B à C et la lecture du p95 sont explicités en français et en anglais. La relecture auteur reste à faire.
 
 ## Ingénierie LLM en entreprise (2026-12-11)
 
