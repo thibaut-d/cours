@@ -8,6 +8,10 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 - Décision de l’auteur : dimensionner les fiches et les schémas selon le raisonnement. Aucun TP pour cette première version.
 - À relire par l’auteur : [parcours en français](https://seedwy.com/cours/?sujet=computer-vision) et [parcours en anglais](https://seedwy.com/cours/en/?sujet=computer-vision). [Plan de réalisation](docs/superpowers/plans/2026-12-11-vision-master.md).
 
+## Parcours MLOps et LLMOps (2026-12-11)
+
+- [Plan de rédaction et références](docs/superpowers/plans/2026-12-11-mlops-llmops.md). Deux premiers cours bilingues en brouillon à relire : décision de déployer un classifieur et diagnostic d’un assistant RAG. La rédaction des cours précède les TP.
+
 ## Ingénierie LLM en entreprise (2026-12-11)
 
 - Priorité de l’auteur : intégrer et exploiter les LLM et les agents en entreprise, au niveau ingénieur IA.
