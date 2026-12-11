@@ -23,7 +23,8 @@ export function avertissements(lecon: Lecon): string[] {
   }
   for (const chap of lecon.chapitres) {
     const n = chap.cartes.length;
-    if (n < obj.cartesMin || n > obj.cartesMax) {
+    // Au supérieur, le découpage suit le raisonnement technique et les prérequis.
+    if (lecon.public !== 'superieur' && (n < obj.cartesMin || n > obj.cartesMax)) {
       messages.push(`${chap.titre} : ${pluriel(n, 'carte')}, entre ${obj.cartesMin} et ${obj.cartesMax} sont conseillées.`);
     }
     if (mots(chap.titre) > 6) {

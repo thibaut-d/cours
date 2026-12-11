@@ -70,6 +70,9 @@ for (const fichier of fichiers) {
     if (!r.success) {
       for (const i of r.error.issues) problemes.push(`${i.path.join('.') || '(racine)'} : ${i.message}`);
     } else {
+      if (r.data.tp && !existsSync(join('public', 'cours', 'tp', nom.split('/').at(-2)!, r.data.tp))) {
+        problemes.push(`archive du TP introuvable : ${r.data.tp}`);
+      }
       for (const f of images(r.data)) {
         if (!existsSync(join(dirname(fichier), f))) problemes.push(`image introuvable : ${f}`);
       }

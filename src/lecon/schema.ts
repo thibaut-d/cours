@@ -83,6 +83,7 @@ const ensemble = z.union([
 
 const chapitre = z.object({
   titre: z.string(),
+  introduction: texte.optional(),
   cartes: z.array(carte).min(1),
   ensemble: ensemble.optional(),
   formule: z.string().optional(),
@@ -104,6 +105,8 @@ export const leconSchema = z
     langue: z.enum(['fr', 'en']).default('fr'),
     statut: z.enum(['brouillon', 'publie']),
     resume: z.string().optional(),
+    introduction: texte.optional(),
+    tp: z.string().regex(/^[a-z0-9][a-z0-9._-]*\.zip$/).optional(),
     sources: z.array(z.object({ libelle: z.string(), url: z.url().optional() })).min(1),
     chapitres: z.array(chapitre).min(1),
   })

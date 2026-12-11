@@ -67,6 +67,8 @@ function comparerImage(lieu: string, p: Image, t: Image, messages: string[]): vo
 /** Écarts de structure entre la version principale et une traduction (vide si alignées). */
 export function aligner(principale: Lecon, traduction: Lecon): string[] {
   const messages: string[] = [];
+  if (!principale.introduction !== !traduction.introduction) messages.push("introduction présente d'un seul côté");
+  if (!principale.tp !== !traduction.tp) messages.push("TP présent d'un seul côté");
   for (const champ of ['public', 'matiere', 'ordre', 'statut'] as const) {
     if (principale[champ] !== traduction[champ]) {
       messages.push(`${champ} : « ${traduction[champ]} » au lieu de « ${principale[champ]} »`);
@@ -83,6 +85,7 @@ export function aligner(principale: Lecon, traduction: Lecon): string[] {
     const cp = principale.chapitres[ic]!;
     const ct = traduction.chapitres[ic]!;
     const n = ic + 1;
+    if (!cp.introduction !== !ct.introduction) messages.push(`chapitre ${n} : introduction présente d'un seul côté`);
     if (!cp.formule !== !ct.formule) messages.push(`chapitre ${n} : formule présente d'un seul côté`);
     if (!cp.questions !== !ct.questions || (cp.questions?.length ?? 0) !== (ct.questions?.length ?? 0)) {
       messages.push(`chapitre ${n} : ${ct.questions?.length ?? 0} questions au lieu de ${cp.questions?.length ?? 0}`);

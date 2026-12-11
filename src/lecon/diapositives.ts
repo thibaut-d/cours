@@ -102,6 +102,7 @@ export type RatiosImages = (fichier: string) => number | undefined;
 export type Diapositive = AvecNotes &
   (
     | { type: 'titre'; titre: string; resume?: string; public: string; matiere: string }
+    | { type: 'introduction'; titre: string; texte: string }
     | { type: 'chapitre'; titre: string; numero: number }
     // `partie: 'debut'` : image, mot-clé et phrases seulement ; les points et la formule sont sur les
     // diapositives « suite-carte » qui suivent.
@@ -734,8 +735,17 @@ export function planDiapositives(lecon: Lecon, langue: Langue, ratios: RatiosIma
       matiere: lecon.matiereLibelle,
     },
   ];
+  function introduire(titre: string, introduction?: string) {
+    for (const texte of introduction?.split(/\r?\n\s*\r?\n/) ?? []) {
+      for (const bloc of decouper({ type: 'paragraphe', texte }, DISPONIBLE_DETAIL)) {
+        if (bloc.type === 'paragraphe') plan.push({ type: 'introduction', titre, texte: bloc.texte });
+      }
+    }
+  }
+  introduire(lecon.titre, lecon.introduction);
   lecon.chapitres.forEach((chapitre, ic) => {
     plan.push({ type: 'chapitre', titre: chapitre.titre, numero: ic + 1 });
+    introduire(chapitre.titre, chapitre.introduction);
     chapitre.cartes.forEach((carte, i) => plan.push(...diapositivesCarte(carte, i + 1, chapitre.cartes.length, ratios)));
     if (chapitre.ensemble) plan.push({ type: 'ensemble', chapitre, colonnes: colonnesEnsemble(chapitre) });
     if (chapitre.formule) plan.push({ type: 'formule', texte: chapitre.formule });

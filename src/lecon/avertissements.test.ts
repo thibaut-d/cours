@@ -23,8 +23,8 @@ describe('avertissements', () => {
     const l = lecon('6e', Array.from({ length: 8 }, () => ({ phrases: ['un', 'deux'] })));
     expect(avertissements(l).join('\n')).toMatch(/2 phrases/);
   });
-  it('signale 8 cartes au supérieur', () =>
-    expect(avertissements(leconAvec(8, 'superieur'))).toContainEqual(expect.stringContaining('8 cartes')));
+  it.each([4, 8, 40])('accepte un chapitre de %i cartes au supérieur', (n) =>
+    expect(avertissements(leconAvec(n, 'superieur'))).toEqual([]));
   it('signale une ligne de formule trop large pour un téléphone (« en savoir plus »)', () => {
     const cartes: object[] = Array.from({ length: 8 }, () => carte);
     cartes[2] = { motCle: 'densité', enSavoirPlus: 'Texte.\n\n= densité = habitants ÷ surface en km²\n\nFin.' };

@@ -104,7 +104,10 @@ Une colonne qui défile verticalement, la même sur ordinateur (centrée, plus g
    Analysis…). Objectifs de départ **[choix]**, à ajuster à l'usage :
    - collège : 6 à 12 cartes par chapitre, une phrase de 20 mots au plus ;
    - lycée : 10 à 20 cartes, 1 à 2 phrases ;
-   - supérieur : 15 à 30 cartes (diapositives), quelques lignes.
+   - supérieur (décision du 2026-12-11) : le nombre de cartes suit la progression disciplinaire. Au master,
+     ouvrir la leçon sur la situation, les prérequis et le résultat visé. Introduire chaque chapitre avant
+     ses cartes. Expliquer le mécanisme dans le texte visible, puis l’éprouver sur un exemple, une limite
+     et une décision argumentée. En ingénierie, donner les données de départ et les moyens de vérifier le résultat.
    La validation **avertit** quand un objectif est dépassé ; elle ne bloque pas la construction.
    Chaque carte :
    - une **grande illustration** qui montre l'idée, sans aucun texte dedans ;

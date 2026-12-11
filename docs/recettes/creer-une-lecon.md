@@ -73,9 +73,13 @@ Pièges :
   de la carte reste courte.
 - **Chapitres** : un par sous-partie ; chacun a sa vue d'ensemble (`ensemble: { type: mosaique }` ou une
   frise), sa `formule` finale et 2 à 4 questions.
-- **Objectifs de nombre de cartes** (`src/lecon/avertissements.ts`, **par chapitre**) : collège 6 à 12,
-  lycée 10 à 20, supérieur 15 à 30. Ce sont des objectifs : `pnpm valider` avertit, ne bloque pas. Pour le
-  micro-apprentissage, des chapitres plus courts que l'objectif sont acceptables ; le dire à l'auteur.
+- **Nombre de cartes par chapitre** : les repères du collège (6 à 12) et du lycée (10 à 20) guident la
+  relecture. Au supérieur, organiser les cartes autour des étapes nécessaires pour résoudre le problème.
+- **Ouverture au master** : renseigner `introduction` dans la leçon puis dans chaque chapitre, en paragraphes
+  séparés par une ligne vide. Donner la situation de départ, les prérequis, la décision à prendre et le
+  résultat attendu. Les approfondissements sont ouverts à la lecture quand une leçon du supérieur possède
+  une introduction. Le lecteur peut les replier pour réviser avec les schémas. Pour un TP à télécharger,
+  déposer l’archive dans `public/cours/tp/<slug>/` et indiquer son nom dans le champ `tp` de la leçon.
 - **Questions** : la réponse se déduit des cartes du chapitre, sans rien d'autre.
 - **Notes de l'orateur** : `notes` est le texte que l'orateur dit en présentant la carte (jamais affiché sur la
   fiche). Il apparaît dans la vue présentateur du diaporama (touche P) et dans les notes du PowerPoint, jamais

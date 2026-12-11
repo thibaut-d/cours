@@ -100,6 +100,14 @@ describe('estimerLignes', () => {
 });
 
 describe('planDiapositives', () => {
+  it('présente le contexte de la leçon et du chapitre avant la première carte', () => {
+    const cours = lecon([{ titre: 'Mesurer', introduction: 'Le lot contient trois tickets.', cartes: [{ motCle: 'exactitude' }] }],
+      { introduction: 'Un service prépare les tickets.\n\nLe pilote doit être mesurable.' });
+    const plan = planDiapositives(cours, 'fr');
+    expect(plan.map((d) => d.type)).toEqual(['titre', 'introduction', 'introduction', 'chapitre', 'introduction', 'carte', 'sources']);
+    expect(plan[4]).toMatchObject({ titre: 'Mesurer', texte: 'Le lot contient trois tickets.' });
+  });
+
   it('suit l’ordre complet d’une petite leçon', () => {
     const plan = planDiapositives(
       lecon(

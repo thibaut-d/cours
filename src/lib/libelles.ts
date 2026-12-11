@@ -3,6 +3,8 @@ export type Langue = 'fr' | 'en';
 
 const LIBELLES = {
   fr: {
+    planDuCours: 'Chapitres du cours',
+    telechargerTp: 'Télécharger le TP Python (ZIP)',
     questions: 'Questions qui peuvent tomber',
     cacherReponses: 'Cacher les réponses',
     voirReponse: 'Voir la réponse',
@@ -85,6 +87,8 @@ const LIBELLES = {
     taReponse: 'Ta réponse',
   },
   en: {
+    planDuCours: 'Course chapters',
+    telechargerTp: 'Download the Python lab (ZIP)',
     questions: 'Likely exam questions',
     cacherReponses: 'Hide answers',
     voirReponse: 'Show answer',

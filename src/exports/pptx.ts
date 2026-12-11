@@ -754,6 +754,11 @@ class Rendu {
     switch (d.type) {
       case 'titre':
         return this.titre(slide, d);
+      case 'introduction': {
+        const haut = MARGE + this.etiquette(slide, d.titre, MARGE, MARGE, ZONE_LARGEUR) + ECART;
+        this.texte(slide, d.texte, MARGE, haut, ZONE_LARGEUR, ZONE_HAUTEUR - (haut - MARGE), { fontSize: pt(TAILLE_MIN) });
+        return;
+      }
       case 'chapitre':
         return this.chapitre(slide, d);
       case 'carte':

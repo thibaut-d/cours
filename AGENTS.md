@@ -101,6 +101,14 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
   cartes et de longueur par public (`OBJECTIFS`, `src/lecon/avertissements.ts` ; une classe ou un cycle suit son cycle,
   le primaire suit le collège, `professeurs` et `tout-public` suivent le supérieur) sont des **objectifs, pas des
   règles** : `pnpm valider` avertit ; au-delà, découper en chapitres ou en leçons.
+- **Supérieur, notamment master et ingénieur (décision du 2026-12-11)** : choisir le nombre de cartes d’après
+  les prérequis, le raisonnement et les décisions à maîtriser. La leçon s’ouvre sur une introduction visible
+  qui présente la situation, les connaissances supposées et ce que le lecteur saura réaliser. Chaque chapitre
+  situe le problème avant la première carte. Définir les termes au premier emploi et développer les mécanismes
+  dans le texte visible avec des exemples concrets. En ingénierie, faire suivre une entrée jusqu’au résultat,
+  montrer les contrôles, une panne et son diagnostic, puis proposer un exercice avec un résultat vérifiable.
+  Les cartes et schémas restent lisibles sur téléphone. Les approfondissements accueillent variantes, calculs
+  détaillés et références. Les objectifs chiffrés du collège restent propres à son public.
 - **Chaque carte se suffit, le « en savoir plus » approfondit** (règle de l'auteur pour tout le site,
   2026-12-03).
   - **L'image apporte du sens**, jamais seulement esthétique : elle montre l'idée. Les **schémas** sont

@@ -5,7 +5,9 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 ## Ingénierie LLM en entreprise (2026-12-11)
 
 - Priorité de l’auteur : intégrer et exploiter les LLM et les agents en entreprise, au niveau ingénieur IA.
-- Deux leçons bilingues en brouillon à relire : [Intégrer un LLM à une application](contenu/superieur/data-sciences/integrer-un-llm/lecon.yaml) (extraction de tickets de maintenance) et [Brancher des outils métier à un agent](contenu/superieur/data-sciences/integrer-des-outils/lecon.yaml) (décision de départ en visite). Les cas et exercices s’appuient sur le manuel et le carnet de TP « Des LLM aux agents en production ».
+- Décision pour le master : dimensionner les chapitres selon le sujet. Présenter le contexte et les prérequis
+  avant les cartes, développer les mécanismes techniques dans le texte visible et les mettre en pratique.
+- Deux leçons bilingues en brouillon à relire : [Intégrer un LLM à une application](contenu/superieur/data-sciences/integrer-un-llm/lecon.yaml) (extraction de tickets de maintenance) et [Brancher des outils métier à un agent](contenu/superieur/data-sciences/integrer-des-outils/lecon.yaml) (décision de départ en visite). Chaque leçon compte trois chapitres et propose un TP Python téléchargeable, avec données, tests et corrigé. Les cas et exercices s’appuient sur le manuel et le carnet de TP « Des LLM aux agents en production ».
 
 ## Où on en est (2026-11-12)
 
@@ -201,8 +203,8 @@ grammaire, orthographe, conjugaison, vocabulaire, puis outils de lecture ; exerc
   qui passe sous la pastille ; fil d'Ariane sur deux lignes ; tuiles d'accueil hautes sur téléphone ;
   siècles sans exposant ; guillemets droits dans les leçons anglaises ; marge après une image de détail ;
   quelques photos qui gagneraient à devenir des schémas (liste dans la revue finale).
-- **À décider par l'auteur** : style « dessin » des schémas ; image de la sépulture ; objectif de 15 à 30
-  cartes par chapitre au supérieur ; libellés français sur les leçons anglaises ; passer les 22 leçons en
+- **À décider par l'auteur** : style « dessin » des schémas ; image de la sépulture ;
+  libellés français sur les leçons anglaises ; passer les 22 leçons en
   brouillon à `statut: publie`.
 
 ## Illustrations des leçons de 6e (2026-12-02)
@@ -223,8 +225,7 @@ grammaire, orthographe, conjugaison, vocabulaire, puis outils de lecture ; exerc
   `vit-after-vit`), schémas Codex relus image par image, chiffres vérifiés par un agent distinct.
   [Conception](docs/superpowers/specs/2026-12-06-sujets-et-cours-vit-design.md),
   [plan](docs/superpowers/plans/2026-12-06-sujets-et-cours-vit.md).
-- **Reste** : relecture des 4 leçons par l'auteur, puis `statut: publie`. Chapitres courts (3 à 6 cartes,
-  sous l'objectif 15-30 du supérieur) : à confirmer par l'auteur.
+- **Reste** : relecture des 4 leçons par l'auteur, puis `statut: publie`.
 
 ## Cours de NLP à jour (2026-12-05)
 
@@ -271,8 +272,7 @@ grammaire, orthographe, conjugaison, vocabulaire, puis outils de lecture ; exerc
   agent distinct. La leçon 1 est publiée (validée par l'auteur) ; les leçons 2 à 5 sont en brouillon.
   [Conception](docs/superpowers/specs/2026-12-03-recette-et-cours-nlp-design.md),
   [plan](docs/superpowers/plans/2026-12-03-recette-et-cours-nlp.md).
-- **À relire par l'auteur** : les leçons 2 à 5 ; l'objectif de 15 à 30 cartes par chapitre au supérieur
-  (les chapitres NLP en ont 3 à 7, pour le micro-apprentissage) ; les deux dessins CC BY-SA du cours
+- **À relire par l'auteur** : les leçons 2 à 5 ; les deux dessins CC BY-SA du cours
   d'origine, remplacés par des images générées ; libellés « Supérieur » et « Cours » restés en français sur
   une leçon en anglais.
 
