@@ -2,6 +2,12 @@
 
 Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir à jour en fin de session.
 
+## Vision par ordinateur en master (2026-12-11)
+
+- Onze leçons bilingues suivent une prédiction depuis les pixels jusqu’au contrôle sur une carte. Les leçons ViT occupent les positions 5 à 8. Les exemples sont résolus dans les fiches.
+- Décision de l’auteur : dimensionner les fiches et les schémas selon le raisonnement. Aucun TP pour cette première version.
+- À relire par l’auteur : [parcours en français](https://seedwy.com/cours/?sujet=computer-vision) et [parcours en anglais](https://seedwy.com/cours/en/?sujet=computer-vision). [Plan de réalisation](docs/superpowers/plans/2026-12-11-vision-master.md).
+
 ## Ingénierie LLM en entreprise (2026-12-11)
 
 - Priorité de l’auteur : intégrer et exploiter les LLM et les agents en entreprise, au niveau ingénieur IA.
