@@ -44,7 +44,7 @@ class TestContact(unittest.TestCase):
     def test_remet_le_message_au_destinataire_fixe(self):
         code, page = self.envoyer()
         self.assertEqual(code, 200)
-        self.assertIn('Merci pour votre retour', page)
+        self.assertIn('Merci pour votre message', page)
         mail, = self.recus
         self.assertEqual(str(mail['To']), 'destinataire@example.test')
         self.assertEqual(str(mail['Reply-To']), 'prof@example.test')
@@ -54,6 +54,10 @@ class TestContact(unittest.TestCase):
     def test_courriel_facultatif(self):
         self.assertEqual(self.envoyer({'email': ''})[0], 200)
         self.assertNotIn('Reply-To', self.recus[0])
+
+    def test_contact_general_sans_cours(self):
+        self.assertEqual(self.envoyer({'cours': 'general', 'email': ''})[0], 200)
+        self.assertEqual(self.recus[0]['Subject'], 'Seedwy · Contact général')
 
     def test_refuse_la_soumission_externe(self):
         self.assertEqual(self.envoyer(origine='https://ailleurs.example')[0], 403)

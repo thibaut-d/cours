@@ -114,6 +114,8 @@ grammaire, orthographe, conjugaison, vocabulaire, puis outils de lecture ; exerc
 
 ## Seedwy, étape 2 : design commun (2026-12-06)
 
+- **Fait (2026-12-11)** : « Contact » dans le menu et le pied de page ouvre le formulaire général.
+  Les liens depuis les trois billets expérimentaux présélectionnent toujours leur cours.
 - **Fait (2026-12-10)** : page `/contact/` pour les retours sur les trois cours expérimentaux, service séparé
   sur le VPS et réception dans la boîte Gmail vérifiée. Voir
   le [plan du formulaire de contact](docs/superpowers/plans/2026-12-10-seedwy-contact.md).

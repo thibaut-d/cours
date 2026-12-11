@@ -15,6 +15,7 @@ export const MENU_ENTETE: Lien[] = [
   { text: 'Projets', href: lienSite('#projets') },
   { text: 'Cours', href: lien('') },
   { text: 'Blog', href: lienSite('blog/') },
+  { text: 'Contact', href: lienSite('contact/') },
 ];
 
 export const DEPOT = 'https://github.com/thibaut-d/cours';

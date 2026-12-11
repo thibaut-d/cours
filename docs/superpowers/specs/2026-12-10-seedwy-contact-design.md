@@ -1,6 +1,7 @@
 # Retours sur les cours expérimentaux
 
-Une page `/contact/` permet aux lecteurs de choisir l'un des trois cours, d'envoyer un message et de laisser
+Depuis le 11 décembre 2026, le lien « Contact » du menu et du pied de page ouvre `/contact/` avec
+« Contact général » sélectionné. Les lecteurs peuvent aussi choisir l'un des trois cours, envoyer un message et laisser
 une adresse de réponse facultative. Chaque billet peut présélectionner son cours. L'invitation à transmettre
 des retours précise que les élèves doivent rester anonymes. Le formulaire HTML fonctionne sans JavaScript.
 

@@ -54,11 +54,11 @@ def lire_champs(corps):
     return {cle: valeurs[0].strip() for cle, valeurs in champs.items()}
 
 
-def message_mail(cours, texte, reponse, expediteur, destinataire):
+def message_mail(sujet, texte, reponse, expediteur, destinataire):
     mail = EmailMessage()
     mail['From'] = Address(display_name='Retours Seedwy', addr_spec=expediteur)
     mail['To'] = Address(addr_spec=destinataire)
-    mail['Subject'] = f'Seedwy · Retour sur {cours}'
+    mail['Subject'] = sujet
     mail['Date'] = formatdate()
     mail['Message-ID'] = make_msgid(domain='seedwy.com')
     if reponse:
@@ -113,17 +113,19 @@ class Contact(BaseHTTPRequestHandler):
             champs = lire_champs(self.rfile.read(longueur))
             if champs.get('site'):
                 return self.repondre(400, 'Envoi invalide', 'Réessayez depuis le formulaire.')
-            cours, texte = COURS.get(champs.get('cours')), champs.get('message', '')
-            if not cours or not 1 <= len(texte) <= 4000:
-                raise ValueError('Cours ou message invalide')
-            mail = message_mail(cours, texte, champs.get('email', ''), self.server.expediteur, self.server.destinataire)
+            choix = champs.get('cours')
+            texte = champs.get('message', '')
+            if (choix != 'general' and choix not in COURS) or not 1 <= len(texte) <= 4000:
+                raise ValueError('Sujet ou message invalide')
+            sujet = 'Seedwy · Contact général' if choix == 'general' else f'Seedwy · Retour sur {COURS[choix]}'
+            mail = message_mail(sujet, texte, champs.get('email', ''), self.server.expediteur, self.server.destinataire)
         except ValueError:
-            return self.repondre(400, 'Champs à vérifier', 'Vérifiez le cours, le message et l’adresse de réponse.')
+            return self.repondre(400, 'Champs à vérifier', 'Vérifiez le sujet, le message et l’adresse de réponse.')
         try:
             self.server.envoyer(mail)
         except (OSError, smtplib.SMTPException):
-            return self.repondre(503, 'Le retour n’a pas été envoyé', 'Revenez au formulaire et réessayez plus tard.')
-        return self.repondre(200, 'Merci pour votre retour', 'Votre message a été transmis.')
+            return self.repondre(503, 'Le message n’a pas été envoyé', 'Revenez au formulaire et réessayez plus tard.')
+        return self.repondre(200, 'Merci pour votre message', 'Votre message a été transmis.')
 
 
 def main():
