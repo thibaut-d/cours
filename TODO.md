@@ -93,8 +93,10 @@ grammaire, orthographe, conjugaison, vocabulaire, puis outils de lecture ; exerc
 ## Seedwy, étape 2 : design commun (2026-12-06)
 
 - **Fait (2026-12-10)** : page `/contact/` pour les retours sur les trois cours expérimentaux, service séparé
-  sur le VPS et réception dans la boîte Gmail vérifiée. Les trois billets restent en brouillons locaux. Voir
+  sur le VPS et réception dans la boîte Gmail vérifiée. Voir
   le [plan du formulaire de contact](docs/superpowers/plans/2026-12-10-seedwy-contact.md).
+- **Publié (2026-12-11)** après relecture de l’auteur : « Comprendre et agir », « Dessiner à dessein », puis
+  « Comprendre les relations humaines ». Chaque billet renvoie au manifeste, au PDF et au formulaire de retour.
 - **Fait (2026-12-09)** : billet « À l’heure de l’IA, à quel monde préparons-nous nos enfants ? » publié avec son
   diaporama intégré et les téléchargements PPTX et PDF en tête d’article.
 - **Publié (2026-12-09)** après validation de l’auteur : billet « 2026, l’année où l’IA a dépassé des spécialistes sur certaines tâches »,
