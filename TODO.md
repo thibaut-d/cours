@@ -14,6 +14,8 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Ingénierie LLM en entreprise (2026-12-11)
 
+- Leçon 2 bilingue en brouillon à relire : [Retrouver la preuve utile](contenu/superieur/data-sciences/retrouver-la-preuve/lecon.yaml). Le TP logistique compare recherche lexicale et catalogue sur six demandes, puis vérifie la citation jusqu’à la réponse affichée.
+
 - Priorité de l’auteur : intégrer et exploiter les LLM et les agents en entreprise, au niveau ingénieur IA.
 - Décision pour le master : dimensionner les chapitres selon le sujet. Présenter le contexte et les prérequis
   avant les cartes, développer les mécanismes techniques dans le texte visible et les mettre en pratique.

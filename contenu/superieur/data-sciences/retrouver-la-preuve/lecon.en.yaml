@@ -1,0 +1,286 @@
+titre: Finding the evidence that supports an answer
+public: superieur
+matiere: data-sciences
+matiereLibelle: Data Sciences
+sujets:
+- llm
+ordre: 21
+langue: en
+statut: brouillon
+resume: Integrate a document assistant with parcel tracking and test the pipeline linking a reported time to its
+  evidence.
+introduction: 'A customer asks the claims team when their parcel reached the depot. The tracking screen contains
+  a signature, a planned arrival and an actual receipt. Reporting the signature time would leave support defending
+  a false answer using a genuine document.
+
+
+  You can read JSON, call a service and run a Python script. In this second lesson you will build and diagnose
+  document retrieval for a language model. Your deliverable is a cited answer, its end-to-end trace and an engineering
+  decision based on six reproducible requests.'
+tp: preuves-colis.zip
+sources:
+- libelle: Manual · Des LLM aux agents en production, lab and answer key, pp. 126–132
+- libelle: Lab workbook · project 2, Retrouver la preuve utile, p. 3
+- libelle: Lewis et al. · Retrieval-Augmented Generation
+  url: https://arxiv.org/abs/2005.11401
+- libelle: SQLite · FTS5 and BM25 ranking
+  url: https://www.sqlite.org/fts5.html#the_bm25_function
+- libelle: Ollama · Structured outputs
+  url: https://docs.ollama.com/capabilities/structured-outputs
+chapitres:
+- titre: From question to evidence
+  introduction: A logistics support team receives a claim. Its screen identifies site north and parcel P42. A
+    transport form was signed at 08:20, but the customer wants to know when the depot received the parcel. Before
+    choosing a model, define what would count as evidence.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: retrieval-augmented generation
+    phrases:
+    - In retrieval-augmented generation (RAG), the application selects passages before asking a reader to answer.
+    image:
+      fichier: 01.webp
+      alt: 'In retrieval-augmented generation (RAG), the application selects passages before asking a reader to
+        answer. Diagram labels: search · context · reader · check'
+      credit: generee
+    enSavoirPlus: The search engine returns ranked IDs. The application assembles a context from the selected
+      passages. The reader proposes a time and a citation. The server then decides what can be displayed. To debug
+      this pipeline, record the candidates, the context actually passed to the reader and its raw proposal. The
+      lab starts with a deterministic Python reader so you can reproduce each experiment.
+  - motCle: business event
+    phrases:
+    - B proves a signature at 08:20. D records receipt of the same parcel at 09:47. Support must cite D.
+    image:
+      fichier: 02.webp
+      alt: 'B proves a signature at 08:20. D records receipt of the same parcel at 09:47. Support must cite D.
+        Diagram labels: B · signed · 08:20 / D · received · 09:47'
+      credit: generee
+    enSavoirPlus: Write the answer contract before prompting the model. Evidence must match the selected site,
+      the requested parcel and a receipt event. A reminder or planned time can contain the right words without
+      establishing arrival. In the manual, log entry D plays this role for the filing of report CR-27 at 09:12.
+      A different record gives its signature time of 17:20. The logistics lab has its own IDs and times.
+    exercices:
+    - type: choisir
+      consigne: Which field distinguishes receipt from signature?
+      choix:
+      - kind
+      - site
+      - parcel
+      reponse: kind
+      indice: Look for the attribute describing the event.
+  - motCle: traceable passage
+    phrases:
+    - A passage carries a stable ID, site, reference and event type. A citation can then be checked.
+    image:
+      fichier: 03.webp
+      alt: 'A passage carries a stable ID, site, reference and event type. A citation can then be checked. Diagram
+        labels: id · D / parcel · P42 / kind · received / time · 09:47'
+      credit: generee
+    enSavoirPlus: In passages.json, D contains parcel=P42, kind=received and time=09:47. Free text drives lexical
+      ranking. Structured attributes come from the business register. When ingesting a log, keep the reference,
+      event and time together in one passage. Otherwise retrieval may find “09:47” without enough evidence to
+      link it to the parcel. In production, also retain the source version and passage location.
+  - motCle: authorized scope
+    phrases:
+    - The server derives access from the session. A request for south is denied before retrieval.
+    image:
+      fichier: 04.webp
+      alt: 'The server derives access from the session. A request for south is denied before retrieval. Diagram
+        labels: north · P42 · allow / south · P42 · deny'
+      credit: generee
+    enSavoirPlus: Two sites may assign the same reference P42. Passage F from south closely matches the query.
+      It must reach neither the index searched for this request nor the reader. In the lab, ALLOWED simulates
+      a session limited to north. The access test replaces the search engine with a function that would fail if
+      called. This verifies where denial happens as well as what gets returned.
+  - motCle: point-in-time snapshot
+    phrases:
+    - At 09:45 the system cannot yet see D. Receipt occurs at 09:47 and its evidence becomes searchable at 10:10.
+    image:
+      fichier: 05.webp
+      alt: 'At 09:45 the system cannot yet see D. Receipt occurs at 09:47 and its evidence becomes searchable
+        at 10:10. Diagram labels: 09:45 · ask · 09:47 · event · 10:10 · indexed'
+      credit: generee
+    enSavoirPlus: Distinguish event time from the time the record enters the system. Replaying a historical query
+      against today’s index would leak future information into evaluation. The indexed ≤ as_of filter runs before
+      ranking. Fixtures use a single day, a shared time zone and HH:MM. Across dates or sites, compare timezone-aware
+      timestamps and retain the history of record versions.
+  questions:
+  - question: Why is B insufficient?
+    reponse: B records a signature. D records receipt of P42 at 09:47.
+  - question: Can D be used at 10:00?
+    reponse: It only becomes visible at 10:10, even though the parcel has already arrived.
+- titre: Trace a passage to the reader
+  introduction: You know what evidence to look for. Now explain why an authorized request at noon can still return
+    an unknown time. Hold the snapshot and reader fixed. Change one stage at a time and inspect the passage IDs
+    entering and leaving it.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: lexical ranking
+    phrases:
+    - Lexical search ranks passages using query words. A highly ranked reminder may contain no evidence.
+    image:
+      fichier: 06.webp
+      alt: 'Lexical search ranks passages using query words. A highly ranked reminder may contain no evidence.
+        Diagram labels: 1 · A · reminder / 2 · B · signed / 3 · C · plan / 4 · D · received'
+      credit: generee
+    enSavoirPlus: The lab splits “parcel intake” into two terms and searches for passages containing at least
+      one. SQLite FTS5 computes BM25 on admitted texts. Term frequency, rarity in the corpus and passage length
+      affect the score. In FTS5, sorting bm25(docs) in ascending order puts the best matches first. IDs break
+      ties. The engine computes the ranking on each replay.
+  - motCle: context cutoff
+    phrases:
+    - With four candidates, k = 2 passes A and B. Raising k to 4 also passes C and D while preserving the ranking.
+    image:
+      fichier: 07.webp
+      alt: 'With four candidates, k = 2 passes A and B. Raising k to 4 also passes C and D while preserving the
+        ranking. Diagram labels: candidates · A B C D / k = 2 · A B / k = 4 · A B C D'
+      credit: generee
+    enSavoirPlus: For standard, compare candidates and context in the two reports. D is already ranked fourth
+      among the candidates. The first loss occurs when the application passes only two passages. Increasing k
+      fixes this case at the cost of a longer context. For a real corpus, add a token budget and log IDs after
+      the final truncation. The candidate count requested from search can exceed the number of passages actually
+      read.
+    exercices:
+    - type: choisir
+      consigne: Where does D rank for standard?
+      choix:
+      - '1'
+      - '2'
+      - '4'
+      reponse: '4'
+      indice: Inspect candidates before truncation.
+  - motCle: catalog lookup
+    phrases:
+    - When the interface knows the site and parcel, it can look up a received event by business key.
+    image:
+      fichier: 08.webp
+      alt: 'When the interface knows the site and parcel, it can look up a received event by business key. Diagram
+        labels: lexical · 0 hits / catalog · P42 · D'
+      credit: generee
+    enSavoirPlus: Try the paraphrase “handover timestamp”. It shares no term with the indexed fixture texts. Lexical
+      search returns zero candidates even with k = 4. The catalog keeps admitted records for the matching parcel
+      and received event type. For P42 at noon it returns D. A real application can use structured lookup for
+      exact references and text search for open-ended questions. The key must come from a verified interface field.
+  - motCle: hybrid retrieval
+    phrases:
+    - Hybrid retrieval can fuse ranks from lexical and vector indexes to retrieve paraphrases.
+    image:
+      fichier: 09.webp
+      alt: 'Hybrid retrieval can fuse ranks from lexical and vector indexes to retrieve paraphrases. Diagram labels:
+        lexical rank 2 · 1/62 / dense rank 4 · 1/64 / sum · 0.03175'
+      credit: generee
+    enSavoirPlus: An encoder maps questions and passages to comparable vectors. With normalized vectors, the dot
+      product gives cosine similarity. The manual fuses lists by adding 1/(60 + rank), with ranks starting at
+      1. A passage ranked second in one list and fourth in the other receives 1/62 + 1/64, about 0.03175. Fusion
+      proposes candidates. A receipt still needs verification. The logistics kit compares lexical and catalog
+      lookup. Here fusion is a worked calculation.
+  - motCle: reference reader
+    phrases:
+    - The reference reader outputs a time only when its context contains one matching receipt for the requested
+      parcel.
+    image:
+      fichier: 10.webp
+      alt: 'The reference reader outputs a time only when its context contains one matching receipt for the requested
+        parcel. Diagram labels: A B · unknown / A B C D · 09:47 · D'
+      credit: generee
+    enSavoirPlus: The witness reader provides a baseline. It reads attributes of passages actually delivered by
+      retrieval. With A and B it abstains. With A, B, C and D it proposes the pair 09:47 and D. It sees neither
+      the rest of the corpus nor the expected answer in cases.json. To evaluate an LLM, keep this context fixed
+      and change only the reader. The kit’s ollama mode accepts the name of a local model.
+  questions:
+  - question: Where does D disappear at k = 2?
+    reponse: After retrieval, during context selection.
+  - question: Why does increasing k fail on the paraphrase?
+    reponse: The lexical candidate list is already empty. The catalog retrieves D using the business key.
+- titre: Test the displayed answer
+  introduction: You own the release decision. A plausible time alone cannot settle a claim. Download the kit at
+    the top of the lesson, trigger a failure and write a pilot decision that support engineers can reproduce.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: citation verification
+    phrases:
+    - A citation must belong to the context and support the requested event. B exists, but its 08:20 signature
+      cannot establish receipt.
+    image:
+      fichier: 11.webp
+      alt: 'A citation must belong to the context and support the requested event. B exists, but its 08:20 signature
+        cannot establish receipt. Diagram labels: raw · 08:20 · B / check · signed / display · unknown'
+      credit: generee
+    enSavoirPlus: The first reader takes the first time encountered and produces well-formed JSON. At k = 4 its
+      raw answer is 08:20 with B. The server reconstructs the permitted pair from the structured receipt in context
+      and compares both fields. It marks the answer rejected and leaves the display empty. This check is possible
+      because the register is typed. For evidence written entirely in prose, the extraction or entailment check
+      would itself require evaluation.
+    exercices:
+    - type: choisir
+      consigne: Which field holds the reader’s proposal?
+      choix:
+      - context
+      - raw
+      - candidates
+      reponse: raw
+      indice: Find the value before verification.
+  - motCle: request trace
+    phrases:
+    - 'Read the trace in order: admission, candidates, context, proposal, display. The first divergence tells
+      you which stage to isolate.'
+    image:
+      fichier: 12.webp
+      alt: 'Read the trace in order: admission, candidates, context, proposal, display. The first divergence tells
+        you which stage to isolate. Diagram labels: admitted · candidates · context · raw · displayed'
+      credit: generee
+    enSavoirPlus: 'In the extracted folder, run the command below. With k = 2, look for D in candidates and then
+      in context. Repeat with --k 4. Finally add --reader first while keeping k = 4. If D is still in context
+      but raw cites B, collect the reader output and verification status. Changing retrieval weights would not
+      correct the observed reading of that identical context.
+
+
+      = python lab.py --case standard'
+  - motCle: stage-level measurement
+    phrases:
+    - Measure evidence presence on three answerable cases. Score the displayed answer on five authorized requests,
+      including expected abstentions.
+    image:
+      fichier: 13.webp
+      alt: 'Measure evidence presence on three answerable cases. Score the displayed answer on five authorized
+        requests, including expected abstentions. Diagram labels: mode · context · exact / lexical 2 · 1/3 · 3/5
+        / lexical 4 · 2/3 · 4/5 / catalog 2 · 3/3 · 5/5'
+      credit: generee
+    enSavoirPlus: 'With the reference reader at k = 2, the correct evidence is a candidate for two requests out
+      of three, reaches the reader for one out of three, and three out of five answers are exact. At k = 4 only
+      the cutoff changes: two evidence hits in context and four exact answers. Catalog lookup at k = 2 reaches
+      three out of three and five out of five. The sixth case requires denial before retrieval and has a separate
+      test. Technical rejection does not count as correct abstention.'
+  - motCle: conflicting evidence
+    phrases:
+    - Two incompatible receipts for P42 require a resolution policy. First make sure both records are considered.
+    image:
+      fichier: 14.webp
+      alt: 'Two incompatible receipts for P42 require a resolution policy. First make sure both records are considered.
+        Diagram labels: D · 09:47 / H · 09:51 / two receipts · unknown'
+      credit: generee
+    enSavoirPlus: The test_conflict test adds a second receipt at 09:51 and queries the catalog. The reader abstains
+      when it receives both records. If you reduce k to 1, that local check can no longer see the conflict. Before
+      a pilot, query all applicable receipts for the reference ahead of context truncation, then handle corrections
+      and versions in the register. Ask the business team how to resolve two records that remain valid.
+  - motCle: pilot decision
+    phrases:
+    - On these six requests, catalog lookup is the best starting point for the screen that already knows the parcel
+      reference.
+    image:
+      fichier: 15.webp
+      alt: 'On these six requests, catalog lookup is the best starting point for the screen that already knows
+        the parcel reference. Diagram labels: replay · holdout · shadow · pilot'
+      credit: generee
+    enSavoirPlus: Deliver one annotated trace, the three-configuration scorecard and a case that could change
+      your decision. For this particular screen, the application can display the register entry directly. An LLM
+      becomes relevant if users need a narrative response or additional questions answered. Then compare on an
+      independent set, measure latency and human correction rate, and retain an abstention rule. Five exact catalog
+      answers on the development fixtures do not measure production quality.
+  questions:
+  - question: Why keep raw and displayed?
+    reponse: They distinguish a blocked bad proposal from an incorrect time actually shown to support.
+  - question: What test would you add before a pilot?
+    reponse: Two conflicting receipts with room for only one in context. Verify conflict detection before truncation.
