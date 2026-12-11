@@ -4,6 +4,7 @@ date: '2026-12-11T12:00:00+01:00'
 extrait: 'Un guide expérimental pour apprendre au collège à écouter, dire ce qui compte et chercher une solution à plusieurs.'
 categorie: cours-et-manifestes
 etiquettes: [Éducation, Collège, Communication interpersonnelle]
+image: ./comprendre-les-relations-humaines/couverture.webp
 auteur: Thibaut Deveraux
 telechargements:
   - libelle: Lecture sur écran

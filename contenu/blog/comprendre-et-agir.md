@@ -4,6 +4,7 @@ date: '2026-12-11T12:00:02+01:00'
 extrait: 'Un premier brouillon pour discuter d’un cours au collège sur l’enquête, la conception et la mise à l’épreuve d’une idée.'
 categorie: cours-et-manifestes
 etiquettes: [Éducation, Collège, Démarche de conception]
+image: ./comprendre-et-agir/couverture.webp
 auteur: Thibaut Deveraux
 telechargements:
   - libelle: Fondements et ateliers

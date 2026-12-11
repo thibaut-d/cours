@@ -4,6 +4,7 @@ date: '2026-12-11T12:00:01+01:00'
 extrait: 'Un cours expérimental de communication visuelle au collège. Apprendre à choisir ce qu’on montre, à guider le regard et à vérifier ce que le lecteur comprend.'
 categorie: cours-et-manifestes
 etiquettes: [Éducation, Collège, Communication visuelle]
+image: ./dessiner-a-dessein/couverture.webp
 auteur: Thibaut Deveraux
 telechargements:
   - libelle: Cours complet
