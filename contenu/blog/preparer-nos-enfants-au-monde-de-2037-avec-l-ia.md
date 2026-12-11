@@ -59,3 +59,9 @@ Nous pouvons déjà donner aux élèves davantage d’occasions de faire ces cho
 Le diaporama propose un atelier de théâtre pour réunir les trois. Deux valises identiques attendent en coulisses. Alba doit apporter celle qui contient un plan. Elle voit la cordelette nouée par Nour à la bonne poignée, puis choisit l’autre valise. Les élèves peuvent lui demander comment elle a choisi, imaginer un signe plus parlant et rejouer la scène avec un camarade qui découvre la consigne.
 
 J’aimerais qu’à 21 ans, devant ces trois images de la place, mon fils puisse prendre la parole et dire simplement « Je suis allé voir à la sortie des classes. Je crois qu’il nous manque quelque chose. » Et vous, qu’est-ce qui change déjà dans votre métier ou votre quotidien ? Qu’aimeriez-vous que les enfants apprennent pour y trouver leur place ?
+
+## Les trois cours à explorer
+
+1. [Comprendre et agir](/blog/comprendre-et-agir/)
+2. [Dessiner à dessein](/blog/dessiner-a-dessein/)
+3. [Comprendre les relations humaines](/blog/comprendre-les-relations-humaines/)
