@@ -8,3 +8,9 @@
 - [x] Relire indépendamment le contenu et les traductions, vérifier les schémas et les pages à 390 et 1280 px.
 - [x] Valider les fichiers, la construction et le parcours de lecture dans les deux langues.
 - [ ] Relecture de l’auteur avant le passage des brouillons au statut publié.
+
+## Seconde lecture, le 11 décembre 2026
+
+Les onze leçons ont été relues en français et en anglais, avec leurs approfondissements, questions et textes alternatifs. La distinction entre surface en pixels et surface au sol est posée dès la première fiche. Trois schémas ont été repris pour rendre le calcul vérifiable : produits du noyau, largeur du champ réceptif et dérivée du raccourci résiduel. Les étapes des équations longues ont été séparées dans les sources des leçons.
+
+Les 22 fiches ont été contrôlées à 390 et 1280 px. À 390 px, les 17 formules qui nécessitaient un défilement dans leur encadré tiennent désormais en largeur. À 320 px, les pages restent dans la fenêtre et toutes les images de cartes et de détails se chargent.
