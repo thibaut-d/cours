@@ -6,6 +6,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 - Onze leçons bilingues suivent une prédiction depuis les pixels jusqu’au contrôle sur une carte. Les leçons ViT occupent les positions 5 à 8. Les exemples sont résolus dans les fiches.
 - Décision de l’auteur : dimensionner les fiches et les schémas selon le raisonnement. Aucun TP pour cette première version.
+- La leçon sur l’attention suit la même oreille de chat depuis la comparaison des régions jusqu’au calcul d’une composante.
 - À relire par l’auteur : [parcours en français](https://seedwy.com/cours/?sujet=computer-vision) et [parcours en anglais](https://seedwy.com/cours/en/?sujet=computer-vision). [Plan de réalisation](docs/superpowers/plans/2026-12-11-vision-master.md).
 
 ## Parcours MLOps et LLMOps (2026-12-11)
