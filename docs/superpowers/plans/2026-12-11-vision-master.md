@@ -14,3 +14,5 @@
 Les onze leçons ont été relues en français et en anglais, avec leurs approfondissements, questions et textes alternatifs. La distinction entre surface en pixels et surface au sol est posée dès la première fiche. Trois schémas ont été repris pour rendre le calcul vérifiable : produits du noyau, largeur du champ réceptif et dérivée du raccourci résiduel. Les étapes des équations longues ont été séparées dans les sources des leçons.
 
 Les 22 fiches ont été contrôlées à 390 et 1280 px. À 390 px, les 17 formules qui nécessitaient un défilement dans leur encadré tiennent désormais en largeur. À 320 px, les pages restent dans la fenêtre et toutes les images de cartes et de détails se chargent.
+
+Les 74 questions de révision ont été confrontées aux cartes. Les corrections précisent notamment les hypothèses du calcul de précision moyenne, les différences entre architectures ViT et les critères de choix sur le jeu de validation.
