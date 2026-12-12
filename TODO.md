@@ -13,7 +13,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Blog — graphes et RAG en médecine (2026-12-12)
 
-- [Revue de six familles d’usages](https://seedwy.com/blog/graphes-rag-medecine/) publiée avec une illustration dans la liste des articles.
+- [Revue de six familles d’usages](https://seedwy.com/blog/graphes-rag-medecine/) publiée avec une couverture, des liens directs vers les outils et sept illustrations commentées, dont quatre extraits de figures scientifiques sous licence CC BY 4.0.
 
 ## Blog — enquête sur un tri de rondelles (2026-12-12)
 
