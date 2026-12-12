@@ -4,6 +4,10 @@ export type Langue = 'fr' | 'en';
 const LIBELLES = {
   fr: {
     planDuCours: 'Chapitres du cours',
+    sommaire: 'Sommaire',
+    chercherCarte: 'Chercher un mot ou un sigle',
+    aucunResultat: 'Aucune fiche trouvée.',
+    debutChapitre: 'Lire le chapitre',
     retourHaut: 'Revenir en haut',
     telechargerTp: 'Télécharger le TP Python (ZIP)',
     questions: 'Questions qui peuvent tomber',
@@ -89,6 +93,10 @@ const LIBELLES = {
   },
   en: {
     planDuCours: 'Course chapters',
+    sommaire: 'Contents',
+    chercherCarte: 'Find a term or acronym',
+    aucunResultat: 'No matching cards.',
+    debutChapitre: 'Read chapter',
     retourHaut: 'Back to top',
     telechargerTp: 'Download the Python lab (ZIP)',
     questions: 'Likely exam questions',

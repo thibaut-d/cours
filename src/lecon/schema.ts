@@ -63,6 +63,8 @@ const carte = z
   .object({
     picto: slug.optional(),
     motCle: z.string().optional(),
+    identifiant: slug.optional(),
+    synonymes: z.array(texte).optional(),
     vocabulaire: vocabulaire.optional(),
     phrases: z.array(z.string()).optional(),
     points: z.array(z.string()).optional(),
@@ -130,9 +132,20 @@ export const leconSchema = z
       ctx.addIssue({ code: 'custom', message: 'matière en double', path: ['matieresAssociees'] });
     }
     const idsVocabulaire = new Set<string>();
+    const identifiants = new Set<string>();
     lecon.chapitres.forEach((chap, ic) => {
       chap.cartes.forEach((c, i) => {
         const path = ['chapitres', ic, 'cartes', i, 'vocabulaire'];
+        if (c.identifiant) {
+          if (identifiants.has(c.identifiant) || c.vocabulaire) {
+            ctx.addIssue({
+              code: 'custom',
+              message: 'Identifiant de carte en double ou déjà fourni par le vocabulaire.',
+              path: ['chapitres', ic, 'cartes', i, 'identifiant'],
+            });
+          }
+          identifiants.add(c.identifiant);
+        }
         if ((lecon.format === 'vocabulaire') !== Boolean(c.vocabulaire)) {
           ctx.addIssue({ code: 'custom', message: 'Le format vocabulaire attend des cartes de vocabulaire.', path });
         }

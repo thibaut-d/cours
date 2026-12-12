@@ -3,6 +3,38 @@ import AxeBuilder from '@axe-core/playwright';
 
 const url = '/cours/6e/histoire/essai-publie/';
 
+test('le sommaire filtre les cartes des deux langues et conserve les chapitres ouverts', async ({ page }) => {
+  await page.goto('/cours/en/superieur/essai/essai-bilingue/');
+  const plan = page.locator('#sommaire');
+  const champ = plan.getByRole('searchbox');
+  await champ.fill('DONNEES');
+  await expect(plan.getByRole('link', { name: 'dataset' })).toBeVisible();
+  await champ.fill('absent');
+  await expect(plan.getByRole('status')).toHaveText('No matching cards.');
+  await champ.fill('');
+  await expect(plan.locator('details[open]')).toHaveCount(0);
+  await plan.locator('summary').click();
+  await champ.fill('corpus');
+  await expect(plan.locator('li:visible')).toHaveCount(1);
+  await champ.fill('');
+  await expect(plan.locator('li:visible')).toHaveCount(2);
+  await plan.getByRole('link', { name: 'dataset' }).click();
+  await expect(page.locator('#fiche-dataset')).toBeFocused();
+  await page.locator('.retour-plan').click();
+  await expect(plan).toBeFocused();
+});
+
+test('sans JavaScript, le sommaire mène à la dernière carte au clavier', async ({ browser }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  await page.goto(url);
+  const plan = page.locator('#sommaire');
+  await expect(plan.locator('input')).toBeHidden();
+  await plan.locator('summary').last().press('Enter');
+  await plan.locator('li a').last().press('Enter');
+  await expect(page.locator('article.carte').last()).toBeInViewport();
+  await page.close();
+});
+
 test('reprendre la lecture à la dernière carte du même cours', async ({ page }) => {
   await page.goto(url);
   const reprendre = page.getByRole('button', { name: 'Reprendre la lecture' });
@@ -24,7 +56,7 @@ test('cartes, compteur, image générée', async ({ page }) => {
   await page.goto(url);
   await expect(page.locator('article.carte').first().locator('.compteur')).toHaveText(/^1 \/ \d+$/);
   await expect(page.getByText('Image générée').filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByText('anthropologiquement')).toBeVisible();
+  await expect(page.locator('article.carte').getByText('anthropologiquement')).toBeVisible();
   expect(await new AxeBuilder({ page }).analyze().then((r) => r.violations)).toEqual([]);
 });
 

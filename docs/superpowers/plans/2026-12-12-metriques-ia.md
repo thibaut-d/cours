@@ -10,10 +10,10 @@ commits et suivre la publication. Maintenir le cours en brouillon jusqu’à val
 
 - [x] A1. Dans Fiche.astro, ajouter le retour en haut commun FR/EN, visible après l’en-tête de leçon.
   Tester la cible tactile, le focus au clavier et la disparition au retour.
-- [ ] A2. Factoriser les ancres de Fiche.astro et du sommaire. Prévoir des identifiants stables pour
+- [x] A2. Factoriser les ancres de Fiche.astro et du sommaire. Prévoir des identifiants stables pour
   les métriques, conserver les anciennes adresses et la reprise. Déplier un chapitre et atteindre sa
   dernière fiche au clavier, y compris sans JavaScript. Ajouter le raccourci vers le sommaire.
-- [ ] A3. Filtrer les entrées par sigle, nom et synonymes FR/EN, avec ou sans accents. Tester AP,
+- [x] A3. Filtrer les entrées par sigle, nom et synonymes FR/EN, avec ou sans accents. Tester AP,
   sensibilité, recall, une recherche vide et un terme absent. Garder les deux langues alignées.
 - [ ] A4. Permettre de replier les détails du cours à l’ouverture en préservant les réglages existants.
   Tester sur 196 fiches, à 320 px et en texte agrandi. Mesurer le chargement des illustrations.

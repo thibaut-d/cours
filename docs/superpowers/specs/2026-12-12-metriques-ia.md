@@ -19,6 +19,12 @@ Garder les liens existants et la reprise de lecture. Offrir un accès au sommair
 Dans toutes les leçons, permettre de revenir en haut au clavier ou au toucher dès que l’en-tête du cours
 sort de l’écran. Préserver la place des commandes de lecture et les sorties de présentation.
 
+Le sommaire apparaît dès le deuxième chapitre ou dès qu’une carte possède un `identifiant` explicite.
+Dans le pilote, écrire par exemple `identifiant: rappel` et `synonymes: [sensibilité, recall, TPR]`.
+Le lien stable est `#fiche-rappel`. Conserver cet identifiant dans les traductions et lors des déplacements.
+Les cartes existantes gardent leurs ancres numérotées ou celles du vocabulaire. Les titres de chapitres
+restent accessibles pendant la recherche. Effacer la saisie rétablit les chapitres précédemment dépliés.
+
 ## Ce que montre une fiche
 
 Le mot-clé bilingue et une question courte introduisent le schéma principal. La définition, la formule,
