@@ -19,6 +19,8 @@ Décision du 11 décembre 2026. Commencer par les cours visuels français et ang
 
 ## Fabriquer et vérifier les fiches
 
+Relecture du 12 décembre 2026. Les six brouillons ont été relus dans l’ordre, développements repliés. Les corrections relient chaque décision à une preuve observable, du coût par lot jusqu’à la consultation du registre après une bascule. Les versions française et anglaise suivent les mêmes cas.
+
 - Partir d’une décision métier et de deux observations qui semblent se contredire. Dessiner le mécanisme avec les valeurs, avant de rédiger la phrase de la carte.
 - Afficher la notion et son application sur la carte. Réserver hypothèses, limites et contre-exemples au développement. Le nombre de cartes suit la progression du sujet.
 - Garder les mêmes repères dans la vue d’ensemble et les détails. Traduire les textes et les alternatives. Vérifier les schémas à 390 et 1 280 pixels.
