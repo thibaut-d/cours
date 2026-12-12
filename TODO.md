@@ -18,7 +18,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Blog — où est la tache sur le piment ? (2026-12-12)
 
-- [Où est la tache sur le piment ?](https://seedwy.com/blog/lire-une-tache/) est publié avec une vignette qui montre le fruit entier, du pédoncule à la lésion.
+- [Où est la tache sur le piment ?](https://seedwy.com/blog/lire-une-tache/) est publié avec une vignette 16:9 qui montre le fruit entier, du pédoncule à la lésion.
 
 ## Blog — graphes et RAG en médecine (2026-12-12)
 

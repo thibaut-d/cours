@@ -6,7 +6,7 @@ extrait: >-
   Prenons une tache sur un piment et suivons les indices jusqu’au conseil.
 categorie: article
 etiquettes: [Vision par ordinateur, Jardin, Segmentation]
-image: ./lire-une-tache/couverture.webp
+image: ./lire-une-tache/vignette.webp
 imageEnTete: false
 vignetteEntiere: true
 auteur: Thibaut Deveraux
@@ -85,7 +85,7 @@ Selon l’organe touché, je demanderais une autre vue, un souvenir du jardinier
 
 Voilà ce que j’attendrais d’un tel outil devant un pimentier : pouvoir suivre du doigt ce qu’il a repéré, comprendre sur quel détail repose sa suggestion et savoir quelle observation lui manque. « Montrez-moi la feuille sur le plant » est parfois une réponse plus utile qu’un nom de maladie affiché avec deux décimales de confiance.
 
-**Crédits des illustrations.** Brindilo a fourni les deux illustrations générées, le piment de l’ouverture et le piment fendu. Le schéma pédagogique a été dessiné pour ce billet.
+**Crédits des illustrations.** La vignette panoramique de la liste du blog a été générée pour ce billet. Brindilo a fourni les deux illustrations générées, le piment de l’ouverture et le piment fendu. Le schéma pédagogique a été dessiné pour ce billet.
 
 La photographie du coup de soleil est de Don Ferrin, Louisiana State University Agricultural Center, Bugwood.org. La version WebP provient de Brindilo. [Photographie originale](https://commons.wikimedia.org/wiki/File:5411486-PPT-Suncald_on_exposed_bell_pepper_fruit.jpg) · [Licence CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
 
