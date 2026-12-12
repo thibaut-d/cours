@@ -27,3 +27,9 @@
 - [x] Ajouter six paires de mots sur la salle de bains et six sur les animaux de compagnie, avec leurs dessins et leurs repères de lecture.
 - [x] Faire relire les 24 découpages, les étymologies, les dessins et les questions par un autre agent.
 - [x] Vérifier le rendu à 390 et 1280 px avant la publication du brouillon pour relecture.
+
+## Les sports et le parc
+
+- [x] Ajouter douze paires de mots usuels avec leurs dessins et six questions de rappel.
+- [x] Faire relire les découpages, les étymologies, les dessins et les questions par un autre agent.
+- [x] Vérifier le rendu à 390 et 1280 px avant la publication du brouillon pour relecture.
