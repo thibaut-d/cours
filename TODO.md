@@ -16,6 +16,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Contrôle visuel incrémental (2026-12-12)
 
+- Le cas s’ouvre sur une rayure visible sur la face de contact. La n° 17 devient le premier exemple nommé au passage P3. L’expertise dimensionnelle intervient seulement sur P5.
 - Relecture du parcours P1 à P5 dans les deux langues. Le cours et le journal du TP relient chaque constat au choix de la contrôleuse et aux exemples disponibles pour la pièce suivante.
 - Cours relu et validé pour publication, en français et en anglais, avec son atelier hors ligne. [Apprendre les défauts visuels avec l’équipe qualité](https://seedwy.com/cours/superieur/data-sciences/controle-visuel-incremental/).
 
