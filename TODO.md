@@ -68,6 +68,8 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Parcours MLOps et LLMOps (2026-12-11)
 
+- Le catalogue propose le [parcours MLOps](https://seedwy.com/cours/parcours/mlops/) en six étapes, également disponible [en anglais](https://seedwy.com/cours/en/parcours/mlops/).
+
 - Les six cours ont chacun une illustration d’ouverture, commune aux deux langues et reprise sur la tuile du catalogue et la première diapositive.
 
 - Relecture du parcours dans l’ordre le 12 décembre. Les six cours explicitent les étapes du calcul, du diagnostic et de la reprise du service dans les deux langues. Les questions de décision et leurs données ont aussi été relues en diaporama. Prochaine étape : relecture des brouillons par l’auteur.

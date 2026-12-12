@@ -6,6 +6,8 @@ Décision du 11 décembre 2026. Commencer par les cours visuels français et ang
 
 À partir d’une livraison candidate, l’étudiant retrouve ses versions, interprète une mesure de qualité et son incertitude, localise une panne et défend une décision de mise en service. Les prérequis sont la classification binaire et le principe du RAG. Les cours existants « Intégrer un LLM à une application » et « Brancher des outils métier à un agent » introduisent le rejeu hors ligne, l’idempotence et les traces.
 
+Les six cours sont accessibles dans l’ordre du plan sur le [parcours MLOps en français](https://seedwy.com/cours/parcours/mlops/) et [en anglais](https://seedwy.com/cours/en/parcours/mlops/). Les brouillons bilingues attendent la validation de l’auteur.
+
 ## Ordre de rédaction
 
 | État | Cours | Preuve de compréhension |

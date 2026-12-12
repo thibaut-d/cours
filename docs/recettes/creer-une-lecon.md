@@ -119,7 +119,7 @@ chapitres: […]
 ```
 
 - **Sujets** (facultatif) : étiquettes transversales filtrables sur l'accueil (rangée « Sujet »), prises dans
-  la liste fermée de `src/lecon/sujets.ts` (`nlp`, `llm`, `computer-vision`) ; un nouveau sujet s'ajoute dans
+  la liste fermée de `src/lecon/sujets.ts` (`nlp`, `llm`, `computer-vision`, `mlops`) ; un nouveau sujet s'ajoute dans
   ce fichier (identifiant et libellés fr et en). Mêmes sujets dans toutes les langues d'une leçon
   (`pnpm valider` le vérifie). Sans sujet, omettre le champ.
 - **Pictogrammes** : `public/cours/pictos/<nom>.svg`, 24 × 24, `fill="currentColor"`, formes pleines simples. En
