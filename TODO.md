@@ -50,6 +50,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Vision par ordinateur en master (2026-12-11)
 
+- Les approfondissements du parcours de vision sont repliés à la première lecture. Les exemples déroulent sur les cartes le passage des pixels aux scores, le choix du seuil et le diagnostic de la position sur la carte.
 - La page du parcours présente brièvement ce qu’on apprend, puis affiche directement les cours dans leur ordre de lecture. Les cas concrets figurent dans les leçons.
 - Onze leçons bilingues suivent une prédiction depuis les pixels jusqu’au contrôle sur une carte. Les leçons ViT occupent les positions 5 à 8. Les exemples sont résolus dans les fiches.
 - Décision de l’auteur : dimensionner les fiches et les schémas selon le raisonnement. Aucun TP pour cette première version.
