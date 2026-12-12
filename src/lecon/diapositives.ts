@@ -633,7 +633,9 @@ function hauteurTexteCarte(carte: CarteLecon, largeurPx: number, avecSuite: bool
     if (points.length) blocs.push({ type: 'liste', items: points.map((texte) => ({ texte })) });
     if (carte.formule) blocs.push({ type: 'formule', texte: carte.formule });
   }
-  return ENTETE + (blocs.length > 0 ? ECART : 0) + hauteurPile(blocs, largeurPx);
+  // Réserver la hauteur du numérateur et du dénominateur en plus de la ligne de base.
+  const supplement = avecSuite && carte.formuleTex ? 2 * TAILLE : 0;
+  return ENTETE + (blocs.length > 0 ? ECART : 0) + hauteurPile(blocs, largeurPx) + supplement;
 }
 
 /** Largeur de la colonne de texte d'une carte, selon son image (pleine largeur sans image). */
@@ -646,7 +648,7 @@ export function largeurTexteCarte(avecImage: boolean, imageReduite: boolean): nu
 function suitesCarte(carte: CarteLecon, rang: number): Diapositive[] {
   const disponible = ZONE_HAUTEUR - ENTETE - ECART - JAMBAGE;
   const liste = (points: string[]) => (points.length > 0 ? hauteur({ type: 'liste', items: points.map((texte) => ({ texte })) }, ZONE_LARGEUR) : 0);
-  const formule = carte.formule ? hauteur({ type: 'formule', texte: carte.formule }, ZONE_LARGEUR) : 0;
+  const formule = carte.formule ? hauteur({ type: 'formule', texte: carte.formule }, ZONE_LARGEUR) + (carte.formuleTex ? 2 * TAILLE : 0) : 0;
   const points = pointsCarte(carte);
   let groupes = points.length ? grouper(points, liste, disponible) : [];
   // La formule va sur le dernier groupe s'il la contient, sinon sur une page à elle, que l'équilibrage remplit.

@@ -70,7 +70,7 @@ export function aligner(principale: Lecon, traduction: Lecon): string[] {
   if (!principale.introduction !== !traduction.introduction) messages.push("introduction présente d'un seul côté");
   comparerImage('illustration de tête', principale.illustration, traduction.illustration, messages);
   if (!principale.tp !== !traduction.tp) messages.push("TP présent d'un seul côté");
-  for (const champ of ['public', 'matiere', 'ordre', 'statut'] as const) {
+  for (const champ of ['public', 'matiere', 'ordre', 'statut', 'approfondissementsReplies'] as const) {
     if (principale[champ] !== traduction[champ]) {
       messages.push(`${champ} : « ${traduction[champ]} » au lieu de « ${principale[champ]} »`);
     }
@@ -106,7 +106,7 @@ export function aligner(principale: Lecon, traduction: Lecon): string[] {
       const lieu = `chapitre ${n}, carte ${i + 1}`;
       if (a.identifiant !== b.identifiant) messages.push(`${lieu} : identifiant différent entre les langues`);
       if (a.picto !== b.picto) messages.push(`${lieu} : picto « ${b.picto ?? ''} » au lieu de « ${a.picto ?? ''} »`);
-      for (const champ of ['phrases', 'points', 'formule', 'motCle', 'enSavoirPlus'] as const) {
+      for (const champ of ['phrases', 'points', 'formule', 'formuleTex', 'motCle', 'enSavoirPlus'] as const) {
         if (!a[champ] !== !b[champ]) messages.push(`${lieu} : ${champ} présent d'un seul côté`);
       }
       comparerImage(lieu, a.image, b.image, messages);

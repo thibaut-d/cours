@@ -54,6 +54,16 @@ Si le minimum passe à 95 %, seul A reste admissible.
 
 ## Rendu commun et accessibilité
 
+Dans le YAML, `approfondissementsReplies: true` replie les détails au chargement. La carte porte
+`formule` (texte linéaire, également utilisé par la voix et PowerPoint) et, en option, `formuleTex`
+(TeX entre apostrophes, sans délimiteurs). KaTeX produit du MathML à la construction pour la fiche,
+le diaporama et l’impression. Une erreur de syntaxe interrompt la construction.
+
+Essai local du 12 décembre 2026 avec 196 cartes synthétiques réparties en 21 chapitres, deux illustrations
+par carte et trois types de formules. À 390 px, Chromium a demandé quatre images au démarrage.
+La fiche HTML pesait 587 516 octets avant compression. Les 416 diapositives tenaient dans leur cadre.
+Ces chiffres concernent le jeu d’essai, à remesurer sur le cours complet.
+
 - Étendre les champs existants de formule et d’image. Conserver les formules en texte des leçons actuelles.
   Prévoir KaTeX à la construction, une lecture en mots et un rendu équivalent pour le diaporama, le PDF
   et le PowerPoint. Tester une fraction, une somme et une matrice avec les grandes tailles de lecture.

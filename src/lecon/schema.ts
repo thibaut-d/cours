@@ -69,6 +69,7 @@ const carte = z
     phrases: z.array(z.string()).optional(),
     points: z.array(z.string()).optional(),
     formule: z.string().optional(),
+    formuleTex: texte.optional(),
     enSavoirPlus: z.string().optional(),
     // Schéma ou image supplémentaire, affiché dans le « en savoir plus » (après son premier bloc).
     enSavoirPlusImage: image.optional(),
@@ -76,6 +77,9 @@ const carte = z
     image: image.optional(),
     analyse: analyse.optional(),
     exercices: z.array(exercice).min(1).optional(),
+  })
+  .refine((c) => !c.formuleTex || c.formule?.trim(), {
+    message: 'Une formule TeX exige aussi une formule en texte pour la lecture et le PowerPoint.',
   })
   .refine((c) => c.image || c.motCle || c.phrases || c.points || c.formule || c.exercices, {
     message: 'Une carte doit avoir au moins une image, un mot-clé, des phrases, des points ou une formule.',
@@ -119,6 +123,7 @@ export const leconSchema = z
     langue: z.enum(['fr', 'en']).default('fr'),
     statut: z.enum(['brouillon', 'publie']),
     resume: z.string().optional(),
+    approfondissementsReplies: z.boolean().optional(),
     introduction: texte.optional(),
     illustration: imageFichier.optional(),
     format: z.literal('vocabulaire').optional(),

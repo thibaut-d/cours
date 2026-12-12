@@ -12,6 +12,15 @@ const avecImage = (etiquettes: unknown) => ({
 });
 
 describe('leconSchema', () => {
+  it('exige une version linéaire de la formule composée pour la voix et le PowerPoint', () => {
+    const avecFormule = (formule?: string) => ({
+      ...base,
+      chapitres: [{ titre: 'Calcul', cartes: [{ motCle: 'moitié', formuleTex: '\\frac{1}{2}', formule }] }],
+    });
+    expect(leconSchema.safeParse(avecFormule()).success).toBe(false);
+    expect(leconSchema.safeParse(avecFormule('1 / 2')).success).toBe(true);
+  });
+
   it('conserve le fichier et le texte alternatif de l’illustration de tête', () => {
     const illustration = { fichier: 'ouverture.webp', alt: 'Une caméra inspecte une rondelle.', credit: 'generee' };
     expect(leconSchema.parse({ ...base, illustration }).illustration).toEqual(illustration);

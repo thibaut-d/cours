@@ -15,14 +15,14 @@ commits et suivre la publication. Maintenir le cours en brouillon jusqu’à val
   dernière fiche au clavier, y compris sans JavaScript. Ajouter le raccourci vers le sommaire.
 - [x] A3. Filtrer les entrées par sigle, nom et synonymes FR/EN, avec ou sans accents. Tester AP,
   sensibilité, recall, une recherche vide et un terme absent. Garder les deux langues alignées.
-- [ ] A4. Permettre de replier les détails du cours à l’ouverture en préservant les réglages existants.
+- [x] A4. Permettre de replier les détails du cours à l’ouverture en préservant les réglages existants.
   Tester sur 196 fiches, à 320 px et en texte agrandi. Mesurer le chargement des illustrations.
 
 ## B — Formules visibles
 
-- [ ] B1. Étendre le schéma, la validation et Carte.astro. Tester KaTeX à la construction, les erreurs
+- [x] B1. Étendre le schéma, la validation et Carte.astro. Tester KaTeX à la construction, les erreurs
   d’écriture, le rendu des anciennes chaînes, les symboles et l’alternative vocale.
-- [ ] B2. Contrôler la même fraction, une somme et une matrice dans Diapositive.astro, le PDF et
+- [x] B2. Contrôler la même fraction, une somme et une matrice dans Diapositive.astro, le PDF et
   l’export pptx.ts. Vérifier les coupures, les indices et les dénominateurs sur les fichiers ouverts.
 
 ## C — Schémas
