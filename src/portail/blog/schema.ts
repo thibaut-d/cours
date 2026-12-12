@@ -33,6 +33,7 @@ export function champsBillet<I extends z.ZodType>(image: I) {
     categorie,
     etiquettes: z.array(z.string().min(1)).default([]),
     image: image.optional(),
+    vignetteEntiere: z.boolean().optional(),
     imageEnTete: z.boolean().default(true),
     auteur: z.string().min(1),
     telechargements: z.array(telechargementSchema).default([]),
