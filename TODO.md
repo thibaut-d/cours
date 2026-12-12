@@ -18,7 +18,7 @@
 
 ## Accueil et blog (2026-12-12)
 
-- La vignette du blog montre un crayon vert sur une feuille dans le même style graphique que la vignette des cours. Elle doit convenir à tous les sujets du blog.
+- Le 13 décembre 2026, les deux vignettes de l’accueil suivent le même personnage en manteau jaune sous une vague de papier pour le blog, puis sur un escalier de pages pour les cours.
 - Le bloc Blog précède les Cours. La liste du blog affiche jusqu’à 20 articles à l’ouverture, puis charge la suite au défilement ou avec « En charger plus ».
 
 - **Contact** : le sujet est libre et facultatif. Depuis les billets, la proposition de sujet est modifiable.
