@@ -11,3 +11,8 @@
 - [x] Ajouter huit cartes sur le corps et huit sur les vêtements, avec un dessin et des repères de prononciation ou d’orthographe pour chaque paire.
 - [x] Vérifier séparément les étymologies, les découpages, les dessins et les questions.
 - [x] Vérifier les deux nouveaux chapitres sur téléphone et ordinateur avant la publication du brouillon pour relecture.
+
+## Les aliments et les déplacements
+
+- [x] Ajouter six paires de mots usuels sur les aliments et six sur les déplacements, avec une image et un repère de lecture par carte.
+- [x] Relire les mots, les dessins et les questions indépendamment, puis vérifier le rendu sur téléphone et ordinateur.
