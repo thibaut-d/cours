@@ -6,11 +6,9 @@ Garde la rondelle immobile et déplace seulement la lampe. La bande claire suit 
 
 Pour la relève, elle entoure la zone sur la photo et remplit la fiche : « N° 17, face de contact. Sillon visible à la loupe. Rayure interdite sur cette face. Pièce écartée. » Sa collègue pourra comparer une nouvelle marque à cet exemple.
 
-Le poste de vision aide l’équipe à retrouver ces précédents. Dans cet atelier de master, tu vas vérifier pourquoi il rapproche deux marques, corriger une suggestion et décider quand conserver la revue humaine. Le lot et les chiffres du TP sont fictifs. Il suffit de savoir calculer une distance entre deux points.
+La contrôleuse garde la photo de la n° 17. Au passage P3, le poste examine cette photo pour la première fois. La contrôleuse y enregistre la zone rayée sous le nom « rayure ». Sur la pièce suivante, le poste lui montre cet exemple. Elle examine le métal avant de confirmer le nom proposé. Le responsable qualité tient ensuite compte des alertes justifiées, des défauts manqués et du délai de décision pour choisir quelle part du tri déléguer. Les pièces et les résultats de cette présérie sont fictifs.
 
-**English lab.** Extract the whole archive, open [the lab and worked answers](WORKSHOP.md), then open [the simulator](interface.html) and select English.
-
-**Parcours.** Extrais toute l’archive. Lis le cas ci-dessous, puis ouvre [le TP et son corrigé](TP.md) et [le poste de contrôle simulé](interface.html) dans un navigateur. Les références scientifiques, les implémentations et les choix propres à ce scénario figurent dans [les sources commentées](SOURCES.md).
+[Lire le cas en français](https://seedwy.com/cours/superieur/data-sciences/controle-visuel-incremental/) · [Read the case in English](https://seedwy.com/cours/en/superieur/data-sciences/controle-visuel-incremental/) · [Sources commentées](SOURCES.md)
 
 ## Constituer les premiers exemples conformes
 
@@ -26,13 +24,13 @@ La mémoire du normal contient ces vecteurs. Elle grossirait vite si on gardait 
 
 ## De la distance à la carte d’anomalie
 
-Pour chaque descripteur observé, on cherche son voisin le plus proche dans la mémoire conforme. Dans le TP, le score local est la distance euclidienne **s(q) = minₘ ‖q − m‖₂**. Un score élevé indique une apparence mal couverte par les références. On remet les scores à leur position dans la grille, puis on agrandit la carte aux dimensions de la photo. Une zone chaude invite à examiner cet endroit. Sa taille dépend de la résolution du réseau et de l’interpolation. Pour mesurer la largeur réelle d’une rayure, il faudrait une mesure géométrique étalonnée.
+Pour chaque descripteur observé, on cherche son voisin le plus proche dans la mémoire conforme. Le score local est la distance euclidienne **s(q) = minₘ ‖q − m‖₂**. Un score élevé indique une apparence mal couverte par les références. On remet les scores à leur position dans la grille, puis on agrandit la carte aux dimensions de la photo. Une zone chaude invite à examiner cet endroit. Sa taille dépend de la résolution du réseau et de l’interpolation. Pour mesurer la largeur réelle d’une rayure, il faudrait une mesure géométrique étalonnée.
 
-Sur la carte du cours, le maximum des distances locales sert de score de pièce. Le simulateur isole un seul patch par passage. Dans la publication, une pondération tient aussi compte du voisinage de la référence conforme la plus proche du patch le plus atypique. Un seuil choisi sur des pièces indépendantes transforme ce score en alerte. On peut signaler une bavure inconnue dès sa première apparition : le seul apprentissage requis jusque-là porte sur les aspects conformes. [Méthode et calcul du score image](https://arxiv.org/abs/2106.08265)
+Sur la carte du cours, le maximum des distances locales sert de score de pièce. Pour suivre les cinq décisions, la leçon détaille un patch par pièce. Dans la publication, une pondération tient aussi compte du voisinage de la référence conforme la plus proche du patch le plus atypique. Un seuil choisi sur des pièces indépendantes transforme ce score en alerte. On peut signaler une bavure inconnue dès sa première apparition : le seul apprentissage requis jusque-là porte sur les aspects conformes. [Méthode et calcul du score image](https://arxiv.org/abs/2106.08265)
 
 ## Quelle mémoire modifier après l’examen ?
 
-| Ce que constate le contrôleur | Geste dans l’interface | Ce qui change pour la pièce suivante |
+| Ce que constate le contrôleur | Décision de la contrôleuse | Ce qui change pour la pièce suivante |
 | --- | --- | --- |
 | L’éclat suit la lumière, le bord est intact et la finition respecte le plan | Valider le motif comme conforme | Le descripteur rejoint la mémoire du normal. Une vue proche aura une distance plus faible. |
 | À P3, on revoit la rayure déjà constatée sur la n° 17 | Enregistrer le nom « rayure » | P3 devient le premier exemple nommé auquel P4 pourra être comparée. |
