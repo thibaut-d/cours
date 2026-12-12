@@ -81,7 +81,9 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 - Le dernier schéma identifie les défauts 7 et 9 et compare la projection de la fissure 7 au point mesuré au sol.
 - Le [premier plan](docs/superpowers/plans/2026-12-11-vision-master.md) conserve les vérifications de cette version.
 
-## Parcours MLOps et LLMOps (2026-12-12)
+## Parcours MLOps et LLMOps (2026-12-13)
+
+- Le 13 décembre, relecture éditoriale des quinze cours dans les deux langues avec « Relire pour comprendre ». Les cartes précisent notamment quand conserver le registre pendant un renvoi, quelles demandes entrent dans le calcul du délai et pourquoi deux appels simultanés peuvent créer un doublon. La validation par l’auteur et un essai avec des étudiants restent à faire.
 
 - Décision du 12 décembre. Le [plan de master](docs/superpowers/plans/2026-12-11-mlops-llmops.md) passe à quinze cours en quatre blocs. Astra doit obtenir l’autorisation explicite de l’auteur avant de créer un TP. Privilégier les supports existants ou s’abstenir ([règle commune](AGENTS.md#6-écrire-une-leçon)).
 - Les 15 cours sont rédigés en [français](https://seedwy.com/cours/parcours/mlops/) et en [anglais](https://seedwy.com/cours/en/parcours/mlops/). Chaque parcours propose 245 cartes illustrées et 147 questions corrigées. Les brouillons attendent la validation de l’auteur.
@@ -89,7 +91,6 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 - Le cours 6, [Produire les mêmes variables à l’entraînement et en production](contenu/superieur/data-sciences/variables-entrainement-production/lecon.yaml), suit P17 en juillet. Ses 18 cartes et 11 questions montrent pourquoi le même signal donne 7,5 ou 5 mm/s. La reprise des propositions dépend aussi de la date des données et de l’identité de chaque pompe. La tournée réelle reste inchangée.
 - Les cours 7 à 9 comparent les entraînements sur les mêmes pannes, reprennent une fabrication interrompue et vérifient le modèle B9 livré. Les cours 10 et 11 sur Hugging Face et le déploiement retrouvent leur place dans le parcours complet.
 - Les cours 12 et 13 reprennent les rondelles. Le contrôle par sondage précède la décision de réentraîner. Les cours 14 et 15 suivent une migration de recherche, puis la gestion des droits, des coûts et des incidents sur la plateforme partagée.
-- Relecture croisée avec « Relire pour comprendre » sur les deux versions des sept nouvelles fiches. Prochaine étape sur les cours, recueillir les retours de lecture et les validations de l’auteur.
 
 ## Ingénierie LLM en entreprise (2026-12-11)
 
