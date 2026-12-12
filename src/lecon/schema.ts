@@ -70,6 +70,12 @@ const carte = z
     points: z.array(z.string()).optional(),
     formule: z.string().optional(),
     formuleTex: texte.optional(),
+    // Un cas résolu dans la fiche. La première phrase expose la situation avant le dessin.
+    exemple: z.object({
+      titre: texte,
+      phrases: z.array(texte).min(2),
+      image: imageFichier,
+    }).optional(),
     enSavoirPlus: z.string().optional(),
     // Schéma ou image supplémentaire, affiché dans le « en savoir plus » (après son premier bloc).
     enSavoirPlusImage: image.optional(),

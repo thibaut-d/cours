@@ -157,6 +157,25 @@ Pièges :
   peu s'il dépasse sa colonne ; tests « vue d'ensemble : aucun mot coupé », réglages par défaut et maximaux). Passer à la
   ligne après un trait d'union est permis. Si un mot est encore coupé ailleurs, corriger le site, pas le mot.
 
+### Un exemple illustré directement sur une carte
+
+Le champ facultatif `exemple` se place au même niveau que `motCle`. Le sommaire renvoie à la question. La première phrase installe la situation avant le dessin. Les suivantes montrent les étapes utiles et ce que le lecteur peut décider. L’exemple précède l’approfondissement et garde le numéro de la carte dans les présentations.
+
+```yaml
+exemple:
+  titre: Quelle surface faut-il mesurer ?
+  phrases:
+    - Une boîte entoure une fissure sur une grille de 4 colonnes et 3 lignes.
+    - La boîte couvre 4 × 3 = 12 pixels. Seuls 6 pixels appartiennent à la fissure.
+    - Pour mesurer la partie abîmée, compte les 6 pixels du masque.
+  image:
+    fichier: surface.webp
+    alt: Une boîte de 12 cases entoure 6 cases foncées.
+    credit: originale
+```
+
+Dans la traduction, conserver le fichier et traduire le titre, les phrases et le texte alternatif. [Exemples dans la première leçon de vision](../../contenu/superieur/data-sciences/vision-predictions/lecon.yaml).
+
 ## 5. Commander les images
 
 **HTML ou image ?** Ce que le site dessine (frise, tableau, liste, formule, vue d'ensemble) reste en HTML.

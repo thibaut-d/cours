@@ -26,3 +26,12 @@ La progression de référence passe à [17 leçons](../plans/2026-12-12-vision-m
 9. Distinguer une erreur de détection, de contour ou d’attribut.
 10. Compter les erreurs et choisir un seuil sur la validation.
 11. Suivre un point de la caméra à la carte et diagnostiquer une erreur de projection.
+
+## Exemples résolus sur les fiches (2026-12-12)
+
+Le premier passage doit permettre de voir ce qui change dans l’image et d’expliquer la décision qui suit. Le lecteur trouve les exemples dans le sommaire de chaque leçon, y compris si elle n’a qu’un chapitre.
+
+- Poser une question concrète. Situer la scène et donner les valeurs nécessaires avant le dessin.
+- Montrer le geste ou la comparaison dans un schéma agrandissable. Nommer les repères utiles à la lecture dans la langue du cours.
+- Décomposer le calcul et expliquer ce qu’il permet de conclure. Signaler les hypothèses ou une autre observation nécessaire lorsque le résultat seul ne suffit pas.
+- Conserver les variantes et les références dans les approfondissements. La fiche, la lecture audio et les présentations suivent le même ordre.

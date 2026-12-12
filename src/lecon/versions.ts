@@ -110,6 +110,7 @@ export function aligner(principale: Lecon, traduction: Lecon): string[] {
         if (!a[champ] !== !b[champ]) messages.push(`${lieu} : ${champ} présent d'un seul côté`);
       }
       comparerImage(lieu, a.image, b.image, messages);
+      comparerImage(`${lieu}, exemple`, a.exemple?.image, b.exemple?.image, messages);
       comparerImage(`${lieu}, en savoir plus`, a.enSavoirPlusImage, b.enSavoirPlusImage, messages);
     });
   }

@@ -25,7 +25,7 @@ function images(lecon: Lecon): string[] {
   if (lecon.illustration) fichiers.push(lecon.illustration.fichier);
   for (const chap of lecon.chapitres) {
     for (const c of chap.cartes)
-      for (const img of [c.image, c.enSavoirPlusImage]) if (img && 'fichier' in img) fichiers.push(img.fichier);
+      for (const img of [c.image, c.exemple?.image, c.enSavoirPlusImage]) if (img && 'fichier' in img) fichiers.push(img.fichier);
     for (const q of chap.questions ?? []) if (q.image && 'fichier' in q.image) fichiers.push(q.image.fichier);
   }
   return fichiers;

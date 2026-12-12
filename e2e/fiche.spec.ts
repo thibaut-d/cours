@@ -3,6 +3,18 @@ import AxeBuilder from '@axe-core/playwright';
 
 const url = '/cours/6e/histoire/essai-publie/';
 
+test('le sommaire mène à un exemple illustré, lisible sans ouvrir les détails', async ({ page }) => {
+  await page.goto('/cours/en/superieur/essai/essai-bilingue/');
+  await page.locator('#sommaire input').fill('claire');
+  await page.getByRole('link', { name: /Which region is lighter/ }).click();
+  const cas = page.locator('#exemple-carte-1-2');
+  await expect(cas).toBeFocused();
+  await expect(cas.getByRole('img')).toBeVisible();
+  await expect(cas.locator('p.phrase')).toHaveCount(2);
+  await expect(page.locator('#carte-1-2')).toHaveAttribute('data-texte', /Identify the brighter region/);
+  await expect(cas.locator('a.agrandir, a[href]').first()).toBeVisible();
+});
+
 test('le sommaire filtre les cartes des deux langues et conserve les chapitres ouverts', async ({ page }) => {
   await page.goto('/cours/en/superieur/essai/essai-bilingue/');
   const plan = page.locator('#sommaire');

@@ -55,4 +55,6 @@ Les liens pointent sur les dossiers des leçons. Chaque dossier porte les deux l
 - [x] Contrôler les calculs et les transitions, puis faire relire les deux langues et les figures indépendamment.
 - [x] Vérifier les deux index, la navigation et la lecture à 390 et 1 280 px, volets fermés.
 - [x] Reprendre les 17 leçons dans l’ordre avec les approfondissements fermés, corriger les passages implicites et vérifier les calculs, les figures et les questions en français et en anglais.
+- [x] Ajouter 69 exemples résolus dans les deux langues. Les 20 premiers portent sur les leçons 1 à 6, 20 sur les quatre leçons ViT, 13 sur les leçons 11 à 13 et 16 sur les leçons 14 à 17. Chaque exemple a son propre schéma et un lien depuis le sommaire.
+- [x] Vérifier les exemples, les calculs, les légendes, la lecture audio et l’ordre des diapositives. Maintenir les numéros des 170 cartes par langue.
 - [ ] Faire valider les brouillons par l’auteur avant de changer leur statut.

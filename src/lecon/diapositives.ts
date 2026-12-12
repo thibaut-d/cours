@@ -409,16 +409,16 @@ function equilibrer<T>(groupes: T[][], mesure: (groupe: T[], dernier: boolean) =
  * Coupe un bloc trop haut pour `limite` : un paragraphe entre phrases (une phrase trop longue seule entre
  * mots), une liste entre éléments. Une formule ou un intertitre ne se coupent jamais.
  */
-function decouper(bloc: BlocEnSavoirPlus, limite: number): BlocEnSavoirPlus[] {
-  if (hauteur(bloc, ZONE_LARGEUR) <= limite) return [bloc];
+function decouper(bloc: BlocEnSavoirPlus, limite: number, largeur = ZONE_LARGEUR): BlocEnSavoirPlus[] {
+  if (hauteur(bloc, largeur) <= limite) return [bloc];
   if (bloc.type === 'liste') {
-    return grouper(bloc.items, (items) => hauteur({ type: 'liste', items }, ZONE_LARGEUR), limite).map((items) => ({
+    return grouper(bloc.items, (items) => hauteur({ type: 'liste', items }, largeur), limite).map((items) => ({
       type: 'liste',
       items,
     }));
   }
   if (bloc.type !== 'paragraphe') return [bloc];
-  const mesure = (morceaux: string[]) => hauteur(morceaux.join(' '), ZONE_LARGEUR);
+  const mesure = (morceaux: string[]) => hauteur(morceaux.join(' '), largeur);
   const morceaux = phrases(bloc.texte).flatMap((p) => (mesure([p]) <= limite ? [p] : grouper(mots(p), mesure, limite).map((g) => g.join(' '))));
   return grouper(morceaux, mesure, limite).map((g) => ({ type: 'paragraphe', texte: g.join(' ') }));
 }
@@ -664,7 +664,7 @@ function suitesCarte(carte: CarteLecon, rang: number): Diapositive[] {
   }));
 }
 
-function diapositivesCarte(carte: CarteLecon, rang: number, total: number, ratios: RatiosImages): Diapositive[] {
+function pagesCarte(carte: CarteLecon, rang: number, total: number, ratios: RatiosImages): Diapositive[] {
   const avecImage = carte.image !== undefined;
   const tient = (reduite: boolean) => hauteurTexteCarte(carte, largeurTexteCarte(avecImage, reduite), true) <= ZONE_HAUTEUR;
   const notes = carte.notes !== undefined ? { notes: carte.notes } : {};
@@ -676,10 +676,33 @@ function diapositivesCarte(carte: CarteLecon, rang: number, total: number, ratio
   } else if (avecImage && tient(true)) {
     sorties.push({ type: 'carte', carte, rang, total, imageReduite: true, partie: 'entiere', ...image(true), ...notes });
   } else {
-    // Points et formule passent sur les suites : l'image n'est réduite que si les phrases seules l'exigent.
-    const reduite = avecImage && hauteurTexteCarte(carte, largeurTexteCarte(true, false), false) > ZONE_HAUTEUR;
-    sorties.push({ type: 'carte', carte, rang, total, imageReduite: reduite, partie: 'debut', ...image(reduite), ...notes });
+    // Le même schéma reste visible quand l'explication se poursuit sur une autre diapositive.
+    // Les coupures privilégient les paragraphes, puis les phrases d'un paragraphe trop long.
+    const largeur = largeurTexteCarte(avecImage, true);
+    const limite = ZONE_HAUTEUR - ENTETE - ECART - JAMBAGE;
+    const mesure = (groupe: string[]) => hauteurPile(groupe, largeur);
+    const paragraphes = (carte.phrases ?? []).flatMap((texte) =>
+      decouper({ type: 'paragraphe', texte }, limite, largeur).flatMap((bloc) => bloc.type === 'paragraphe' ? [bloc.texte] : []),
+    );
+    const groupes = equilibrer(grouper(paragraphes, mesure, limite), mesure, limite);
+    if (!groupes.length) groupes.push([]);
+    for (const [i, phrases] of groupes.entries()) {
+      const extrait = groupes.length === 1 ? carte : { ...carte, phrases };
+      const reduite = avecImage && hauteurTexteCarte(extrait, largeurTexteCarte(true, false), false) > ZONE_HAUTEUR;
+      sorties.push({ type: 'carte', carte: extrait, rang, total, imageReduite: reduite, partie: 'debut', ...image(reduite), ...(i === 0 ? notes : {}) });
+    }
     sorties.push(...suitesCarte(carte, rang));
+  }
+  return sorties;
+}
+
+function diapositivesCarte(carte: CarteLecon, rang: number, total: number, ratios: RatiosImages): Diapositive[] {
+  const sorties = pagesCarte(carte, rang, total, ratios);
+  // Même rang et même moteur de pagination dans le diaporama, le PDF et le PowerPoint.
+  if (carte.exemple) {
+    const { titre, phrases, image } = carte.exemple;
+    const cas = { motCle: titre, image, phrases: phrases.slice(0, 1), points: phrases.slice(1) };
+    sorties.push(...pagesCarte(cas, rang, total, ratios));
   }
   if (carte.enSavoirPlus) {
     const img = carte.enSavoirPlusImage;
