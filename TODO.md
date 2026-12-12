@@ -26,9 +26,9 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 - Depuis l’accueil, chaque parcours ouvre une page bilingue de navigation (NLP, LLM ou vision), avec les leçons numérotées selon leur champ `ordre`. Les anciens liens vers un sujet unique ouvrent son parcours.
 
-## Blog — où est la tache sur le piment ? (2026-12-12)
+## Blog — que signifie cette tache sur mon piment ? (2026-12-12)
 
-- [Où est la tache sur le piment ?](https://seedwy.com/blog/lire-une-tache/) est publié avec une vignette 16:9 qui montre le fruit entier, du pédoncule à la lésion.
+- [Que signifie cette tache sur mon piment ?](https://seedwy.com/blog/lire-une-tache/) est publié avec une vignette 16:9 qui montre le fruit entier, du pédoncule à la lésion.
 
 ## Blog — graphes et RAG en médecine (2026-12-12)
 

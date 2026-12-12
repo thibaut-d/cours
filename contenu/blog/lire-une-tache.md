@@ -1,5 +1,5 @@
 ---
-titre: 'Où est la tache sur le piment ?'
+titre: 'Que signifie cette tache sur mon piment ?'
 date: 2026-12-12
 extrait: >-
   Une application pourrait-elle aider un jardinier à comprendre ce qui arrive à sa plante ?
