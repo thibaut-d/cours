@@ -2,7 +2,7 @@
 titre: 'Construire une petite usine dans NetLogo : où placer les contrôles qualité ?'
 date: 2026-12-11
 extrait: >-
-  Une pièce sort fissurée de la forge. Combien d’opérations va-t-on encore lui faire subir avant de s’en apercevoir ? Lance la ligne, suis une caisse et décide où l’inspecter.
+  Une pièce sort fissurée de la forge. Faut-il payer une inspection de chaque pièce pour éviter de polir et d’usiner celles qui finiront au rebut ? Essaie les deux options dans NetLogo.
 categorie: article
 etiquettes: [Simulation, NetLogo, Industrie, Qualité]
 image: ./usine-netlogo/couverture.webp
@@ -10,11 +10,13 @@ auteur: Thibaut Deveraux
 brouillon: false
 ---
 
-Imagine que la bague au premier plan se fissure pendant le forgeage. Si l’atelier l’inspecte seulement après le tour, une polisseuse aura d’abord lissé sa surface, puis le tour l’aura usinée aux dimensions voulues. La fissure sera toujours là. Que gagnerait-on à la repérer dès la sortie de forge ?
+Imagine que la bague au premier plan se fissure à la forge. Si personne ne l’inspecte avant la sortie du tour, l’atelier va payer pour polir cette bague, puis pour l’usiner. Au bout de la ligne, elle finira quand même au rebut.
 
-Pour essayer les deux emplacements de contrôle, j’ai construit une petite usine dans NetLogo. Chaque caisse y transporte un lot de pièces. La caisse est verte tant que le lot est bon. Elle devient rouge dès qu’un défaut apparaît. À l’écran, tu vas donc pouvoir repérer le défaut avant le poste chargé de le détecter.
+Tu pourrais ajouter un contrôle dès la sortie de forge. La bague fissurée s’arrêterait là. Mais toutes les bonnes pièces passeraient aussi par ce poste. Dans cette petite usine, chaque inspection en sortie de forge coûte **0,30 € par pièce** et immobilise la caisse pendant deux unités de temps. Le temps libéré sur la polisseuse et le tour permettra-t-il de vendre assez de bonnes pièces en plus pour couvrir ce coût ?
 
-Faut-il ajouter une inspection à la sortie de forge ? Suivons d’abord une caisse rouge pour voir quel travail on peut éviter. Puis faisons tourner l’usine entière : les caisses vertes devront, elles aussi, passer par cette inspection.
+J’ai construit cette usine dans NetLogo pour essayer les deux options. Suis d’abord une caisse à l’écran. Elle est verte quand son lot de pièces est bon et devient rouge dès qu’un défaut apparaît. Tu verras ainsi ce que fait l’atelier entre le moment où le lot devient défectueux et celui où il est écarté.
+
+Puis fais tourner toute la ligne avec et sans le contrôle supplémentaire. Dans mes essais, quand le risque de défaut à la forge est de **18 % par lot**, l’atelier gagne en moyenne davantage avec ce contrôle. À **1,1 %**, le même contrôle lui fait perdre de la marge.
 
 ## Faire démarrer l’usine
 

@@ -16,7 +16,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Blog — 12 décembre 2026
 
-- Billet publié : [Construire une petite usine dans NetLogo](contenu/blog/usine-netlogo.md).
+- Billet publié : [Construire une petite usine dans NetLogo](contenu/blog/usine-netlogo.md). L’introduction explique le coût de l’inspection et sa rentabilité selon la fréquence des défauts.
 
 ## Blog — analyser une phrase (2026-12-12)
 
