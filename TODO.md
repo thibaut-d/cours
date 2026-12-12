@@ -413,3 +413,7 @@ Réfléchir en profondeur, puis écrire la charte dans `docs/design/` :
   vert = juste…), pour s'appuyer dessus au lieu de la contredire.
 - **Ne pas s'enfermer** : la charte reste flexible et adaptable au sujet. Une leçon peut s'en écarter quand
   son contenu l'exige (couleurs propres à une carte de géographie, à un drapeau, à un domaine scientifique).
+
+## Relecture des TP et des articles (2026-12-12)
+
+- Le [skill commun](.agents/skills/relire-pour-comprendre/SKILL.md) vérifie que le TP distribué permet de comprendre et de justifier une décision. Pour un billet, il confronte la question de l’auteur, les faits disponibles et la conclusion. À appliquer lors des prochaines relectures.

@@ -3,7 +3,7 @@
 Lire d'abord [AGENTS.md](AGENTS.md) : toutes les règles communes à Claude et Codex y sont. Ce fichier n'ajoute
 que ce qui est propre à Claude Code.
 
-Pour la relecture pédagogique prévue au § 6 du contrat commun, ouvrir
+Pour la relecture des cours, des TP et des articles prévue au § 6 du contrat commun, ouvrir
 [Relire pour comprendre](.agents/skills/relire-pour-comprendre/SKILL.md).
 
 ## Rappels qui priment sur les réglages par défaut de Claude Code
