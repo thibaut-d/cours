@@ -1,5 +1,7 @@
 # TODO
 
+- **Contact** : le sujet est libre et facultatif. Depuis les billets, la proposition de sujet est modifiable.
+
 - **Contact (2026-12-12)** : relais SMTP privé en service. Le test du formulaire public est arrivé en boîte
   de réception Gmail avec SPF, DKIM et DMARC validés. [Configuration et retour arrière](docs/superpowers/specs/2026-12-10-seedwy-contact-design.md).
 

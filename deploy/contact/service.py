@@ -50,7 +50,7 @@ class Limite:
 
 def lire_champs(corps):
     champs = parse_qs(corps.decode('utf-8'), keep_blank_values=True, max_num_fields=4, encoding='utf-8', errors='strict')
-    if set(champs) - {'cours', 'message', 'email', 'site'} or any(len(v) != 1 for v in champs.values()):
+    if set(champs) - {'sujet', 'cours', 'message', 'email', 'site'} or any(len(v) != 1 for v in champs.values()):
         raise ValueError('Champs inattendus')
     return {cle: valeurs[0].strip() for cle, valeurs in champs.items()}
 
@@ -116,10 +116,17 @@ class Contact(BaseHTTPRequestHandler):
                 return self.repondre(400, 'Envoi invalide', 'Réessayez depuis le formulaire.')
             choix = champs.get('cours')
             texte = champs.get('message', '')
-            if (choix != 'general' and choix not in COURS) or not 1 <= len(texte) <= 4000:
+            sujet = champs.get('sujet') or 'Contact général'
+            if choix is not None:
+                if 'sujet' in champs or (choix != 'general' and choix not in COURS):
+                    raise ValueError('Cours invalide')
+                if choix in COURS:
+                    sujet = f'Retour sur {COURS[choix]}'
+            if len(sujet) > 120 or len(sujet.splitlines()) != 1 or not 1 <= len(texte) <= 4000:
                 raise ValueError('Sujet ou message invalide')
-            sujet = 'Seedwy · Contact général' if choix == 'general' else f'Seedwy · Retour sur {COURS[choix]}'
-            mail = message_mail(sujet, texte, champs.get('email', ''), self.server.expediteur, self.server.destinataire)
+            if any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in sujet):
+                raise ValueError('Caractère de contrôle dans le sujet')
+            mail = message_mail(f'Seedwy · {sujet}', texte, champs.get('email', ''), self.server.expediteur, self.server.destinataire)
         except ValueError:
             return self.repondre(400, 'Champs à vérifier', 'Vérifiez le sujet, le message et l’adresse de réponse.')
         try:

@@ -1,14 +1,15 @@
 # Retours sur les cours expérimentaux
 
-Depuis le 11 décembre 2026, le lien « Contact » du menu et du pied de page ouvre `/contact/` avec
-« Contact général » sélectionné. Les lecteurs peuvent aussi choisir l'un des trois cours, envoyer un message et laisser
-une adresse de réponse facultative. Chaque billet peut présélectionner son cours. L'invitation à transmettre
+Le lien « Contact » du menu et du pied de page ouvre `/contact/`. Le lecteur peut saisir un sujet libre
+de 120 caractères et laisser une adresse de réponse. Les deux champs sont facultatifs. Depuis les billets
+expérimentaux, le sujet est prérempli et modifiable. L'invitation à transmettre
 des retours précise que les élèves doivent rester anonymes. Le formulaire HTML fonctionne sans JavaScript.
 
 Le site reste statique. Caddy transmet uniquement `POST /contact/envoyer` à un petit service Python sur le
 réseau Docker de l'edge, sans port publié. La taille du corps est bornée, les champs sont contrôlés, un champ
 leurre et une limite par adresse IP et globale freinent les envois automatiques. Le serveur fixe l'expéditeur,
-le destinataire et le sujet. L'adresse du lecteur, si elle est renseignée, sert uniquement à lui répondre.
+et le destinataire. Le sujet porte le préfixe « Seedwy · » et prend la valeur « Contact général » s’il est vide.
+L'adresse du lecteur, si elle est renseignée, devient l’adresse de réponse (`Reply-To`).
 Le service ne conserve pas les messages et ne les écrit pas dans ses journaux.
 
 Depuis le 12 décembre 2026, le formulaire remet le courrier à Postfix sur une socket Unix privée. Le relais

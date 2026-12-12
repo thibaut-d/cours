@@ -29,6 +29,8 @@ class TestContact(unittest.TestCase):
     def envoyer(self, modifications=None, origine=ORIGINE):
         champs = {'cours': 'dessiner-a-dessein', 'message': 'Un retour de classe', 'email': 'prof@example.test'}
         champs.update(modifications or {})
+        if modifications and 'sujet' in modifications:
+            champs.pop('cours')
         connexion = http.client.HTTPConnection('127.0.0.1', self.serveur.server_port, timeout=3)
         try:
             connexion.request('POST', ROUTE, urlencode(champs), {
@@ -54,6 +56,18 @@ class TestContact(unittest.TestCase):
     def test_courriel_facultatif(self):
         self.assertEqual(self.envoyer({'email': ''})[0], 200)
         self.assertNotIn('Reply-To', self.recus[0])
+
+    def test_sujet_libre_et_adresse_de_reponse(self):
+        self.assertEqual(self.envoyer({'sujet': 'Idée pour le site'})[0], 200)
+        self.assertEqual(self.recus[0]['Subject'], 'Seedwy · Idée pour le site')
+        self.assertEqual(str(self.recus[0]['Reply-To']), 'prof@example.test')
+        self.assertEqual(self.envoyer({'sujet': ''})[0], 200)
+        self.assertEqual(self.recus[1]['Subject'], 'Seedwy · Contact général')
+
+    def test_refuse_un_sujet_multiligne_ou_trop_long(self):
+        for sujet in ['a\r\nBcc: b@example.test', 'a' * 121]:
+            self.assertEqual(self.envoyer({'sujet': sujet})[0], 400)
+        self.assertFalse(self.recus)
 
     def test_contact_general_sans_cours(self):
         self.assertEqual(self.envoyer({'cours': 'general', 'email': ''})[0], 200)
