@@ -12,8 +12,8 @@ Les prérequis sont la classification binaire et le principe de la génération 
 
 Le [parcours en français](https://seedwy.com/cours/parcours/mlops/) et [sa version anglaise](https://seedwy.com/cours/en/parcours/mlops/) présentent les fiches rédigées. Le site numérote les étapes déjà disponibles. Les numéros ci-dessous indiquent la place prévue dans le parcours complet. Les travaux pratiques viendront après les cours.
 
-- **Sept brouillons bilingues.** Les quatre premiers cours gardent leur place. Le nouveau cours 5 ouvre le bloc sur les données. Les deux cours déjà rédigés sur le dimensionnement et le déploiement passent aux places 10 et 11. La validation de l’auteur reste à faire.
-- **Huit cours à rédiger.** La suite commence par le cours 6 sur le calcul des variables, puis vient la fabrication d’une version candidate. Les cours 12 à 15 prolongent le suivi au-delà de la mise en service.
+- **Huit brouillons bilingues illustrés.** Les cours 1 à 6, 10 et 11 attendent la validation de l’auteur. Les cours 5 et 6 suivent la même pompe. L’étudiant vérifie d’abord ce qui était connu à 8 h, puis ce que chaque programme a calculé avec ces données.
+- **Sept cours à rédiger.** Les cours 7 à 9 portent sur les entraînements et la livraison du modèle. Les cours 12 à 15 prolongent le suivi après la mise en service. Prochaine étape, le cours 7 « Reproduire et comparer des entraînements ».
 
 ## Bloc 1 · Comprendre les décisions du système (1 à 4)
 
@@ -59,13 +59,13 @@ Le [parcours en français](https://seedwy.com/cours/parcours/mlops/) et [sa vers
 
 **Preuve de compréhension.** Placer la mesure, sa réception et la prédiction sur une frise. Écarter la mesure tardive des entrées de 8 h. Attendre les 24 heures de suivi puis les deux heures de vérification du registre. Expliquer pourquoi le rejeu fautif retrouve 18 pannes sur 20 alors que le service n’en signale que 12. À chaque date d’entraînement, retenir seulement les étiquettes déjà connues, valider sur une période ultérieure et réserver la dernière période au test.
 
-### 6. Produire les mêmes variables à l’entraînement et en production
+### 6. [Produire les mêmes variables à l’entraînement et en production](../../../contenu/superieur/data-sciences/variables-entrainement-production/lecon.yaml)
 
 **Cas.** Pour la même pompe à 8 h, les deux calculs disposent des mêmes relevés. Le programme d’entraînement ignore une mesure manquante. Le service la remplace par zéro.
 
-**Décision.** Quelle règle appliquer aux valeurs manquantes avant de refaire tourner le modèle ?
+**Décision.** Pourquoi l’alerte sur P17 disparaît-elle et quelles vérifications permettent de reprendre les propositions en parallèle de la tournée ?
 
-**Preuve de compréhension.** Avec les relevés 6, 9 et une valeur absente, retrouver les moyennes de 7,5 et de 5. Choisir la règle selon le sens de l’absence. Rejouer le même exemple des deux côtés et comparer les variables une à une avant d’examiner les scores.
+**Preuve de compréhension.** Retrouver 7,5 mm/s avec deux relevés de 6 et 9, puis 5 mm/s si le capteur a réellement mesuré zéro au troisième relevé. Écarter un doublon et une ligne de la veille. Détecter la permutation entre P17 et P22 malgré un nombre d’alertes inchangé. Sur 200 nouvelles décisions, expliquer ce que prouvent les 192 moyennes et les huit contrôles manuels concordants. Il manque encore les pannes confirmées pour comparer les modèles.
 
 ### 7. Reproduire et comparer des entraînements
 
@@ -157,6 +157,7 @@ Le 12 décembre 2026, les six brouillons initiaux (cours 1 à 4, 10 et 11) ont �
 - Exploitation et mises à jour successives sous charge — [Machine Learning in Production, Carnegie Mellon, printemps 2026](https://github.com/mlip-cmu/s2026) et [objectifs pédagogiques](https://github.com/mlip-cmu/s2026/blob/main/learning_goals.md).
 - Disponibilité des relevés et fuite temporelle — [Microsoft Learn, jointure à date et délai de publication](https://learn.microsoft.com/en-us/azure/machine-learning/offline-retrieval-point-in-time-join-concepts?view=azureml-api-2) et [précautions de scikit-learn](https://scikit-learn.org/stable/common_pitfalls.html).
 - Validation dans le temps, comparaison des variables et pondération d’un échantillon — [Découpage temporel avec scikit-learn](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html) et [Rules of Machine Learning, règles 29, 30 et 37](https://developers.google.com/machine-learning/guides/rules-of-ml).
+- Calcul historique et lecture en ligne — [Historique dans Feast](https://docs.feast.dev/getting-started/components/offline-store), [dernière valeur publiée](https://docs.feast.dev/getting-started/components/online-store) et [traitement des absences dans pandas](https://pandas.pydata.org/docs/reference/api/pandas.Series.mean.html).
 - Automatisation de l’entraînement et de la livraison — [Architecture MLOps et CI/CD, Google Cloud](https://docs.cloud.google.com/architecture/mlops-continuous-delivery-and-automation-pipelines-in-machine-learning).
 - Profilage et mesure — [Stanford CS336, printemps 2026](https://cs336.stanford.edu/) et [métriques de service vLLM](https://docs.vllm.ai/en/stable/benchmarking/cli/).
 - Répétitions, traces et état final — [Anthropic, janvier 2026](https://www.anthropic.com/research/demystifying-evals-for-ai-agents) et [bruit d’infrastructure, février 2026](https://www.anthropic.com/research/infrastructure-noise).

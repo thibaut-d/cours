@@ -75,9 +75,10 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 ## Parcours MLOps et LLMOps (2026-12-12)
 
 - Décision du 12 décembre. Le [plan de master](docs/superpowers/plans/2026-12-11-mlops-llmops.md) passe à quinze cours en quatre blocs. Les TP viendront après les cours.
-- Sept brouillons bilingues illustrés attendent la validation de l’auteur. Les parcours [en français](https://seedwy.com/cours/parcours/mlops/) et [en anglais](https://seedwy.com/cours/en/parcours/mlops/) numérotent les fiches disponibles dans leur ordre de lecture. Les quatre premiers cours gardent leur place. Hugging Face et le déploiement sont les cours 10 et 11 du plan complet.
+- Huit brouillons bilingues illustrés attendent la validation de l’auteur. Les parcours [en français](https://seedwy.com/cours/parcours/mlops/) et [en anglais](https://seedwy.com/cours/en/parcours/mlops/) numérotent les fiches disponibles dans leur ordre de lecture. Les six premiers cours suivent le plan. Hugging Face et le déploiement sont les cours 10 et 11 du plan complet.
 - Le cours 5, [Pourquoi mon modèle connaît-il l’avenir ?](contenu/superieur/data-sciences/pourquoi-mon-modele-connait-il-l-avenir/lecon.yaml), ouvre le bloc sur les données. Les 18 cartes et 11 questions suivent la pompe P17, de la mesure de 7 h 55 à la décision sur les résultats de juin. Les versions française et anglaise distinguent la disponibilité des mesures de la validation des étiquettes.
-- Il reste les cours 6 à 9 et 12 à 15. Commencer par « Produire les mêmes variables à l’entraînement et en production ». Garder les relevés de la pompe et expliquer deux moyennes différentes sur les mêmes données.
+- Le cours 6, [Produire les mêmes variables à l’entraînement et en production](contenu/superieur/data-sciences/variables-entrainement-production/lecon.yaml), suit P17 en juillet. Ses 18 cartes et 11 questions montrent pourquoi le même signal donne 7,5 ou 5 mm/s. La reprise des propositions dépend aussi de la date des données et de l’identité de chaque pompe. La tournée réelle reste inchangée.
+- Il reste les cours 7 à 9 et 12 à 15. Commencer par « Reproduire et comparer des entraînements ». Pour comparer les deux méthodes, remettre les candidats sur les mêmes semaines de validation et mesurer la variabilité entre essais.
 
 ## Ingénierie LLM en entreprise (2026-12-11)
 
