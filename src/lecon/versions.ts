@@ -78,6 +78,10 @@ export function aligner(principale: Lecon, traduction: Lecon): string[] {
   if (principale.sujets.join(',') !== traduction.sujets.join(',')) {
     messages.push(`sujets : « ${traduction.sujets.join(', ')} » au lieu de « ${principale.sujets.join(', ')} »`);
   }
+  const matieresAssociees = (lecon: Lecon) => (lecon.matieresAssociees ?? []).map(({ matiere }) => matiere).join(',');
+  if (matieresAssociees(principale) !== matieresAssociees(traduction)) {
+    messages.push('matières associées différentes');
+  }
   if (principale.chapitres.length !== traduction.chapitres.length) {
     messages.push(`chapitres : ${traduction.chapitres.length} au lieu de ${principale.chapitres.length}`);
   }

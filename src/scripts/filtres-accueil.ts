@@ -1,7 +1,7 @@
 // Filtres de l'accueil : choix lus dans l'adresse (prioritaire) ou la mémoire du navigateur, appliqués aux
 // tuiles, puis réécrits dans l'adresse et la mémoire à chaque clic. Tout accès au stockage est protégé :
 // stockage bloqué, les filtres marchent sans mémoire.
-import { ecrireAdresse, estMontree, lireAdresse, nettoyer, type Filtres } from '../lecon/filtres';
+import { ecrireAdresse, estMontree, lireAdresse, matiereAffichee, nettoyer, type Filtres } from '../lecon/filtres';
 import type { PublicId } from '../lecon/publics';
 
 const CLE = 'cours-filtres';
@@ -67,7 +67,10 @@ export function activerFiltres(): void {
     }
     for (const t of tuiles) {
       const sujets = (t.dataset.sujets ?? '').split(' ').filter((v) => v !== '');
-      t.hidden = !estMontree({ public: t.dataset.public as PublicId, matiere: t.dataset.matiere ?? '', sujets }, filtres);
+      const matiere = t.dataset.matiere ?? '';
+      const matieres = (t.dataset.matieres ?? matiere).split(' ');
+      t.hidden = matiere !== matiereAffichee(matieres, filtres.matieres) ||
+        !estMontree({ public: t.dataset.public as PublicId, matiere, sujets }, filtres);
     }
     for (const g of groupes) g.hidden = !g.querySelector('li[data-matiere]:not([hidden])');
     if (message) message.hidden = !tuiles.every((t) => t.hidden);

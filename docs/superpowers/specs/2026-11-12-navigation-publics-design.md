@@ -52,6 +52,9 @@ Chaque leçon a **un seul public** (champ `public`, qui remplace `niveau`). Troi
   histoire, data sciences, communication visuelle, intelligence artificielle…
   Deux leçons de même `matiere` doivent avoir le même `matiereLibelle` : sinon `pnpm valider` échoue
   **[choix]**.
+- Une leçon peut aussi porter des `matieresAssociees` dans le catalogue. Le dossier et l’adresse
+  suivent sa matière principale. Lorsque plusieurs matières de la leçon sont sélectionnées, le
+  catalogue montre une seule tuile, dans la matière principale si elle fait partie de la sélection.
 - **Objectifs de longueur** (avertissements de `pnpm valider`) **[choix]** : une classe ou un cycle suit les
   objectifs de son cycle (le primaire suit ceux du collège) ; `professeurs` et `tout-public` suivent ceux
   du supérieur. Ce restent des objectifs, jamais des règles.

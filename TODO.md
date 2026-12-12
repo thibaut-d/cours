@@ -2,6 +2,8 @@
 
 ## Vocabulaire français–anglais en sixième (2026-12-12)
 
+- Le cours est accessible sous Vocabulaire et sous Anglais dans le catalogue. Sa fiche garde son adresse sous Vocabulaire.
+
 - Le français et l’anglais sont séparés par un point. La relecture des 74 mots a précisé les découpages de **casserole**, **saucepan** et **bouilloire**. Pour la suite, privilégier les mots courants à l’école et dans la vie quotidienne qui présentent une difficulté dans au moins une langue.
 
 - [Mots difficiles en français et anglais](contenu/6e/vocabulaire/mots-difficiles-francais-anglais/lecon.yaml) compte 37 cartes illustrées à relire par l’auteur. Les quatre thèmes couvrent la maison, la cuisine, le cartable et les découvertes dehors. Le plan du cours permet d’ajouter des cartes sans plafond.

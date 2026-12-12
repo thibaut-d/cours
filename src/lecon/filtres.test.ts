@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   boutonsMatieres, boutonsPublics, boutonsSujets, ecrireAdresse, estMontree, grouperParMatiere, lireAdresse, nettoyer,
-  publicsCorrespondants,
+  matiereAffichee, publicsCorrespondants,
 } from './filtres';
 import { leconSchema } from './schema';
 
@@ -97,6 +97,19 @@ describe('sujets', () => {
 });
 
 describe('grouperParMatiere', () => {
+  it('propose les deux matières et choisit un seul groupe à afficher', () => {
+    const lecon = l('6e', 'vocabulaire', 1, 'Mots difficiles', 'Vocabulaire');
+    lecon.data.matieresAssociees = [{ matiere: 'anglais', libelle: 'Anglais' }];
+    expect(grouperParMatiere([lecon])).toEqual([
+      { matiere: 'anglais', libelle: 'Anglais', lecons: [lecon] },
+      { matiere: 'vocabulaire', libelle: 'Vocabulaire', lecons: [lecon] },
+    ]);
+    const matieres = ['vocabulaire', 'anglais'];
+    expect(matiereAffichee(matieres, [])).toBe('vocabulaire');
+    expect(matiereAffichee(matieres, ['anglais'])).toBe('anglais');
+    expect(matiereAffichee(matieres, ['anglais', 'vocabulaire'])).toBe('vocabulaire');
+  });
+
   it('groupes triés par libellé ; ordre de PUBLICS (collège, 6e, 2de), puis ordre, puis titre', () => {
     const g = grouperParMatiere([
       l('2de', 'histoire', 1, 'D'), l('6e', 'histoire', 2, 'B'), l('college', 'histoire', 1, 'C'),

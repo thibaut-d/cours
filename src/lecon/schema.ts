@@ -107,6 +107,7 @@ export const leconSchema = z
     public: z.enum(IDS_PUBLICS),
     matiere: slug,
     matiereLibelle: z.string(),
+    matieresAssociees: z.array(z.object({ matiere: slug, libelle: texte })).optional(),
     // Sujets transversaux (liste fermée de `sujets.ts`), identiques dans toutes les langues d'une leçon.
     sujets: z
       .array(z.enum(IDS_SUJETS))
@@ -124,6 +125,10 @@ export const leconSchema = z
     chapitres: z.array(chapitre).min(1),
   })
   .superRefine((lecon, ctx) => {
+    const matieres = [lecon.matiere, ...(lecon.matieresAssociees ?? []).map(({ matiere }) => matiere)];
+    if (new Set(matieres).size !== matieres.length) {
+      ctx.addIssue({ code: 'custom', message: 'matière en double', path: ['matieresAssociees'] });
+    }
     const idsVocabulaire = new Set<string>();
     lecon.chapitres.forEach((chap, ic) => {
       chap.cartes.forEach((c, i) => {

@@ -1,5 +1,5 @@
 // Logique pure des filtres (sans DOM ni Astro) : utilisée à la construction du site et dans le navigateur.
-import type { EntreeLecon } from './catalogue';
+import { matieresDe, type EntreeLecon } from './catalogue';
 import { libellePublic, PUBLICS, trouverPublic, type PublicId } from './publics';
 import { libelleSujet, SUJETS, type SujetId } from './sujets';
 import type { Langue } from './versions';
@@ -28,9 +28,11 @@ export function boutonsPublics(lecons: EntreeLecon[], langue: Langue = 'fr'): { 
 export function boutonsMatieres(lecons: EntreeLecon[], langue: Langue = 'fr'): { matiere: string; libelle: string }[] {
   const vues = new Map<string, { libelle: string; bonneLangue: boolean }>();
   for (const l of lecons) {
-    const deja = vues.get(l.data.matiere);
     const bonneLangue = l.data.langue === langue;
-    if (!deja || (bonneLangue && !deja.bonneLangue)) vues.set(l.data.matiere, { libelle: l.data.matiereLibelle, bonneLangue });
+    for (const { matiere, libelle } of matieresDe(l.data)) {
+      const deja = vues.get(matiere);
+      if (!deja || (bonneLangue && !deja.bonneLangue)) vues.set(matiere, { libelle, bonneLangue });
+    }
   }
   return [...vues]
     .map(([matiere, { libelle }]) => ({ matiere, libelle }))
@@ -53,6 +55,11 @@ export function estMontree(lecon: { public: PublicId; matiere: string; sujets: r
   const matiereOk = f.matieres.length === 0 || f.matieres.includes(lecon.matiere);
   const sujetOk = f.sujets.length === 0 || f.sujets.some((s) => lecon.sujets.includes(s));
   return publicOk && matiereOk && sujetOk;
+}
+
+/** Une seule tuile visible. La matière principale est en tête, puis les matières associées. */
+export function matiereAffichee(matieres: readonly string[], selections: readonly string[]): string | undefined {
+  return selections.length ? matieres.find((matiere) => selections.includes(matiere)) : matieres[0];
 }
 
 /** Retire les valeurs inconnues et les doublons. */
@@ -88,7 +95,7 @@ export function grouperParMatiere(
     matiere,
     libelle,
     lecons: lecons
-      .filter((l) => l.data.matiere === matiere)
+      .filter((l) => matieresDe(l.data).some((m) => m.matiere === matiere))
       .sort((a, b) => rang(a) - rang(b) || a.data.ordre - b.data.ordre || a.data.titre.localeCompare(b.data.titre, langue)),
   }));
 }
