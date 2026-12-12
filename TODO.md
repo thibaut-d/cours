@@ -71,6 +71,8 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Ingénierie LLM en entreprise (2026-12-11)
 
+- Réalisation 6 bilingue en brouillon à relire : [Évaluer un agent LLM avant son déploiement](contenu/superieur/data-sciences/evaluer-un-agent-avant-deploiement/lecon.yaml). Le TP en serre compare trois parcours sur sept nuits et applique les critères du pilote à quarante demandes. Les six réalisations du parcours sont disponibles en français et en anglais.
+
 - Réalisation 5 bilingue en brouillon à relire : [Répartir la capacité d’un LLM entre requêtes interactives et traitement par lots](contenu/superieur/data-sciences/engager-deux-equipes-sur-un-service/lecon.yaml). Le TP Python met en concurrence accueil et archives sur deux places, exporte les traces et teste le report de bons. La réalisation 6 est le projet de synthèse en serre.
 
 - Réalisation 4 bilingue en brouillon à relire : [Prouver le rétablissement du service](contenu/superieur/data-sciences/prouver-le-retablissement-du-service/lecon.yaml). Le TP Python rejoue la citation périmée de M16 après un retour vers S0, puis vérifie le cache froid et chaud, la révocation et une nouvelle fenêtre de vingt demandes. La réalisation 5 du carnet porte sur les engagements d’un service partagé.
