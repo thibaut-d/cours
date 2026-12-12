@@ -500,7 +500,7 @@ class Rendu {
       options: { color: couleurs[i % couleurs.length]!, lang },
     }));
     const titre = vocabulaire
-      ? [...syllabes(vocabulaire.fr, 'fr-FR'), { text: ' · ' }, ...syllabes(vocabulaire.en, 'en-GB')]
+      ? [...syllabes(vocabulaire.fr, 'fr-FR'), { text: ' • ' }, ...syllabes(vocabulaire.en, 'en-GB')]
       : carte.motCle;
     if (titre) {
       this.texte(slide, titre, gauche, y, Math.max(0, droite - gauche), hContenu, {
