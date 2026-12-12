@@ -10,7 +10,11 @@ image: ./mauvais-bac/couverture.webp
 
 L’opératrice vient de retirer une rondelle du bac des pièces conformes. Elle la tourne dans sa main. Une fente traverse le métal, du trou jusqu’au bord. « Si je relance la série, qu’est-ce qui me dit que cela ne va pas recommencer ? »
 
-Dans une heure, quand la maintenance arrivera, que pourra-t-elle lui montrer à part cette pièce ? En concevant des moyens d’essai, j’ai appris à dessiner très tôt l’écran qui permet de revoir un incident. Pour expliquer pourquoi, j’ai imaginé cet atelier de tri.
+En réunion de conception, j’aurais facilement pensé à lui montrer combien de pièces le robot avait triées et si la série était terminée. Maintenant, j’essaie de prendre sa place. J’ai la rondelle dans la main. Le voyant est vert. J’appelle la maintenance. La première question qu’on me pose est toute simple : « Tu peux me montrer ce qui s’est passé ? » Je regarde l’écran. Qu’est-ce que je peux montrer ?
+
+C’est par ce déplacement du regard que je commencerais la conception du service. L’aménagement de l’écran relève du **design d’expérience utilisateur**, souvent appelé UX. Le **design de service** invite à suivre l’opératrice un peu plus loin : que pourra-t-elle transmettre à la maintenance ? Et de quoi auront-elles besoin, toutes les deux, pour expliquer au client pourquoi la série peut reprendre ?
+
+J’ai rencontré ces questions en concevant des moyens d’essai et des interfaces de rejeu. Pour les explorer, imaginons un petit atelier où un robot trie des rondelles.
 
 Les rondelles avancent par deux sur un tapis. Une caméra photographie la paire. Le logiciel examine chaque rondelle et choisit son bac. Un peu plus loin, le tapis s’arrête le temps qu’une pince prenne et dépose les deux pièces, l’une après l’autre. C’est le geste du robot qu’on appelle **pick-and-place**.
 
@@ -33,7 +37,9 @@ Imaginons que l’enquête s’arrête à cet écran. La maintenance peut relanc
 
 ## Revenir aux six rondelles
 
-Pour le second dessin, je repars du geste de l’opératrice. Au début de ce petit lot d’essai, elle avait vidé les bacs. Elle connaît sa plage de passage, entre 10 h 14 et 10 h 15. Sur le même écran, elle ouvre le rejeu et parcourt les trois photos de paires. Une seule rondelle présente la fente qu’elle tient sous les yeux. Elle ouvre cette photo.
+Me mettre à sa place m’a donné une hypothèse. Dans un atelier réel, je lui demanderais de me raconter le dernier incident et de me montrer ce qu’elle a fait. Peut-être que sa première difficulté a été de retrouver le bon lot. Peut-être aussi que la personne qui autorise la reprise travaille dans un autre atelier et doit pouvoir consulter les mêmes images.
+
+Dans notre exemple, l’opératrice avait vidé les bacs avant ce petit lot d’essai. Elle sait que les six rondelles sont passées entre 10 h 14 et 10 h 15. Sur la seconde maquette, elle peut revenir à cette minute et parcourir les trois photos de paires. Une seule rondelle présente la fente qu’elle tient sous les yeux. Elle ouvre cette photo.
 
 Les lettres A et B sont ajoutées au dessin. Sur le métal, il n’y a aucun numéro. À la deuxième image, le cadre en pointillé indique la pièce visée. Regardez maintenant les deux doigts de la pince, qu’on appelle les **mors**. Quelle rondelle tiennent-ils ?
 

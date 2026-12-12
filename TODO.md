@@ -12,6 +12,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 ## Blog — enquête sur un tri de rondelles (2026-12-12)
 
 - [Pourquoi cette pièce a-t-elle fini dans le mauvais bac ?](https://seedwy.com/blog/mauvais-bac/) est publié avec une image d’en-tête et quatre illustrations pour suivre le tri des deux rondelles.
+- L’ouverture part de l’appel à la maintenance pour introduire l’expérience utilisateur et le design de service. La seconde maquette illustre comment vérifier une hypothèse de conception avec l’opératrice.
 
 ## Contrôle visuel incrémental (2026-12-12)
 
