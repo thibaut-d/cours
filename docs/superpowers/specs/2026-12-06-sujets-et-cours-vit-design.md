@@ -2,7 +2,11 @@
 
 Date : 2026-12-06. Statut : en attente de validation par l'auteur.
 
-## Intention
+## Évolution du catalogue (2026-12-12)
+
+La rubrique « Parcours » de l’accueil ouvre désormais une page par parcours et par langue. Elle présente les leçons portant le sujet correspondant, dans l’ordre pédagogique du champ `ordre`, avec des étapes numérotées. Cette navigation remplace la troisième rangée de filtres décrite dans la conception initiale.
+
+## Intention initiale
 
 L'auteur veut pouvoir regrouper les cours du supérieur par **sujet** (LLM, NLP, Computer Vision) et ajouter un
 premier cours de vision par ordinateur, sur les **vision transformers**. Les sujets sont des **étiquettes**,

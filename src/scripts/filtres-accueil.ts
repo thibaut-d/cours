@@ -29,13 +29,20 @@ function ecrireStockage(f: Filtres): void {
 export function activerFiltres(): void {
   const bloc = document.querySelector<HTMLElement>('.filtres');
   if (!bloc) return; // aucune leçon publiée
+  const parcours = [...document.querySelectorAll<HTMLAnchorElement>('a[data-parcours]')];
+  const anciensSujets = lireAdresse(location.search)?.sujets ?? [];
+  const demandes = parcours.filter((a) => anciensSujets.includes(a.dataset.parcours!));
+  if (demandes.length === 1) {
+    location.replace(demandes[0]!.href);
+    return;
+  }
   const boutons = [...bloc.querySelectorAll<HTMLButtonElement>('button[data-filtre]')];
-  const valeurs = (nom: 'public' | 'matiere' | 'sujet') =>
+  const valeurs = (nom: 'public' | 'matiere') =>
     boutons.filter((b) => b.dataset.filtre === nom).map((b) => b.dataset.valeur ?? '');
-  const connus = { publics: valeurs('public'), matieres: valeurs('matiere'), sujets: valeurs('sujet') };
+  const connus = { publics: valeurs('public'), matieres: valeurs('matiere'), sujets: demandes.map((a) => a.dataset.parcours!) };
   // Nom du bouton (`data-filtre`) → liste des filtres qu'il modifie.
   const cleDe = (b: HTMLButtonElement): keyof Filtres =>
-    b.dataset.filtre === 'public' ? 'publics' : b.dataset.filtre === 'sujet' ? 'sujets' : 'matieres';
+    b.dataset.filtre === 'public' ? 'publics' : 'matieres';
   const tuiles = [...document.querySelectorAll<HTMLElement>('li[data-matiere]')];
   const groupes = [...document.querySelectorAll<HTMLElement>('[data-groupe]')];
   const message = document.querySelector<HTMLElement>('[data-message-vide]');

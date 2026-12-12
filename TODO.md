@@ -7,6 +7,10 @@
 
 Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir à jour en fin de session.
 
+## Catalogue des cours (2026-12-12)
+
+- Depuis l’accueil, chaque parcours ouvre une page bilingue de navigation (NLP, LLM ou vision), avec les leçons numérotées selon leur champ `ordre`. Les anciens liens vers un sujet unique ouvrent son parcours.
+
 ## Blog — graphes et RAG en médecine (2026-12-12)
 
 - [Revue de six familles d’usages](https://seedwy.com/blog/graphes-rag-medecine/) publiée avec une illustration dans la liste des articles.
