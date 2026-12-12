@@ -67,19 +67,12 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 - Le dernier schéma identifie les défauts 7 et 9 et compare la projection de la fissure 7 au point mesuré au sol.
 - À relire par l’auteur : [parcours en français](https://seedwy.com/cours/?sujet=computer-vision) et [parcours en anglais](https://seedwy.com/cours/en/?sujet=computer-vision). [Plan de réalisation](docs/superpowers/plans/2026-12-11-vision-master.md).
 
-## Parcours MLOps et LLMOps (2026-12-11)
+## Parcours MLOps et LLMOps (2026-12-12)
 
-- Relecture éditoriale du 12 décembre dans les deux langues. Les fiches montrent comment choisir le seuil de rappel, suivre une écriture et vérifier la reprise après une coupure. Une question du cours Hugging Face fait comparer délai et qualité ticket par ticket. Les six brouillons attendent la validation de l’auteur. Les TP restent pour plus tard.
-
-- Le catalogue propose le [parcours MLOps](https://seedwy.com/cours/parcours/mlops/) en six étapes, également disponible [en anglais](https://seedwy.com/cours/en/parcours/mlops/).
-
-- Les six cours ont chacun une illustration d’ouverture, commune aux deux langues et reprise sur la tuile du catalogue et la première diapositive.
-
-- Relecture du parcours dans l’ordre le 12 décembre. Les six cours explicitent les étapes du calcul, du diagnostic et de la reprise du service dans les deux langues. Les questions de décision et leurs données ont aussi été relues en diaporama. Prochaine étape : relecture des brouillons par l’auteur.
-
-- Le diagnostic RAG suit deux réponses identiques jusqu’à leur cause, puis traite la troncature du contexte et les écritures en double. La relecture pédagogique des vingt cartes et dix questions a explicité les deux essais A/B, le calcul du rappel et la perte de confirmation qui provoque le doublon. Les deux langues sont prêtes pour la relecture auteur.
-
-- [Plan de rédaction et références](docs/superpowers/plans/2026-12-11-mlops-llmops.md). Les six cours prévus sont en brouillon bilingue pour la relecture auteur : déploiement du classifieur, diagnostic RAG, [versions ayant produit une décision](contenu/superieur/data-sciences/retrouver-la-version-d-une-decision/lecon.yaml). Le quatrième, [Évaluer un assistant aux réponses variables](contenu/superieur/data-sciences/evaluer-un-assistant-aux-reponses-variables/lecon.yaml), distingue verdict sur le texte et réussite de la réservation. Le troisième suit une photo, puis un ticket, jusqu’aux versions réellement chargées. Le cinquième, [Servir et dimensionner avec Hugging Face](contenu/superieur/data-sciences/servir-et-dimensionner-avec-hugging-face/lecon.yaml), suit un lot de nuit et une pointe en journée. Le sixième, [Déployer, observer et revenir en arrière](contenu/superieur/data-sciences/deployer-observer-et-revenir-en-arriere/lecon.yaml), suit un déploiement canari jusqu’au contrôle des ordres en double et du rétablissement du service. La rédaction des cours précède les TP. Le cours sur le classifieur suit maintenant une rondelle du score jusqu’au retour arrière, en six chapitres et 21 cartes. Relecture pédagogique du classifieur : les deux seuils, le passage de B à C et la lecture du p95 sont explicités en français et en anglais. La relecture auteur reste à faire.
+- Décision du 12 décembre. Le [plan de master](docs/superpowers/plans/2026-12-11-mlops-llmops.md) passe à quinze cours en quatre blocs. Les TP viendront après les cours.
+- Sept brouillons bilingues illustrés attendent la validation de l’auteur. Les parcours [en français](https://seedwy.com/cours/parcours/mlops/) et [en anglais](https://seedwy.com/cours/en/parcours/mlops/) numérotent les fiches disponibles dans leur ordre de lecture. Les quatre premiers cours gardent leur place. Hugging Face et le déploiement sont les cours 10 et 11 du plan complet.
+- Le cours 5, [Pourquoi mon modèle connaît-il l’avenir ?](contenu/superieur/data-sciences/pourquoi-mon-modele-connait-il-l-avenir/lecon.yaml), ouvre le bloc sur les données. Les 18 cartes et 11 questions suivent la pompe P17, de la mesure de 7 h 55 à la décision sur les résultats de juin. Les versions française et anglaise distinguent la disponibilité des mesures de la validation des étiquettes.
+- Il reste les cours 6 à 9 et 12 à 15. Commencer par « Produire les mêmes variables à l’entraînement et en production ». Garder les relevés de la pompe et expliquer deux moyennes différentes sur les mêmes données.
 
 ## Ingénierie LLM en entreprise (2026-12-11)
 
