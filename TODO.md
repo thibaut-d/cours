@@ -35,6 +35,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 - Les dix transitions explicitent les acquis repris et les nouvelles notions au moment où elles servent, dans les deux langues.
 - Les cas résolus identifient la scène, l’objet suivi et la décision à prendre, du comptage des défauts au contrôle d’un point sur la carte.
 - La fissure 7 est suivie depuis la vidéo jusqu’au point contrôlé sur la carte. Les scènes de validation et leurs identifiants sont distingués du relevé de terrain.
+- Le dernier schéma identifie les défauts 7 et 9 et compare la projection de la fissure 7 au point mesuré au sol.
 - À relire par l’auteur : [parcours en français](https://seedwy.com/cours/?sujet=computer-vision) et [parcours en anglais](https://seedwy.com/cours/en/?sujet=computer-vision). [Plan de réalisation](docs/superpowers/plans/2026-12-11-vision-master.md).
 
 ## Parcours MLOps et LLMOps (2026-12-11)
