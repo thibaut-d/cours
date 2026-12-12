@@ -4,7 +4,7 @@
 
 - [Conception](docs/superpowers/specs/2026-12-12-metriques-ia.md) et [plan de réalisation](docs/superpowers/plans/2026-12-12-metriques-ia.md). Un cours bilingue de 196 fiches en 21 chapitres, avec formules visibles et cas illustrés.
 - Retour en haut, sommaire bilingue et recherche par synonyme. Les cartes acceptent une formule TeX avec équivalent en texte et le cours peut replier ses approfondissements. Essai sur 196 cartes simulées à 320, 390 et 1280 px.
-- [Cours en brouillon](contenu/superieur/data-sciences/metriques-ia/lecon.yaml) en français et en anglais. Deux chapitres, 21 métriques, 42 schémas, 53 exercices et six questions par langue. Relectures indépendantes effectuées. Vérifier en aperçu que le lecteur sait choisir un seuil et distinguer les moyennes par classe, par effectif et par photo. Il reste 175 fiches, dont les 11 du chapitre 3 sur le classement, les seuils et la calibration.
+- [Cours en brouillon](contenu/superieur/data-sciences/metriques-ia/lecon.yaml) en français et en anglais. Trois chapitres, 32 métriques, 64 schémas, 75 exercices et neuf questions par langue. Relectures indépendantes effectuées. Vérifier en aperçu que le lecteur sait choisir un seuil, distinguer les moyennes et interpréter les écarts de calibration. Il reste 164 fiches. Le chapitre 4 couvre la détection d’objets, fiches 33 à 40.
 
 ## Vocabulaire français–anglais en sixième (2026-12-13)
 

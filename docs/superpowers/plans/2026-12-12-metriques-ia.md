@@ -63,7 +63,7 @@ les deux langues, deux schémas par fiche, les questions et les contrôles des e
 | --- | --- | --- | ---: |
 | [x] | 1. Classification binaire (pilote) | 1–11 | 11 |
 | [x] | 2. Classification multiclasse et multiétiquette | 12–21 | 10 |
-| [ ] | 3. Classement, seuils et calibration | 22–32 | 11 |
+| [x] | 3. Classement, seuils et calibration | 22–32 | 11 |
 | [ ] | 4. Détection d’objets | 33–40 | 8 |
 | [ ] | 5. Segmentation et anomalies | 41–59 | 19 |
 | [ ] | 6. Régression | 60–75 | 16 |
@@ -92,6 +92,15 @@ au macro-F₁ et deux au F₁ pondéré. Sur les quatre étiquettes de la photot
 voiture à tort fait passer la perte de Hamming de 25 % à 50 % sans changer le nombre de listes
 exactes. La relecture des vingt dessins a conduit à corriger les couleurs des absences correctement
 prédites. Les deux langues ont été relues séparément.
+
+### Contrôles du troisième chapitre le 13 décembre 2026
+
+Sur les quatre documents, les deux résultats utiles aux rangs 1 et 3 donnent une précision moyenne
+non interpolée de 5/6 et une aire trapézoïdale de 19/24. Les deux dessins emploient les mêmes axes.
+Les trois paires de tableaux de seuils font varier une seule contrainte à la fois.
+Avec les mêmes groupes de 80 et 20 photos, l’écart moyen pondéré est de 8 points et le maximum
+de 20 points. Sur les panneaux, les 15 points d’écart moyen cachent un écart de 30 points pour
+les petites boîtes. Vérifier à la relecture que l’on sait situer cette erreur sur le dessin.
 
 ## G — Simulations après validation du socle
 
