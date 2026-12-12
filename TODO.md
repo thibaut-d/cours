@@ -5,6 +5,10 @@
 
 Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir à jour en fin de session.
 
+## Blog — graphes et RAG en médecine (2026-12-12)
+
+- [Revue de six familles d’usages](https://seedwy.com/blog/graphes-rag-medecine/) publiée avec une illustration dans la liste des articles.
+
 ## Blog — enquête sur un tri de rondelles (2026-12-12)
 
 - [Pourquoi cette pièce a-t-elle fini dans le mauvais bac ?](https://seedwy.com/blog/mauvais-bac/) est publié avec une image d’en-tête et quatre illustrations pour suivre le tri des deux rondelles.
