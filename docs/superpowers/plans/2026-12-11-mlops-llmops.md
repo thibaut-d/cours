@@ -15,7 +15,7 @@ Décision du 11 décembre 2026. Commencer par les cours visuels français et ang
 | Brouillon bilingue | [Retrouver la version qui a produit une décision](../../../contenu/superieur/data-sciences/retrouver-la-version-d-une-decision/lecon.yaml) | Relier la prédiction au jeu de données, aux poids, au prétraitement et au seuil. Pour le RAG, retrouver aussi le corpus, l’index, le prompt et le contrat d’outil. |
 | Brouillon bilingue | [Évaluer un assistant aux réponses variables](../../../contenu/superieur/data-sciences/evaluer-un-assistant-aux-reponses-variables/lecon.yaml) | Choisir entre vérification exacte, jugement humain et contrôle de l’état final. Examiner les désaccords d’un juge automatique sur des cas réservés. |
 | Brouillon bilingue | [Servir et dimensionner avec Hugging Face](../../../contenu/superieur/data-sciences/servir-et-dimensionner-avec-hugging-face/lecon.yaml) | Épingler une révision du Hub, distinguer calcul par lot avec Jobs, API fournisseur et endpoint dédié. Interpréter le délai avant le premier token, le débit et le coût par tâche réussie sous une charge définie. |
-| À rédiger | Déployer, observer et revenir en arrière | Définir population témoin, durée, signaux d’arrêt et preuve du rétablissement. Pour un outil qui écrit, vérifier les effets déjà produits. |
+| Brouillon bilingue | [Déployer, observer et revenir en arrière](../../../contenu/superieur/data-sciences/deployer-observer-et-revenir-en-arriere/lecon.yaml) | Définir population témoin, durée, signaux d’arrêt et preuve du rétablissement. Pour un outil qui écrit, vérifier les effets déjà produits. |
 
 ## Fabriquer et vérifier les fiches
 
