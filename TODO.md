@@ -12,7 +12,7 @@
 
 ## Accueil et blog (2026-12-12)
 
-- La vignette du blog représente l’écriture des articles par une machine à écrire. Elle doit convenir à tous les sujets du blog.
+- La vignette du blog montre un crayon vert sur une feuille dans le même style graphique que la vignette des cours. Elle doit convenir à tous les sujets du blog.
 - Le bloc Blog précède les Cours. La liste du blog affiche jusqu’à 20 articles à l’ouverture, puis charge la suite au défilement ou avec « En charger plus ».
 
 - **Contact** : le sujet est libre et facultatif. Depuis les billets, la proposition de sujet est modifiable.
