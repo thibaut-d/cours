@@ -97,6 +97,8 @@ Accueil → **niveau** (6e, 5e, 4e, 3e, 2de, 1re, Tle, Supérieur) → **matièr
 Une colonne qui défile verticalement, la même sur ordinateur (centrée, plus grande).
 
 1. **Bandeau titre** : titre de la leçon (≤ 6 mots), niveau et matière.
+   Le titre annonce la notion étudiée ou la compétence que l’élève va acquérir. Le cas qui sert de fil rouge se présente dans l’introduction (décision du 2026-12-12).
+
 2. **Cartes**. Leur nombre et la longueur des phrases sont des **objectifs qui dépendent du niveau**, pas
    des plafonds fixes (décision du propriétaire, 2026-11-10). Au-delà de l'objectif, on **découpe en
    chapitres** : une leçon peut contenir plusieurs chapitres, chacun avec ses cartes et sa carte d'ensemble
