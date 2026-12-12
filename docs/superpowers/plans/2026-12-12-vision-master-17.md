@@ -1,0 +1,54 @@
+# Vision par ordinateur en master — progression en 17 leçons
+
+Décision du 12 décembre 2026. Le parcours reste unique, bilingue et sans TP. La [conception initiale](../specs/2026-12-11-vision-master.md) part du choix de la sortie et aboutit au contrôle sur le terrain. On garde les adresses existantes et le cas industriel final. Les quatre leçons ViT restent consécutives, aux rangs 7 à 10.
+
+Le lecteur connaît les vecteurs, les matrices et le principe de la descente de gradient. Il découvre la vision. Chaque chapitre part d’une question précise. Les données, les calculs essentiels, la lecture du schéma et la conséquence pour l’équipe restent visibles quand les approfondissements sont fermés.
+
+## Ordre et preuves de compréhension
+
+Les liens pointent sur les dossiers des leçons. Chaque dossier porte les deux langues et les schémas communs.
+
+| Étape | Cours | Travail | Ce que le lecteur doit pouvoir justifier |
+| --- | --- | --- | --- |
+| 1 | [Choisir la sortie](../../../contenu/superieur/data-sciences/vision-predictions/) | Conserver | Relier plusieurs observations à deux défauts et choisir entre classe, boîte, masque et trajectoire. |
+| 2 | [Annoter et séparer les données](../../../contenu/superieur/data-sciences/vision-annotations/) | Conserver | Arbitrer un désaccord sur un contour et éviter que deux vues de la même route se retrouvent dans deux lots. |
+| 3 | [Formation et transformation de l’image](../../../contenu/superieur/data-sciences/vision-formation-image/) | Créer | Distinguer une information perdue à la capture d’une erreur de redimensionnement. Transformer ensemble image, boîte et masque. |
+| 4 | [Convolutions](../../../contenu/superieur/data-sciences/vision-convolutions/) | Relier à la préparation des pixels | Refaire la réponse du filtre et expliquer l’effet du pas sur un détail fin. |
+| 5 | [Architecture et apprentissage d’un CNN](../../../contenu/superieur/data-sciences/vision-architecture-cnn/) | Créer | Suivre les dimensions, le raccourci résiduel et la correction d’un poids à partir de la perte. |
+| 6 | [Transfert](../../../contenu/superieur/data-sciences/vision-transfert/) | Renforcer | Choisir les couches à ajuster et vérifier si la performance moyenne masque une classe mal reconnue. |
+| 7 | [Attention](../../../contenu/superieur/data-sciences/vit-attention/) | Conserver | Passer des requêtes, clés et valeurs à une composante du mélange puis à la carte d’attention. |
+| 8 | [Bloc transformer](../../../contenu/superieur/data-sciences/vit-transformer-block/) | Conserver | Suivre un jeton et expliquer pourquoi l’ordre spatial requiert une information de position. |
+| 9 | [Vision Transformer](../../../contenu/superieur/data-sciences/vit-vision-transformer/) | Conserver | Chiffrer l’effet de la taille des patchs sur la séquence et sur le coût. |
+| 10 | [Après le ViT](../../../contenu/superieur/data-sciences/vit-after-vit/) | Renforcer | Choisir entre similarité, détection et segmentation. Confronter une réponse en langage naturel à ce qui est visible. |
+| 11 | [Génération et restauration](../../../contenu/superieur/data-sciences/vision-generation-restauration/) | Créer | Expliquer le débruitage conditionnel et décider si une reconstruction peut servir de preuve. |
+| 12 | [Détection et segmentation](../../../contenu/superieur/data-sciences/vision-detection-segmentation/) | Renforcer | Comparer YOLO et DETR, traiter un doublon et passer des scores aux pixels du masque. |
+| 13 | [Évaluation et robustesse](../../../contenu/superieur/data-sciences/vision-evaluation/) | Renforcer | Choisir le seuil sur la validation puis rechercher une dégradation liée aux conditions d’acquisition. |
+| 14 | [Suivi vidéo](../../../contenu/superieur/data-sciences/vision-suivi-video/) | Créer | Distinguer mouvement apparent et identité, associer les observations et repérer une rupture après occultation. |
+| 15 | [De la caméra à la carte](../../../contenu/superieur/data-sciences/vision-camera-carte/) | Renforcer | Retrouver la direction d’un rayon à partir d’un pixel calibré et diagnostiquer une erreur de projection. |
+| 16 | [Profondeur et reconstruction 3D](../../../contenu/superieur/data-sciences/vision-profondeur-3d/) | Créer | Établir une correspondance stéréo, calculer une profondeur et estimer son incertitude. |
+| 17 | [Contrôle visuel industriel](../../../contenu/superieur/data-sciences/controle-visuel-incremental/) | Conserver en synthèse | Décider quand enrichir la mémoire, demander une mesure ou maintenir le contrôle humain. |
+
+## Fil des exemples
+
+- La chaussée sert à relier annotation, détails fins, prédiction, suivi et projection. Les données pédagogiques sont distinguées des mesures réelles. Un changement de scène ou de lot est annoncé avant le calcul.
+- Les animaux isolent la question de l’apprentissage et les cônes celle de la localisation. La restauration revient au détail fin perdu à l’étape 3. Le calcul du contour reprend la photo originale.
+- L’étude de cas finale change de métier. Elle mobilise la représentation, les seuils et la validation indépendante sur des rondelles. Le [parcours MLOps](https://seedwy.com/cours/parcours/mlops/) prolonge la question de la mise en service.
+
+## Repères pour la relecture
+
+| Étapes | Calcul à refaire, approfondissements fermés | Conclusion attendue |
+| --- | --- | --- |
+| 3 et 11 | Les deux blocs de quatre intensités ont une moyenne de 120. Inverser les colonnes conserve cette moyenne. | Le contrôle par réduction accepte deux traits de positions différentes. Reprendre la photo originale. |
+| 5 et 6 | La correction du poids augmente le score de 0,50 à 0,55. Sur un autre jeu, la moyenne des réussites par race inverse le classement des modèles. | Une perte plus faible ne garantit pas le franchissement du seuil. Choisir le critère avant de comparer. |
+| 10, 12 et 13 | Recompter les cônes, distinguer deux boîtes dupliquées et vérifier que le masque juste après seuillage peut encore avoir une perte de Dice de 0,19. Calculer le rappel sous la pluie. | Contrôler séparément existence, contours et conditions de prise de vue. |
+| 14 à 16 | Neuf détections, sept liens. Un pixel permet de remonter à une direction. Les deux vues donnent un creux compris approximativement entre 8 et 12 cm avec les incertitudes du cas. | Conserver la piste à travers une occultation. Utiliser une mesure indépendante quand le seuil de 9 cm tombe dans cet intervalle. |
+| 17 | Comparer les 110 ms du 95e centile du délai aux 100 ms disponibles. | Maintenir le tri humain et examiner le défaut manqué. |
+
+## Réalisation
+
+- [x] Fixer l’ordre des 17 cours et les compétences à démontrer.
+- [x] Rédiger les cinq nouvelles leçons, leurs exemples résolus et leurs schémas dans les deux langues.
+- [x] Renforcer transfert, multimodalité, détection, segmentation, robustesse et calibration de la caméra.
+- [x] Contrôler les calculs et les transitions, puis faire relire les deux langues et les figures indépendamment.
+- [x] Vérifier les deux index, la navigation et la lecture à 390 et 1 280 px, volets fermés.
+- [ ] Faire valider les brouillons par l’auteur avant de changer leur statut.

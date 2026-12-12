@@ -57,12 +57,18 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 - [Faut-il vraiment un LLM pour analyser cette phrase ?](contenu/blog/analyser-une-phrase.md) validé par l’auteur pour publication.
 
-## Vision par ordinateur en master (2026-12-11)
+## Vision par ordinateur en master (2026-12-12)
+
+- [Plan de référence en 17 leçons](docs/superpowers/plans/2026-12-12-vision-master-17.md). Un parcours bilingue sans TP, de la première image à la décision industrielle. Les quatre leçons ViT passent aux positions 7 à 10.
+- Les 17 leçons sont rédigées en français et en anglais. Le parcours compte 170 cartes et 116 questions dans chaque langue. Les 53 nouveaux schémas sont communs aux deux versions.
+- À relire par l’auteur avant validation des brouillons, [parcours français](https://seedwy.com/cours/parcours/computer-vision/) et [parcours anglais](https://seedwy.com/cours/en/parcours/computer-vision/).
+
+### Première version du 11 décembre
 
 - Relecture avec les approfondissements fermés en français et en anglais. Les fiches expliquent les quatre positions du filtre, la lecture de la carte d’attention et le taux de masquage de MAE. Les tableaux donnent les recouvrements des alertes et les coordonnées des rondelles pour refaire les calculs.
 - Les approfondissements du parcours de vision sont repliés à la première lecture. Les exemples déroulent sur les cartes le passage des pixels aux scores, le choix du seuil et le diagnostic de la position sur la carte.
 - La page du parcours présente brièvement ce qu’on apprend, puis affiche directement les cours dans leur ordre de lecture. Les cas concrets figurent dans les leçons.
-- Onze leçons bilingues suivent une prédiction depuis les pixels jusqu’au contrôle sur une carte. Les leçons ViT occupent les positions 5 à 8. Les exemples sont résolus dans les fiches.
+- Onze leçons bilingues suivent une prédiction depuis les pixels jusqu’au contrôle sur une carte. Les leçons ViT occupaient alors les positions 5 à 8. Les exemples sont résolus dans les fiches.
 - Décision de l’auteur : dimensionner les fiches et les schémas selon le raisonnement. Aucun TP pour cette première version.
 - La leçon sur l’attention suit la même oreille de chat depuis la comparaison des régions jusqu’au calcul d’une composante.
 - Les 91 cartes des dix autres leçons ont été relues à partir des exemples et des schémas. Les étapes de calcul et les repères visuels ont été précisés dans les deux langues.
@@ -70,7 +76,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 - Les cas résolus identifient la scène, l’objet suivi et la décision à prendre, du comptage des défauts au contrôle d’un point sur la carte.
 - La fissure 7 est suivie depuis la vidéo jusqu’au point contrôlé sur la carte. Les scènes de validation et leurs identifiants sont distingués du relevé de terrain.
 - Le dernier schéma identifie les défauts 7 et 9 et compare la projection de la fissure 7 au point mesuré au sol.
-- À relire par l’auteur : [parcours en français](https://seedwy.com/cours/?sujet=computer-vision) et [parcours en anglais](https://seedwy.com/cours/en/?sujet=computer-vision). [Plan de réalisation](docs/superpowers/plans/2026-12-11-vision-master.md).
+- Le [premier plan](docs/superpowers/plans/2026-12-11-vision-master.md) conserve les vérifications de cette version.
 
 ## Parcours MLOps et LLMOps (2026-12-12)
 

@@ -1,5 +1,7 @@
 # Parcours de vision par ordinateur — réalisation
 
+Suite du chantier le 12 décembre 2026 dans le [plan des 17 leçons](2026-12-12-vision-master-17.md).
+
 [Conception](../specs/2026-12-11-vision-master.md)
 
 - [x] Rédiger les quatre leçons de fondements et leurs schémas.

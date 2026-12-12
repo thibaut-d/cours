@@ -2,6 +2,10 @@
 
 Le lecteur suit une image depuis le choix de la sortie jusqu’à la décision de terrain. Le parcours suppose les tenseurs et le principe de la descente de gradient. Il introduit la convolution et l’attention. Les deux langues suivent le même chemin.
 
+## Extension du 12 décembre 2026
+
+La progression de référence passe à [17 leçons](../plans/2026-12-12-vision-master-17.md). La formation de l’image et l’apprentissage convolutif précèdent le bloc ViT. La restauration, la vidéo et la profondeur complètent la chaîne de perception. Le cas de contrôle visuel conclut le parcours. Le programme ci-dessous décrit la première version.
+
 ## Décisions du 11 décembre 2026
 
 - Onze leçons. Les quatre leçons ViT existantes gardent leurs adresses et occupent les positions 5 à 8.
