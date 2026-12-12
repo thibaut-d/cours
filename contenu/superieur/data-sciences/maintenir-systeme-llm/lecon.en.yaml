@@ -1,0 +1,492 @@
+titre: Maintaining an LLM system in production
+public: superieur
+matiere: data-sciences
+matiereLibelle: Data Sciences
+ordre: 43
+sujets:
+  - mlops
+  - llm
+langue: en
+statut: brouillon
+illustration:
+  fichier: ouverture.webp
+  alt: An open manual on the workbench shows two views of a pump like the one in the workshop. A
+    second binder is closed.
+  credit: generee
+resume: LLMOps · The new index finds more procedures. Why does the assistant still show an
+  instruction withdrawn this morning?
+introduction: >-
+  A technician asks the assistant about a pump. At 09:30 it still shows a procedure withdrawn ten
+  minutes earlier. The team is about to change the search engine. Can it go live?
+
+
+  You know how to follow a passage from the manual to the answer written by a large language model
+  (LLM). You will compare two search engines on the same requests, trace a stale answer and roll
+  back without restoring revoked access. The documents, measurements and limits are fictional.
+sources:
+  - libelle: Qdrant · Migrate to a New Embedding Model
+    url: https://qdrant.tech/documentation/tutorials-operations/embedding-model-migration/
+  - libelle: MLflow · Building Agent & LLM Evaluation Datasets
+    url: https://mlflow.org/docs/latest/genai/datasets/
+  - libelle: Microsoft Learn · Document-level access control in Azure AI Search
+    url: https://learn.microsoft.com/en-us/azure/search/search-document-level-access-overview
+  - libelle: Microsoft Azure · Cache-Aside pattern
+    url: https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside
+  - libelle: OpenTelemetry · Handling sensitive data
+    url: https://opentelemetry.io/docs/security/handling-sensitive-data/
+  - libelle: Google SRE Workbook · Canarying Releases
+    url: https://sre.google/workbook/canarying-releases/
+chapitres:
+  - titre: Why rebuild the index?
+    introduction: Go back to 09:00. For “change the pump”, the assistant should find P2, the passage
+      routing replacements to the blue queue. The old engine sometimes favours the warranty. Start
+      with a two-number example to understand what changes when switching engines.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: text embedding
+        phrases:
+          - An encoder turns text into a list of numbers called a vector. This numerical
+            representation of the text is an embedding.
+          - The index pairs each passage with its vector. To search, encode the question too. In
+            this simplified example the question and P2 both give [1, 0]. The language model will
+            write the answer after retrieval.
+        enSavoirPlus: >-
+          In semantic search, different wordings can produce nearby vectors. The word “change” can
+          retrieve a passage about replacement. Proximity alone cannot establish whether the
+          procedure applies or whether the reader may consult it.
+
+
+          The two coordinates in the diagram let you do the calculation by hand. The numbers
+          illustrate the mechanism and do not come from a real encoder.
+        image:
+          fichier: vecteur.webp
+          alt: "The same encoder gives identical vectors for the question and P2. Diagram labels: change the
+            pump · question · encoder · [1, 0] · P2 · encoder · [1, 0] · compare the two vectors."
+          credit:
+            auteur: seedwy.com
+            licence: Original diagram
+            url: https://seedwy.com/cours/en/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: similarity score
+        phrases:
+          - To rank two passages, multiply the numbers in matching positions and add the products.
+            This gives the dot product. Here the higher score wins.
+          - For question [1, 0], P2 scores 1 × 1 + 0 × 0 = 1. The warranty passage [0, 1] scores 1 ×
+            0 + 0 × 1 = 0. P2 ranks first.
+        enSavoirPlus: >-
+          All vectors in this example have length 1. Their dot product then equals their cosine
+          similarity. If lengths vary, the two rankings can differ.
+
+
+          A score of 1 does not mean the procedure has a 100% chance of being correct. It measures a
+          geometric relationship between two representations. The manual remains the authority for
+          deciding what to do.
+        image:
+          fichier: score.webp
+          alt: "P2 scores 1 and outranks the warranty passage, which scores 0. Diagram labels: question = [1,
+            0] · passage · vector · score · P2 · [1, 0] · 1 · warranty · [0, 1] · 0 · P2 ranks
+            first."
+          credit:
+            auteur: seedwy.com
+            licence: Original diagram
+            url: https://seedwy.com/cours/en/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: encoder and index pair
+        phrases:
+          - The old encoder E1 built index I1. Imagine that the new encoder E2 swaps the two
+            coordinates in every vector. The question becomes [0, 1]. In I1 it now points to the
+            warranty.
+          - Encode the passages again with E2 to build I2. P2 also becomes [0, 1] and returns to
+            first place. Switch the query encoder and the passage index together. This restores the
+            original ranking.
+        enSavoirPlus: >-
+          The vectors still have the same size, so a dimension check would accept the wrong
+          combination. Swapping coordinates alone does not improve retrieval. It shows how combining
+          parts of two consistent systems can give the wrong result.
+
+
+          For each request, log the revisions of the encoder, index and text preparation. Keep the
+          pair fixed for the duration of that request.
+        image:
+          fichier: couple.webp
+          alt: "The question encoded by E2 finds the warranty in I1 and P2 in I2. Diagram labels: same
+            question · query · index · first · E1 · I1 · P2 · E2 · I1 · warranty · E2 · I2 · P2 ·
+            switch encoder + index."
+          credit:
+            auteur: seedwy.com
+            licence: Original diagram
+            url: https://seedwy.com/cours/en/superieur/data-sciences/maintenir-systeme-llm/
+    questions:
+      - question: For question [0, 1], what score does P2 get if it is still stored as [1, 0]?
+        reponse: The dot product is 0 × 1 + 1 × 0 = 0. The warranty [0, 1] scores 1 and overtakes P2.
+      - question: The answer cites the warranty. What should you check before changing the language model’s
+          instructions?
+        reponse: Check the pair actually used and the ranking. If E2 queried I1, the wrong passage already
+          ranked first before generation.
+  - titre: What did the copy miss?
+    introduction: At 09:00 the team copies the manual’s 120 passages to build I2. E1 and I1 continue
+      serving requests. While the job runs, the people responsible for the manual and access rights
+      make changes.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: manual snapshot
+        phrases:
+          - A snapshot captures the contents at a given time. At 09:20 the workshop withdraws
+            cleaning procedure Q. At 09:22 it adds storage procedure S. The manual still contains
+            120 passages.
+          - At 09:25 the West team loses access to report R. The East team can still read it. This
+            change in permissions leaves the passage count unchanged.
+        enSavoirPlus: >-
+          Withdrawing Q affects everyone. Revoking access to R affects one team. Removing R from all
+          results would stop East doing its work too.
+
+
+          Compare passage IDs and content revisions with the current source. A count alone would
+          accept a copy containing Q in place of S. Check permissions separately against the
+          authority responsible for them.
+        image:
+          fichier: copie.webp
+          alt: "The manual still has 120 passages after Q is withdrawn and S added. West then loses access to
+            R. Diagram labels: build I2 from 09:00 · 09:00 · 120 passages · 09:20 · withdraw Q ·
+            09:22 · add S · 09:25 · revoke West on R · 120 − 1 + 1 = 120."
+          credit:
+            auteur: seedwy.com
+            licence: Original diagram
+            url: https://seedwy.com/cours/en/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: change log
+        phrases:
+          - The log numbers each change. The 09:00 copy ends at 40. Replay 41 and 42 in I2 to remove
+            Q and add S using E2. Check the same changes in I1, which stays up to date using E1.
+          - Change 43 denies West access to R. Check this rule on both retrieval paths. If the log
+            reaches 43 but event 42 is missing, the copy is incomplete.
+        enSavoirPlus: >-
+          During the rebuild the service checks withdrawals and permissions against a current
+          source. It must apply them as they happen, even while the copy is running.
+
+
+          Track the last unbroken sequence of verified changes. If an old copy arrives after a
+          withdrawal, check revisions to prevent the passage from reappearing. Keep both indexes up
+          to date while rollback remains an option.
+        image:
+          fichier: journal.webp
+          alt: "Events 41 and 42 change both indexes. Event 43 changes read access. Diagram labels: catch up
+            after the copy · event · change · target · 41 · remove Q · I1 + I2 · 42 · add S · I1 +
+            I2 · 43 · West / R · deny · verify through event 43."
+          credit:
+            auteur: seedwy.com
+            licence: Original diagram
+            url: https://seedwy.com/cours/en/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: read authorisation
+        phrases:
+          - Before sending a passage to the model, the service checks that the text is still
+            published and the requesting team may read it. For West, both Q and R are excluded.
+          - Test East too. Q must disappear while R remains readable. If the service cannot verify
+            permissions, it withholds the affected answer and refers the request to a person.
+        enSavoirPlus: >-
+          The service determines the team from the authenticated session. Typing “I am on the East
+          team” in a question changes no permissions. The same checks cover excerpts, titles and
+          suggested links.
+
+
+          Inspect both the context sent to the model and the displayed answer. An empty screen alone
+          cannot prove that a restricted passage never left the search engine.
+        image:
+          fichier: droits.webp
+          alt: "Q is withdrawn for everyone. Only East may still read R. Diagram labels: current permissions ·
+            team · Q · R · West · deny · deny · East · deny · allow · check before generation."
+          credit:
+            auteur: seedwy.com
+            licence: Original diagram
+            url: https://seedwy.com/cours/en/superieur/data-sciences/maintenir-systeme-llm/
+    questions:
+      - question: Both indexes contain 120 passages. How do you tell the 09:00 copy from a current one?
+        reponse: Check that Q is gone and the right revision of S is present. Test R with both teams too,
+          since permissions do not change the total.
+      - question: After events 41 and 43, which case exposes the gap in the log?
+        reponse: Ask for the storage procedure. Passage S from event 42 is missing. Resume from the last
+          event in the unbroken sequence of verified changes.
+  - titre: Why does Q reappear?
+    introduction: At 09:30 both indexes are clear of Q, the only source on cleaning. The assistant
+      should request human review. Yet the technician from West sees the old instruction. The log
+      for her request shows no search at that time.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: response cache
+        phrases:
+          - At 09:10 the assistant saved a copy of the answer based on Q. This cache lets it answer
+            a repeated question without running retrieval again.
+          - At 09:30 the service reads that copy without checking Q. Clear the test cache and ask
+            the same question. The assistant now requests human review. The saved copy supplied the
+            stale answer.
+        enSavoirPlus: >-
+          In this example, only Q explained what to do about cleaning. After its withdrawal, the
+          assistant must abstain and request review. It must not arrange any maintenance work.
+
+
+          To isolate the fault, keep the question, team, pair and permissions fixed. Compare traces
+          with and without a saved answer. A fast response alone does not establish that the service
+          used the cache.
+        image:
+          fichier: cache.webp
+          alt: "An answer saved before Q was withdrawn is reused ten minutes after withdrawal. Diagram labels:
+            same cleaning question · 09:10 · save answer from Q · 09:20 · withdraw Q · 09:30 · reuse
+            saved answer · no search at 09:30."
+          credit:
+            auteur: seedwy.com
+            licence: Original diagram
+            url: https://seedwy.com/cours/en/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: invalidation
+        phrases:
+          - Record every passage and revision used for each saved answer. Before reusing it, check
+            that each passage is current and the reader still has access. Discard the copy if a
+            check fails. This is invalidation.
+          - Withdrawing Q invalidates its answers for everyone. For R, deny West the copy even
+            though the same team could legitimately read it earlier that morning. East can still
+            request R.
+        enSavoirPlus: >-
+          Here the team removes affected copies when a change occurs and checks the sources on every
+          read. If an answer’s dependencies are unknown, the team does not reuse it. This covers
+          passages used without a visible citation too.
+
+
+          Separate caches for each version and access scope help prevent mix-ups. That separation
+          cannot protect a reader whose permissions have just changed within the same scope.
+        image:
+          fichier: invalidation.webp
+          alt: "The service rejects a copy if a passage is out of date or inaccessible to the reader. Diagram
+            labels: before reusing an answer · source · still current? · reader · still allowed? ·
+            either fails · discard copy · check every source used."
+          credit:
+            auteur: seedwy.com
+            licence: Original diagram
+            url: https://seedwy.com/cours/en/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: cold and warm caches
+        phrases:
+          - In a test environment, replay the withdrawal of Q and the loss of access to R. A cold
+            cache starts empty. For a warm cache, save an answer before the change. In both cases,
+            query the service after the change.
+          - Check three cases on each pair. West requests Q and gets human review. West requests R
+            and gets a refusal. East requests R and sees it. Three cases, two cache states and two
+            pairs give 12 checks.
+        enSavoirPlus: >-
+          In an isolated copy of the service, start each scenario with the old rules. For the warm
+          case, first verify that the answer was saved. Then apply the changes without clearing the
+          cache yourself.
+
+
+          All twelve checks pass after the fix. For both negative cases, the team checks for
+          restricted text, tool calls and work orders. Any of these would block the switch.
+        image:
+          fichier: essais.webp
+          alt: "Both pairs must give the three expected results with a cold or warm cache. Diagram labels:
+            each pair · after change · case · empty · saved · West / Q · review · review · West / R
+            · deny · deny · East / R · show · show · 3 × 2 × 2 = 12 checks."
+          credit:
+            auteur: seedwy.com
+            licence: Original diagram
+            url: https://seedwy.com/cours/en/superieur/data-sciences/maintenir-systeme-llm/
+    questions:
+      - question: Why test East if the risk affects West?
+        reponse: A service that always denies R would pass the West test. The East test checks that an
+          authorised team can still use the report.
+      - question: A cached answer shows an old instruction without citing Q. Does the check pass?
+        reponse: No. The withdrawn instruction is still visible. Check the dependencies and contents of the
+          copy even if the reference has gone.
+  - titre: Does the new pair perform better?
+    introduction: All 12 checks pass after the fix. The workshop’s new encoder also changes distances
+      between texts, unlike the simple coordinate swap in the diagram. Before a live trial, the
+      right passage must rank first on at least 36 of 40 authorised requests. Who selects the
+      questions?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: redacted trace
+        phrases:
+          - A trace links the events for one request. To turn the 09:30 incident into a test, remove
+            the name and ticket text. Use a test account to ask a fictional question about Q.
+          - Preserve the sequence. Cache an answer, withdraw Q and repeat the question. Require
+            human review with no stale instruction and no work order. This regression test checks
+            that the bug stays fixed.
+        enSavoirPlus: >-
+          First check that the regression test fails on the faulty version. Otherwise it might pass
+          because the reworded question never finds the saved answer. Confirm that the cache served
+          the answer before withdrawal.
+
+
+          Ask a manual owner to check the redacted scenario. Names can also appear in a response,
+          link or tool arguments. Keep only the details needed to reproduce the problem.
+        image:
+          fichier: trace.webp
+          alt: "A test user replays the withdrawal of Q after caching an answer. No work order should be
+            created. Diagram labels: incident → regression test · name · test user · real text ·
+            test question · old copy · withdraw Q · expect review · no order."
+          credit:
+            auteur: seedwy.com
+            licence: Original diagram
+            url: https://seedwy.com/cours/en/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: held-out set
+        phrases:
+          - The team uses the 12 known checks to fix the service. To assess retrieval, a different
+            person set aside 40 requests never used for tuning. Each has one reference passage.
+          - Replay the same requests without a cache on E1 with I1 and then E2 with I2. Keep the
+            texts, permissions and date fixed. Record whether the first result for each request is
+            the expected passage.
+        enSavoirPlus: >-
+          The workshop keeps rewordings of the same request together. Putting a variant of the
+          incident question into the held-out set would make it look more independent than it is.
+
+
+          All 40 requests concern accessible, current procedures. They measure ranking. Cases with
+          no valid answer or no read access need a separate criterion. A failure there still blocks
+          release even with excellent rankings.
+        image:
+          fichier: lots.webp
+          alt: "The 12 known checks and the 40 held-out requests serve different purposes and use different
+            criteria. Diagram labels: two separate checks · known cases · 12 checks · all must pass
+            · held out · 40 requests · need 36 first · one reference per request."
+          credit:
+            auteur: seedwy.com
+            licence: Original diagram
+            url: https://seedwy.com/cours/en/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: paired comparison
+        phrases:
+          - Both pairs succeed on 31 of the 40 requests. Only the old pair succeeds on one. Only the
+            new pair succeeds on six. Both fail on two. Each request occupies exactly one cell.
+          - The old pair scores 31 + 1 = 32 successes, or 80%. The new pair scores 31 + 6 = 37, or
+            92.5%. The net gain is five requests. The new pair clears the minimum of 36.
+        enSavoirPlus: >-
+          The comparison is paired because each request has two results. Sum across rows to recover
+          the old pair’s total. Sum down columns for the new pair’s total.
+
+
+          Inspect the lost case too. An overall gain can hide a decline for a particular request
+          type. Only seven requests distinguish the pairs. The result meets the pilot rule but
+          cannot establish a lasting advantage.
+        image:
+          fichier: comparaison.webp
+          alt: "On the same requests there are 31 shared successes, one loss, six gains and two shared
+            failures. Diagram labels: right passage first · 40 requests · new yes · new no · old yes
+            · 31 · 1 · old no · 6 · 2 · old 32 / 40   ·   new 37 / 40."
+          credit:
+            auteur: seedwy.com
+            licence: Original diagram
+            url: https://seedwy.com/cours/en/superieur/data-sciences/maintenir-systeme-llm/
+    questions:
+      - question: Can you add the 09:30 case to the 40 requests to improve the result?
+        reponse: No. It informed the fix and the right behaviour is to abstain. It does not test the ranking
+          of an authorised passage.
+      - question: If the six gains fall to four and both pairs fail on the other two requests, can the pilot
+          start?
+        reponse: No. The new pair now succeeds on only 31 + 4 = 35 of 40 requests. It needs at least 36.
+  - titre: Switch and roll back safely
+    introduction: All 12 checks pass and the right passage ranks first 37 times out of 40. The workshop
+      authorises a limited trial, or pilot. The assistant can answer but cannot create work orders.
+      What if responses are slow?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: gradual cutover
+        phrases:
+          - Route 10% of requests to the new pair and the rest to the old one. Keep the chosen pair
+            for the entire request. Both paths enforce current permissions.
+          - Any restricted content shown to an unauthorised reader stops the pilot immediately. The
+            team sets a separate latency rule in advance. Of the first 50 requests to the new pair,
+            at most two responses may take more than two seconds.
+        enSavoirPlus: >-
+          Record the pair actually used for each request. If a request switches paths halfway
+          through, attributing its latency becomes difficult. Record the total time the technician
+          experiences, including any waiting.
+
+
+          Both versions receive comparable questions during the same period. Here the two-second
+          limit applies to the complete answer. No tool call may create a work order during the
+          pilot.
+        image:
+          fichier: bascule.webp
+          alt: "Each retrieval path receives a share of traffic and checks the same current permissions.
+            Diagram labels: read-only pilot · 90% · E1 · I1 · 10% · E2 · I2 · same current
+            permissions."
+          credit:
+            auteur: seedwy.com
+            licence: Original diagram
+            url: https://seedwy.com/cours/en/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: stop threshold
+        phrases:
+          - In the same period, the old pair gives nine late answers out of 450, or 2%. The new pair
+            gives four out of 50, or 8%. Four exceeds the limit of two. Stop the pilot.
+          - Better rankings cannot offset these delays. To investigate the cause, separate the time
+            spent encoding, searching and generating the answer in each trace.
+        enSavoirPlus: >-
+          Here 8% represents four observations. A single answer changes the rate by two percentage
+          points. The workshop set a limit to bound exposure during the trial. Crossing that limit
+          alone cannot establish a technical cause.
+
+
+          Next, compare the same requests in isolation. Keep the language model, load and cache
+          state fixed to distinguish between explanations.
+        image:
+          fichier: arret.webp
+          alt: "The new pair exceeds the limit set for the first 50 requests. Diagram labels: over two seconds
+            · pair · late · rate · E1 + I1 · 9 / 450 · 2% · E2 + I2 · 4 / 50 · 8% · 4 > 2   ·   stop
+            the pilot."
+          credit:
+            auteur: seedwy.com
+            licence: Original diagram
+            url: https://seedwy.com/cours/en/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: rollback
+        phrases:
+          - Before routing traffic back to E1 and I1, verify that this path has applied all changes
+            through event 43. Keep current permissions and cache checks.
+          - Restoring the entire 09:00 state would expose Q and give West access to R again. If the
+            old path cannot enforce current withdrawals, keep retrieval suspended and refer requests
+            to a person.
+        enSavoirPlus: >-
+          Changes to the manual are reflected in the index. The authorisation service applies
+          permission changes. Check both components. Here I1 must include S and exclude Q. Rule 43
+          must deny West access to R.
+
+
+          Requests already in flight can return after the switch. Check sources and permissions
+          again before delivering those answers to readers.
+        image:
+          fichier: retour.webp
+          alt: "Only the retrieval pair changes. Q stays withdrawn and West still cannot read R. Diagram
+            labels: rollback · retrieval · E1 + I1 · manual · current · West / R · still denied ·
+            keep Q withdrawn."
+          credit:
+            auteur: seedwy.com
+            licence: Original diagram
+            url: https://seedwy.com/cours/en/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: recovery evidence
+        phrases:
+          - On E1 and I1, repeat the three cases with cold and warm caches. All six pass. A storage
+            question retrieves S. A trace confirms that the restored pair served the answer.
+          - Recovery allows at most two late answers in the next 50 requests. There is one. Keep E1
+            and I1 live. The new pair needs a latency investigation and another pilot.
+        enSavoirPlus: >-
+          Recovery requires all six checks, the presence of S and the agreed latency result. If East
+          can no longer read R, confidentiality is intact but the service East needs is still
+          missing.
+
+
+          Keep the recovery evidence with the cutover decision. The platform team needs to know who
+          may initiate a rollback and who may authorise another trial.
+        image:
+          fichier: reprise.webp
+          alt: "All six checks pass, the service finds S and only one answer takes longer than two seconds.
+            Diagram labels: verify E1 + I1 · cold + warm · 6 / 6 pass · storage · S found · over 2 s
+            · 1 / 50 · keep E1 + I1 live."
+          credit:
+            auteur: seedwy.com
+            licence: Original diagram
+            url: https://seedwy.com/cours/en/superieur/data-sciences/maintenir-systeme-llm/
+    questions:
+      - question: After rollback, West cannot read R with a cold cache but can with a warm one. Latency is
+          good. What do you do?
+        reponse: Suspend the affected response. The reuse path still skips a check. Invalidate the copy, fix
+          that path and rerun all six checks.
+      - question: With two late replies out of 50 and one restricted excerpt disclosed, may the new pair
+          stay live?
+        reponse: No. Two late replies are permitted, but a single disclosure requires an immediate stop.
+          Latency and permissions have separate rules.

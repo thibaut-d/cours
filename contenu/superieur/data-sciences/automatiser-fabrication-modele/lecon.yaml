@@ -1,0 +1,493 @@
+titre: Automatiser la fabrication d’un modèle
+public: superieur
+matiere: data-sciences
+matiereLibelle: Science des données
+ordre: 37
+sujets:
+  - mlops
+langue: fr
+statut: brouillon
+illustration:
+  fichier: ouverture.webp
+  alt: Trois serveurs reliés par des câbles turquoise font face à une pompe bleue derrière une vitre. Les
+    deux premiers ont des voyants verts, le dernier un voyant orange.
+  credit: generee
+resume: MLOps · L’entraînement est terminé. La machine qui évaluait le modèle s’arrête. Que faut-il
+  refaire avant de pouvoir enregistrer le candidat ?
+introduction: >-
+  Le 16 septembre, l’atelier attend le bilan de la semaine. Le fichier du modèle est bien là. Le rapport
+  qui devait dire combien de pannes il a détectées manque. Une ingénieure propose de refaire les
+  cinquante minutes de calcul. Son collègue en demande cinq.
+
+
+  Tu sais calculer un rappel et distinguer entraînement et test. Tu vas retrouver les étapes dont dépend
+  le rapport, décider quels fichiers réutiliser et empêcher qu’une relance inscrive deux fois le même
+  modèle. Les données, les durées et les incidents sont fictifs.
+sources:
+  - libelle: Google Cloud · MLOps, continuous delivery and automation pipelines
+    url: https://docs.cloud.google.com/architecture/mlops-continuous-delivery-and-automation-pipelines-in-machine-learning
+  - libelle: Kubeflow Pipelines · Pipeline
+    url: https://www.kubeflow.org/docs/components/pipelines/concepts/pipeline/
+  - libelle: Kubeflow Pipelines · Use caching
+    url: https://www.kubeflow.org/docs/components/pipelines/user-guides/core-functions/caching/
+  - libelle: Apache Airflow · Best practices for tasks
+    url: https://airflow.apache.org/docs/apache-airflow/stable/best-practices.html
+  - libelle: MLflow · Model Registry
+    url: https://mlflow.org/docs/latest/ml/model-registry/
+  - libelle: PostgreSQL · INSERT and ON CONFLICT
+    url: https://www.postgresql.org/docs/current/sql-insert.html
+  - libelle: Docker · Image digests
+    url: https://docs.docker.com/dhi/core-concepts/digests/
+chapitres:
+  - titre: Que fabrique l’atelier chaque semaine ?
+    introduction: En août, l’équipe a retenu la méthode B pour prévoir les pannes de pompe dans les 24
+      heures. En septembre, elle entraîne chaque semaine une nouvelle forêt d’arbres de décision.
+      Suivons celle du 9 septembre, appelée B9.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: chaîne de traitement
+        phrases:
+          - L’équipe confie au logiciel une suite de tâches, la chaîne de traitement (pipeline). Le 9
+            septembre à 7 h, elle contrôle les relevés, calcule les variables, puis entraîne B9.
+          - Du 9 au 15, elle conserve ses prédictions sans modifier les tournées. Elle attend les pannes
+            confirmées pour évaluer B9. Seul un résultat suffisant permettra de l’inscrire parmi les
+            candidats.
+        enSavoirPlus: >-
+          Entraîner une forêt consiste à ajuster plusieurs arbres à partir d’exemples étiquetés. B
+          désigne la méthode choisie et ses réglages. B9 désigne le résultat précis d’un entraînement.
+          Le modèle appris la semaine suivante pourra donner un autre score à la même pompe.
+
+
+          Le temps de calcul annoncé exclut l’attente des pannes et l’exploitation quotidienne. Une
+          tâche peut durer quatre minutes et dépendre d’observations qui prennent une semaine.
+        image:
+          fichier: chaine.webp
+          alt: "B9 est entraîné le 9 septembre. La semaine d’observation sépare la fabrication du modèle de son
+            évaluation. Libellés du schéma : weekly pipeline · check + prepare · train B9 · observe 9–15
+            Sep · evaluate on 16 Sep."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/automatiser-fabrication-modele/
+      - motCle: instantané des données
+        phrases:
+          - Le 9 septembre à 7 h, l’équipe fige les lignes d’apprentissage dans une copie identifiée,
+            l’instantané A. Chaque ligne associe une pompe à un matin et à son résultat vérifié.
+          - Il faut 24 heures de suivi, puis deux heures de contrôle. Le 8 septembre à 8 h donne un
+            résultat le 9 à 10 h. Trop tard pour A. Le dernier matin possible est le 7.
+        enSavoirPlus: >-
+          Pour le 7 septembre à 8 h, le suivi se termine le 8 à 8 h et la vérification à 10 h le même
+          jour. Le 9 à 7 h, le résultat est utilisable si le registre est complet. On contrôle aussi les
+          unités et l’unicité du couple pompe et matin.
+
+
+          Une copie figée peut contenir une erreur. La corriger produira une nouvelle copie. L’ancienne
+          reste disponible pour expliquer un calcul passé.
+        image:
+          fichier: instantane.webp
+          alt: "Le résultat de la ligne du 7 est prêt le 8. Celui de la ligne du 8 arrive après la clôture du 9 à
+            7 h. Libellés du schéma : cut-off · 9 Sep 07:00 · morning · verified · use · 7 Sep · 8 Sep
+            10:00 · yes · 8 Sep · 9 Sep 10:00 · no · snapshot A · through 7 Sep."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/automatiser-fabrication-modele/
+      - motCle: contrat de tâche
+        phrases:
+          - Chaque tâche précise ce qu’elle lit et ce qu’elle doit rendre. C’est son contrat. Le calcul
+            V1 reçoit les relevés d’une pompe sur les trente minutes avant 8 h. Il faut au moins deux
+            mesures valides.
+          - Pour P17, 6 et 9 mm/s avec une mesure absente donnent 7,5 mm/s. La tâche fournit aussi le
+            nombre de mesures, ici 2. Une sortie à 5 trahirait un zéro ajouté.
+        enSavoirPlus: >-
+          Les mesures doivent avoir été prises et reçues avant 8 h. On retire les messages répétés à
+          l’aide de leur identifiant. Une vraie mesure de zéro compte. Avec un seul relevé, V1 indique
+          une moyenne absente et l’atelier demande un contrôle manuel.
+
+
+          Pour B9, on associe la moyenne au nombre d’heures depuis la dernière révision. Le compteur de
+          mesures sert à contrôler la ligne. Il ne fait pas partie des deux entrées de la forêt.
+        image:
+          fichier: contrat.webp
+          alt: "Pour une même pompe, remplacer une absence par un zéro ferait passer la moyenne de 7,5 à 5 et le
+            nombre de deux à trois. Libellés du schéma : V1 · P17 · readings · mean · count · 6  9  — ·
+            7.5 · 2 · 6  9  0 · 5 · 3 · missing ≠ measured zero."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/automatiser-fabrication-modele/
+      - motCle: graphe de dépendances
+        phrases:
+          - L’évaluation a besoin de deux entrées. La première branche produit B9 à partir de A. La
+            seconde fournit T, le lot de test du 9 au 15 septembre, avec les entrées de 8 h et les
+            pannes confirmées.
+          - Une flèche va du résultat à la tâche qui en a besoin. Remonte les flèches du graphe. B9
+            dépend de A. Il peut être prêt alors que T est encore incomplet.
+        enSavoirPlus: >-
+          Les dépendances forment un graphe orienté sans cycle (DAG). Chaque résultat précède ses
+          utilisateurs. Si l’entraînement de B9 exigeait son propre rapport de test, aucune de ces deux
+          tâches ne pourrait commencer.
+
+
+          Pour T, la dernière décision date du 15 à 8 h. Son résultat devient utilisable le 16 à 10 h.
+          Les prédictions archivées permettent de contrôler que le rejeu de B9 sur les mêmes entrées
+          reproduit ses décisions.
+        image:
+          fichier: graphe.webp
+          alt: "Deux branches convergent vers l’évaluation. Seule la branche d’apprentissage traverse
+            l’entraînement. Libellés du schéma : two inputs for evaluation · training data A · test data
+            T · train B9 · evaluate B9 · B9 + test data → report."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/automatiser-fabrication-modele/
+    questions:
+      - question: À quelle heure peut-on fermer T si le dernier matin est le 15 septembre à 8 h et que le
+          registre est complet ?
+        reponse: Le 16 à 10 h. Les 24 heures de suivi finissent à 8 h, puis il reste deux heures de
+          vérification.
+      - question: Un programme donne 5 pour P17 et compte trois valeurs. Quelle entrée vérifies-tu avant de
+          relancer la forêt ?
+        reponse: Vérifie si le troisième relevé existe. Avec une absence, V1 compte deux mesures et donne 7,5.
+          Avec un vrai zéro, les trois valeurs donnent bien 5.
+  - titre: Où le calcul s’est-il arrêté ?
+    introduction: Le 16 à 10 h, T est complet. Le programme commence à évaluer B9 sur 200 décisions. Deux
+      minutes plus tard, la machine s’arrête. Le responsable doit distinguer un calcul interrompu d’un
+      modèle qui aurait raté son examen.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: orchestrateur
+        phrases:
+          - L’orchestrateur est le programme qui lance les tâches quand leurs entrées sont prêtes et
+            conserve leur état. Il regroupe les événements de cette semaine sous le numéro 42.
+          - Son journal indique « entraînement terminé », puis « évaluation interrompue ». La machine a
+            perdu son alimentation après 80 lignes sur 200. L’inscription du candidat attend toujours.
+        enSavoirPlus: >-
+          Le numéro 42 désigne l’exécution entière. La première tentative d’évaluation s’est arrêtée à
+          10 h 02. Une autre tentative gardera le numéro 42 et recevra son propre numéro de tentative.
+          On pourra lire les deux événements sans effacer le premier.
+
+
+          Si le programme avait traité les 200 lignes et obtenu un rappel insuffisant, l’évaluation
+          aurait réussi en tant que calcul. C’est le candidat qui aurait été refusé.
+        image:
+          fichier: journal.webp
+          alt: "La chaîne s’arrête au milieu de l’évaluation. L’inscription attend un bilan complet. Libellés du
+            schéma : run 42 · training · complete · evaluation · 80 / 200 · registration · waiting ·
+            power lost · 10:02."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/automatiser-fabrication-modele/
+      - motCle: artefact
+        phrases:
+          - Une tâche peut laisser un résultat durable qu’une autre machine saura relire. On l’appelle
+            un artefact. Le fichier du modèle B9 contient les arbres appris. Il a été déposé sur un
+            stockage partagé avant la coupure.
+          - L’évaluation ne laissait que 80 résultats provisoires sur la machine. Aucune autre machine
+            ne peut les reprendre ici.
+        enSavoirPlus: >-
+          Pour publier un artefact, la tâche écrit d’abord dans un emplacement temporaire. Elle ferme le
+          fichier, le relit et vérifie que le modèle peut être chargé. Elle publie ensuite un
+          enregistrement indiquant que l’objet est complet.
+
+
+          Les tâches suivantes n’acceptent que les objets ainsi publiés. Une coupure en pleine écriture
+          peut laisser un fichier avec le bon nom mais une fin manquante. Sa seule présence ne suffit
+          pas.
+        image:
+          fichier: artefact.webp
+          alt: "Le modèle déposé sur le stockage partagé survit à la coupure. Les 80 résultats locaux sont perdus.
+            Libellés du schéma : after the outage · shared model · available · local rows · lost ·
+            reload B9."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/automatiser-fabrication-modele/
+      - motCle: empreinte de fichier
+        phrases:
+          - Comment reconnaître le bon fichier ? À la fin de l’entraînement, le programme a calculé une
+            empreinte, une suite de caractères qui dépend du contenu. Il l’a inscrite dans le journal de
+            confiance.
+          - Sur une autre machine, recalcule l’empreinte de B9. Elle correspond à celle du journal,
+            abrégée ici en b91a. Si elle diffère, bloque la lecture.
+        enSavoirPlus: >-
+          Le programme applique SHA-256 aux octets du fichier et compare les 64 caractères hexadécimaux.
+          Les quatre caractères montrés sur la fiche ne servent que de repère.
+
+
+          Une correspondance avec une référence fiable apporte une preuve d’intégrité. Elle ne dit pas
+          si les bonnes données ont servi à entraîner le modèle. C’est pourquoi il faut aussi retrouver
+          les entrées de la tâche qui a produit le fichier.
+        image:
+          fichier: empreinte.webp
+          alt: "La seconde machine retrouve la même empreinte que le journal. Les valeurs sont abrégées sur le
+            dessin. Libellés du schéma : B9 · SHA-256 · log · b91a · file · b91a · full digest · match ·
+            same bytes."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/automatiser-fabrication-modele/
+      - motCle: clé de cache
+        phrases:
+          - Le cache permet de retrouver un résultat antérieur. Pour l’entraînement, la clé de recherche
+            réunit les identités des données préparées, du code, de l’environnement et des réglages,
+            graine aléatoire comprise.
+          - Ici, toutes correspondent à celles du calcul de B9. Son fichier est complet et son empreinte
+            est correcte. L’équipe peut le réutiliser.
+        enSavoirPlus: >-
+          Une clé décrit la demande de calcul. Une empreinte du résultat identifie les octets obtenus.
+          Deux exécutions ayant la même clé peuvent produire des octets différents si une étape est non
+          déterministe. Ici, on reprend exactement le fichier enregistré.
+
+
+          Si un programme lisait à chaque appel une table « dernière version » sans inclure sa révision
+          dans la clé, la recherche pourrait rendre un ancien modèle malgré de nouveaux relevés.
+        image:
+          fichier: cache.webp
+          alt: "La clé décrit la demande. L’empreinte permet de contrôler le fichier récupéré. Libellés du schéma
+            : training cache · data + code · same · environment · same · settings · same · verify B9 ·
+            b91a."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/automatiser-fabrication-modele/
+    questions:
+      - question: La clé correspond, mais le fichier téléchargé a une empreinte différente. Que fais-tu ?
+        reponse: Écarte cette copie. Récupère une copie vérifiée de B9. Si aucune ne subsiste, relance
+          l’entraînement avec les entrées contrôlées et évalue le nouveau fichier.
+      - question: Le journal dit « évaluation terminée, rappel de 60 % ». Faut-il relancer comme après la
+          coupure ?
+        reponse: Non. Le calcul a rendu un résultat. Compare ce rappel au minimum fixé. Un score faible appelle
+          une décision sur le modèle, sauf si l’on découvre une erreur dans le calcul.
+  - titre: Que faut-il vraiment relancer ?
+    introduction: La machine de secours retrouve B9 et le même lot T. Le programme qui calcule le rappel est
+      inchangé. Résous d’abord cet incident, puis change une seule donnée pour voir comment la reprise
+      se déplace dans le graphe.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: reprise sur incident
+        phrases:
+          - Le fichier B9 suffit pour refaire les prédictions sur T. Les 80 premiers résultats sont
+            perdus. Relance donc l’évaluation entière, sur les 200 lignes, avec B9 et la même règle de
+            décision.
+          - Écrire le rapport complet demande quatre minutes. Si B9 est accepté, l’inscrire prendra une
+            minute de plus.
+        enSavoirPlus: >-
+          Le test compare aussi les prédictions rejouées à celles enregistrées pendant la semaine. Une
+          différence oblige à retrouver le fichier ou l’entrée responsable avant d’interpréter le
+          rappel.
+
+
+          Repartir à la ligne 81 serait possible avec un point de reprise durable indiquant exactement
+          les lignes déjà validées et les versions utilisées. Un simple compteur dans un journal ne
+          contient ni les prédictions ni leurs résultats.
+        image:
+          fichier: reprise.webp
+          alt: "La deuxième tentative reprend à la première ligne et produit un rapport complet sur 200 décisions.
+            Libellés du schéma : evaluation · B9 + T · attempt 1 · 80 lost · try again · row 1 · attempt
+            2 · 200 / 200 · 4 min."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/automatiser-fabrication-modele/
+      - motCle: temps de calcul
+        phrases:
+          - Sur une seule machine, les tâches s’enchaînent. Contrôler A prend deux minutes, préparer les
+            variables trois et entraîner B9 quarante. Ces 45 minutes de travail ont déjà produit un
+            fichier utilisable.
+          - Avec l’évaluation et l’inscription, tout refaire prendrait 45 + 4 + 1 = 50 minutes.
+            Reprendre à l’évaluation en demande cinq si le modèle passe.
+        enSavoirPlus: >-
+          Le 9 septembre, le travail a commencé à 7 h. À 7 h 45, B9 était prêt pour les décisions de 8
+          h. Ici, on compare seulement le travail restant après diagnostic. T est déjà prêt. Les deux
+          minutes perdues sont communes aux deux options.
+
+
+          On économise 45 ÷ 50 = 90 % du temps de calcul restant. Ce pourcentage ne s’applique pas au
+          délai entre le 9 et le 16 septembre. L’attente des pannes réelles domine ce délai.
+        image:
+          fichier: temps.webp
+          alt: "Cinquante minutes en recommençant tout, cinq en réutilisant le modèle vérifié. Les barres ont la
+            même échelle. Libellés du schéma : remaining work · start over · 50 min · reuse B9 · 5 min ·
+            45 min saved."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/automatiser-fabrication-modele/
+      - motCle: correction du test
+        phrases:
+          - Imagine maintenant que l’atelier rectifie une panne du 12 septembre dans T. Les vibrations
+            étaient justes. Seule la réponse attendue change. Appelle le nouveau lot T2.
+          - A et B9 sont intacts. Le rapport calculé sur T ne décrit plus T2. Relance l’évaluation de B9
+            sur T2 et prends une nouvelle décision.
+        enSavoirPlus: >-
+          Si les scores sont conservés avec les identifiants des lignes, on peut parfois recalculer les
+          indicateurs sans refaire les prédictions. Dans cette chaîne, prédire et compter font partie
+          d’une seule tâche. C’est elle qui repart.
+
+
+          Conserve le premier rapport avec la mention de la correction. Une rectification documentée du
+          registre diffère d’un changement des étiquettes destiné à faire passer un modèle.
+        image:
+          fichier: test.webp
+          alt: "Corriger le test conserve le modèle mais entraîne un nouveau rapport et une nouvelle décision.
+            Libellés du schéma : test label corrected · training data · A unchanged · model · keep B9 ·
+            test data · T → T2 · evaluate B9 on T2."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/automatiser-fabrication-modele/
+      - motCle: invalidation en cascade
+        phrases:
+          - Deuxième variante. Une mesure de A avait été saisie à 90 au lieu de 9 mm/s. La correction
+            modifie la moyenne utilisée pour apprendre. La copie corrigée s’appelle A2.
+          - Invalider un résultat, c’est refuser de le réutiliser pour cette demande. Contrôle A2,
+            recalcule ses variables, entraîne un nouveau modèle et évalue-le. La branche T reste
+            disponible.
+        enSavoirPlus: >-
+          Dans ce scénario, l’erreur concerne uniquement le lot d’apprentissage. Elle a été détectée
+          avant toute consultation des résultats de T. On garde le protocole fixé et on n’utilise aucune
+          information postérieure à la coupure pour construire les entrées.
+
+
+          Si T a déjà servi à choisir une correction du modèle, il faut une autre période intacte pour
+          annoncer une performance indépendante. Réutiliser un fichier de test et préserver son
+          indépendance sont deux questions distinctes.
+        image:
+          fichier: invalidation.webp
+          alt: "La correction d’une entrée d’apprentissage se propage jusqu’au rapport. Le lot T reste disponible.
+            Libellés du schéma : training data corrected · A2 · check readings · recompute features ·
+            fit new model · evaluate again on T."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/automatiser-fabrication-modele/
+    questions:
+      - question: Seul le code de calcul du rappel était faux. Les scores et les étiquettes étaient justes. Où
+          reprendre ?
+        reponse: Corrige et teste le calcul du rappel. Relance l’évaluation avec le modèle et T inchangés. Le
+          rapport précédent et la décision qui en dépend ne sont plus valables.
+      - question: Les données préparées sont intactes. Le fichier du modèle a disparu et il n’existe aucune
+          copie. Combien de minutes prévoir si le nouveau modèle passe ?
+        reponse: Conserve les variables. Compte quarante minutes d’entraînement, quatre d’évaluation et une
+          d’inscription, soit 45 minutes. Vérifie le nouvel artefact avant de l’utiliser.
+  - titre: Combien de candidats le registre doit-il contenir ?
+    introduction: Reviens au cas réel de cette simulation. A et T sont inchangés. Avant d’ouvrir le rapport,
+      rappelle la règle fixée le 9 septembre. B9 doit détecter au moins 80 % des pannes et déclencher au
+      plus dix fausses alertes sur les 200 décisions.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: rapport d’évaluation
+        phrases:
+          - Pour chaque ligne de T, B9 reçoit la moyenne V1 et les heures depuis la dernière révision.
+            Un score de 0,60 ou plus donne une alerte. On compare chaque alerte à la panne observée dans
+            les 24 heures.
+          - Sur les 20 pannes, B9 en signale 17 et en manque trois. Parmi les 180 cas sans panne, il
+            produit huit alertes. Peut-il passer ?
+        enSavoirPlus: >-
+          Dans ce lot, chaque ligne dispose d’au moins deux mesures valides et d’un suivi complet. Les
+          200 décisions sont donc comparables. Sur les 180 cas sans panne, 172 ne donnent aucune alerte.
+          Vérifie le total avec 17 + 3 + 8 + 172 = 200.
+
+
+          Les 25 alertes comprennent 17 pannes. Leur précision vaut 17 ÷ 25 = 68 %. Le rappel utilise un
+          autre dénominateur, les 20 pannes.
+        image:
+          fichier: rapport.webp
+          alt: "Chaque ligne du tableau correspond à un résultat observé. Les deux colonnes donnent les décisions
+            du modèle. Libellés du schéma : B9 · 200 decisions · outcome · alert · no alert · failure ·
+            17 · 3 · no failure · 8 · 172 · 20 failures · 25 alerts."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/automatiser-fabrication-modele/
+      - motCle: critère de validation
+        phrases:
+          - Le rappel vaut 17 ÷ 20 = 85 %. Il dépasse le minimum de 80 %. Les huit fausses alertes
+            respectent aussi la limite de dix. Les deux conditions sont réunies.
+          - L’équipe peut inscrire B9 dans le registre des modèles, le catalogue des versions et de
+            leurs preuves. Elle doit encore tester le service qui chargera cette version.
+        enSavoirPlus: >-
+          Le rapport doit porter les références de B9, du lot T, de V1 et du programme d’évaluation.
+          Sans elles, on pourrait joindre par erreur le bilan d’un autre essai. La règle de décision
+          fait aussi partie du dossier.
+
+
+          Avec vingt pannes, une détection change le rappel de cinq points. L’acceptation autorise ici
+          la suite des vérifications. Une semaine ne garantit pas les résultats de toutes les saisons.
+        image:
+          fichier: validation.webp
+          alt: "Les deux résultats respectent leur limite. B9 peut entrer au registre comme candidat. Libellés du
+            schéma : acceptance check · metric · limit · B9 · recall · ≥ 80% · 85% · false alerts · ≤ 10
+            · 8 · register candidate."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/automatiser-fabrication-modele/
+      - motCle: idempotence
+        phrases:
+          - Le registre crée la fiche 31 pour B9. La réponse se perd. L’orchestrateur ignore si
+            l’écriture a réussi. S’il envoie une deuxième demande de création ordinaire, il risque deux
+            fiches.
+          - Une opération est idempotente si la répéter laisse le même résultat. Ici, deux demandes pour
+            le même candidat doivent laisser une seule fiche.
+        enSavoirPlus: >-
+          Le point de vue change selon l’acteur. Le registre connaît déjà la fiche 31, mais
+          l’orchestrateur n’a reçu aucune confirmation. Une expiration de délai indique seulement que la
+          réponse n’est pas arrivée à temps.
+
+
+          Une recherche suivie d’une création séparée reste fragile. Deux travailleurs peuvent chercher
+          en même temps, ne rien trouver et créer chacun une fiche. L’unicité doit être appliquée au
+          moment de l’écriture.
+        image:
+          fichier: idempotence.webp
+          alt: "Après la perte de la réponse, une deuxième tentative doit retrouver la fiche 31 déjà créée.
+            Libellés du schéma : same request twice · write B9 · entry 31 · reply · lost · retry · entry
+            31 · 1 registry entry."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/automatiser-fabrication-modele/
+      - motCle: clé unique
+        phrases:
+          - L’atelier attribue la clé K42 à l’inscription de cette exécution. Le registre impose son
+            unicité. Une nouvelle demande portant K42 retrouve la fiche 31. Le programme vérifie que le
+            modèle et le rapport correspondent avant de confirmer le succès.
+          - Après le renvoi, cherche K42. Tu dois retrouver exactement une fiche, avec B9 et le rapport
+            sur T.
+        enSavoirPlus: >-
+          Dans le registre fictif, une table impose une contrainte d’unicité sur la clé. Avec
+          PostgreSQL, une insertion utilisant ON CONFLICT DO NOTHING peut laisser la ligne existante
+          intacte. Une lecture séparée retrouve la ligne validée et permet de comparer son contenu.
+
+
+          Si K42 désigne déjà un autre modèle, arrête la procédure. Un nouvel entraînement volontaire
+          reçoit une autre identité. Le numéro de tentative ne doit jamais servir à distinguer deux
+          candidats.
+        image:
+          fichier: unicite.webp
+          alt: "Deux tentatives présentent K42. Le registre ne conserve qu’une fiche pour cette clé, avec le
+            modèle et son rapport. Libellés du schéma : one registry entry · key · model · entry · K42 ·
+            B9 · 31 · 1 key · 1 model · 1 entry · check model + report."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/automatiser-fabrication-modele/
+    questions:
+      - question: Un autre modèle détecte 18 pannes sur 20 et donne onze fausses alertes. Faut-il l’inscrire
+          parmi les candidats acceptés ?
+        reponse: Non. Le rappel atteint 90 %, mais onze fausses alertes dépassent la limite de dix. Conserve le
+          rapport du refus.
+      - question: Après la perte de la réponse, K42 existe avec la bonne empreinte de modèle mais un autre
+          rapport. Peut-on annoncer une reprise réussie ?
+        reponse: Non. La clé empêche un doublon, mais le contenu diffère. Bloque la confirmation et retrouve le
+          lot et le programme qui ont produit chaque rapport.
+      - question: Quelle preuve fournir à l’équipe qui va livrer B9 ?
+        reponse: La fiche 31 relie le fichier vérifié, le calcul V1, le seuil de 0,60 et le rapport sur T.
+          L’équipe pourra comparer ce dossier aux fichiers réellement chargés par le service.

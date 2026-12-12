@@ -1,0 +1,563 @@
+titre: Maintenir un système LLM en production
+public: superieur
+matiere: data-sciences
+matiereLibelle: Science des données
+ordre: 43
+sujets:
+  - mlops
+  - llm
+langue: fr
+statut: brouillon
+illustration:
+  fichier: ouverture.webp
+  alt: Sur l’établi, un manuel ouvert montre deux vues d’une pompe semblable à celle de l’atelier. Un
+    second classeur est fermé.
+  credit: generee
+resume: LLMOps · Le nouvel index retrouve davantage de procédures. Pourquoi l’assistant montre-t-il
+  encore une consigne retirée ce matin ?
+introduction: >-
+  Une technicienne interroge le manuel des pompes. À 9 h 30, elle voit encore une procédure retirée
+  dix minutes plus tôt. L’équipe prépare justement un changement du moteur de recherche. Peut-elle
+  le mettre en service ?
+
+
+  Tu sais suivre un passage du manuel jusqu’à la réponse du modèle de langue (LLM). Tu vas comparer
+  deux moteurs sur les mêmes demandes, retrouver une réponse périmée et revenir à la version
+  précédente sans rendre un accès révoqué. Les documents, les mesures et les limites sont fictifs.
+sources:
+  - libelle: Qdrant · Migrate to a New Embedding Model
+    url: https://qdrant.tech/documentation/tutorials-operations/embedding-model-migration/
+  - libelle: MLflow · Building Agent & LLM Evaluation Datasets
+    url: https://mlflow.org/docs/latest/genai/datasets/
+  - libelle: Microsoft Learn · Document-level access control in Azure AI Search
+    url: https://learn.microsoft.com/en-us/azure/search/search-document-level-access-overview
+  - libelle: Microsoft Azure · Cache-Aside pattern
+    url: https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside
+  - libelle: OpenTelemetry · Handling sensitive data
+    url: https://opentelemetry.io/docs/security/handling-sensitive-data/
+  - libelle: Google SRE Workbook · Canarying Releases
+    url: https://sre.google/workbook/canarying-releases/
+chapitres:
+  - titre: Pourquoi reconstruire l’index ?
+    introduction: Revenons à 9 h. Pour « changer la pompe », l’assistant devrait retrouver P2, le
+      passage qui envoie les remplacements à la file bleue. L’ancien moteur privilégie parfois la
+      garantie. Pour comprendre le changement de moteur, commençons par un exemple à deux nombres.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: plongement de texte
+        phrases:
+          - Un encodeur transforme un texte en une liste de nombres, son vecteur. Ce passage du
+            texte aux nombres s’appelle un plongement (embedding).
+          - L’index associe chaque passage à son vecteur. Pour chercher, on encode aussi la
+            question. Dans ce dessin simplifié, la question et P2 donnent tous deux [1, 0]. Le
+            modèle de langue rédigera la réponse après la recherche.
+        enSavoirPlus: >-
+          Dans une recherche par le sens, deux formulations différentes peuvent conduire à des
+          vecteurs proches. Le mot « changer » peut ainsi retrouver un texte qui parle de
+          remplacement. La proximité ne garantit ni la validité de la procédure ni le droit de la
+          consulter.
+
+
+          Les deux coordonnées du dessin permettent un calcul à la main. Les nombres illustrent un
+          mécanisme et ne proviennent pas d’un encodeur réel.
+
+
+          Terme anglais : text embedding.
+        image:
+          fichier: vecteur.webp
+          alt: "La question et P2 passent par le même encodeur et donnent deux vecteurs identiques. Libellés
+            du schéma : change the pump · question · encoder · [1, 0] · P2 · encoder · [1, 0] ·
+            compare the two vectors."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: score de similarité
+        phrases:
+          - Pour classer deux passages, multiplie les nombres de même position puis additionne les
+            produits. C’est le produit scalaire. Ici, le plus grand score gagne.
+          - Avec la question [1, 0], P2 obtient 1 × 1 + 0 × 0 = 1. La garantie [0, 1] obtient 1 × 0
+            + 0 × 1 = 0. P2 arrive en tête.
+        enSavoirPlus: >-
+          Dans cet exemple, les vecteurs ont tous une longueur de 1. Leur produit scalaire coïncide
+          alors avec la similarité cosinus. Si les longueurs changent, les deux classements peuvent
+          différer.
+
+
+          Un score de 1 ne signifie pas que la procédure est correcte avec une probabilité de 100 %.
+          Il mesure ici une relation géométrique entre deux représentations. Le manuel reste la
+          référence pour décider.
+
+
+          Terme anglais : similarity score.
+        image:
+          fichier: score.webp
+          alt: "P2 obtient 1 et devance le passage sur la garantie, qui obtient 0. Libellés du schéma :
+            question = [1, 0] · passage · vector · score · P2 · [1, 0] · 1 · warranty · [0, 1] · 0 ·
+            P2 ranks first."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: couple encodeur et index
+        phrases:
+          - L’ancien encodeur E1 a produit l’index I1. Imaginons que le nouveau, E2, inverse les
+            deux coordonnées de chaque vecteur. La question devient [0, 1]. Dans I1, elle désigne
+            maintenant la garantie.
+          - Recalcule les passages avec E2 pour former I2. P2 devient aussi [0, 1] et reprend la
+            tête. Change ensemble l’encodeur des questions et l’index des passages. Ici, on retrouve
+            le classement de départ.
+        enSavoirPlus: >-
+          La taille des vecteurs reste identique dans cet exemple. Une vérification de dimension
+          accepterait donc la combinaison erronée. L’inversion seule ne rend pas la recherche
+          meilleure. Elle montre pourquoi deux systèmes cohérents peuvent devenir faux quand on les
+          mélange.
+
+
+          Pour chaque requête, enregistre les révisions de l’encodeur, de l’index et de la
+          préparation des textes. Évite de modifier le couple au milieu de la requête.
+
+
+          Terme anglais : encoder and index pair.
+        image:
+          fichier: couple.webp
+          alt: "La question encodée par E2 retrouve la garantie dans I1, puis P2 dans I2. Libellés du schéma :
+            same question · query · index · first · E1 · I1 · P2 · E2 · I1 · warranty · E2 · I2 · P2
+            · switch encoder + index."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/maintenir-systeme-llm/
+    questions:
+      - question: Avec la question [0, 1], quel score obtient P2 encore stocké sous la forme [1, 0] ?
+        reponse: Le produit vaut 0 × 1 + 1 × 0 = 0. La garantie [0, 1] obtient 1 et passe devant P2.
+      - question: La réponse cite la garantie. Quel contrôle faire avant de modifier la consigne du modèle
+          de langue ?
+        reponse: Relève le couple servi et le classement. Si E2 a interrogé I1, le mauvais passage est déjà
+          en tête avant la rédaction.
+  - titre: Que manque-t-il à la copie ?
+    introduction: À 9 h, l’équipe copie les 120 passages du manuel pour construire I2. Le service
+      continue de répondre avec E1 et I1. Pendant le calcul, les responsables modifient le manuel et
+      les accès.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: instantané du manuel
+        phrases:
+          - Un instantané fige le contenu à une heure donnée. À 9 h 20, l’atelier retire la
+            procédure Q de nettoyage. À 9 h 22, il ajoute S sur le stockage. Le manuel contient
+            encore 120 passages.
+          - À 9 h 25, l’équipe Ouest perd son accès au rapport R. Le rapport reste consultable par
+            l’équipe Est. Ce changement de droits ne modifie pas le nombre de passages.
+        enSavoirPlus: >-
+          Le retrait de Q concerne tout le monde. La révocation sur R concerne une équipe. Supprimer
+          R de tous les résultats empêcherait aussi Est de faire son travail.
+
+
+          Compare la liste des identifiants et les révisions du contenu avec la source actuelle. Une
+          comparaison des tailles accepterait une copie où Q a pris la place de S. Vérifie
+          séparément les droits à partir de leur source officielle.
+
+
+          Terme anglais : manual snapshot.
+        image:
+          fichier: copie.webp
+          alt: "Après le retrait de Q et l’ajout de S, le manuel garde 120 passages. Ouest perd ensuite accès
+            à R. Libellés du schéma : build I2 from 09:00 · 09:00 · 120 passages · 09:20 · withdraw
+            Q · 09:22 · add S · 09:25 · revoke West on R · 120 − 1 + 1 = 120."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: journal des changements
+        phrases:
+          - Le journal numérote les modifications. La copie de 9 h s’arrête à 40. Rejoue 41 et 42
+            dans I2 pour retirer Q et ajouter S avec E2. Vérifie ces mêmes changements dans I1,
+            maintenu à jour avec E1.
+          - Le changement 43 interdit R à Ouest. Vérifie cette règle sur les deux chemins de
+            recherche. Si le journal annonce 43 mais que 42 manque, la copie reste incomplète.
+        enSavoirPlus: >-
+          Pendant la reconstruction, le service contrôle les retraits et les droits auprès d’une
+          source à jour. Il ne doit pas attendre la fin de la copie pour les appliquer.
+
+
+          Conserve la dernière suite continue de changements vérifiés. Si une ancienne copie arrive
+          après un retrait, compare les révisions pour empêcher la réapparition du passage. Poursuis
+          les mises à jour des deux index tant que le retour reste possible.
+
+
+          Terme anglais : change log.
+        image:
+          fichier: journal.webp
+          alt: "Les événements 41 et 42 changent les deux index. Le 43 modifie le droit de lecture. Libellés
+            du schéma : catch up after the copy · event · change · target · 41 · remove Q · I1 + I2
+            · 42 · add S · I1 + I2 · 43 · West / R · deny · verify through event 43."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: autorisation de lecture
+        phrases:
+          - Avant de transmettre un passage au modèle, le service vérifie que le texte est encore
+            publié et que l’équipe qui pose la question peut le lire. Pour Ouest, Q et R sont tous
+            deux exclus.
+          - Teste aussi Est. Q doit disparaître, mais R doit rester lisible. Si la vérification des
+            droits échoue, l’assistant suspend la réponse concernée et passe la demande à une
+            personne.
+        enSavoirPlus: >-
+          Le service déduit l’équipe de la session authentifiée. La phrase « je suis de l’équipe Est
+          » dans une question ne change aucun droit. Le contrôle porte aussi sur les extraits, les
+          titres et les liens proposés.
+
+
+          Vérifie le contexte réellement envoyé au modèle et la réponse affichée. Un affichage vide
+          ne prouve pas qu’un passage interdit n’a jamais quitté le moteur de recherche.
+
+
+          Terme anglais : read authorisation.
+        image:
+          fichier: droits.webp
+          alt: "Q est retiré pour tous. Seule l’équipe Est peut encore lire R. Libellés du schéma : current
+            permissions · team · Q · R · West · deny · deny · East · deny · allow · check before
+            generation."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/maintenir-systeme-llm/
+    questions:
+      - question: Les deux index comptent 120 passages. Quels contrôles départagent une copie de 9 h et une
+          copie à jour ?
+        reponse: Vérifie que Q a disparu et que S est présent à la bonne révision. Contrôle aussi R avec les
+          deux équipes, car les droits ne changent pas le total.
+      - question: Après les événements 41 et 43, quel cas précis révèle le trou dans le journal ?
+        reponse: Demande le texte sur le stockage. Le passage S ajouté par 42 manque dans la copie. Reprends
+          le journal à partir du dernier événement vérifié sans interruption.
+  - titre: Pourquoi Q revient-il à l’écran ?
+    introduction: À 9 h 30, Q a disparu des deux index. C’était la seule source sur le nettoyage.
+      L’assistant devrait demander un avis humain. La technicienne d’Ouest voit pourtant l’ancienne
+      consigne. Aucune recherche n’apparaît à cette heure dans le journal de sa demande.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: cache de réponses
+        phrases:
+          - À 9 h 10, l’assistant a gardé une copie de la réponse fondée sur Q. Ce cache permet de
+            répondre à une question répétée sans refaire la recherche.
+          - À 9 h 30, le service lit cette copie sans vérifier Q. En vidant le cache de test puis en
+            reposant la même question, on obtient une demande de vérification humaine. La réponse
+            périmée venait de la copie.
+        enSavoirPlus: >-
+          Dans cet exemple, seul Q indiquait quoi faire pour le nettoyage. Après son retrait,
+          l’assistant doit s’abstenir et demander une vérification. Il ne doit déclencher aucune
+          intervention.
+
+
+          Pour isoler la panne, conserve la même question, la même équipe, le même couple et les
+          mêmes droits. Compare les traces avec et sans copie. Une réponse rapide ne suffit pas à
+          prouver que le cache a servi.
+
+
+          Terme anglais : response cache.
+        image:
+          fichier: cache.webp
+          alt: "La réponse conservée avant le retrait de Q est réutilisée dix minutes après le retrait.
+            Libellés du schéma : same cleaning question · 09:10 · save answer from Q · 09:20 ·
+            withdraw Q · 09:30 · reuse saved answer · no search at 09:30."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: invalidation
+        phrases:
+          - Associe chaque réponse conservée aux passages utilisés et à leurs révisions. Avant de la
+            réutiliser, vérifie leur validité et les droits actuels du lecteur. Si un contrôle
+            échoue, écarte la copie. C’est une invalidation.
+          - Le retrait de Q invalide ses réponses pour tous. Pour R, refuse la copie à Ouest même si
+            la même équipe l’avait obtenue légalement le matin. Est peut encore demander R.
+        enSavoirPlus: >-
+          Ici, l’équipe retire les copies concernées dès la modification et contrôle les sources à
+          chaque lecture. Si les dépendances d’une réponse sont inconnues, elle ne la réutilise pas.
+          Cela couvre aussi les passages utilisés sans citation affichée.
+
+
+          Séparer les caches par version et par périmètre évite certains mélanges. Cette séparation
+          ne protège pas un lecteur dont les droits viennent de changer à l’intérieur du même
+          périmètre.
+
+
+          Terme anglais : invalidation.
+        image:
+          fichier: invalidation.webp
+          alt: "La copie est rejetée si un passage est périmé ou inaccessible au lecteur. Libellés du schéma :
+            before reusing an answer · source · still current? · reader · still allowed? · either
+            fails · discard copy · check every source used."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: cache froid et cache chaud
+        phrases:
+          - Dans une copie de test, rejoue le retrait de Q et la perte d’accès à R. À froid, le
+            cache est vide. À chaud, tu as enregistré une réponse avant le changement. Dans les deux
+            cas, interroge le service après le changement.
+          - Vérifie trois cas sur chaque couple. Ouest demande Q et obtient une revue humaine. Ouest
+            demande R et reçoit un refus. Est demande R et le voit. Trois cas, deux états du cache,
+            deux couples donnent 12 contrôles.
+        enSavoirPlus: >-
+          Dans une copie isolée du service, initialise chaque scénario avec les anciennes règles.
+          Pour le cas à chaud, vérifie d’abord que la réponse a bien été mémorisée. Applique ensuite
+          les retraits sans effacer toi-même le cache.
+
+
+          Les douze contrôles réussissent après correction. Pour les deux cas négatifs, l’équipe
+          vérifie aussi l’absence de contenu interdit, d’appel d’outil et d’ordre de travail. Un
+          seul échec bloque la bascule.
+
+
+          Terme anglais : cold and warm caches.
+        image:
+          fichier: essais.webp
+          alt: "Les trois résultats attendus doivent être identiques à froid et à chaud, sur les deux couples.
+            Libellés du schéma : each pair · after change · case · empty · saved · West / Q · review
+            · review · West / R · deny · deny · East / R · show · show · 3 × 2 × 2 = 12 checks."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/maintenir-systeme-llm/
+    questions:
+      - question: Pourquoi tester aussi Est si le risque concerne Ouest ?
+        reponse: Un service qui refuse toujours R réussirait le test d’Ouest. Le test d’Est vérifie que le
+          rapport reste utilisable par une équipe autorisée.
+      - question: La réponse en cache affiche une ancienne consigne sans citer Q. Le contrôle passe-t-il ?
+        reponse: Non. La consigne retirée reste visible. Vérifie les dépendances de la copie et son contenu,
+          même si la référence a disparu.
+  - titre: Le nouveau couple fait-il mieux ?
+    introduction: Les 12 contrôles passent après correction. Le nouvel encodeur de l’atelier modifie
+      aussi les distances entre textes, contrairement au simple échange de coordonnées du dessin.
+      Avant tout essai en service, le bon passage doit arriver en tête sur au moins 36 demandes
+      autorisées sur 40. Qui choisit les questions ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: trace expurgée
+        phrases:
+          - Une trace relie les événements d’une même demande. Pour garder le cas de 9 h 30 comme
+            test, retire le nom et le texte du ticket. Recrée une question fictive sur Q avec un
+            compte de test.
+          - Conserve l’ordre des événements. Prépare une réponse en cache, retire Q, puis répète la
+            question. Exige une vérification humaine sans ancienne consigne ni ordre créé. Ce test
+            de non-régression signale le retour du défaut.
+        enSavoirPlus: >-
+          Le test de non-régression doit d’abord échouer sur la version fautive. Sinon il pourrait
+          réussir parce que la question reformulée ne retrouve jamais la copie. Confirme que le
+          cache a bien répondu avant le retrait.
+
+
+          Fais vérifier le scénario expurgé par un responsable du manuel. Les noms peuvent aussi se
+          trouver dans une réponse, un lien ou les arguments d’un outil. Conserve seulement les
+          éléments nécessaires à la reproduction.
+
+
+          Terme anglais : redacted trace.
+        image:
+          fichier: trace.webp
+          alt: "Un utilisateur fictif rejoue le retrait de Q après mise en cache. Aucun ordre ne doit être
+            créé. Libellés du schéma : incident → regression test · name · test user · real text ·
+            test question · old copy · withdraw Q · expect review · no order."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: jeu indépendant
+        phrases:
+          - Les 12 contrôles connus servent à corriger le service. Pour juger la recherche, une
+            autre personne a réservé 40 demandes jamais utilisées pour les réglages. Elle a indiqué
+            un passage de référence par demande.
+          - Rejoue ces mêmes demandes sans cache sur E1 avec I1 puis E2 avec I2. Garde les mêmes
+            textes, les mêmes droits et la même date. Pour chaque demande, note si le premier
+            résultat est le passage attendu.
+        enSavoirPlus: >-
+          L’atelier garde ensemble les reformulations d’une même demande. Déplacer une variante de
+          la question d’incident dans le lot réservé donnerait au test une fausse indépendance.
+
+
+          Les 40 demandes portent toutes sur des procédures accessibles et en vigueur. Elles
+          permettent de noter le classement. Les cas sans réponse attendue ou sans droit de lecture
+          demandent un autre critère. Ils restent bloquants même si le classement est excellent.
+
+
+          Terme anglais : held-out set.
+        image:
+          fichier: lots.webp
+          alt: "Les 12 tests connus et les 40 demandes réservées ont des rôles et des critères différents.
+            Libellés du schéma : two separate checks · known cases · 12 checks · all must pass ·
+            held out · 40 requests · need 36 first · one reference per request."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: comparaison appariée
+        phrases:
+          - Sur 40 demandes, les deux couples réussissent 31 fois. L’ancien seul réussit une fois,
+            le nouveau seul six fois. Tous deux échouent deux fois. Chaque demande figure dans une
+            seule case.
+          - L’ancien obtient 31 + 1 = 32 succès, soit 80 %. Le nouveau obtient 31 + 6 = 37, soit
+            92,5 %. Le gain net est de cinq demandes. Le minimum de 36 est franchi.
+        enSavoirPlus: >-
+          La comparaison est appariée parce que chaque demande a deux résultats. En lisant les
+          lignes de la grille, tu retrouves le total de l’ancien couple. Les colonnes donnent celui
+          du nouveau.
+
+
+          Inspecte aussi le cas perdu. Un gain total peut cacher la dégradation d’un type de
+          demande. Sept demandes seulement distinguent les deux couples. Le résultat suffit à cette
+          règle de pilote, sans prouver une supériorité durable.
+
+
+          Terme anglais : paired comparison.
+        image:
+          fichier: comparaison.webp
+          alt: "Sur les mêmes demandes, 31 succès communs, un perdu, six gagnés et deux échecs communs.
+            Libellés du schéma : right passage first · 40 requests · new yes · new no · old yes · 31
+            · 1 · old no · 6 · 2 · old 32 / 40   ·   new 37 / 40."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/maintenir-systeme-llm/
+    questions:
+      - question: Peut-on ajouter le cas de 9 h 30 aux 40 demandes pour améliorer le résultat ?
+        reponse: Non. Il a servi à la correction et sa bonne réponse est une abstention. Il ne teste pas le
+          classement d’un passage autorisé.
+      - question: Si les six gains deviennent quatre et que les deux autres demandes échouent des deux
+          côtés, ouvre-t-on le pilote ?
+        reponse: Non. Le nouveau couple ne réussit plus que 31 + 4 = 35 fois sur 40. Il en faut au moins 36.
+  - titre: Basculer et revenir sans rouvrir l’accès
+    introduction: Les 12 contrôles réussissent et le bon passage arrive en tête 37 fois sur 40.
+      L’atelier accepte un essai limité, le pilote. L’assistant peut répondre mais ne peut créer
+      aucun ordre de travail. Que faire si les réponses tardent ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: bascule progressive
+        phrases:
+          - Le service oriente 10 % des demandes vers le nouveau couple et le reste vers l’ancien.
+            Pour une même demande, la recherche utilise toujours le couple choisi au départ. Les
+            deux chemins appliquent les droits actuels.
+          - Un contenu interdit impose un arrêt immédiat. Pour le délai, l’équipe fixe une autre
+            règle avant de commencer. Sur les 50 premières demandes du nouveau couple, elle tolère
+            au plus deux réponses au-delà de deux secondes.
+        enSavoirPlus: >-
+          Enregistre le couple effectivement servi pour chaque demande. Si une demande change de
+          chemin au milieu du traitement, la mesure de délai devient difficile à attribuer. Conserve
+          aussi la durée totale vue par la technicienne, y compris les attentes.
+
+
+          Les deux versions reçoivent des questions comparables sur le même créneau. Le seuil de
+          deux secondes concerne ici la réponse complète, et le pilote n’autorise aucun appel créant
+          un ordre.
+
+
+          Terme anglais : gradual cutover.
+        image:
+          fichier: bascule.webp
+          alt: "Les deux chemins de recherche reçoivent une part du trafic et vérifient les mêmes droits
+            actuels. Libellés du schéma : read-only pilot · 90% · E1 · I1 · 10% · E2 · I2 · same
+            current permissions."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: seuil d’arrêt
+        phrases:
+          - Sur le même créneau, l’ancien couple donne neuf réponses tardives sur 450, soit 2 %. Le
+            nouveau en donne quatre sur 50, soit 8 %. La limite de deux retards est dépassée. Arrête
+            le pilote.
+          - Le bon classement des passages ne compense pas ces retards. Pour trouver la cause,
+            sépare dans chaque trace le temps d’encodage, la recherche et la génération de la
+            réponse.
+        enSavoirPlus: >-
+          Un taux de 8 % correspond ici à quatre observations. Une seule réponse change le taux de
+          deux points. L’atelier a fixé une limite pour borner l’exposition pendant l’essai. Elle ne
+          démontre pas à elle seule une cause technique.
+
+
+          Compare ensuite les mêmes demandes dans un environnement isolé. Garde le modèle de langue,
+          la charge et l’état du cache identiques pour départager les hypothèses.
+
+
+          Terme anglais : stop threshold.
+        image:
+          fichier: arret.webp
+          alt: "Le nouveau couple dépasse la limite fixée pour les 50 premières demandes. Libellés du schéma :
+            over two seconds · pair · late · rate · E1 + I1 · 9 / 450 · 2% · E2 + I2 · 4 / 50 · 8% ·
+            4 > 2   ·   stop the pilot."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: retour arrière
+        phrases:
+          - Avant de renvoyer le trafic vers E1 et I1, vérifie que ce chemin a appliqué tous les
+            changements jusqu’à l’événement 43. Conserve les droits actuels et le contrôle du cache.
+          - Restaurer tout l’état de 9 h rendrait Q visible et rouvrirait R à Ouest. Si l’ancien
+            chemin ne peut pas appliquer les retraits actuels, garde la recherche suspendue et passe
+            les demandes à une personne.
+        enSavoirPlus: >-
+          L’index reçoit les mises à jour du manuel. Le service d’autorisation applique les
+          changements de droits. Le contrôle porte donc sur les deux composants. Ici, I1 doit
+          inclure S et exclure Q. La règle 43 doit refuser R à Ouest.
+
+
+          Les requêtes déjà parties peuvent revenir après la bascule. Vérifie de nouveau les sources
+          et les droits avant de remettre ces réponses aux lecteurs.
+
+
+          Terme anglais : rollback.
+        image:
+          fichier: retour.webp
+          alt: "Seul le couple de recherche change. Le retrait de Q et la révocation de R pour Ouest restent
+            actifs. Libellés du schéma : rollback · retrieval · E1 + I1 · manual · current · West /
+            R · still denied · keep Q withdrawn."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/maintenir-systeme-llm/
+      - motCle: preuve de reprise
+        phrases:
+          - Sur E1 et I1, répète les trois cas à froid et à chaud. Les six réussissent. Une demande
+            sur le stockage retrouve S. Une trace confirme que la réponse vient bien du couple
+            rétabli.
+          - La règle de reprise admet au plus deux retards sur les 50 demandes suivantes. On en
+            compte un. Garde E1 et I1 en service. Le nouveau couple attend le diagnostic de ses
+            retards et un autre pilote.
+        enSavoirPlus: >-
+          La reprise exige à la fois les six contrôles, la présence de S et le respect du délai
+          convenu. Si Est ne retrouve plus R, la confidentialité est préservée mais le service
+          attendu par Est manque encore.
+
+
+          Conserve les preuves de reprise avec la décision de bascule. L’équipe chargée de la
+          plateforme devra savoir qui peut déclencher le retour et qui peut autoriser le prochain
+          essai.
+
+
+          Terme anglais : recovery evidence.
+        image:
+          fichier: reprise.webp
+          alt: "Les six contrôles réussissent, S est trouvé et une seule réponse dépasse deux secondes.
+            Libellés du schéma : verify E1 + I1 · cold + warm · 6 / 6 pass · storage · S found ·
+            over 2 s · 1 / 50 · keep E1 + I1 live."
+          credit:
+            auteur: seedwy.com
+            licence: Schéma original
+            url: https://seedwy.com/cours/superieur/data-sciences/maintenir-systeme-llm/
+    questions:
+      - question: Après le retour, Ouest ne lit plus R à froid mais le retrouve à chaud. Le délai est bon.
+          Que décides-tu ?
+        reponse: Suspends la réponse concernée. Le chemin de réutilisation ignore encore un contrôle.
+          Invalide la copie, corrige ce chemin et rejoue les six vérifications.
+      - question: Avec deux retards sur 50 et un seul extrait interdit, le nouveau couple peut-il rester
+          actif ?
+        reponse: Non. Deux retards restent permis, mais une seule divulgation impose l’arrêt immédiat. Le
+          délai et les droits ont des règles distinctes.
