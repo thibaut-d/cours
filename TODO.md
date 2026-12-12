@@ -2,6 +2,10 @@
 
 Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir à jour en fin de session.
 
+## Blog — enquête sur un tri de rondelles (2026-12-12)
+
+- [Pourquoi cette pièce a-t-elle fini dans le mauvais bac ?](https://seedwy.com/blog/mauvais-bac/) est publié avec une image d’en-tête et quatre illustrations pour suivre le tri des deux rondelles.
+
 ## Contrôle visuel incrémental (2026-12-12)
 
 - Cours relu et validé pour publication, en français et en anglais, avec son atelier hors ligne. [Apprendre les défauts visuels avec l’équipe qualité](https://seedwy.com/cours/superieur/data-sciences/controle-visuel-incremental/).
