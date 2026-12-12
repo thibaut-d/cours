@@ -32,7 +32,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Blog — graphes et RAG en médecine (2026-12-12)
 
-- [Revue de huit familles d’usages](https://seedwy.com/blog/graphes-rag-medecine/) enrichie avec BenevolentAI et RECOVERY, la prédiction sur dossier et le RAG côté patients. Chaque famille a son illustration et ses sources.
+- [Revue de huit familles d’usages](https://seedwy.com/blog/graphes-rag-medecine/) actualisée dans les huit parties. Elle suit notamment le parcours d’un message à Vanderbilt, l’éducation au diabète et la surveillance de jAImes, avec des exemples pour les proches aidants. Chaque famille a son illustration et ses sources.
 
 ## Blog — enquête sur un tri de rondelles (2026-12-12)
 
