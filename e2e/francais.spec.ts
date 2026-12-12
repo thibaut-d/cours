@@ -72,7 +72,11 @@ test('exercices : sans JavaScript, le bloc n\'apparaît pas', async ({ browser }
 
 test('exercices : toucher faux montre l\'indice, toucher juste dit « Juste ! »', async ({ page }) => {
   await page.goto(url);
-  const avant = await page.evaluate(() => localStorage.length);
+  // Le défilement vers l’exercice peut enregistrer la dernière carte lue.
+  const stockageHorsMarquePage = () => page.evaluate(() => Object.fromEntries(
+    Object.entries(localStorage).filter(([cle]) => cle !== `cours:lecture:${location.pathname}`),
+  ));
+  const avant = await stockageHorsMarquePage();
   const bloc = await ouvrirExercices(page);
   const item = bloc.locator('.exo').nth(0);
   await item.getByRole('button', { name: 'aboie' }).click();
@@ -86,7 +90,7 @@ test('exercices : toucher faux montre l\'indice, toucher juste dit « Juste ! »
   await expect(retour).toContainText('Juste !');
   await expect(retour).toContainText("C'est le chien qui aboie.");
   await expect(item.getByRole('button', { name: 'Le chien' })).toHaveAttribute('aria-pressed', 'true');
-  expect(await page.evaluate(() => localStorage.length)).toBe(avant);
+  expect(await stockageHorsMarquePage()).toEqual(avant);
 });
 
 test('exercices : deux bons boutons et un mot en double', async ({ page }) => {

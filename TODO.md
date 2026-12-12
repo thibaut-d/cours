@@ -28,7 +28,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Blog — graphes et RAG en médecine (2026-12-12)
 
-- [Revue de sept familles d’usages](https://seedwy.com/blog/graphes-rag-medecine/) enrichie avec Exomiser, SPOKE/KG-RAG, SHAKED et TrialMind. Chaque partie a son illustration et ses liens vers les sources.
+- [Revue de huit familles d’usages](https://seedwy.com/blog/graphes-rag-medecine/) enrichie avec BenevolentAI et RECOVERY, la prédiction sur dossier et le RAG côté patients. Chaque famille a son illustration et ses sources.
 
 ## Blog — enquête sur un tri de rondelles (2026-12-12)
 
