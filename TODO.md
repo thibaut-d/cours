@@ -3,7 +3,8 @@
 ## Métriques des systèmes ML et IA (2026-12-12)
 
 - [Conception](docs/superpowers/specs/2026-12-12-metriques-ia.md) et [plan de réalisation](docs/superpowers/plans/2026-12-12-metriques-ia.md). Un cours bilingue de 196 fiches en 21 chapitres, avec formules visibles et cas illustrés.
-- Retour en haut, sommaire bilingue et recherche par synonyme. Les cartes acceptent une formule TeX avec équivalent en texte et le cours peut replier ses approfondissements. Essai sur 196 cartes simulées à 320, 390 et 1280 px. Prochaine vérification sur les exports du pilote de 11 métriques.
+- Retour en haut, sommaire bilingue et recherche par synonyme. Les cartes acceptent une formule TeX avec équivalent en texte et le cours peut replier ses approfondissements. Essai sur 196 cartes simulées à 320, 390 et 1280 px.
+- [Premier chapitre](contenu/superieur/data-sciences/metriques-ia/lecon.yaml) en brouillon FR et EN. Onze métriques, 22 schémas, 33 exercices et trois questions par langue. Relectures indépendantes effectuées. Vérifier en aperçu que le lecteur retrouve les groupes de 7 alertes et de 8 fissures puis sait choisir un seuil. Il reste 185 fiches, à commencer par le deuxième chapitre du plan.
 
 ## Vocabulaire français–anglais en sixième (2026-12-12)
 

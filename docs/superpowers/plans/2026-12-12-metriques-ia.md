@@ -27,7 +27,7 @@ commits et suivre la publication. Maintenir le cours en brouillon jusqu’à val
 
 ## C — Schémas
 
-- [ ] C1. Construire la matrice et les deux vues des photos à partir du cas de référence. Tester les
+- [x] C1. Construire la matrice et les deux vues des photos à partir du cas de référence. Tester les
   totaux, la sélection du dénominateur, le contraste, les alternatives et les légendes dans chaque langue.
 - [ ] C2. Ajouter au fil des chapitres les tracés de seuils, masques et intersections, résidus, classements,
   trajectoires, séquences, liens vers les sources, distributions, graphes et chronogrammes. Vérifier les
@@ -35,13 +35,22 @@ commits et suivre la publication. Maintenir le cours en brouillon jusqu’à val
 
 ## D et E — Pilote et validation
 
-- [ ] D1. Créer contenu/superieur/data-sciences/metriques-ia/lecon.yaml en brouillon. Introduction,
+- [x] D1. Créer contenu/superieur/data-sciences/metriques-ia/lecon.yaml en brouillon. Introduction,
   matrice expliquée, exactitude, précision, rappel, spécificité, valeur prédictive négative, FPR, FNR,
   FDR, F1, F₂ et F₀,₅. Prévoir 22 schémas, 11 cas, exercices, révision et choix du seuil.
-- [ ] D2. Faire contrôler par un autre agent les sources, les calculs, les images et le raisonnement.
+- [x] D2. Faire contrôler par un autre agent les sources, les calculs, les images et le raisonnement.
   Traduire intégralement, faire vérifier séparément et ajouter lecon.en.yaml après validation.
 - [ ] E. Examiner le pilote publié en aperçu avec l’auteur avant de produire les 185 autres fiches.
   Vérifier qu’on peut expliquer 6/7 et 6/8, retrouver F₂ et justifier les deux choix de seuil.
+
+### Contrôles du pilote le 12 décembre 2026
+
+Sur les vingt photos simulées, la photo 07 est la seule fausse alerte. Les photos 08 et 09
+montrent les deux fissures oubliées. Les 22 dessins sont conservés en SVG dans `schemas/` et
+affichés en WebP. Les deux versions ont été relues séparément et les 33 réponses par langue
+ont été testées dans Chromium. Les onze formules tiennent à 320 px en texte très agrandi.
+Le diaporama et le PDF comptent 42 pages en français et 39 en anglais. Le PowerPoint
+reprend les formules en texte linéaire. Les fichiers exportés ont été ouverts dans LibreOffice.
 
 ## F — Inventaire et lots éditoriaux
 
@@ -51,7 +60,7 @@ les deux langues, deux schémas par fiche, les questions et les contrôles des e
 
 | Fait | Chapitre proposé | Fiches source | Nombre |
 | --- | --- | --- | ---: |
-| [ ] | 1. Classification binaire (pilote) | 1–11 | 11 |
+| [x] | 1. Classification binaire (pilote) | 1–11 | 11 |
 | [ ] | 2. Classification multiclasse et multiétiquette | 12–21 | 10 |
 | [ ] | 3. Classement, seuils et calibration | 22–32 | 11 |
 | [ ] | 4. Détection d’objets | 33–40 | 8 |
