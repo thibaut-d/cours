@@ -1,5 +1,8 @@
 # TODO
 
+- **Contact (2026-12-12)** : relais SMTP privé en service. Le test du formulaire public est arrivé en boîte
+  de réception Gmail avec SPF, DKIM et DMARC validés. [Configuration et retour arrière](docs/superpowers/specs/2026-12-10-seedwy-contact-design.md).
+
 Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir à jour en fin de session.
 
 ## Blog — enquête sur un tri de rondelles (2026-12-12)

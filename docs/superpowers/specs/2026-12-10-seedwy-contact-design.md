@@ -11,10 +11,20 @@ leurre et une limite par adresse IP et globale freinent les envois automatiques.
 le destinataire et le sujet. L'adresse du lecteur, si elle est renseignée, sert uniquement à lui répondre.
 Le service ne conserve pas les messages et ne les écrit pas dans ses journaux.
 
-L'envoi se fait en TLS depuis le VPS vers le MX d'OVH. La redirection OVH amène le message au Gmail de
-l'auteur. Le filtre Gmail est limité à la paire expéditeur-destinataire utilisée par Seedwy. Un essai réel a
-confirmé la livraison dans la boîte de réception malgré le préfixe antispam ajouté en amont. L'adresse de
-destination et l'adresse d'envoi ne sont rendues nulle part dans le site. Les paramètres restent sur le VPS.
+Depuis le 12 décembre 2026, le formulaire remet le courrier à Postfix sur une socket Unix privée. Le relais
+signe les messages avec OpenDKIM, conserve le courrier en attente dans un volume persistant et vérifie le
+certificat TLS du serveur de Gmail. Le destinataire de l’enveloppe SMTP est la boîte finale. Le champ « À »
+contient l’adresse de contact Seedwy reconnue par le filtre Gmail. Le test du formulaire public est arrivé
+en boîte de réception avec SPF, DKIM et DMARC validés. La politique DMARC est en observation.
+
+Sur le VPS, le dossier du service contient `contact.env` pour le trajet historique et `smtp.env` pour le
+relais privé. Ce dernier fixe `CONTACT_FROM`, `CONTACT_TO` (boîte de livraison) et `CONTACT_TO_VISIBLE`
+(adresse de contact). La clé RSA privée associée au sélecteur `seedwy1` reste dans `smtp-conf/seedwy1.key`.
+Depuis ce dossier, déployer avec
+`docker compose -p seedwy-contact -f compose.yml -f compose.smtp.yml up -d --build`.
+Le formulaire et Postfix partagent uniquement le volume de la socket. Pour revenir au trajet OVH,
+recréer le formulaire avec `docker compose -p seedwy-contact -f compose.yml up -d --force-recreate contact`.
+Laisser le relais traiter les messages déjà acceptés et vérifier sa file avec `postqueue -p`.
 
 Un refus ou un échec du relais donne un message qui invite à réessayer depuis le formulaire. Un succès indique
 que le relais a accepté le message. L'arrivée dans la boîte Gmail se contrôle lors de la mise en service.

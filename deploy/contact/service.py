@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
 import os
 import smtplib
+import socket
 import ssl
 from threading import Lock
 from time import monotonic
@@ -128,22 +129,38 @@ class Contact(BaseHTTPRequestHandler):
         return self.repondre(200, 'Merci pour votre message', 'Votre message a été transmis.')
 
 
+class SMTPPrive(smtplib.SMTP):
+    """Soumission locale à Postfix sur le volume partagé avec le formulaire."""
+
+    def _get_socket(self, host, port, timeout):
+        canal = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            canal.settimeout(timeout)
+            canal.connect(host)
+            return canal
+        except OSError:
+            canal.close()
+            raise
+
+
 def main():
-    mx = os.environ['CONTACT_MX']
+    chemin_socket = os.environ.get('CONTACT_SOCKET')
 
     def envoyer(mail):
-        smtp = smtplib.SMTP(mx, 25, local_hostname='seedwy.com', timeout=8)
+        if chemin_socket:
+            smtp = SMTPPrive(chemin_socket, local_hostname='seedwy.com', timeout=8)
+        else:
+            smtp = smtplib.SMTP(os.environ['CONTACT_MX'], 25, local_hostname='seedwy.com', timeout=8)
         try:
-            smtp.ehlo()
-            smtp.starttls(context=CONNEXION_TLS)
-            smtp.ehlo()
-            smtp.send_message(mail)
+            if not chemin_socket:
+                smtp.starttls(context=CONNEXION_TLS)
+            smtp.send_message(mail, to_addrs=[os.environ['CONTACT_TO']])
         finally:
             smtp.close()
 
     with ThreadingHTTPServer(('0.0.0.0', 8080), Contact) as serveur:
         serveur.expediteur = os.environ['CONTACT_FROM']
-        serveur.destinataire = os.environ['CONTACT_TO']
+        serveur.destinataire = os.environ.get('CONTACT_TO_VISIBLE') or os.environ['CONTACT_TO']
         serveur.envoyer = envoyer
         serveur.serve_forever()
 
