@@ -5,3 +5,9 @@
 - [x] Rédiger et illustrer 37 mots par thèmes.
 - [x] Vérifier les sources, les visuels, la lecture à 390 et 1280 px et les contrôles du dépôt.
 - [x] Faire vérifier le brouillon par un autre agent avant la relecture de l’auteur.
+
+## Extension par les mots usuels
+
+- [x] Ajouter huit cartes sur le corps et huit sur les vêtements, avec un dessin et des repères de prononciation ou d’orthographe pour chaque paire.
+- [x] Vérifier séparément les étymologies, les découpages, les dessins et les questions.
+- [x] Vérifier les deux nouveaux chapitres sur téléphone et ordinateur avant la publication du brouillon pour relecture.

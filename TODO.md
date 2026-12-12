@@ -6,7 +6,7 @@
 
 - Le français et l’anglais sont séparés par un point. La relecture des 74 mots a précisé les découpages de **casserole**, **saucepan** et **bouilloire**. Pour la suite, privilégier les mots courants à l’école et dans la vie quotidienne qui présentent une difficulté dans au moins une langue.
 
-- [Mots difficiles en français et anglais](contenu/6e/vocabulaire/mots-difficiles-francais-anglais/lecon.yaml) compte 37 cartes illustrées à relire par l’auteur. Les quatre thèmes couvrent la maison, la cuisine, le cartable et les découvertes dehors. Le plan du cours permet d’ajouter des cartes sans plafond.
+- [Mots difficiles en français et anglais](contenu/6e/vocabulaire/mots-difficiles-francais-anglais/lecon.yaml) compte 53 cartes illustrées à relire par l’auteur. Les chapitres sur le corps et les vêtements ajoutent 16 paires de mots usuels, des repères d’orthographe ou de prononciation et six questions de rappel.
 - Deux couleurs indiquent les syllabes dans chaque mot. Le lecteur peut les désactiver. La fiche de chaque cours propose de reprendre la lecture à la dernière carte mémorisée dans le navigateur.
 - La relecture indépendante a vérifié les dessins et les questions, puis corrigé les découpages et les étymologies signalés. [Conception du cours et de la reprise](docs/superpowers/specs/2026-12-12-vocabulaire-francais-anglais.md).
 
