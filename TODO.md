@@ -6,13 +6,13 @@
 - Retour en haut, sommaire bilingue et recherche par synonyme. Les cartes acceptent une formule TeX avec équivalent en texte et le cours peut replier ses approfondissements. Essai sur 196 cartes simulées à 320, 390 et 1280 px.
 - [Cours en brouillon](contenu/superieur/data-sciences/metriques-ia/lecon.yaml) en français et en anglais. Deux chapitres, 21 métriques, 42 schémas, 53 exercices et six questions par langue. Relectures indépendantes effectuées. Vérifier en aperçu que le lecteur sait choisir un seuil et distinguer les moyennes par classe, par effectif et par photo. Il reste 175 fiches, dont les 11 du chapitre 3 sur le classement, les seuils et la calibration.
 
-## Vocabulaire français–anglais en sixième (2026-12-12)
+## Vocabulaire français–anglais en sixième (2026-12-13)
 
 - Le cours est accessible sous Vocabulaire et sous Anglais dans le catalogue. Sa fiche garde son adresse sous Vocabulaire.
 
 - Le français et l’anglais sont séparés par un point. La relecture des 74 mots a précisé les découpages de **casserole**, **saucepan** et **bouilloire**. Pour la suite, privilégier les mots courants à l’école et dans la vie quotidienne qui présentent une difficulté dans au moins une langue.
 
-- [Mots difficiles en français et anglais](contenu/6e/vocabulaire/mots-difficiles-francais-anglais/lecon.yaml) compte 101 cartes illustrées à relire par l’auteur. « Les sports » et « Au parc » ajoutent 12 paires usuelles et six questions de rappel.
+- [Mots difficiles en français et anglais](contenu/6e/vocabulaire/mots-difficiles-francais-anglais/lecon.yaml) compte 113 cartes illustrées à relire par l’auteur. « Les objets du quotidien » et « Les courses » ajoutent 12 paires usuelles et six questions de rappel.
 - Deux couleurs indiquent les syllabes dans chaque mot. Le lecteur peut les désactiver. La fiche de chaque cours propose de reprendre la lecture à la dernière carte mémorisée dans le navigateur.
 - La relecture indépendante a vérifié les dessins et les questions, puis corrigé les découpages et les étymologies signalés. [Conception du cours et de la reprise](docs/superpowers/specs/2026-12-12-vocabulaire-francais-anglais.md).
 
