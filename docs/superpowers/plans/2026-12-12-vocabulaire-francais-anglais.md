@@ -16,3 +16,8 @@
 
 - [x] Ajouter six paires de mots usuels sur les aliments et six sur les déplacements, avec une image et un repère de lecture par carte.
 - [x] Relire les mots, les dessins et les questions indépendamment, puis vérifier le rendu sur téléphone et ordinateur.
+
+## La ville et la météo
+
+- [x] Ajouter six paires de mots sur la ville et six sur la météo, avec leurs dessins et leurs repères de lecture.
+- [x] Relire les mots, les dessins et les questions indépendamment, puis vérifier le rendu sur téléphone et ordinateur.
