@@ -82,6 +82,9 @@ Ne jamais contourner ces crochets (`--no-verify` interdit).
 
 ## 6. Écrire une leçon
 
+À la relecture d’une leçon, d’un cas d’usage, d’un exemple ou d’un TP, appliquer le skill
+[Relire pour comprendre](.agents/skills/relire-pour-comprendre/SKILL.md) au contenu visible par l’élève.
+
 Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` (schéma :
 `src/lecon/schema.ts`) et ses images. Adresse : `/cours/<public>/<matiere>/<lecon>/`. Le champ `public` de
 `lecon.yaml` remplace l'ancien `niveau`. Valeurs (`src/lecon/publics.ts`) : classes `cp`, `ce1`, `ce2`, `cm1`,
