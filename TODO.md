@@ -8,7 +8,7 @@
 
 ## Accueil et blog (2026-12-12)
 
-- La vignette du blog montre un carnet ouvert avec la photographie d’un poivron et un croquis qui agrandit la tache observée.
+- La vignette du blog représente l’écriture des articles par une machine à écrire. Elle doit convenir à tous les sujets du blog.
 - Le bloc Blog précède les Cours. La liste du blog affiche jusqu’à 20 articles à l’ouverture, puis charge la suite au défilement ou avec « En charger plus ».
 
 - **Contact** : le sujet est libre et facultatif. Depuis les billets, la proposition de sujet est modifiable.
