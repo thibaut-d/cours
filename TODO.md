@@ -2,6 +2,10 @@
 
 Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir à jour en fin de session.
 
+## Blog — analyser une phrase (2026-12-12)
+
+- [Faut-il vraiment un LLM pour analyser cette phrase ?](contenu/blog/analyser-une-phrase.md) validé par l’auteur pour publication.
+
 ## Vision par ordinateur en master (2026-12-11)
 
 - Onze leçons bilingues suivent une prédiction depuis les pixels jusqu’au contrôle sur une carte. Les leçons ViT occupent les positions 5 à 8. Les exemples sont résolus dans les fiches.
