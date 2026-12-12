@@ -44,6 +44,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Vision par ordinateur en master (2026-12-11)
 
+- Le parcours s’ouvre sur un seul cas illustré, de la tournée filmée à la fiche de terrain. On peut le lire en français ou en anglais sans changer de page. Les fiches techniques approfondissent ensuite les méthodes.
 - Onze leçons bilingues suivent une prédiction depuis les pixels jusqu’au contrôle sur une carte. Les leçons ViT occupent les positions 5 à 8. Les exemples sont résolus dans les fiches.
 - Décision de l’auteur : dimensionner les fiches et les schémas selon le raisonnement. Aucun TP pour cette première version.
 - La leçon sur l’attention suit la même oreille de chat depuis la comparaison des régions jusqu’au calcul d’une composante.
