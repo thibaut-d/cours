@@ -1,0 +1,81 @@
+# Réalisation du cours sur les métriques ML et IA
+
+[Conception et cas de référence](../specs/2026-12-12-metriques-ia.md) · 12 décembre 2026
+
+Un lot contrôlé par commit. Cocher après vérification. Pour chaque lot, exécuter les cinq contrôles
+du dépôt, vérifier visuellement les pages modifiées à 390 et 1280 px, vérifier la confidentialité des
+commits et suivre la publication. Maintenir le cours en brouillon jusqu’à validation de l’auteur.
+
+## A — Navigation
+
+- [x] A1. Dans Fiche.astro, ajouter le retour en haut commun FR/EN, visible après l’en-tête de leçon.
+  Tester la cible tactile, le focus au clavier et la disparition au retour.
+- [ ] A2. Factoriser les ancres de Fiche.astro et du sommaire. Prévoir des identifiants stables pour
+  les métriques, conserver les anciennes adresses et la reprise. Déplier un chapitre et atteindre sa
+  dernière fiche au clavier, y compris sans JavaScript. Ajouter le raccourci vers le sommaire.
+- [ ] A3. Filtrer les entrées par sigle, nom et synonymes FR/EN, avec ou sans accents. Tester AP,
+  sensibilité, recall, une recherche vide et un terme absent. Garder les deux langues alignées.
+- [ ] A4. Permettre de replier les détails du cours à l’ouverture en préservant les réglages existants.
+  Tester sur 196 fiches, à 320 px et en texte agrandi. Mesurer le chargement des illustrations.
+
+## B — Formules visibles
+
+- [ ] B1. Étendre le schéma, la validation et Carte.astro. Tester KaTeX à la construction, les erreurs
+  d’écriture, le rendu des anciennes chaînes, les symboles et l’alternative vocale.
+- [ ] B2. Contrôler la même fraction, une somme et une matrice dans Diapositive.astro, le PDF et
+  l’export pptx.ts. Vérifier les coupures, les indices et les dénominateurs sur les fichiers ouverts.
+
+## C — Schémas
+
+- [ ] C1. Construire la matrice et les deux vues des photos à partir du cas de référence. Tester les
+  totaux, la sélection du dénominateur, le contraste, les alternatives et les légendes dans chaque langue.
+- [ ] C2. Ajouter au fil des chapitres les tracés de seuils, masques et intersections, résidus, classements,
+  trajectoires, séquences, liens vers les sources, distributions, graphes et chronogrammes. Vérifier les
+  données et les unités de chaque famille dans les trois exports avant de la réutiliser.
+
+## D et E — Pilote et validation
+
+- [ ] D1. Créer contenu/superieur/data-sciences/metriques-ia/lecon.yaml en brouillon. Introduction,
+  matrice expliquée, exactitude, précision, rappel, spécificité, valeur prédictive négative, FPR, FNR,
+  FDR, F1, F₂ et F₀,₅. Prévoir 22 schémas, 11 cas, exercices, révision et choix du seuil.
+- [ ] D2. Faire contrôler par un autre agent les sources, les calculs, les images et le raisonnement.
+  Traduire intégralement, faire vérifier séparément et ajouter lecon.en.yaml après validation.
+- [ ] E. Examiner le pilote publié en aperçu avec l’auteur avant de produire les 185 autres fiches.
+  Vérifier qu’on peut expliquer 6/7 et 6/8, retrouver F₂ et justifier les deux choix de seuil.
+
+## F — Inventaire et lots éditoriaux
+
+Les numéros suivent les 196 cas de l’édition en vis-à-vis. Pour chaque chapitre, reprendre D1 et D2
+avec ses propres données, une panne à diagnostiquer et un exercice vérifiable. Chaque ligne inclut
+les deux langues, deux schémas par fiche, les questions et les contrôles des exports.
+
+| Fait | Chapitre proposé | Fiches source | Nombre |
+| --- | --- | --- | ---: |
+| [ ] | 1. Classification binaire (pilote) | 1–11 | 11 |
+| [ ] | 2. Classification multiclasse et multiétiquette | 12–21 | 10 |
+| [ ] | 3. Classement, seuils et calibration | 22–32 | 11 |
+| [ ] | 4. Détection d’objets | 33–40 | 8 |
+| [ ] | 5. Segmentation et anomalies | 41–59 | 19 |
+| [ ] | 6. Régression | 60–75 | 16 |
+| [ ] | 7. Prévision et incertitude | 76–82 | 7 |
+| [ ] | 8. Analyse de survie | 83–85 | 3 |
+| [ ] | 9. Recherche et recommandation | 86–95 | 10 |
+| [ ] | 10. Suivi d’objets et vidéo | 96–106 | 11 |
+| [ ] | 11. Estimation de pose | 107–111 | 5 |
+| [ ] | 12. Vision 3D et trajectoires | 112–128 | 17 |
+| [ ] | 13. Qualité et génération d’images | 129–138 | 10 |
+| [ ] | 14. Traitement du langage | 139–150 | 12 |
+| [ ] | 15. RAG, génération de code et agents | 151–157 | 7 |
+| [ ] | 16. Parole et audio | 158–165 | 8 |
+| [ ] | 17. Clustering et graphes | 166–176 | 11 |
+| [ ] | 18. Génération moléculaire | 177–181 | 5 |
+| [ ] | 19. Apprentissage par renforcement | 182–185 | 4 |
+| [ ] | 20. Équité algorithmique | 186–189 | 4 |
+| [ ] | 21. Performances des systèmes en production | 190–196 | 7 |
+| | **Total** | **1–196** | **196** |
+
+## G — Simulations après validation du socle
+
+- [ ] Faire varier le seuil, déplacer une boîte pour l’IoU, introduire une valeur aberrante pour MAE et
+  RMSE, réordonner les documents pour NDCG et comparer les latences selon la charge. Donner une situation
+  initiale lisible sans interaction et vérifier les valeurs aux limites.

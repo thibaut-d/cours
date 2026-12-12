@@ -1,5 +1,10 @@
 # TODO
 
+## Métriques des systèmes ML et IA (2026-12-12)
+
+- [Conception](docs/superpowers/specs/2026-12-12-metriques-ia.md) et [plan de réalisation](docs/superpowers/plans/2026-12-12-metriques-ia.md). Un cours bilingue de 196 fiches en 21 chapitres, avec formules visibles et cas illustrés.
+- Retour en haut commun aux leçons. Prochain lot A2, sommaire dépliable avec liens directs vers les fiches. Le pilote de 11 métriques reste à rédiger et à faire relire.
+
 ## Vocabulaire français–anglais en sixième (2026-12-12)
 
 - Le cours est accessible sous Vocabulaire et sous Anglais dans le catalogue. Sa fiche garde son adresse sous Vocabulaire.

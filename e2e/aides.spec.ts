@@ -3,6 +3,19 @@ import AxeBuilder from '@axe-core/playwright';
 
 const url = '/cours/6e/histoire/essai-publie/';
 
+test('revenir en haut rend le clavier au début de la leçon', async ({ page }) => {
+  await page.goto(url);
+  const retour = page.getByRole('link', { name: 'Revenir en haut', includeHidden: true });
+  await expect(retour).toBeHidden();
+  await page.locator('.sources').scrollIntoViewIfNeeded();
+  await expect(retour).toBeVisible();
+  await retour.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#contenu')).toBeFocused();
+  await expect(page.locator('.fiche-tete h1')).toBeInViewport();
+  await expect(retour).toBeHidden();
+});
+
 test('réglages appliqués et retenus', async ({ page }) => {
   await page.goto(url);
   await page.getByRole('button', { name: 'Réglages' }).click();
