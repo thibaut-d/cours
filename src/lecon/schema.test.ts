@@ -12,6 +12,11 @@ const avecImage = (etiquettes: unknown) => ({
 });
 
 describe('leconSchema', () => {
+  it('conserve le fichier et le texte alternatif de l’illustration de tête', () => {
+    const illustration = { fichier: 'ouverture.webp', alt: 'Une caméra inspecte une rondelle.', credit: 'generee' };
+    expect(leconSchema.parse({ ...base, illustration }).illustration).toEqual(illustration);
+    expect(leconSchema.safeParse({ ...base, illustration: { ...illustration, alt: '' } }).success).toBe(false);
+  });
   it('accepte un brouillon avec image à générer', () => expect(leconSchema.safeParse(base).success).toBe(true));
   it('refuse une leçon publiée avec image à générer', () => {
     const r = leconSchema.safeParse({ ...base, statut: 'publie' });

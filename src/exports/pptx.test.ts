@@ -73,6 +73,15 @@ async function produire(fichier: string, langue: Langue, etiquettes: number) {
 }
 
 describe('ecrirePptx', () => {
+  it('place la couverture et son texte alternatif sur la première diapositive', async () => {
+    const lecon = leconEssai('lecon.yaml', 0);
+    lecon.illustration = { fichier: 'essai.webp', alt: 'Vue de la chaîne de contrôle', credit: 'originale' };
+    const sortie = join(dossierSortie, 'couverture.pptx');
+    await ecrirePptx(lecon, 'en', DOSSIER, sortie);
+    const titre = lireZip(sortie).get('ppt/slides/slide1.xml');
+    expect(titre).toContain(lecon.titre);
+    expect(titre).toContain('descr="Vue de la chaîne de contrôle"');
+  });
   it('phrases analysées (carte et réponse) : en liste « groupe : rôle »', async () => {
     const dossier = join(process.cwd(), 'e2e', 'contenu-test', '6e', 'francais', 'essai-francais');
     const lecon = typographierLecon(leconSchema.parse(parse(readFileSync(join(dossier, 'lecon.yaml'), 'utf8'))));

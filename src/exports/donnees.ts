@@ -21,6 +21,7 @@ export function fichiersImages(lecon: Lecon): Set<string> {
   const ajouter = (image: ImageLecon | undefined) => {
     if (image && 'fichier' in image) fichiers.add(image.fichier);
   };
+  ajouter(lecon.illustration);
   for (const chapitre of lecon.chapitres) {
     for (const carte of chapitre.cartes) {
       ajouter(carte.image);

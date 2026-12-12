@@ -47,6 +47,7 @@ export function choisirPng(pngs, rang, motCle, detail = false) {
 /** Recopie dans le manifeste les `alt` de la leçon (un `alt` corrigé dans lecon.yaml). */
 export function synchroniserAlts(manifeste, lecon) {
   const alts = new Map();
+  if (lecon.illustration) alts.set(lecon.illustration.fichier, lecon.illustration.alt);
   for (const chapitre of lecon.chapitres)
     for (const carte of chapitre.cartes)
       for (const image of [carte.image, carte.enSavoirPlusImage]) if (image?.fichier) alts.set(image.fichier, image.alt);
@@ -56,6 +57,7 @@ export function synchroniserAlts(manifeste, lecon) {
 /** Images utilisées par la leçon (cartes et « en savoir plus »). */
 function imagesUtilisees(lecon) {
   const fichiers = new Set();
+  if (lecon.illustration) fichiers.add(lecon.illustration.fichier);
   for (const chapitre of lecon.chapitres)
     for (const carte of chapitre.cartes)
       for (const image of [carte.image, carte.enSavoirPlusImage]) if (image?.fichier) fichiers.add(image.fichier);

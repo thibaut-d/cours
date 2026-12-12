@@ -22,6 +22,7 @@ function trouverLecons(dossier: string): string[] {
 
 function images(lecon: Lecon): string[] {
   const fichiers: string[] = [];
+  if (lecon.illustration) fichiers.push(lecon.illustration.fichier);
   for (const chap of lecon.chapitres) {
     for (const c of chap.cartes)
       for (const img of [c.image, c.enSavoirPlusImage]) if (img && 'fichier' in img) fichiers.push(img.fichier);

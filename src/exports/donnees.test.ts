@@ -35,6 +35,14 @@ describe('donneesDiapositives', () => {
   const lecon = leconEssai();
   const donnees = donneesDiapositives(lecon, 'essai-publie', resoudre);
 
+  it('résout la couverture pour le titre des versions illustrées', () => {
+    const illustration = { fichier: 'couverture.webp', alt: 'La ligne de contrôle', credit: 'originale' as const };
+    const illustre = donneesDiapositives({ ...lecon, illustration }, 'essai-publie', resoudre);
+    expect(illustre.plan[0]).toMatchObject({ type: 'titre', titre: lecon.titre, image: illustration });
+    expect(illustre.images[illustration.fichier]).toEqual(resoudre(illustration.fichier));
+    expect(donnees.plan[0]).not.toHaveProperty('image');
+  });
+
   it('meta : titre, langue, slug', () => expect(donnees.meta).toEqual({ titre: lecon.titre, langue: 'fr', slug: 'essai-publie' }));
 
   it('chaque image de la leçon, résolue en adresse du site avec les dimensions de l’original', () =>

@@ -101,7 +101,7 @@ export type RatiosImages = (fichier: string) => number | undefined;
 
 export type Diapositive = AvecNotes &
   (
-    | { type: 'titre'; titre: string; resume?: string; public: string; matiere: string }
+    | { type: 'titre'; titre: string; resume?: string; public: string; matiere: string; image?: ImageLecon; miseEnPage?: MiseEnPageImage }
     | { type: 'introduction'; titre: string; texte: string }
     | { type: 'chapitre'; titre: string; numero: number }
     // `partie: 'debut'` : image, mot-clé et phrases seulement ; les points et la formule sont sur les
@@ -730,6 +730,7 @@ export function planDiapositives(lecon: Lecon, langue: Langue, ratios: RatiosIma
     {
       type: 'titre',
       titre: lecon.titre,
+      ...(lecon.illustration ? { image: lecon.illustration, miseEnPage: miseEnPageColonne(lecon.illustration, LARGEUR_IMAGE_REDUITE, ratios) } : {}),
       ...(lecon.resume !== undefined ? { resume: lecon.resume } : {}),
       public: libellePublic(lecon.public, langue),
       matiere: lecon.matiereLibelle,

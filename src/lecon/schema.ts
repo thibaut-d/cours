@@ -117,6 +117,7 @@ export const leconSchema = z
     statut: z.enum(['brouillon', 'publie']),
     resume: z.string().optional(),
     introduction: texte.optional(),
+    illustration: imageFichier.optional(),
     format: z.literal('vocabulaire').optional(),
     tp: z.string().regex(/^[a-z0-9][a-z0-9._-]*\.zip$/).optional(),
     sources: z.array(z.object({ libelle: z.string(), url: z.url().optional() })).min(1),

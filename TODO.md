@@ -63,6 +63,8 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Parcours MLOps et LLMOps (2026-12-11)
 
+- Les six cours ont chacun une illustration d’ouverture, commune aux deux langues et reprise sur la tuile du catalogue et la première diapositive.
+
 - Relecture du parcours dans l’ordre le 12 décembre. Les six cours explicitent les étapes du calcul, du diagnostic et de la reprise du service dans les deux langues. Les questions de décision et leurs données ont aussi été relues en diaporama. Prochaine étape : relecture des brouillons par l’auteur.
 
 - Le diagnostic RAG suit deux réponses identiques jusqu’à leur cause, puis traite la troncature du contexte et les écritures en double. La relecture pédagogique des vingt cartes et dix questions a explicité les deux essais A/B, le calcul du rappel et la perte de confirmation qui provoque le doublon. Les deux langues sont prêtes pour la relecture auteur.

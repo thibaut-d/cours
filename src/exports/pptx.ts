@@ -565,17 +565,19 @@ class Rendu {
     await this.blocs(slide, blocs, xTexte, y + ENTETE + ECART, largeur, couleur);
   }
 
-  titre(slide: Slide, d: Extract<Diapositive, { type: 'titre' }>): void {
-    const hTitre = estimerLignes(d.titre, ZONE_LARGEUR, 64) * 64 * 1.2;
-    const hResume = d.resume ? hauteurBloc(d.resume, ZONE_LARGEUR, 32) : 0;
+  async titre(slide: Slide, d: Extract<Diapositive, { type: 'titre' }>): Promise<void> {
+    const largeur = d.image ? ZONE_LARGEUR - ECART_COLONNES - LARGEUR_IMAGE_REDUITE : ZONE_LARGEUR;
+    if (d.image) await this.imageColonne(slide, d.image, d.miseEnPage, MARGE + largeur + ECART_COLONNES, MARGE, LARGEUR_IMAGE_REDUITE, ZONE_HAUTEUR);
+    const hTitre = estimerLignes(d.titre, largeur, 64) * 64 * 1.2;
+    const hResume = d.resume ? hauteurBloc(d.resume, largeur, 32) : 0;
     const total = TAILLE_MIN * INTERLIGNE + ECART + hTitre + 24 + 4 + (d.resume ? ECART + hResume : 0);
     let y = MARGE + Math.max(0, (ZONE_HAUTEUR - total) / 2);
-    y += this.etiquette(slide, `${d.public} · ${d.matiere}`, MARGE, y, ZONE_LARGEUR) + ECART;
-    this.texte(slide, d.titre, MARGE, y, ZONE_LARGEUR, hTitre, { fontSize: pt(64), bold: true, lineSpacing: pt(64) * 1.2, valign: 'bottom' });
+    y += this.etiquette(slide, `${d.public} · ${d.matiere}`, MARGE, y, largeur) + ECART;
+    this.texte(slide, d.titre, MARGE, y, largeur, hTitre, { fontSize: pt(64), bold: true, lineSpacing: pt(64) * 1.2, valign: 'bottom' });
     y += hTitre + 24;
-    this.rectangle(slide, MARGE, y, ZONE_LARGEUR, 4, ENCRE);
+    this.rectangle(slide, MARGE, y, largeur, 4, ENCRE);
     y += 4 + ECART;
-    if (d.resume) this.texte(slide, d.resume, MARGE, y, ZONE_LARGEUR, hResume, { fontSize: pt(32) });
+    if (d.resume) this.texte(slide, d.resume, MARGE, y, largeur, hResume, { fontSize: pt(32) });
   }
 
   chapitre(slide: Slide, d: Extract<Diapositive, { type: 'chapitre' }>): void {

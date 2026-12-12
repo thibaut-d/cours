@@ -68,6 +68,7 @@ function comparerImage(lieu: string, p: Image, t: Image, messages: string[]): vo
 export function aligner(principale: Lecon, traduction: Lecon): string[] {
   const messages: string[] = [];
   if (!principale.introduction !== !traduction.introduction) messages.push("introduction présente d'un seul côté");
+  comparerImage('illustration de tête', principale.illustration, traduction.illustration, messages);
   if (!principale.tp !== !traduction.tp) messages.push("TP présent d'un seul côté");
   for (const champ of ['public', 'matiere', 'ordre', 'statut'] as const) {
     if (principale[champ] !== traduction[champ]) {
