@@ -38,6 +38,8 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Ingénierie LLM en entreprise (2026-12-11)
 
+- Réalisation 4 bilingue en brouillon à relire : [Prouver le rétablissement du service](contenu/superieur/data-sciences/prouver-le-retablissement-du-service/lecon.yaml). Le TP Python rejoue la citation périmée de M16 après un retour vers S0, puis vérifie le cache froid et chaud, la révocation et une nouvelle fenêtre de vingt demandes. La réalisation 5 du carnet porte sur les engagements d’un service partagé.
+
 - Leçon 2 bilingue en brouillon à relire : [Retrouver la preuve utile](contenu/superieur/data-sciences/retrouver-la-preuve/lecon.yaml). Le TP logistique compare recherche lexicale et catalogue sur six demandes, puis vérifie la citation jusqu’à la réponse affichée.
 
 - Priorité de l’auteur : intégrer et exploiter les LLM et les agents en entreprise, au niveau ingénieur IA.
