@@ -10,7 +10,7 @@ export function activerEcouter(racine: ParentNode = document): void {
   const libEcouter = modele.dataset.libEcouter ?? 'Écouter';
   const libArreter = modele.dataset.libArreter ?? 'Arrêter';
 
-  let actif: { bouton: HTMLButtonElement; paroles: SpeechSynthesisUtterance } | null = null;
+  let actif: { bouton: HTMLButtonElement } | null = null;
 
   const etat = (bouton: HTMLButtonElement, enCours: boolean) => {
     bouton.setAttribute('aria-pressed', String(enCours));
@@ -40,20 +40,31 @@ export function activerEcouter(racine: ParentNode = document): void {
         return;
       }
       arreter();
-      const paroles = new SpeechSynthesisUtterance(carte.dataset.texte ?? '');
-      paroles.lang = langue;
-      paroles.rate = lireReglages().vitesse;
-      const fin = () => {
-        if (actif?.paroles === paroles) {
-          actif = null;
-          etat(bouton, false);
-        }
-      };
-      paroles.onend = fin;
-      paroles.onerror = fin;
-      actif = { bouton, paroles };
+      const vitesse = lireReglages().vitesse;
+      const segments = [
+        { texte: carte.dataset.motFrancais, langue: 'fr-FR' },
+        { texte: carte.dataset.motAnglais, langue: 'en-GB' },
+        { texte: carte.dataset.texte, langue },
+      ].filter((segment) => segment.texte);
+      const lecture = { bouton };
+      actif = lecture;
       etat(bouton, true);
-      synthese.speak(paroles);
+      segments.forEach((segment, i) => {
+        const paroles = new SpeechSynthesisUtterance(segment.texte);
+        paroles.lang = segment.langue;
+        paroles.rate = vitesse;
+        if (i === segments.length - 1) {
+          const fin = () => {
+            if (actif === lecture) {
+              actif = null;
+              etat(bouton, false);
+            }
+          };
+          paroles.onend = fin;
+          paroles.onerror = fin;
+        }
+        synthese.speak(paroles);
+      });
     });
   }
   window.addEventListener('pagehide', () => synthese.cancel());

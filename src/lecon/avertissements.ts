@@ -24,7 +24,7 @@ export function avertissements(lecon: Lecon): string[] {
   for (const chap of lecon.chapitres) {
     const n = chap.cartes.length;
     // Au supérieur, le découpage suit le raisonnement technique et les prérequis.
-    if (lecon.public !== 'superieur' && (n < obj.cartesMin || n > obj.cartesMax)) {
+    if (lecon.public !== 'superieur' && lecon.format !== 'vocabulaire' && (n < obj.cartesMin || n > obj.cartesMax)) {
       messages.push(`${chap.titre} : ${pluriel(n, 'carte')}, entre ${obj.cartesMin} et ${obj.cartesMax} sont conseillées.`);
     }
     if (mots(chap.titre) > 6) {

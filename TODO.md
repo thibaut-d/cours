@@ -1,5 +1,11 @@
 # TODO
 
+## Vocabulaire français–anglais en sixième (2026-12-12)
+
+- [Mots difficiles en français et anglais](contenu/6e/vocabulaire/mots-difficiles-francais-anglais/lecon.yaml) compte 37 cartes illustrées à relire par l’auteur. Les quatre thèmes couvrent la maison, la cuisine, le cartable et les découvertes dehors. Le plan du cours permet d’ajouter des cartes sans plafond.
+- Deux couleurs indiquent les syllabes dans chaque mot. Le lecteur peut les désactiver. La fiche de chaque cours propose de reprendre la lecture à la dernière carte mémorisée dans le navigateur.
+- La relecture indépendante a vérifié les dessins et les questions, puis corrigé les découpages et les étymologies signalés. [Conception du cours et de la reprise](docs/superpowers/specs/2026-12-12-vocabulaire-francais-anglais.md).
+
 ## Accueil et blog (2026-12-12)
 
 - La vignette du blog montre un carnet ouvert avec la photographie d’un poivron et un croquis qui agrandit la tache observée.

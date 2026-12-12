@@ -45,6 +45,7 @@ import {
   type MiseEnPageImage,
 } from '../lecon/diapositives';
 import type { Langue } from '../lecon/versions';
+import { motCleCarte } from '../lecon/vocabulaire';
 import type { BlocEnSavoirPlus } from '../lib/en-savoir-plus';
 import { libelles } from '../lib/libelles';
 import { typographier } from '../lib/typographie';
@@ -321,7 +322,7 @@ class Rendu {
   // ——— Images, étiquettes, légende, crédit ———
 
   private credit(image: ImageLecon): Runs | undefined {
-    if (!('credit' in image)) return undefined;
+    if (!('credit' in image) || image.credit === 'originale') return undefined;
     if (image.credit === 'generee') return [{ text: this.t.imageGeneree }];
     return [{ text: `${image.credit.auteur} — ${image.credit.licence}`, options: lien(image.credit.url, ENCRE_DOUCE) }];
   }
@@ -492,8 +493,17 @@ class Rendu {
       });
       droite -= lm + 16;
     }
-    if (carte.motCle) {
-      this.texte(slide, carte.motCle, gauche, y, Math.max(0, droite - gauche), hContenu, {
+    const vocabulaire = carte.vocabulaire;
+    const couleurs = ['174E8C', '9C3150'];
+    const syllabes = (segments: string[], lang: string): Runs => segments.map((text, i) => ({
+      text,
+      options: { color: couleurs[i % couleurs.length]!, lang },
+    }));
+    const titre = vocabulaire
+      ? [...syllabes(vocabulaire.fr, 'fr-FR'), { text: ' · ' }, ...syllabes(vocabulaire.en, 'en-GB')]
+      : carte.motCle;
+    if (titre) {
+      this.texte(slide, titre, gauche, y, Math.max(0, droite - gauche), hContenu, {
         fontSize: pt(36),
         bold: true,
         lineSpacing: pt(36) * 1.08,
@@ -626,7 +636,7 @@ class Rendu {
     const cartes = chapitre.cartes;
     const lc = (ZONE_LARGEUR - (colonnes - 1) * 16) / colonnes;
     const hLigne = TAILLE_MIN * 1.3;
-    const legende = (c: CarteLecon) => c.motCle ?? c.phrases?.[0] ?? c.points?.[0] ?? c.formule ?? '';
+    const legende = (c: CarteLecon) => motCleCarte(c) ?? c.phrases?.[0] ?? c.points?.[0] ?? c.formule ?? '';
     const avecVisuel = (c: CarteLecon) => (c.image && 'fichier' in c.image) || c.picto !== undefined;
     const hVignette = (c: CarteLecon) => {
       const lTexte = avecVisuel(c) ? lc - 16 - 112 - 16 : lc - 16 - 40 - 12;

@@ -3,6 +3,23 @@ import AxeBuilder from '@axe-core/playwright';
 
 const url = '/cours/6e/histoire/essai-publie/';
 
+test('reprendre la lecture à la dernière carte du même cours', async ({ page }) => {
+  await page.goto(url);
+  const reprendre = page.getByRole('button', { name: 'Reprendre la lecture' });
+  await expect(reprendre).toBeHidden();
+  const derniere = page.locator('article.carte').last();
+  await derniere.evaluate((carte) => carte.scrollIntoView({ behavior: 'instant' }));
+  const id = await derniere.getAttribute('id');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('cours:lecture:' + location.pathname))).toBe(id);
+
+  await page.goto('/cours/en/superieur/data-sciences/essai-anglais/');
+  await expect(page.getByRole('button', { name: 'Resume reading' })).toBeHidden();
+  await page.goto(url);
+  await reprendre.click();
+  await expect(derniere).toBeFocused();
+  await expect(derniere).toBeInViewport();
+});
+
 test('cartes, compteur, image générée', async ({ page }) => {
   await page.goto(url);
   await expect(page.locator('article.carte').first().locator('.compteur')).toHaveText(/^1 \/ \d+$/);

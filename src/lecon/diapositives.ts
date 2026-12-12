@@ -277,7 +277,7 @@ export function hauteurLegende(image: ImageLecon, miseEnPage: MiseEnPageImage | 
 
 /** Texte du crédit d'une image, comme ImageCarte.astro et le PowerPoint le posent (le libellé d'une image générée est court). */
 function texteCredit(image: ImageLecon): string | undefined {
-  if (!('credit' in image)) return undefined;
+  if (!('credit' in image) || image.credit === 'originale') return undefined;
   return image.credit === 'generee' ? 'Image générée' : `${image.credit.auteur} — ${image.credit.licence}`;
 }
 

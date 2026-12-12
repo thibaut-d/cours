@@ -16,6 +16,7 @@ const imageFichier = z.object({
   alt: texte,
   credit: z.union([
     z.literal('generee'),
+    z.literal('originale'),
     z.object({ auteur: z.string(), licence: z.string(), url: z.string() }),
   ]),
   etiquettes: z.array(etiquette).optional(),
@@ -30,6 +31,12 @@ const imageAGenerer = z.object({
 const image = z.union([imageFichier, imageAGenerer]);
 
 const analyse = z.union([texte, z.array(texte).min(1)]);
+const syllabes = z.array(z.string().regex(/^\p{L}[\p{L}\p{M}]*$/u)).min(1);
+const vocabulaire = z.object({
+  id: slug,
+  fr: syllabes,
+  en: syllabes,
+});
 
 const exerciceBase = { consigne: z.string().optional(), indice: texte, explication: z.string().optional() };
 
@@ -56,6 +63,7 @@ const carte = z
   .object({
     picto: slug.optional(),
     motCle: z.string().optional(),
+    vocabulaire: vocabulaire.optional(),
     phrases: z.array(z.string()).optional(),
     points: z.array(z.string()).optional(),
     formule: z.string().optional(),
@@ -69,6 +77,9 @@ const carte = z
   })
   .refine((c) => c.image || c.motCle || c.phrases || c.points || c.formule || c.exercices, {
     message: 'Une carte doit avoir au moins une image, un mot-clé, des phrases, des points ou une formule.',
+  })
+  .refine((c) => !c.vocabulaire || (c.image && c.phrases?.length === 1 && c.enSavoirPlus && !c.motCle), {
+    message: 'Une carte de vocabulaire attend une image, une phrase et un approfondissement. Ses syllabes forment le mot-clé.',
   });
 
 const ensemble = z.union([
@@ -106,13 +117,25 @@ export const leconSchema = z
     statut: z.enum(['brouillon', 'publie']),
     resume: z.string().optional(),
     introduction: texte.optional(),
+    format: z.literal('vocabulaire').optional(),
     tp: z.string().regex(/^[a-z0-9][a-z0-9._-]*\.zip$/).optional(),
     sources: z.array(z.object({ libelle: z.string(), url: z.url().optional() })).min(1),
     chapitres: z.array(chapitre).min(1),
   })
   .superRefine((lecon, ctx) => {
+    const idsVocabulaire = new Set<string>();
     lecon.chapitres.forEach((chap, ic) => {
       chap.cartes.forEach((c, i) => {
+        const path = ['chapitres', ic, 'cartes', i, 'vocabulaire'];
+        if ((lecon.format === 'vocabulaire') !== Boolean(c.vocabulaire)) {
+          ctx.addIssue({ code: 'custom', message: 'Le format vocabulaire attend des cartes de vocabulaire.', path });
+        }
+        if (c.vocabulaire) {
+          if (idsVocabulaire.has(c.vocabulaire.id)) {
+            ctx.addIssue({ code: 'custom', message: 'Identifiant de vocabulaire en double.', path });
+          }
+          idsVocabulaire.add(c.vocabulaire.id);
+        }
         if (lecon.statut === 'publie' && c.enSavoirPlusImage && 'aGenerer' in c.enSavoirPlusImage) {
           ctx.addIssue({
             code: 'custom',
