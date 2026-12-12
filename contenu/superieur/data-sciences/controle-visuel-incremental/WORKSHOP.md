@@ -1,6 +1,6 @@
 # Lab · Inspect washers before assembly
 
-Fifty machined washers are waiting for assembly. The drawing calls for a smooth bore edge. A bright line appears near the hole on washer 17. Can you release it for assembly?
+Fifty machined washers are waiting for assembly. The drawing requires a smooth contact surface and limits the height of any raised edge at the bore. A bright line appears near the hole on washer 17. Can you release it for assembly?
 
 Hold the washer still and move only the lamp. A bright band follows the light, but a fine line stays in the same place on the metal. Examine it under magnification. To see another face, fix the lamp in place first, then turn the washer.
 
@@ -14,11 +14,11 @@ The station helps you retrieve earlier decisions. Washer 17 is waiting to be mea
 
 Pixel position tells you where to look on the washer. The descriptor contains two numbers representing local appearance. You calculate distances between these vectors. Here the marks and vectors are supplied, and their positions are drawn.
 
-The overlay highlights a patch that exceeds the threshold. On a real station, a network would supply a descriptor for each grid cell. Accepting a patch updates memory for that region. A decision about the whole part also requires checking the other regions.
+The overlay highlights a patch that exceeds the threshold. On a real station, a network would supply a descriptor for each grid cell. When you accept a patch, its descriptor becomes a possible neighbour for a similar-looking region on another part, even at a different image position. A decision about the whole part also requires checking the other regions.
 
 ## 1. Plan the views
 
-Washer 17 is waiting to be measured. To initialise the bank, the quality lead selects three other washers that have been checked and found to meet the drawing. How many views will you obtain with four angles and two lighting conditions for each? Split the fifty parts into groups for initialisation, tuning and evaluation. Record the part reference, physical ID, angle and lighting for each view.
+Washer 17 is waiting to be measured. To initialise the bank, the quality lead selects three other washers that have been checked and found to meet the drawing. How many views will you obtain with four angles and two lighting conditions for each? Split the fifty parts into groups for initialisation, tuning and evaluation. On paper, draft one record for one of the views. Choose a part reference, physical ID, angle and lighting condition. You will then work with the observations supplied by the simulator.
 
 **Possible solution.** The 24 views document three surfaces under different conditions. Use five other parts for passes P1 to P5. Then tune the thresholds on twelve separate parts whose status the quality team has established. Washer 17 can join this group once its measurement is available. Examine false alerts and, if defects are available, missed defects. Reserve the remaining thirty parts for an initial evaluation with the bank and thresholds frozen. Keep all views of each physical part together. Use a later batch to test for variation between batches.
 
@@ -26,27 +26,27 @@ Washer 17 is waiting to be measured. To initialise the bank, the quality lead se
 
 The 24 views in the acquisition plan are not supplied. The simulator starts after feature extraction and reference selection. Normal memory contains A = (0, 0) and B = (1, 0). Defect memory is empty.
 
-Before each click, record the nearest neighbour and predict the suggestion. The station flags a Euclidean distance to normal above 0.60. For a flagged patch, it suggests the nearest defect label up to and including a distance of 0.50.
+For each pass, record the nearest normal example and its distance. If the station flags a patch, also record the nearest labelled example and its distance, if one exists. Explain the suggestion, then read the findings under **Inspect the part**. After your decision, find the entry for that pass in the log under **Station memory**. The station flags a Euclidean distance to normal above 0.60. For a flagged patch, it suggests the nearest defect label up to and including a distance of 0.50.
 
 1. **P1 · Reflection.** Hide and show the overlay to inspect the mark. Washer P1 is held still. Moving only the lamp makes the bright spot disappear. Also read the result of inspecting the rim under magnification and the inspector’s conclusion before adding the patch to normal memory. For (2, 0), calculate the distances to A and B. Click **Accept as normal**.
-2. **P2 · Another reflection.** For (2.1, 0), which example explains the lower score? Check this unflagged patch and click **Accept as normal**.
-3. **P3 · First scratch.** Magnification reveals a groove. Enter **scratch** and click **Save this label**.
-4. **P4 · Second scratch.** Record both distances. Compare the suggestion with the mark and click **Confirm suggestion**.
-5. **P5 · Possible burr.** Material protrudes at the bore edge. A measurement is needed for a decision. Click **Leave for expert review**. Which banks changed?
+2. **P2 · Another reflection.** For (2.1, 0), which example explains the lower score? The inspector checks this part from the pilot batch even though it has no alert. Its rim is intact. Click **Accept as normal**. P2 joins P1 among the normal references.
+3. **P3 · First scratch.** The distance to normal is 3.00. No scratch has been recorded yet. Under magnification, a groove cuts into the contact surface that the drawing requires to be smooth. Enter **scratch** and click **Save this label**. P3 becomes the first labelled defect example. Which part can now be compared with it?
+4. **P4 · Second scratch.** The station retrieves the scratch on P3. Under magnification, P4 shows the same groove in its contact surface. Check which distance triggers the alert and which allows the station to suggest a name. Click **Confirm suggestion**. Find P3 and P4 in the list of stored examples.
+5. **P5 · Possible burr.** P4 is now the closest labelled example. Compare its distance with the 0.50 threshold. To judge the raised edge, its height must be measured and compared with the limit on the drawing. Click **Leave for expert review**. Find the entry sending P5 for expert review in the log and compare the bank counts before and after the click. In your handover note, use the finding under **Inspect the part** to specify what to measure.
 
 **Solution.** Distances are rounded after the decision. Counts are shown after each click.
 
 | Pass | Normal neighbour and score | Closest labelled defect | Suggestion | Normal / defect counts |
 | --- | --- | --- | --- | --- |
 | P1 | B · 1.00 | none | unclassified | 3 / 0 |
-| P2 | P1 · 0.10 | none | normal | 4 / 0 |
+| P2 | P1 · 0.10 | bank not queried | normal | 4 / 0 |
 | P3 | A · 3.00 | none | unclassified | 4 / 1 |
 | P4 | A · 3.00 | P3 · 0.10 | scratch | 4 / 2 |
 | P5 | P2 · 3.55 | P4 · 3.90 | unclassified | 4 / 2 |
 
 Distances compare two surface appearances. A value of 0.10 represents neither scratch width nor a probability. For P1, the distances to A and B are 2 and 1. The minimum is 1. For P4, √(0.1² + 3²) ≈ 3.002 triggers an alert while the distance to P3 is only 0.10. On P5 the score against normal triggers an alert. The distance of 3.90 to the closest labelled defect exceeds 0.50, so the station leaves the label open. Deferral is logged and preserves both banks for the next part.
 
-After P5, the measurement for washer 17 comes back. The raised feature is within the drawing tolerance and the washer passes its other checks. The inspector records the result and releases washer 17 for assembly. This decision applies to washer 17. In the worked example, P5 is still awaiting its own expert review.
+After P5, the measurement for washer 17 comes back. The raised feature on washer 17 measures 0.03 mm against a 0.05 mm limit on the fictional drawing. The washer passes its other checks. The inspector records the result and releases washer 17 for assembly. This decision applies to washer 17. In the worked example, P5 is still awaiting its own expert review.
 
 ## 3. Repair an incorrect label
 

@@ -1,6 +1,6 @@
 # TP · Contrôler des rondelles avant montage
 
-Cinquante rondelles usinées attendent le montage. Le plan exige un bord de trou lisse. Sur la rondelle n° 17, un trait brille près du trou. Peux-tu la laisser partir au montage ?
+Cinquante rondelles usinées attendent le montage. Le plan exige une surface de contact lisse et fixe une hauteur maximale pour tout relief au bord du trou. Sur la rondelle n° 17, un trait brille près du trou. Peux-tu la laisser partir au montage ?
 
 Garde la rondelle immobile et déplace seulement la lampe. Une bande brillante suit la lumière, mais un trait fin reste au même endroit sur le métal. Examine-le à la loupe. Pour observer une autre face, fixe d’abord la lampe, puis tourne la rondelle.
 
@@ -14,11 +14,11 @@ Le poste t’aide à retrouver ces décisions antérieures. La n° 17 attend sa 
 
 La position en pixels te dit où regarder sur la rondelle. Le descripteur contient deux nombres qui représentent l’aspect local. C’est entre ces vecteurs que tu calcules les distances. Ici, les motifs et les vecteurs sont fournis, et leur position est dessinée.
 
-Le halo signale le dépassement du seuil sur ce patch. Sur un vrai poste, le réseau fournirait un descripteur pour chaque case d’une grille. Un patch validé enrichit la mémoire pour cette région. La décision sur toute la pièce exige aussi l’examen des autres régions.
+Le halo signale le dépassement du seuil sur ce patch. Sur un vrai poste, le réseau fournirait un descripteur pour chaque case d’une grille. Quand tu valides le patch, son descripteur devient un voisin possible pour une région de même aspect sur une autre pièce, même si sa position dans la photo diffère. La décision sur toute la pièce exige aussi l’examen des autres régions.
 
 ## 1. Préparer les vues
 
-La n° 17 attend sa mesure. Le responsable choisit trois autres rondelles dont il a vérifié la conformité pour amorcer la mémoire. Combien de vues obtiens-tu avec quatre angles et deux éclairages pour chacune ? Propose une répartition des cinquante pièces pour amorcer, régler puis évaluer le contrôle. Note la référence, l’identifiant physique, l’angle et la lumière de chaque vue.
+La n° 17 attend sa mesure. Le responsable choisit trois autres rondelles dont il a vérifié la conformité pour amorcer la mémoire. Combien de vues obtiens-tu avec quatre angles et deux éclairages pour chacune ? Propose une répartition des cinquante pièces pour amorcer, régler puis évaluer le contrôle. Sur papier, prépare une ligne de fiche pour l’une des vues en choisissant une référence, un identifiant de pièce, un angle et un éclairage. Tu travailleras ensuite sur les observations fournies par le simulateur.
 
 **Corrigé possible.** Les 24 vues documentent trois surfaces sous des conditions différentes. Utilise cinq autres pièces pour les passages P1 à P5. Règle ensuite les seuils sur douze pièces distinctes dont le contrôle qualité a établi le statut. La n° 17 peut rejoindre ce groupe dès que sa mesure est connue. Examine les fausses alertes et, si des défauts sont disponibles, les défauts manqués. Réserve les trente pièces restantes pour une première évaluation de la mémoire et des seuils figés. Toutes les vues d’une même pièce restent ensemble. Un lot ultérieur permettra de vérifier la dispersion entre lots.
 
@@ -26,27 +26,27 @@ La n° 17 attend sa mesure. Le responsable choisit trois autres rondelles dont i
 
 Les 24 vues du plan de capture ne sont pas fournies. Le simulateur commence après l’extraction et la sélection des références. La mémoire conforme contient A = (0 ; 0) et B = (1 ; 0). La mémoire des défauts est vide.
 
-Avant chaque clic, relève le voisin le plus proche et prédis la suggestion. Le poste alerte quand la distance euclidienne au normal dépasse 0,60. En cas d’alerte, il propose le nom du défaut le plus proche jusqu’à une distance de 0,50 incluse.
+Pour chaque passage, note le voisin conforme et sa distance. Si le poste signale un écart, relève aussi le voisin nommé éventuel et sa distance. Explique la suggestion, puis lis le constat sur la pièce sous **Examiner la pièce**. Après ta décision, retrouve la ligne du passage dans le journal sous **Mémoire du poste**. Le poste alerte quand la distance euclidienne au normal dépasse 0,60. En cas d’alerte, il propose le nom du défaut le plus proche jusqu’à une distance de 0,50 incluse.
 
 1. **P1 · Reflet.** Masque puis réaffiche la carte pour examiner le motif. La rondelle P1 est immobile. Déplacer seulement la lampe fait disparaître son éclat. Lis aussi le résultat de l’examen du bord à la loupe et la conclusion du contrôleur avant d’ajouter ce patch au normal. Pour (2 ; 0), calcule les distances à A et B. Clique sur **Valider comme conforme**.
-2. **P2 · Reflet suivant.** Pour (2,1 ; 0), quel exemple explique la baisse du score ? Vérifie ce patch sans alerte et clique sur **Valider comme conforme**.
-3. **P3 · Première rayure.** L’examen à la loupe identifie une strie. Saisis **rayure** et clique sur **Enregistrer ce nom**.
-4. **P4 · Seconde rayure.** Relève les deux distances. Compare la suggestion à la marque et clique sur **Confirmer la suggestion**.
-5. **P5 · Bavure possible.** Un relief dépasse au bord du trou. Il faut une mesure pour statuer. Clique sur **Réserver à l’expertise**. Quelles mémoires ont changé ?
+2. **P2 · Reflet suivant.** Pour (2,1 ; 0), quel exemple explique la baisse du score ? Même sans alerte, la contrôleuse examine cette pièce de la présérie. Le bord est intact. Clique sur **Valider comme conforme**. P2 rejoint P1 parmi les références conformes.
+3. **P3 · Première rayure.** La distance au normal vaut 3,00. Aucune rayure n’a encore été enregistrée. À la loupe, la strie entame la surface de contact que le plan exige lisse. Saisis **rayure** et clique sur **Enregistrer ce nom**. P3 devient le premier exemple de défaut nommé. Quelle pièce pourra s’y comparer ?
+4. **P4 · Seconde rayure.** Le poste retrouve la rayure de P3. La loupe montre sur P4 le même sillon dans la surface de contact. Vérifie quelle distance déclenche l’alerte et laquelle permet de proposer le nom. Clique sur **Confirmer la suggestion**. Retrouve P3 et P4 dans la liste des exemples enregistrés.
+5. **P5 · Bavure possible.** Le voisin nommé le plus proche est désormais P4. Compare sa distance au seuil de 0,50. Pour statuer sur le relief, il faut mesurer sa hauteur et la comparer à la limite du plan. Clique sur **Réserver à l’expertise**. Retrouve la mise en expertise de P5 dans le journal et compare les effectifs avant et après le clic. Dans ta note pour la relève, précise la mesure à prendre d’après le constat lu sous **Examiner la pièce**.
 
 **Corrigé.** Les distances sont arrondies après la décision. Les effectifs indiqués sont ceux qui suivent le clic.
 
 | Passage | Voisin conforme et score | Défaut le plus proche | Suggestion | Conformes / défauts |
 | --- | --- | --- | --- | --- |
 | P1 | B · 1,00 | aucun | à qualifier | 3 / 0 |
-| P2 | P1 · 0,10 | aucun | conforme | 4 / 0 |
+| P2 | P1 · 0,10 | mémoire non consultée | conforme | 4 / 0 |
 | P3 | A · 3,00 | aucun | à qualifier | 4 / 1 |
 | P4 | A · 3,00 | P3 · 0,10 | rayure | 4 / 2 |
 | P5 | P2 · 3,55 | P4 · 3,90 | à qualifier | 4 / 2 |
 
 Les distances comparent deux aspects de surface. Une valeur de 0,10 ne représente ni une largeur de rayure ni une probabilité. Pour P1, les distances à A et B valent 2 et 1. Le minimum vaut 1. Pour P4, √(0,1² + 3²) ≈ 3,002 déclenche une alerte alors que sa distance à P3 vaut 0,10. À P5, le score par rapport au normal déclenche une alerte. La distance de 3,90 au défaut nommé le plus proche dépasse 0,50. Le poste laisse donc le nom en suspens. Son report apparaît au journal et laisse les mémoires disponibles pour la prochaine pièce.
 
-Après P5, le résultat de mesure de la n° 17 arrive. Le relief respecte la tolérance du plan et les autres contrôles sont bons. La contrôleuse inscrit le résultat sur sa fiche et autorise son départ au montage. Cette décision concerne la n° 17. Dans le parcours du TP, P5 reste en attente de sa propre expertise.
+Après P5, le résultat de mesure de la n° 17 arrive. Le relief de la n° 17 mesure 0,03 mm pour une limite de 0,05 mm sur le plan fictif. Les autres contrôles sont bons. La contrôleuse inscrit le résultat sur sa fiche et autorise son départ au montage. Cette décision concerne la n° 17. Dans le parcours du TP, P5 reste en attente de sa propre expertise.
 
 ## 3. Réparer une erreur de nom
 

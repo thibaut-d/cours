@@ -8,6 +8,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Contrôle visuel incrémental (2026-12-12)
 
+- Relecture du parcours P1 à P5 dans les deux langues. Le cours et le journal du TP relient chaque constat au choix de la contrôleuse et aux exemples disponibles pour la pièce suivante.
 - Cours relu et validé pour publication, en français et en anglais, avec son atelier hors ligne. [Apprendre les défauts visuels avec l’équipe qualité](https://seedwy.com/cours/superieur/data-sciences/controle-visuel-incremental/).
 
 ## Blog — 12 décembre 2026
