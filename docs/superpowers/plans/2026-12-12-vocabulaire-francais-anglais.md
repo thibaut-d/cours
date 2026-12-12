@@ -21,3 +21,9 @@
 
 - [x] Ajouter six paires de mots sur la ville et six sur la météo, avec leurs dessins et leurs repères de lecture.
 - [x] Relire les mots, les dessins et les questions indépendamment, puis vérifier le rendu sur téléphone et ordinateur.
+
+## La salle de bains et les animaux de compagnie
+
+- [x] Ajouter six paires de mots sur la salle de bains et six sur les animaux de compagnie, avec leurs dessins et leurs repères de lecture.
+- [x] Faire relire les 24 découpages, les étymologies, les dessins et les questions par un autre agent.
+- [x] Vérifier le rendu à 390 et 1280 px avant la publication du brouillon pour relecture.
