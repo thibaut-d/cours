@@ -1,7 +1,7 @@
 ---
 titre: 'Des molécules au dossier patient, que font les graphes et le RAG en médecine ?'
 date: 2026-12-12
-extrait: 'Retrouver un résultat dans un dossier, suggérer un gène à examiner, repérer un essai clinique. Six familles d’usages pour comprendre ce que ces outils apportent et ce que les études ont réellement mesuré.'
+extrait: 'Retrouver un résultat dans un dossier, suggérer un gène à examiner, repérer un essai clinique. Sept familles d’usages pour comprendre ce que ces outils apportent et ce que les études ont réellement mesuré.'
 categorie: article
 etiquettes: [Médecine, Graphes de connaissances, RAG]
 auteur: Thibaut Deveraux
@@ -16,7 +16,7 @@ Cette différence traverse les travaux sur les graphes et la **génération augm
 - **Retrouver puis rédiger.** Un RAG documentaire cherche des passages pertinents, les fournit à un modèle de langage, puis lui fait rédiger une réponse. Le lecteur peut vérifier si le passage cité soutient la phrase produite.
 - **Suivre des liens pour mieux chercher.** Dans un RAG guidé par un graphe, souvent appelé [**GraphRAG**](https://microsoft.github.io/graphrag/), les relations orientent la recherche. Pour une question sur un séjour, on peut partir du patient, suivre le lien vers la bonne hospitalisation, puis récupérer les événements associés et les notes qui les décrivent.
 
-Les travaux se sont développés dans cet ordre sur une partie du terrain médical. En 2017, [Hetionet](https://het.io/) explorait déjà les liens entre maladies et médicaments. En 2024, des équipes comparaient les textes qu’un modèle devait lire avant de répondre. En 2025 et 2026, d’autres ont testé la combinaison des deux approches. Les six familles ci-dessous suivent la question posée par l’utilisateur. [Hetionet, 2017](https://pubmed.ncbi.nlm.nih.gov/28936969/) · [MIRAGE, 2024](https://aclanthology.org/2024.findings-acl.372/) · [Medical Graph RAG, 2025](https://aclanthology.org/2025.acl-long.1381/)
+Pour suivre une relation entre deux publications, encore faut-il reconnaître le même concept sous deux noms. Le métathésaurus d’[**UMLS**](https://www.nlm.nih.gov/research/umls/about_umls.html) rapproche les termes employés dans différents vocabulaires médicaux. À une autre échelle, le programme [**Biomedical Data Translator**](https://ncats.nih.gov/research/research-activities/translator) du NIH vise à interroger ensemble des sources sur les symptômes, les mécanismes biologiques et les médicaments. Sept familles d’usages montrent ce que les équipes font de ces connaissances.
 
 ## 1. Chercher un nouvel usage ou un effet indésirable d’un médicament
 
@@ -31,6 +31,8 @@ En recherche pharmacologique, [**Hetionet**](https://het.io/) a réuni 29 ressou
 
 [**Decagon**](https://snap.stanford.edu/decagon/) pose une autre question. Deux médicaments pris ensemble sont-ils associés à un effet indésirable particulier ? Le modèle distingue 964 types d’effets et tente de retrouver des associations laissées de côté pendant l’apprentissage. [**TxGNN**](https://www.nature.com/articles/s41591-024-03233-x) s’intéresse pour sa part aux maladies pour lesquelles on connaît peu de traitements. Il s’appuie sur les ressemblances entre leurs réseaux biologiques pour classer des médicaments candidats sur 17 080 maladies. Dans les deux cas, retrouver une association connue permet de tester le classement. Établir la causalité d’un effet indésirable ou le bénéfice d’un traitement demande d’autres observations. [Decagon, Bioinformatics, 2018](https://cs.stanford.edu/~jure/pubs/drugcomb-ismb18.pdf) · [TxGNN, Nature Medicine, 2024](https://www.nature.com/articles/s41591-024-03233-x)
 
+En amont du choix d’un médicament, une équipe peut chercher **sur quelle cible biologique agir**. [**Open Targets**](https://opentargets.org/) rassemble notamment des données génétiques et cliniques pour hiérarchiser les cibles associées à une maladie. Autre ressource ouverte, [**PrimeKG**](https://pubmed.ncbi.nlm.nih.gov/36732524/) a réuni 20 sources dans un graphe de plus de quatre millions de relations. Pour choisir une cible à tester, il reste à regarder quelles observations soutiennent la relation qui intéresse l’équipe.
+
 ## 2. Orienter l’enquête diagnostique dans les maladies rares
 
 Une équipe de génétique dispose d’une liste de gènes candidats après séquençage. **Lequel examiner en premier ?** [**SHEPHERD**](https://www.nature.com/articles/s41746-025-01749-1) part des signes observés chez la personne, son **phénotype**. Son graphe relie ces signes à des maladies et à des gènes. Deux signes qui, pris séparément, orientent vers de nombreuses maladies peuvent, ensemble, rapprocher le dossier d’un petit groupe de candidats.
@@ -44,11 +46,17 @@ Une équipe de génétique dispose d’une liste de gènes candidats après séq
 
 Alsentzer et ses collègues ont constitué une cohorte de 465 personnes déjà dotées d’un diagnostic moléculaire dans le réseau américain des maladies non diagnostiquées. Ce choix permet de regarder à quel rang remonte le gène en cause. Pour savoir si l’outil raccourcit l’errance diagnostique, il faudrait aussi suivre des personnes au moment où la réponse est encore inconnue et mesurer le délai jusqu’à confirmation. [SHEPHERD, npj Digital Medicine, 2025](https://www.nature.com/articles/s41746-025-01749-1)
 
+Que se passe-t-il si le séquençage a déjà eu lieu et que la première analyse est restée sans réponse ? Les connaissances sur les maladies rares évoluent. Le module [**HOOM d’Orphanet**](https://sciences.orphadata.com/hoom/) relie des maladies aux signes décrits dans un vocabulaire partagé. L’initiative [**Monarch**](https://pmc.ncbi.nlm.nih.gov/articles/PMC10767791/) rassemble aussi des liens entre gènes et signes observés chez différentes espèces.
+
+[**Exomiser**](https://www.nature.com/articles/s41525-024-00456-2) permet de réexaminer les variations de l’ADN d’une personne à la lumière de ses signes cliniques et des connaissances actualisées. Dans le projet britannique *100,000 Genomes*, les chercheurs ont repris **24 015 dossiers restés sans diagnostic**. Après réanalyse et examen des résultats, ils ont identifié **463 diagnostics supplémentaires**, soit environ 2 % des dossiers repris. On connaît ici le nombre de diagnostics retrouvés. Le délai qu’aurait gagné une personne si son dossier avait été réexaminé plus tôt reste une autre question.
+
 ## 3. Répondre à une question médicale avec des sources
 
 Quand un soignant interroge la littérature, deux erreurs sont possibles dès le départ. Le moteur peut manquer le bon document. Le modèle peut aussi disposer du bon passage et en tirer une conclusion trop large. [**MIRAGE**](https://aclanthology.org/2024.findings-acl.372/) permet d’étudier ces deux étapes en faisant varier le corpus, le moteur de recherche et le modèle sur 7 663 questions issues de cinq jeux d’évaluation. [**Almanac**](https://pubmed.ncbi.nlm.nih.gov/38343631/) se rapproche d’une question formulée en pratique. Sur 314 questions de neuf spécialités, un panel médical a mieux classé ses réponses que celles des assistants comparés pour l’exactitude et la complétude. L’objet évalué reste la réponse écrite. [MIRAGE, Findings of ACL, 2024](https://aclanthology.org/2024.findings-acl.372/) · [Almanac, NEJM AI, 2024](https://pubmed.ncbi.nlm.nih.gov/38343631/)
 
-Qu’apporte le graphe dans cette famille ? [**MedGraphRAG**](https://aclanthology.org/2025.acl-long.1381/) relie les termes d’un document à des publications médicales et à des définitions. Il peut ainsi retrouver à la fois un élément mentionné dans la question et une source qui l’éclaire. Les auteurs ont évalué cette approche sur neuf jeux de questions médicales, deux jeux de vérification d’affirmations et une épreuve de rédaction longue. [Wu et al., ACL, 2025](https://aclanthology.org/2025.acl-long.1381/)
+Que peut aller chercher le modèle si la connaissance existe déjà sous forme de graphe ? Dès 2024, [**KG-RAG**](https://pmc.ncbi.nlm.nih.gov/articles/PMC11441322/) utilisait [**SPOKE**](https://pubmed.ncbi.nlm.nih.gov/36759942/), un graphe biomédical préexistant. À partir d’une maladie reconnue dans la question, le système retrouve son voisinage dans SPOKE, sélectionne les faits pertinents et les transmet au modèle pour qu’il rédige sa réponse. Les auteurs ont évalué le résultat sur des questions biomédicales. Un lien utile écarté à la recherche manque ensuite au modèle.
+
+Comment faire quand le point de départ est un ensemble de documents à exploiter ? [**MedGraphRAG**](https://aclanthology.org/2025.acl-long.1381/) relie les termes d’un document à des publications médicales et à des définitions. Il peut ainsi retrouver à la fois un élément mentionné dans la question et une source qui l’éclaire. Les auteurs ont évalué cette approche sur neuf jeux de questions médicales, deux jeux de vérification d’affirmations et une épreuve de rédaction longue. [Wu et al., ACL, 2025](https://aclanthology.org/2025.acl-long.1381/)
 
 <figure>
 
@@ -58,6 +66,8 @@ Qu’apporte le graphe dans cette famille ? [**MedGraphRAG**](https://aclantholo
 </figure>
 
 Une étude sur les questions postopératoires offre une comparaison directe. Trois cliniciens ont évalué à l’aveugle les réponses à **250 questions**. Ils ont jugé correctes 237 réponses du RAG documentaire et 242 du système hybride. L’écart de cinq réponses reste statistiquement incertain après correction. De plus, le système hybride élargit aussi la requête et effectue une seconde recherche. Quelle part du gain attribuer au graphe seul ? L’expérience laisse la question ouverte. Sur les questions relevant d’une urgence, les deux systèmes obtiennent seulement 75 % de réponses correctes. [Comparaison postopératoire, Bioengineering, 2026](https://www.mdpi.com/2306-5354/13/10/1097)
+
+Des cliniciens peuvent aussi interroger des services comme [**OpenEvidence**](https://www.openevidence.com/). Une [comparaison de huit assistants](https://pubmed.ncbi.nlm.nih.gov/42845635/) a porté sur douze questions cliniques générées pour le test. Elle renseigne sur les éléments présents dans les réponses. Pour observer ce qui se passe au moment d’une décision, il faut entrer dans le service où l’outil est utilisé.
 
 ## 4. Retrouver un fait dans le dossier d’une personne
 
@@ -71,6 +81,10 @@ Une étude sur les questions postopératoires offre une comparaison directe. Tro
 </figure>
 
 Avec [**MediGRAF**](https://www.frontiersin.org/journals/digital-health/articles/10.3389/fdgth.2026.1780700/full), une équipe a testé cette combinaison sur dix dossiers dépersonnalisés de la base hospitalière américaine [MIMIC-IV](https://physionet.org/content/mimiciv/3.1/). Sur les 31 questions de difficulté intermédiaire, la recherche par requête dans le graphe seul a retrouvé la réponse attendue dans 51,6 % des cas. Le système hybride l’a retrouvée dans les 31 cas. Les auteurs précisent que leur mesure ne permettait pas de calculer la précision de tout le texte ajouté. Le chiffre de 31 sur 31 dit donc que le fait attendu a été retrouvé. La justesse de chaque détail supplémentaire et le transfert à un autre hôpital restent à établir. [Étude sur les dossiers MIMIC-IV, Frontiers in Digital Health, 2026](https://www.frontiersin.org/journals/digital-health/articles/10.3389/fdgth.2026.1780700/full)
+
+Aux urgences de Haïfa, [**SHAKED**](https://www.nature.com/articles/s41591-026-04601-5) a été évalué **pendant la prise en charge**. Cet assistant combine plusieurs modèles, des données du dossier et un module RAG pour répondre avec des sources. Des experts ont jugé appropriées **99 des 100 sorties examinées**. Dans le même temps, la durée de passage aux urgences était de **4,9 heures dans chacune des deux unités comparées**. La première mesure porte sur les suggestions, la seconde sur le parcours des patients. L’étude évalue le système complet et laisse ouverte la contribution propre du RAG.
+
+Avec [**ChatRWD**](https://journals.sagepub.com/doi/10.1177/20552076251348850), la question change d’échelle. Une équipe veut connaître les résultats observés **chez un groupe de patients**. L’outil traduit la question en critères de sélection, forme la cohorte, lance une analyse et en résume les résultats. Avant d’interpréter un chiffre, il faut vérifier qui a été inclus. Une erreur sur la date du traitement peut, par exemple, changer le groupe étudié.
 
 ## 5. Décrire ce que montre une image médicale
 
@@ -98,6 +112,21 @@ Une personne a le diagnostic recherché par un essai. Le protocole exige aussi u
 
 L’évaluation principale porte sur 183 patients synthétiques. Dans une expérience pilote distincte, des médecins ont examiné des couples patient–essai en oncologie avec ou sans assistance. Le temps de présélection a diminué de 42,6 % avec l’outil. C’est une mesure du travail de lecture. Pour connaître l’effet sur le recrutement, il faudrait suivre les personnes effectivement incluses et celles qu’une première sélection aurait écartées à tort. [Jin et al., Nature Communications, 2024](https://www.nature.com/articles/s41467-024-53081-z)
 
+En oncologie, la question arrive parfois avec un résultat de séquençage tumoral. [**OncoKB**](https://faq.oncokb.org/) aide à interpréter une altération génétique selon le type de cancer et le niveau de preuve disponible. Le [**Molecular Tumor Board Portal**](https://www.nature.com/articles/s43018-022-00332-x) de Cancer Core Europe met ces connaissances structurées à disposition d’une réunion de spécialistes. Dans la cohorte décrite, le comité a recommandé à 36 % des patients l’un des groupes de traitement de l’essai *Basket of Baskets*. Pour savoir combien ont effectivement rejoint l’essai et avec quel résultat, il faut suivre les étapes après cette réunion.
+
+## 7. Rassembler les études qui répondent à une même question
+
+Pour préparer une revue sur un traitement, la première difficulté arrive avant le résumé. Deux études peuvent employer des mots proches mais mesurer des résultats différents, ou observer les patients à des échéances différentes. Les réunir dans un même calcul peut changer le sens du chiffre obtenu.
+
+[**TrialMind**](https://www.nature.com/articles/s41746-025-01840-7) aide l’équipe à chercher les études, à les trier selon les critères de la revue, puis à en extraire les résultats. Son évaluation repose sur **100 revues systématiques publiées en oncologie**, regroupant **2 220 études**. Les chercheurs peuvent ainsi vérifier si l’outil retrouve les études retenues par les auteurs et s’il extrait les mêmes valeurs. Une étude pertinente manquée à la recherche restera absente de la synthèse, même si toutes les valeurs extraites ensuite sont exactes.
+
+<figure>
+
+![Une question de revue conduit à chercher les études, à appliquer les critères de sélection, puis à vérifier les valeurs extraites dans chaque article.](./graphes-rag-medecine/trialmind.svg)
+
+<figcaption>À chaque étape de TrialMind, le lecteur dispose d’un point de contrôle. Pour un résultat chiffré, revenir à l’article permet de vérifier ce qui a été mesuré et à quelle échéance. Schéma de synthèse du billet.</figcaption>
+</figure>
+
 ## Que faut-il regarder dans le prochain article ?
 
 Commencer par **l’unité que les auteurs ont comptée**. Chez SHEPHERD, un gène bien classé oriente la prochaine investigation. Dans l’étude postopératoire, une réponse correcte est un texte validé par des cliniciens. Chez TrialGPT, une minute gagnée mesure le temps de présélection. Ces trois résultats répondent à trois questions différentes. [SHEPHERD](https://www.nature.com/articles/s41746-025-01749-1) · [Étude postopératoire](https://www.mdpi.com/2306-5354/13/10/1097) · [TrialGPT](https://www.nature.com/articles/s41467-024-53081-z)
@@ -111,4 +140,4 @@ Commencer par **l’unité que les auteurs ont comptée**. Chez SHEPHERD, un gè
 
 Puis demander **quelle erreur le protocole aurait pu laisser passer**. Un gène peut remonter dans le classement sans que le diagnostic soit confirmé plus tôt. Une phrase peut citer le bon séjour et y ajouter un détail erroné. Une présélection peut aller plus vite tout en écartant un candidat. C’est souvent en formulant cette erreur concrète que l’on comprend quelle étude devrait venir ensuite.
 
-**Périmètre de la revue.** Cette revue narrative repose sur une recherche web ciblée en anglais, arrêtée au 12 décembre 2026. Les recherches ont croisé les termes « biomedical knowledge graph », « retrieval-augmented generation » et « medical GraphRAG » avec les tâches étudiées, notamment « drug repurposing », « rare disease diagnosis », « electronic health records », « radiology reports » et « clinical trial matching ». La sélection privilégie les travaux originaux et les ressources de leurs auteurs qui décrivent les données, la tâche et le mode d’évaluation. Elle couvre les graphes de connaissances biomédicales et les systèmes de recherche documentaire associés. Les réseaux de contacts épidémiologiques et l’analyse géométrique des images appelleraient une autre revue.
+**Périmètre de la revue.** Cette revue narrative repose sur une recherche web ciblée en français et en anglais, arrêtée au 12 décembre 2026. Les recherches ont croisé les termes « biomedical knowledge graph », « retrieval-augmented generation » et « medical GraphRAG » avec les tâches étudiées, notamment « drug repurposing », « rare disease diagnosis », « electronic health records », « radiology reports » et « clinical trial matching ». Une seconde recherche a confronté ces familles à une [revue de portée sur l’évaluation du RAG médical](https://www.jmir.org/2026/1/e90046), puis examiné les publications originales sur la réanalyse génomique, les urgences, la constitution de cohortes et la synthèse de preuves. La sélection privilégie les travaux originaux et les ressources de leurs auteurs qui décrivent les données, la tâche et le mode d’évaluation. Elle couvre les graphes de connaissances biomédicales et les systèmes de recherche documentaire associés. Les réseaux de contacts épidémiologiques et l’analyse géométrique des images appelleraient une autre revue.
