@@ -60,7 +60,8 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 ## Vision par ordinateur en master (2026-12-12)
 
 - [Plan de référence en 17 leçons](docs/superpowers/plans/2026-12-12-vision-master-17.md). Un parcours bilingue sans TP, de la première image à la décision industrielle. Les quatre leçons ViT passent aux positions 7 à 10.
-- Les 17 leçons sont rédigées en français et en anglais. Le parcours compte 170 cartes et 116 questions dans chaque langue. Les 53 nouveaux schémas sont communs aux deux versions.
+- Les 17 leçons sont rédigées en français et en anglais. Le parcours compte 170 cartes et 119 questions dans chaque langue. Les schémas sont communs aux deux versions.
+- La relecture des 17 leçons a conduit à préciser 16 leçons et à redessiner 28 schémas. La leçon 3 garde son contrôle du contraste. Les calculs de l’attention, du débruitage et de la précision moyenne sont visibles sur les fiches. Le cas final distingue une rayure manquée des fausses alertes qui restent à mesurer.
 - À relire par l’auteur avant validation des brouillons, [parcours français](https://seedwy.com/cours/parcours/computer-vision/) et [parcours anglais](https://seedwy.com/cours/en/parcours/computer-vision/).
 
 ### Première version du 11 décembre

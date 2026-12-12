@@ -39,10 +39,13 @@ Les liens pointent sur les dossiers des leçons. Chaque dossier porte les deux l
 | Étapes | Calcul à refaire, approfondissements fermés | Conclusion attendue |
 | --- | --- | --- |
 | 3 et 11 | Les deux blocs de quatre intensités ont une moyenne de 120. Inverser les colonnes conserve cette moyenne. | Le contrôle par réduction accepte deux traits de positions différentes. Reprendre la photo originale. |
+| 4 | Déplacer le trait sombre d’une colonne avec un pas de deux. Les sorties avant activation passent de [0, 0] à [−3, 3]. | Distinguer une perte due au pas de l’effet de la ReLU. |
 | 5 et 6 | La correction du poids augmente le score de 0,50 à 0,55. Sur un autre jeu, la moyenne des réussites par race inverse le classement des modèles. | Une perte plus faible ne garantit pas le franchissement du seuil. Choisir le critère avant de comparer. |
-| 10, 12 et 13 | Recompter les cônes, distinguer deux boîtes dupliquées et vérifier que le masque juste après seuillage peut encore avoir une perte de Dice de 0,19. Calculer le rappel sous la pluie. | Contrôler séparément existence, contours et conditions de prise de vue. |
+| 7 à 9 | Refaire les scores 4, 2 et 0, puis les composantes 5,75 et 2,45. Placer le quinzième poids de la carte. Compter les scores du ViT avec le jeton de classe. | Identifier la contribution de l’œil et situer le poids au début de la deuxième rangée. Distinguer les patchs des jetons. |
+| 11 | Calculer une étape de débruitage DDIM avec 0,96 × 0,275 + 0,28 × 0,4. | La valeur 0,376 entre dans la grille suivante. Le réseau doit de nouveau estimer le bruit. |
+| 10, 12 et 13 | Recompter les cônes, distinguer deux boîtes dupliquées et vérifier que le masque juste après seuillage peut encore avoir une perte de Dice de 0,19. Choisir le seuil pour trois contrôles puis pour un seul. Retrouver les 101 niveaux de rappel, l’AP de 56/101 et le rappel sous la pluie. | Contrôler séparément existence, contours et conditions de prise de vue. |
 | 14 à 16 | Neuf détections, sept liens. Un pixel permet de remonter à une direction. Les deux vues donnent un creux compris approximativement entre 8 et 12 cm avec les incertitudes du cas. | Conserver la piste à travers une occultation. Utiliser une mesure indépendante quand le seuil de 9 cm tombe dans cet intervalle. |
-| 17 | Comparer les 110 ms du 95e centile du délai aux 100 ms disponibles. | Maintenir le tri humain et examiner le défaut manqué. |
+| 17 | Rejouer la rayure avec les deux mémoires. Comparer les 110 ms du 95e centile du délai aux 100 ms disponibles. | Conserver la première mémoire. Pour mesurer les fausses alertes, il faut aussi comparer les deux versions sur les mêmes pièces mates conformes. Maintenir le tri humain et examiner le défaut manqué. |
 
 ## Réalisation
 
@@ -51,4 +54,5 @@ Les liens pointent sur les dossiers des leçons. Chaque dossier porte les deux l
 - [x] Renforcer transfert, multimodalité, détection, segmentation, robustesse et calibration de la caméra.
 - [x] Contrôler les calculs et les transitions, puis faire relire les deux langues et les figures indépendamment.
 - [x] Vérifier les deux index, la navigation et la lecture à 390 et 1 280 px, volets fermés.
+- [x] Reprendre les 17 leçons dans l’ordre avec les approfondissements fermés, corriger les passages implicites et vérifier les calculs, les figures et les questions en français et en anglais.
 - [ ] Faire valider les brouillons par l’auteur avant de changer leur statut.
