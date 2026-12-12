@@ -2,6 +2,10 @@
 
 Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir à jour en fin de session.
 
+## Blog — 12 décembre 2026
+
+- Billet publié : [Construire une petite usine dans NetLogo](contenu/blog/usine-netlogo.md).
+
 ## Blog — analyser une phrase (2026-12-12)
 
 - [Faut-il vraiment un LLM pour analyser cette phrase ?](contenu/blog/analyser-une-phrase.md) validé par l’auteur pour publication.
