@@ -93,20 +93,22 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Ingénierie LLM en entreprise (2026-12-11)
 
-- Prolongement facultatif de la leçon 3, bilingue et en brouillon : [Évaluer la fiabilité d’un agent qui peut modifier un registre](contenu/superieur/data-sciences/evaluer-la-fiabilite-des-ecritures-d-un-agent/lecon.yaml). Le TP du quai réunit les ateliers sur la régularité des écritures et la preuve de réservation.
+- Retrait des sept TP et des consignes associées dans les deux langues. Les études de cas restent accessibles. Voir les [restrictions de création par modèle et de reprise des sources](AGENTS.md#6-écrire-une-leçon).
 
-- Réalisation 6 bilingue en brouillon à relire : [Évaluer un agent LLM avant son déploiement](contenu/superieur/data-sciences/evaluer-un-agent-avant-deploiement/lecon.yaml). Le TP en serre compare trois parcours sur sept nuits et applique les critères du pilote à quarante demandes. Les six réalisations du parcours sont disponibles en français et en anglais.
+- Prolongement facultatif de la leçon 3, bilingue et en brouillon : [Évaluer la fiabilité d’un agent qui peut modifier un registre](contenu/superieur/data-sciences/evaluer-la-fiabilite-des-ecritures-d-un-agent/lecon.yaml). Le cas du quai illustre la régularité des écritures et la preuve de réservation.
 
-- Réalisation 5 bilingue en brouillon à relire : [Répartir la capacité d’un LLM entre requêtes interactives et traitement par lots](contenu/superieur/data-sciences/engager-deux-equipes-sur-un-service/lecon.yaml). Le TP Python met en concurrence accueil et archives sur deux places, exporte les traces et teste le report de bons. La réalisation 6 est le projet de synthèse en serre.
+- Réalisation 6 bilingue en brouillon à relire : [Évaluer un agent LLM avant son déploiement](contenu/superieur/data-sciences/evaluer-un-agent-avant-deploiement/lecon.yaml). Le cas de la serre compare trois parcours sur sept nuits et applique les critères du pilote à quarante demandes. Les six réalisations du parcours sont disponibles en français et en anglais.
 
-- Réalisation 4 bilingue en brouillon à relire : [Prouver le rétablissement du service](contenu/superieur/data-sciences/prouver-le-retablissement-du-service/lecon.yaml). Le TP Python rejoue la citation périmée de M16 après un retour vers S0, puis vérifie le cache froid et chaud, la révocation et une nouvelle fenêtre de vingt demandes. La réalisation 5 du carnet porte sur les engagements d’un service partagé.
+- Réalisation 5 bilingue en brouillon à relire : [Répartir la capacité d’un LLM entre requêtes interactives et traitement par lots](contenu/superieur/data-sciences/engager-deux-equipes-sur-un-service/lecon.yaml). Le cas de la coopérative met en concurrence accueil et archives sur deux places, exporte les traces et teste le report de bons. La réalisation 6 est le projet de synthèse en serre.
 
-- Leçon 2 bilingue en brouillon à relire : [Retrouver la preuve utile](contenu/superieur/data-sciences/retrouver-la-preuve/lecon.yaml). Le TP logistique compare recherche lexicale et catalogue sur six demandes, puis vérifie la citation jusqu’à la réponse affichée.
+- Réalisation 4 bilingue en brouillon à relire : [Prouver le rétablissement du service](contenu/superieur/data-sciences/prouver-le-retablissement-du-service/lecon.yaml). Le cas de la contrôleuse retrace la citation périmée de M16 après un retour vers S0, puis vérifie le cache froid et chaud, la révocation et une nouvelle fenêtre de vingt demandes. La réalisation 5 du carnet porte sur les engagements d’un service partagé.
+
+- Leçon 2 bilingue en brouillon à relire : [Retrouver la preuve utile](contenu/superieur/data-sciences/retrouver-la-preuve/lecon.yaml). Le cas logistique compare recherche lexicale et catalogue sur six demandes, puis vérifie la citation jusqu’à la réponse affichée.
 
 - Priorité de l’auteur : intégrer et exploiter les LLM et les agents en entreprise, au niveau ingénieur IA.
 - Décision pour le master : dimensionner les chapitres selon le sujet. Présenter le contexte et les prérequis
   avant les cartes, développer les mécanismes techniques dans le texte visible et les mettre en pratique.
-- Deux leçons bilingues en brouillon à relire : [Intégrer un LLM à une application](contenu/superieur/data-sciences/integrer-un-llm/lecon.yaml) (extraction de tickets de maintenance) et [Brancher des outils métier à un agent](contenu/superieur/data-sciences/integrer-des-outils/lecon.yaml) (décision de départ en visite). Chaque leçon compte trois chapitres et propose un TP Python téléchargeable, avec données, tests et corrigé. Les cas et exercices s’appuient sur le manuel et le carnet de TP « Des LLM aux agents en production ».
+- Deux leçons bilingues en brouillon à relire : [Intégrer un LLM à une application](contenu/superieur/data-sciences/integrer-un-llm/lecon.yaml) (extraction de tickets de maintenance) et [Brancher des outils métier à un agent](contenu/superieur/data-sciences/integrer-des-outils/lecon.yaml) (décision de départ en visite). Chaque leçon compte trois chapitres. Les cas et exercices s’appuient sur le manuel et le carnet de TP « Des LLM aux agents en production ».
 
 ## Où on en est (2026-11-12)
 

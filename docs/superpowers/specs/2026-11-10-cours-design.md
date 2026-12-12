@@ -1,5 +1,12 @@
 # Cours — document de conception
 
+**Création de cours et travaux pratiques (décision de l’auteur du 12 décembre 2026).**
+
+- Seul Astra est autorisé à créer des cours du supérieur (faculté, master, ingénieur), dans toutes les langues et dès le brouillon. Les études de cas sont autorisées. Les TP inventés sont interdits.
+- Sol et les modèles OpenAI de niveau inférieur peuvent créer des cours uniquement pour l’école, le collège et le lycée. Cette restriction s’applique aussi aux traductions et aux créations déléguées.
+- Sur toute la plateforme et à tous les niveaux, il est formellement interdit à tout modèle ChatGPT de créer un TP, sauf adaptation d’une source externe validée par l’auteur, d’un article de l’auteur ou de l’un de ses propres TP. Identifier précisément la source avant toute adaptation. Une simple référence bibliographique ne suffit pas à justifier un TP inventé.
+- Astra doit en outre obtenir l’autorisation explicite de l’auteur avant de créer ou d’adapter un TP, même en brouillon. Une demande de poursuivre les cours ne vaut pas autorisation. En l’absence de support admissible, s’abstenir.
+
 Date : 2026-11-10. Statut : **validé par le propriétaire** le 2026-11-10, point par point.
 Recherche associée : [docs/recherche/2026-11-10-mise-en-page-dyslexie.md](../../recherche/2026-11-10-mise-en-page-dyslexie.md)
 (citée plus bas « R § n »).

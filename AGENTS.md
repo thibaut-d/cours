@@ -35,8 +35,7 @@ fichier), jamais seulement dans la mémoire d'un agent : c'est ce qui permet d'a
 
 ## 3. Alterner Claude et Codex
 
-- **Les deux agents peuvent faire tout le travail** (code, leçons, vérifications), sauf la génération
-  d'images, réservée à Codex (§ 7).
+- La création de cours et de TP dépend du modèle et du public (§ 6). La génération d’images est réservée à Codex (§ 7).
 - **L'état du travail vit dans le dépôt** : Git, [TODO.md](TODO.md), les plans et le `statut` de chaque leçon.
   En début de session : `git pull`, `git status`, lire TODO.md. En fin de session : rien de non commité, et
   TODO.md à jour (ce qui est fait, ce qui reste, ce qui est bloqué).
@@ -82,10 +81,12 @@ Ne jamais contourner ces crochets (`--no-verify` interdit).
 
 ## 6. Écrire une leçon
 
-**Travaux pratiques (décision du 12 décembre 2026).** Pour tous les cours, Astra doit obtenir
-l’autorisation explicite de l’auteur avant de créer un TP, même en brouillon ou à partir d’un support
-existant. Astra privilégie les TP existants et peut les signaler à l’auteur. Si aucun support ne convient,
-Astra s’abstient. Une demande de poursuivre la rédaction des cours ne vaut pas autorisation.
+**Création de cours et travaux pratiques (décision de l’auteur du 12 décembre 2026).**
+
+- Seul Astra est autorisé à créer des cours du supérieur (faculté, master, ingénieur), dans toutes les langues et dès le brouillon. Les études de cas sont autorisées. Les TP inventés sont interdits.
+- Sol et les modèles OpenAI de niveau inférieur peuvent créer des cours uniquement pour l’école, le collège et le lycée. Cette restriction s’applique aussi aux traductions et aux créations déléguées.
+- Sur toute la plateforme et à tous les niveaux, il est formellement interdit à tout modèle ChatGPT de créer un TP, sauf adaptation d’une source externe validée par l’auteur, d’un article de l’auteur ou de l’un de ses propres TP. Identifier précisément la source avant toute adaptation. Une simple référence bibliographique ne suffit pas à justifier un TP inventé.
+- Astra doit en outre obtenir l’autorisation explicite de l’auteur avant de créer ou d’adapter un TP, même en brouillon. Une demande de poursuivre les cours ne vaut pas autorisation. En l’absence de support admissible, s’abstenir.
 
 À la relecture d’une leçon, d’un cas d’usage, d’un exemple, d’un TP ou d’un article du blog, appliquer le skill
 [Relire pour comprendre](.agents/skills/relire-pour-comprendre/SKILL.md) au support que le lecteur aura en main, y compris les fichiers distribués.
