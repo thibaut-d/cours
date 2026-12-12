@@ -40,7 +40,8 @@ commits et suivre la publication. Maintenir le cours en brouillon jusqu’à val
   FDR, F1, F₂ et F₀,₅. Prévoir 22 schémas, 11 cas, exercices, révision et choix du seuil.
 - [x] D2. Faire contrôler par un autre agent les sources, les calculs, les images et le raisonnement.
   Traduire intégralement, faire vérifier séparément et ajouter lecon.en.yaml après validation.
-- [ ] E. Examiner le pilote publié en aperçu avec l’auteur avant de produire les 185 autres fiches.
+- [ ] E. Examiner le pilote publié en aperçu avec l’auteur. Poursuivre les lots en autonomie
+  en gardant le statut brouillon, conformément à la demande du 12 décembre 2026.
   Vérifier qu’on peut expliquer 6/7 et 6/8, retrouver F₂ et justifier les deux choix de seuil.
 
 ### Contrôles du pilote le 12 décembre 2026
@@ -61,7 +62,7 @@ les deux langues, deux schémas par fiche, les questions et les contrôles des e
 | Fait | Chapitre proposé | Fiches source | Nombre |
 | --- | --- | --- | ---: |
 | [x] | 1. Classification binaire (pilote) | 1–11 | 11 |
-| [ ] | 2. Classification multiclasse et multiétiquette | 12–21 | 10 |
+| [x] | 2. Classification multiclasse et multiétiquette | 12–21 | 10 |
 | [ ] | 3. Classement, seuils et calibration | 22–32 | 11 |
 | [ ] | 4. Détection d’objets | 33–40 | 8 |
 | [ ] | 5. Segmentation et anomalies | 41–59 | 19 |
@@ -82,6 +83,15 @@ les deux langues, deux schémas par fiche, les questions et les contrôles des e
 | [ ] | 20. Équité algorithmique | 186–189 | 4 |
 | [ ] | 21. Performances des systèmes en production | 190–196 | 7 |
 | | **Total** | **1–196** | **196** |
+
+### Contrôles du deuxième chapitre
+
+Les dix fiches suivent les cas 12 à 21 du support. Les annotations des bornes et des balises
+peuvent coexister sur une photo. Le passage de 50 % à 70 % sur les balises apporte dix points
+au macro-F₁ et deux au F₁ pondéré. Sur les quatre étiquettes de la photothèque, ajouter une
+voiture à tort fait passer la perte de Hamming de 25 % à 50 % sans changer le nombre de listes
+exactes. La relecture des vingt dessins a conduit à corriger les couleurs des absences correctement
+prédites. Les deux langues ont été relues séparément.
 
 ## G — Simulations après validation du socle
 
