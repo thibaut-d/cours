@@ -82,6 +82,11 @@ Ne jamais contourner ces crochets (`--no-verify` interdit).
 
 ## 6. Écrire une leçon
 
+**Travaux pratiques (décision du 12 décembre 2026).** Pour tous les cours, Astra doit obtenir
+l’autorisation explicite de l’auteur avant de créer un TP, même en brouillon ou à partir d’un support
+existant. Astra privilégie les TP existants et peut les signaler à l’auteur. Si aucun support ne convient,
+Astra s’abstient. Une demande de poursuivre la rédaction des cours ne vaut pas autorisation.
+
 À la relecture d’une leçon, d’un cas d’usage, d’un exemple, d’un TP ou d’un article du blog, appliquer le skill
 [Relire pour comprendre](.agents/skills/relire-pour-comprendre/SKILL.md) au support que le lecteur aura en main, y compris les fichiers distribués.
 

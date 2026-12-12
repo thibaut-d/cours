@@ -10,7 +10,9 @@ Les prérequis sont la classification binaire et le principe de la génération 
 
 ## Où en est la rédaction ?
 
-Le [parcours en français](https://seedwy.com/cours/parcours/mlops/) et [sa version anglaise](https://seedwy.com/cours/en/parcours/mlops/) présentent les fiches rédigées. Les travaux pratiques viendront après les cours.
+Le [parcours en français](https://seedwy.com/cours/parcours/mlops/) et [sa version anglaise](https://seedwy.com/cours/en/parcours/mlops/) présentent les fiches rédigées.
+
+**Travaux pratiques.** La fin des quinze cours ne déclenche aucune création de TP. Astra peut proposer un support existant. Astra doit obtenir l’autorisation explicite de l’auteur avant de créer un TP, y compris par adaptation ([règle commune](../../../AGENTS.md#6-écrire-une-leçon)).
 
 - **Les quinze cours sont rédigés en français et en anglais.** Chaque version du parcours compte 69 chapitres, 245 cartes illustrées et 147 questions avec leur corrigé. Les numéros du plan et les étapes du parcours correspondent désormais.
 - **La validation de l’auteur reste ouverte.** Les fiches sont accessibles au statut de brouillon. La relecture éditoriale croisée a porté sur les deux langues, les cas chiffrés et les visuels. Un essai avec des étudiants reste à faire.
