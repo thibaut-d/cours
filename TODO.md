@@ -1,5 +1,9 @@
 # TODO
 
+## Accueil et blog (2026-12-12)
+
+- Le bloc Blog précède les Cours. La liste du blog affiche jusqu’à 20 articles à l’ouverture, puis charge la suite au défilement ou avec « En charger plus ».
+
 - **Contact** : le sujet est libre et facultatif. Depuis les billets, la proposition de sujet est modifiable.
 
 - **Contact (2026-12-12)** : relais SMTP privé en service. Le test du formulaire public est arrivé en boîte

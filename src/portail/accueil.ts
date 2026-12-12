@@ -28,6 +28,14 @@ export const enFrancais = (d: Date) => dateFrancaise.format(d).replace(/^1 /, '1
 export function boitesAccueil(nbLecons: number, dernierBillet?: Date): Boite[] {
   return [
     {
+      titre: 'Blog',
+      description: 'Des articles de fond, de courtes introductions, des cours en PDF ou PowerPoint.',
+      etiquettes: ['Articles', 'Introductions', 'Cours à télécharger'],
+      image: blog,
+      liens: [{ libelle: 'Lire le blog', href: lienSite('blog/') }],
+      ...(dernierBillet ? { resultat: `Dernier article : ${enFrancais(dernierBillet)}` } : {}),
+    },
+    {
       titre: 'Cours',
       description:
         'Des leçons courtes et illustrées, du collège au master, pensées pour apprendre par petites séquences et rester lisibles pour les enfants dyslexiques.',
@@ -35,14 +43,6 @@ export function boitesAccueil(nbLecons: number, dernierBillet?: Date): Boite[] {
       image: cours,
       liens: [{ libelle: 'Parcourir les cours', href: lien('') }],
       resultat: `${nbLecons} ${nbLecons > 1 ? 'leçons' : 'leçon'}, en français et en anglais`,
-    },
-    {
-      titre: 'Blog',
-      description: 'Des articles de fond, de courtes introductions, des cours en PDF ou PowerPoint.',
-      etiquettes: ['Articles', 'Introductions', 'Cours à télécharger'],
-      image: blog,
-      liens: [{ libelle: 'Lire le blog', href: lienSite('blog/') }],
-      ...(dernierBillet ? { resultat: `Dernier article : ${enFrancais(dernierBillet)}` } : {}),
     },
     {
       titre: 'Algiagraph',
