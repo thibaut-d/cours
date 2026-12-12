@@ -1,5 +1,9 @@
 # TODO
 
+## Blog Seedwy (2026-12-13)
+
+- [Article sur les hypergraphes et HyphaGraph](contenu/blog/hyphagraph.md) validé pour publication, avec une couverture entière dans la liste et douze schémas dans le billet.
+
 ## Métriques des systèmes ML et IA (2026-12-12)
 
 - [Conception](docs/superpowers/specs/2026-12-12-metriques-ia.md) et [plan de réalisation](docs/superpowers/plans/2026-12-12-metriques-ia.md). Un cours bilingue de 196 fiches en 21 chapitres, avec formules visibles et cas illustrés.
