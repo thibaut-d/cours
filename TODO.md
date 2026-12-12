@@ -69,6 +69,8 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Parcours MLOps et LLMOps (2026-12-11)
 
+- Relecture éditoriale du 12 décembre dans les deux langues. Les fiches montrent comment choisir le seuil de rappel, suivre une écriture et vérifier la reprise après une coupure. Une question du cours Hugging Face fait comparer délai et qualité ticket par ticket. Les six brouillons attendent la validation de l’auteur. Les TP restent pour plus tard.
+
 - Le catalogue propose le [parcours MLOps](https://seedwy.com/cours/parcours/mlops/) en six étapes, également disponible [en anglais](https://seedwy.com/cours/en/parcours/mlops/).
 
 - Les six cours ont chacun une illustration d’ouverture, commune aux deux langues et reprise sur la tuile du catalogue et la première diapositive.
