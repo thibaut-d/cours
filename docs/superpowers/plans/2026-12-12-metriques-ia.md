@@ -66,7 +66,7 @@ les deux langues, deux schémas par fiche, les questions et les contrôles des e
 | [x] | 3. Classement, seuils et calibration | 22–32 | 11 |
 | [x] | 4. Détection d’objets | 33–40 | 8 |
 | [x] | 5. Segmentation et anomalies | 41–59 | 19 |
-| [ ] | 6. Régression | 60–75 | 16 |
+| [x] | 6. Régression | 60–75 | 16 |
 | [ ] | 7. Prévision et incertitude | 76–82 | 7 |
 | [ ] | 8. Analyse de survie | 83–85 | 3 |
 | [ ] | 9. Recherche et recommandation | 86–95 | 10 |
@@ -119,6 +119,16 @@ strictement supérieure. Les mêmes deux paires donnent SQ = 0,85, RQ = 2/3 et P
 Sur les carrés décalés, les bandes intérieures ont huit pixels communs sur vingt-quatre.
 La convention de rang choisie pour HD95 donne 1 mm malgré le maximum de 9 mm.
 Pour l’AUPRO, l’aire de 0,1875 divisée par 0,30 donne 0,625.
+
+### Contrôles du sixième chapitre le 13 décembre 2026
+
+Les fiches 60 à 75 suivent les exemples du volume en vis-à-vis. Pour les trois marquages,
+les erreurs absolues de 1, 2 et 6 m donnent une médiane de 2 m, une MAE de 3 m, une MSE de
+41/3 m² et une RMSE d’environ 3,70 m. Le cas du biais utilise un autre lot.
+Pour les colis, la moyenne des erreurs relatives des deux jours vaut 15 % tandis que les douze
+colis d’écart rapportés aux 110 colis livrés donnent environ 10,9 %. Pour une observation de 4
+et une prévision de 2, les puissances 0, 1 et 2 de Tweedie donnent respectivement 4, environ
+1,545 et environ 0,614. Vérifier que les unités, les signes et les dénominateurs restent visibles.
 
 ## G — Simulations après validation du socle
 
