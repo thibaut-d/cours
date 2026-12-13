@@ -22,7 +22,7 @@
 
 ## Accueil et blog (2026-12-12)
 
-- Le 13 décembre 2026, les deux vignettes de l’accueil suivent le même personnage en manteau jaune sous une vague de papier pour le blog, puis sur un escalier de pages pour les cours.
+- Le 13 décembre 2026, les deux vignettes de l’accueil suivent le même personnage en manteau jaune dans un bateau de papier entre des îles en forme de livres pour le blog, puis sur un escalier de pages pour les cours.
 - Le bloc Blog précède les Cours. La liste du blog affiche jusqu’à 20 articles à l’ouverture, puis charge la suite au défilement ou avec « En charger plus ».
 
 - **Contact** : le sujet est libre et facultatif. Depuis les billets, la proposition de sujet est modifiable.
