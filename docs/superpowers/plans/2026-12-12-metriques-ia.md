@@ -29,7 +29,7 @@ commits et suivre la publication. Maintenir le cours en brouillon jusqu’à val
 
 - [x] C1. Construire la matrice et les deux vues des photos à partir du cas de référence. Tester les
   totaux, la sélection du dénominateur, le contraste, les alternatives et les légendes dans chaque langue.
-- [ ] C2. Ajouter au fil des chapitres les tracés de seuils, masques et intersections, résidus, classements,
+- [x] C2. Ajouter au fil des chapitres les tracés de seuils, masques et intersections, résidus, classements,
   trajectoires, séquences, liens vers les sources, distributions, graphes et chronogrammes. Vérifier les
   données et les unités de chaque famille dans les trois exports avant de la réutiliser.
 
@@ -67,21 +67,21 @@ les deux langues, deux schémas par fiche, les questions et les contrôles des e
 | [x] | 4. Détection d’objets | 33–40 | 8 |
 | [x] | 5. Segmentation et anomalies | 41–59 | 19 |
 | [x] | 6. Régression | 60–75 | 16 |
-| [ ] | 7. Prévision et incertitude | 76–82 | 7 |
-| [ ] | 8. Analyse de survie | 83–85 | 3 |
-| [ ] | 9. Recherche et recommandation | 86–95 | 10 |
-| [ ] | 10. Suivi d’objets et vidéo | 96–106 | 11 |
-| [ ] | 11. Estimation de pose | 107–111 | 5 |
-| [ ] | 12. Vision 3D et trajectoires | 112–128 | 17 |
-| [ ] | 13. Qualité et génération d’images | 129–138 | 10 |
-| [ ] | 14. Traitement du langage | 139–150 | 12 |
-| [ ] | 15. RAG, génération de code et agents | 151–157 | 7 |
-| [ ] | 16. Parole et audio | 158–165 | 8 |
-| [ ] | 17. Clustering et graphes | 166–176 | 11 |
-| [ ] | 18. Génération moléculaire | 177–181 | 5 |
-| [ ] | 19. Apprentissage par renforcement | 182–185 | 4 |
-| [ ] | 20. Équité algorithmique | 186–189 | 4 |
-| [ ] | 21. Performances des systèmes en production | 190–196 | 7 |
+| [x] | 7. Prévision et incertitude | 76–82 | 7 |
+| [x] | 8. Analyse de survie | 83–85 | 3 |
+| [x] | 9. Recherche et recommandation | 86–95 | 10 |
+| [x] | 10. Suivi d’objets et vidéo | 96–106 | 11 |
+| [x] | 11. Estimation de pose | 107–111 | 5 |
+| [x] | 12. Vision 3D et trajectoires | 112–128 | 17 |
+| [x] | 13. Qualité et génération d’images | 129–138 | 10 |
+| [x] | 14. Traitement du langage | 139–150 | 12 |
+| [x] | 15. RAG, génération de code et agents | 151–157 | 7 |
+| [x] | 16. Parole et audio | 158–165 | 8 |
+| [x] | 17. Clustering et graphes | 166–176 | 11 |
+| [x] | 18. Génération moléculaire | 177–181 | 5 |
+| [x] | 19. Apprentissage par renforcement | 182–185 | 4 |
+| [x] | 20. Équité algorithmique | 186–189 | 4 |
+| [x] | 21. Performances des systèmes en production | 190–196 | 7 |
 | | **Total** | **1–196** | **196** |
 
 ### Contrôles du deuxième chapitre
@@ -130,8 +130,30 @@ colis d’écart rapportés aux 110 colis livrés donnent environ 10,9 %. Pour u
 et une prévision de 2, les puissances 0, 1 et 2 de Tweedie donnent respectivement 4, environ
 1,545 et environ 0,614. Vérifier que les unités, les signes et les dénominateurs restent visibles.
 
+### Contrôles de fin de cours le 13 décembre 2026
+
+Les fiches 76 à 196 suivent les quinze derniers chapitres du volume en vis-à-vis. Chaque langue
+compte 196 formules, 392 schémas, 403 exercices et 63 questions corrigées. Les textes alternatifs
+décrivent les dessins dans la langue du cours et reprennent leurs inscriptions anglaises.
+
+La relecture a notamment distingué le nombre de présences suivies du nombre d’identités, le cas
+d’égalité au seuil de 2 m dans le code de nuScenes et les deux échantillons de l’étude d’équité.
+Le dernier cas revient à la voirie. Trois vues du même joint conduisent à une seule vérification.
+Sur 50 km, quinze alertes infirmées donnent 0,30 fausse alerte par kilomètre.
+
+Les deux sommaires ont 196 liens vérifiés. À 320 px en texte très agrandi, à 390 et à 1 280 px,
+les formules tiennent dans leur cadre. Le HTML de l’aperçu pèse environ 1,88 Mo en français et
+1,81 Mo en anglais avant compression. Les dessins sont chargés à la demande. Les 403 réponses
+attendues par langue ont été testées dans Chromium. Les PDF et les PowerPoint ouverts dans
+LibreOffice ont le même nombre de pages par langue, 729 en français et 662 en anglais.
+
 ## G — Simulations après validation du socle
 
-- [ ] Faire varier le seuil, déplacer une boîte pour l’IoU, introduire une valeur aberrante pour MAE et
+- [x] Faire varier le seuil, déplacer une boîte pour l’IoU, introduire une valeur aberrante pour MAE et
   RMSE, réordonner les documents pour NDCG et comparer les latences selon la charge. Donner une situation
   initiale lisible sans interaction et vérifier les valeurs aux limites.
+
+Les cinq simulations se trouvent sur les fiches `rappel-precision`, `iou-boites`, `mae` et `rmse`
+(même simulation), `ndcg` et `latence-p95`. Sur cent requêtes, passer de cinq à six réponses lentes
+fait basculer le rang 95 de 200 à 800 ms. Sans JavaScript, le calcul initial reste accessible.
+Le statut reste en brouillon pour la relecture de l’auteur prévue en E.

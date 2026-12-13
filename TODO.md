@@ -10,7 +10,7 @@
 
 - [Conception](docs/superpowers/specs/2026-12-12-metriques-ia.md) et [plan de réalisation](docs/superpowers/plans/2026-12-12-metriques-ia.md). Un cours bilingue de 196 fiches en 21 chapitres, avec formules visibles et cas illustrés.
 - Retour en haut, sommaire bilingue et recherche par synonyme. Les cartes acceptent une formule TeX avec équivalent en texte et le cours peut replier ses approfondissements. Essai sur 196 cartes simulées à 320, 390 et 1280 px.
-- [Cours en brouillon](contenu/superieur/data-sciences/metriques-ia/lecon.yaml) en français et en anglais. Six chapitres, 75 métriques, 150 schémas, 161 exercices et dix-huit questions par langue. Relectures indépendantes effectuées. Vérifier en aperçu que le lecteur peut choisir entre une erreur par jour et une erreur rapportée au volume total et expliquer pourquoi la RMSE est en mètres. Il reste 121 fiches. Le chapitre 7 couvre la prévision et l’incertitude, fiches 76 à 82.
+- [Cours complet en brouillon](contenu/superieur/data-sciences/metriques-ia/lecon.yaml) en français et en anglais. Les 21 chapitres rassemblent 196 métriques, 392 schémas, 403 exercices et 63 questions corrigées par langue. Cinq simulations sur six fiches. Relectures indépendantes effectuées. Il reste à relire l’aperçu avec l’auteur avant de passer au statut publié.
 
 ## Vocabulaire français–anglais en sixième (2026-12-13)
 
