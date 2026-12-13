@@ -64,7 +64,7 @@ les deux langues, deux schémas par fiche, les questions et les contrôles des e
 | [x] | 1. Classification binaire (pilote) | 1–11 | 11 |
 | [x] | 2. Classification multiclasse et multiétiquette | 12–21 | 10 |
 | [x] | 3. Classement, seuils et calibration | 22–32 | 11 |
-| [ ] | 4. Détection d’objets | 33–40 | 8 |
+| [x] | 4. Détection d’objets | 33–40 | 8 |
 | [ ] | 5. Segmentation et anomalies | 41–59 | 19 |
 | [ ] | 6. Régression | 60–75 | 16 |
 | [ ] | 7. Prévision et incertitude | 76–82 | 7 |
@@ -101,6 +101,15 @@ Les trois paires de tableaux de seuils font varier une seule contrainte à la fo
 Avec les mêmes groupes de 80 et 20 photos, l’écart moyen pondéré est de 8 points et le maximum
 de 20 points. Sur les panneaux, les 15 points d’écart moyen cachent un écart de 30 points pour
 les petites boîtes. Vérifier à la relecture que l’on sait situer cette erreur sur le dessin.
+
+### Contrôles du quatrième chapitre le 13 décembre 2026
+
+Les huit fiches suivent les exemples 33 à 40 du volume en vis-à-vis. Pour AP50 et AP75,
+la position des deux boîtes reste identique. Le décalage d’un quart de côté donne une IoU de 0,60.
+Seul le seuil d’acceptation change. Pour la mAP, la nouvelle boîte à 0,62 franchit trois seuils
+sur dix. Le dessin des 101 rappels distingue la valeur à zéro des 50 valeurs suivantes.
+Enfin, le secteur de 144° couvre 40 % du disque. Sa boîte peut être exacte alors que le masque
+échoue au seuil de 0,50. Ces calculs ont été comparés aux règles de l’évaluateur COCO.
 
 ## G — Simulations après validation du socle
 
