@@ -1,5 +1,11 @@
 # TODO
 
+## Lecteur immersif Microsoft (2026-12-14)
+
+- Intégration Azure choisie pour les cartes, les chapitres et le texte libre en français et anglais. Le bouton « Écouter » reste autonome.
+- [Accès et déploiement](docs/recettes/lecteur-microsoft.md). Parcours testé avec un service simulé. Le lecteur reste masqué en production tant que l’adresse de la fonction est absente.
+- À faire après accord sur les ressources potentiellement facturées : déployer la fonction et son identité dédiée, vérifier l’audio et le suivi des mots en conditions réelles, puis activer le lecteur sur le site.
+
 ## Accueil de Seedwy (2026-12-13)
 
 - L’accroche présente les trois domaines du site, les données, le langage et l’image.
