@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { IDS_PUBLICS } from './publics';
 import { IDS_SUJETS } from './sujets';
+import { simulations } from '../lib/simulations';
 
 const slug = z.string().regex(/^[a-z0-9-]+$/);
 const texte = z.string().min(1);
@@ -69,6 +70,7 @@ const carte = z
     phrases: z.array(z.string()).optional(),
     points: z.array(z.string()).optional(),
     formule: z.string().optional(),
+    simulation: z.enum(simulations).optional(),
     formuleTex: texte.optional(),
     // Un cas résolu dans la fiche. La première phrase expose la situation avant le dessin.
     exemple: z.object({
