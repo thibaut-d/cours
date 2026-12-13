@@ -1,5 +1,9 @@
 # TODO
 
+## Lecture et mémorisation dans les cours (2026-12-14)
+
+[Plan de travail pour les cours](todo/2026-12-14-lecture-et-memorisation.md). Commencer en sixième par l’image et le mot toujours visibles ensemble, les syllabes réglables et les mosaïques. Réserver les exercices à un volet en fin de fiche. Dans le supérieur, préserver en priorité le contenu scientifique. Le portail, le portfolio et le blog restent hors périmètre.
+
 ## Lecteur immersif Microsoft (2026-12-14)
 
 - Intégration Azure choisie pour les cartes, les chapitres et le texte libre en français et anglais. Le bouton « Écouter » reste autonome.
