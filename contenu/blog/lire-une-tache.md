@@ -1,9 +1,10 @@
 ---
-titre: 'Vision par ordinateur : comment analyser une zone sans perdre le contexte ?'
+titre: 'Vision par ordinateur à plusieurs étages : de la segmentation au diagnostic'
 date: '2026-12-13T12:00:02+01:00'
 extrait: >-
-  Comment un modèle peut-il délimiter une tache, la situer et décrire son aspect en une seule lecture de la photo ?
-  Une lésion sur un fruit montre pourquoi la vue d’ensemble compte autant que le détail.
+  Une architecture proposée pour le diagnostic des plantes.
+  DINO encode la photo, PMT délimite la lésion, puis deux têtes combinent le détail et le contexte pour la situer et la décrire.
+  Les indices visuels sont ensuite croisés avec les relevés d’une sonde d’humidité.
 categorie: article
 etiquettes: [Vision par ordinateur, Jardin, Segmentation]
 image: ./lire-une-tache/vignette.webp
