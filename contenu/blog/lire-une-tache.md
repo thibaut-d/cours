@@ -1,9 +1,9 @@
 ---
-titre: 'Que signifie cette tache sur mon piment ?'
-date: 2026-12-12
+titre: 'Vision par ordinateur : comment analyser une zone sans perdre le contexte ?'
+date: '2026-12-13T12:00:02+01:00'
 extrait: >-
-  Une application pourrait-elle aider un jardinier à comprendre ce qui arrive à sa plante ?
-  Prenons une tache sur un piment et suivons les indices jusqu’au conseil.
+  Comment un modèle peut-il délimiter une tache, la situer et décrire son aspect en une seule lecture de la photo ?
+  Une lésion sur un fruit montre pourquoi la vue d’ensemble compte autant que le détail.
 categorie: article
 etiquettes: [Vision par ordinateur, Jardin, Segmentation]
 image: ./lire-une-tache/vignette.webp

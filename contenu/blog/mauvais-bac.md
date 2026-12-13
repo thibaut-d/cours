@@ -1,6 +1,6 @@
 ---
 titre: 'Pourquoi cette pièce a-t-elle fini dans le mauvais bac ?'
-date: 2026-12-12
+date: '2026-12-13T12:00:01+01:00'
 extrait: 'Combien de séries faudra-t-il relancer pour comprendre une seule erreur de tri ? Cela dépend en partie de ce qu’on a pensé à dessiner sur l’écran de l’opératrice.'
 categorie: article
 etiquettes: [Robotique, Conception, Communication visuelle]

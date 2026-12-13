@@ -2,6 +2,8 @@
 
 ## Blog Seedwy (2026-12-13)
 
+- Les billets sur la vision par ordinateur, le tri de rondelles et les contrôles qualité dans NetLogo prennent les trois premières places du blog, dans cet ordre.
+
 - [Article sur les hypergraphes et HyphaGraph](contenu/blog/hyphagraph.md) publié avec une vignette photographique dédiée sur l’accueil et dans la liste du blog. La couverture et les douze schémas restent dans le billet.
 
 ## Métriques des systèmes ML et IA (2026-12-12)
@@ -36,9 +38,9 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 - Depuis l’accueil, chaque parcours ouvre une page bilingue de navigation (NLP, LLM ou vision), avec les leçons numérotées selon leur champ `ordre`. Les anciens liens vers un sujet unique ouvrent son parcours.
 
-## Blog — que signifie cette tache sur mon piment ? (2026-12-12)
+## Blog — vision par ordinateur (2026-12-13)
 
-- [Que signifie cette tache sur mon piment ?](https://seedwy.com/blog/lire-une-tache/) relie le bout noir à la question de l’arrosage et explique quand demander un gros plan. La vignette 16:9 montre le fruit entier, du pédoncule à la lésion.
+- [Vision par ordinateur : comment analyser une zone sans perdre le contexte ?](https://seedwy.com/blog/lire-une-tache/) relie le bout noir à la question de l’arrosage et explique quand demander un gros plan. La vignette 16:9 montre le fruit entier, du pédoncule à la lésion.
 
 ## Blog — graphes et RAG en médecine (2026-12-12)
 

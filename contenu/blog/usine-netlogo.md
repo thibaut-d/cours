@@ -1,6 +1,6 @@
 ---
 titre: 'Construire une petite usine dans NetLogo : où placer les contrôles qualité ?'
-date: 2026-12-11
+date: '2026-12-13T12:00:00+01:00'
 extrait: >-
   Une pièce sort fissurée de la forge. Faut-il payer une inspection de chaque pièce pour éviter de polir et d’usiner celles qui finiront au rebut ? Essaie les deux options dans NetLogo.
 categorie: article
