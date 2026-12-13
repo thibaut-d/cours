@@ -2,7 +2,7 @@
 
 ## Blog Seedwy (2026-12-13)
 
-- [Article sur les hypergraphes et HyphaGraph](contenu/blog/hyphagraph.md) validé pour publication, avec une couverture entière dans la liste et douze schémas dans le billet.
+- [Article sur les hypergraphes et HyphaGraph](contenu/blog/hyphagraph.md) publié avec une vignette photographique dédiée sur l’accueil et dans la liste du blog. La couverture et les douze schémas restent dans le billet.
 
 ## Métriques des systèmes ML et IA (2026-12-12)
 

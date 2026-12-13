@@ -5,7 +5,7 @@ extrait: 'Comment passer des mots « que la marche à terre » à une relation q
 categorie: article
 etiquettes: [Hypergraphes, RAG, Intelligence artificielle]
 auteur: Thibaut Deveraux
-image: ./hyphagraph/couverture.webp
+image: ./hyphagraph/vignette.webp
 vignetteEntiere: true
 imageEnTete: false
 brouillon: false
