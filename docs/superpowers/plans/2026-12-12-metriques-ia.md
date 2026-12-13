@@ -65,7 +65,7 @@ les deux langues, deux schémas par fiche, les questions et les contrôles des e
 | [x] | 2. Classification multiclasse et multiétiquette | 12–21 | 10 |
 | [x] | 3. Classement, seuils et calibration | 22–32 | 11 |
 | [x] | 4. Détection d’objets | 33–40 | 8 |
-| [ ] | 5. Segmentation et anomalies | 41–59 | 19 |
+| [x] | 5. Segmentation et anomalies | 41–59 | 19 |
 | [ ] | 6. Régression | 60–75 | 16 |
 | [ ] | 7. Prévision et incertitude | 76–82 | 7 |
 | [ ] | 8. Analyse de survie | 83–85 | 3 |
@@ -110,6 +110,15 @@ Seul le seuil d’acceptation change. Pour la mAP, la nouvelle boîte à 0,62 fr
 sur dix. Le dessin des 101 rappels distingue la valeur à zéro des 50 valeurs suivantes.
 Enfin, le secteur de 144° couvre 40 % du disque. Sa boîte peut être exacte alors que le masque
 échoue au seuil de 0,50. Ces calculs ont été comparés aux règles de l’évaluateur COCO.
+
+### Contrôles du cinquième chapitre le 13 décembre 2026
+
+Les dix-neuf fiches suivent les cas 41 à 59 du volume en vis-à-vis. Pour deux marquages fusionnés,
+le F₁ objet de l’exemple autorise une IoU de 0,50. L’appariement panoptique exige une valeur
+strictement supérieure. Les mêmes deux paires donnent SQ = 0,85, RQ = 2/3 et PQ ≈ 0,567.
+Sur les carrés décalés, les bandes intérieures ont huit pixels communs sur vingt-quatre.
+La convention de rang choisie pour HD95 donne 1 mm malgré le maximum de 9 mm.
+Pour l’AUPRO, l’aire de 0,1875 divisée par 0,30 donne 0,625.
 
 ## G — Simulations après validation du socle
 
