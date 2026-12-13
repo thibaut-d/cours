@@ -157,3 +157,23 @@ Les cinq simulations se trouvent sur les fiches `rappel-precision`, `iou-boites`
 (même simulation), `ndcg` et `latence-p95`. Sur cent requêtes, passer de cinq à six réponses lentes
 fait basculer le rang 95 de 200 à 800 ms. Sans JavaScript, le calcul initial reste accessible.
 Le statut reste en brouillon pour la relecture de l’auteur prévue en E.
+
+## H — Relecture du 13 décembre 2026
+
+- [x] Reprendre les 21 chapitres dans les deux langues avec « Relire pour comprendre ».
+  La relecture éditoriale a porté sur les 196 fiches, leurs deux schémas, les exercices et
+  les questions de fin de chapitre. Aucun essai auprès d’un élève n’a été réalisé.
+  Les corrections concernent 123 fiches en français et 115 en anglais.
+- [x] Partir des sept alertes sur vingt photos. Pour organiser la tournée, il faut distinguer
+  la part des alertes confirmées de la part des fissures retrouvées. L’ouverture pose ces
+  deux questions avant de présenter les familles de mesures.
+- [x] Vérifier les consignes avec les compléments fermés. « Le passage historique ralentit-il
+  l’accès aux horaires ? » obligeait à deviner le classement de l’exemple. La consigne de
+  précision du contexte donne désormais l’adresse au rang 1, l’historique inutile au rang 2
+  et les horaires au rang 3. Le lecteur peut prévoir l’effet d’une permutation.
+- [x] Lever les ambiguïtés de notation et de calcul. Sur la fiche F1 par jeton, A et B désignent
+  les effectifs pour laisser P et R aux proportions du schéma. Pour le MCC, la consigne renvoie
+  aux deux 8 sur la diagonale de la matrice initiale avant d’inverser les colonnes.
+- [x] Chercher par titre de chapitre dans les deux langues et distinguer un sigle court comme
+  RAG d’une partie de mot comme dans « average ». Donner un but à chaque simulation et relier
+  le résultat au réglage, même à la limite où aucun réglage ne convient.

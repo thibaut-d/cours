@@ -19,6 +19,10 @@ test('le sommaire filtre les cartes des deux langues et conserve les chapitres o
   await page.goto('/cours/en/superieur/essai/essai-bilingue/');
   const plan = page.locator('#sommaire');
   const champ = plan.getByRole('searchbox');
+  await champ.fill('premier chapitre');
+  await expect(plan.locator('li:visible')).toHaveCount(2);
+  await champ.fill('first chapter');
+  await expect(plan.locator('li:visible')).toHaveCount(2);
   await champ.fill('DONNEES');
   await expect(plan.getByRole('link', { name: 'dataset' })).toBeVisible();
   await champ.fill('absent');

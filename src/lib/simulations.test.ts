@@ -20,7 +20,7 @@ describe('simulations des métriques', () => {
   });
 
   it('normalise par le classement idéal à gains linéaires', () => {
-    expect(simuler('classement', 0, 'fr').bilan).toContain('NDCG = 0,797');
+    expect(simuler('classement', 0, 'fr').bilan).toContain('NDCG ≈ 0,797');
     expect(simuler('classement', 1, 'en').bilan).toContain('NDCG = 1');
   });
 

@@ -5,7 +5,7 @@ const LIBELLES = {
   fr: {
     planDuCours: 'Chapitres du cours',
     sommaire: 'Sommaire',
-    chercherCarte: 'Chercher un mot ou un sigle',
+    chercherCarte: 'Chercher un chapitre, un mot ou un sigle',
     aucunResultat: 'Aucune fiche trouvée.',
     debutChapitre: 'Lire le chapitre',
     retourHaut: 'Revenir en haut',
@@ -95,7 +95,7 @@ const LIBELLES = {
   en: {
     planDuCours: 'Course chapters',
     sommaire: 'Contents',
-    chercherCarte: 'Find a term or acronym',
+    chercherCarte: 'Find a chapter, term or acronym',
     aucunResultat: 'No matching cards.',
     debutChapitre: 'Read chapter',
     retourHaut: 'Back to top',
