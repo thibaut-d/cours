@@ -57,4 +57,9 @@ Les liens pointent sur les dossiers des leçons. Chaque dossier porte les deux l
 - [x] Reprendre les 17 leçons dans l’ordre avec les approfondissements fermés, corriger les passages implicites et vérifier les calculs, les figures et les questions en français et en anglais.
 - [x] Ajouter 69 exemples résolus dans les deux langues. Les 20 premiers portent sur les leçons 1 à 6, 20 sur les quatre leçons ViT, 13 sur les leçons 11 à 13 et 16 sur les leçons 14 à 17. Chaque exemple a son propre schéma et un lien depuis le sommaire.
 - [x] Vérifier les exemples, les calculs, les légendes, la lecture audio et l’ordre des diapositives. Maintenir les numéros des 170 cartes par langue.
+- [x] Corriger les deux versions des 17 leçons après la relecture des exemples. Reprendre 26 schémas et leurs textes alternatifs.
+  - Leçons 1 à 6. Montrer la case contestée, la miniature et les valeurs de chaque fenêtre. Conserver les pixels sombres à 0 et les clairs à 1. Relier les deux scores de races à la perte.
+  - Leçons 7 à 10. Suivre le même patch de l’oreille, calculer les scores et la normalisation, puis distinguer les 196 patchs du jeton de classe dans MAE.
+  - Leçons 11 à 16. Accepter une zone uniforme comme origine possible du gris. Distinguer proposition et alerte, rétablir l’IoU minimale de 0,50, vérifier les distances et séparer le réglage de la caméra du contrôle de la fissure.
+  - Leçon 17. Compter les 100 ms disponibles à partir du déclenchement de la prise de vue et distinguer le délai d’une pièce du 95e centile du lot.
 - [ ] Faire valider les brouillons par l’auteur avant de changer leur statut.
