@@ -155,6 +155,8 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 - **Fait (2026-12-13)** : le brouillon [La biodiversité d'hier et d'aujourd'hui](contenu/6e/svt/biodiversite/lecon.yaml)
   explicite le critère de fertilité, la lecture d'une clé de détermination et les indices fossiles utilisés
   à Autun et pour reconnaître la crise Crétacé-Paléogène. Cartes relues par un agent distinct.
+- **Complément du 2026-12-13** sur la biodiversité en 6e. La clé des six mésanges se lit étape par étape.
+  Une photo de spécimens et une carte permettent de reconnaître la nummulite.
 - **Fait** : tout le programme de SVT de 6e en vigueur en 2026-2027 (BO n° 25 du 22 juin 2023 ; le programme
   du 11 juin 2026 ne s'applique en 6e qu'à la rentrée 2027) : 10 leçons en brouillon dans `contenu/6e/svt/`
   (417 cartes, toutes illustrées), avec toutes les notions du classeur de l'élève (transcription dans `prive/`).
