@@ -69,3 +69,9 @@
 - [x] Ajouter douze paires de mots usuels avec leurs dessins et six questions de rappel.
 - [x] Faire relire les découpages, les étymologies, les dessins et les questions par un autre agent.
 - [x] Vérifier le rendu à 390 et 1280 px avant la publication du brouillon pour relecture.
+
+## À la plage et dans les bois
+
+- [x] Ajouter douze paires de mots usuels avec leurs dessins et six questions de rappel.
+- [x] Faire relire les découpages, les étymologies, les dessins et les questions par un autre agent.
+- [x] Vérifier le rendu à 390 et 1280 px avant la publication du brouillon pour relecture.
