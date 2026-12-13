@@ -98,13 +98,15 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Ingénierie LLM en entreprise (2026-12-11)
 
+- Relecture du 13 décembre 2026. Les six leçons et le complément en français et anglais présentent les données des cas sur la page. L’évaluation en serre distingue les sept nuits du bilan sur quarante demandes. Les 100 cartes par langue restent en brouillon pour la relecture de l’auteur. Aucun TP distribué.
+
 - Retrait des sept TP et des consignes associées dans les deux langues. Les études de cas restent accessibles. Voir les [restrictions de création par modèle et de reprise des sources](AGENTS.md#6-écrire-une-leçon).
 
 - Prolongement facultatif de la leçon 3, bilingue et en brouillon : [Évaluer la fiabilité d’un agent qui peut modifier un registre](contenu/superieur/data-sciences/evaluer-la-fiabilite-des-ecritures-d-un-agent/lecon.yaml). Le cas du quai illustre la régularité des écritures et la preuve de réservation.
 
 - Réalisation 6 bilingue en brouillon à relire : [Évaluer un agent LLM avant son déploiement](contenu/superieur/data-sciences/evaluer-un-agent-avant-deploiement/lecon.yaml). Le cas de la serre compare trois parcours sur sept nuits et applique les critères du pilote à quarante demandes. Les six réalisations du parcours sont disponibles en français et en anglais.
 
-- Réalisation 5 bilingue en brouillon à relire : [Répartir la capacité d’un LLM entre requêtes interactives et traitement par lots](contenu/superieur/data-sciences/engager-deux-equipes-sur-un-service/lecon.yaml). Le cas de la coopérative met en concurrence accueil et archives sur deux places, exporte les traces et teste le report de bons. La réalisation 6 est le projet de synthèse en serre.
+- Réalisation 5 bilingue en brouillon à relire : [Répartir la capacité d’un LLM entre requêtes interactives et traitement par lots](contenu/superieur/data-sciences/engager-deux-equipes-sur-un-service/lecon.yaml). Le cas de la coopérative met en concurrence accueil et archives sur deux places, compare les horaires de réservation et explique quand reporter des bons. La réalisation 6 est le projet de synthèse en serre.
 
 - Réalisation 4 bilingue en brouillon à relire : [Prouver le rétablissement du service](contenu/superieur/data-sciences/prouver-le-retablissement-du-service/lecon.yaml). Le cas de la contrôleuse retrace la citation périmée de M16 après un retour vers S0, puis vérifie le cache froid et chaud, la révocation et une nouvelle fenêtre de vingt demandes. La réalisation 5 du carnet porte sur les engagements d’un service partagé.
 
