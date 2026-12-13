@@ -12,6 +12,8 @@
 
 ## Métriques des systèmes ML et IA (2026-12-12)
 
+- Relecture visuelle des 392 schémas. Sur 54 fiches, 56 dessins ont été refaits pour montrer les objets, les écarts et les décisions. Les descriptions accessibles suivent les dessins dans les deux langues.
+
 - [Conception](docs/superpowers/specs/2026-12-12-metriques-ia.md) et [plan de réalisation](docs/superpowers/plans/2026-12-12-metriques-ia.md). Un cours bilingue de 196 fiches en 21 chapitres, avec formules visibles et cas illustrés.
 - Retour en haut, sommaire bilingue et recherche par synonyme. Les cartes acceptent une formule TeX avec équivalent en texte et le cours peut replier ses approfondissements. Essai sur 196 cartes simulées à 320, 390 et 1280 px.
 - [Cours complet en brouillon](contenu/superieur/data-sciences/metriques-ia/lecon.yaml) en français et en anglais. Les 21 chapitres rassemblent 196 métriques, 392 schémas, 403 exercices et 63 questions corrigées par langue. La [relecture éditoriale](docs/superpowers/plans/2026-12-12-metriques-ia.md) a conduit à corriger 123 fiches en français et 115 en anglais. Le sommaire cherche aussi dans les titres des chapitres. Les cinq simulations expliquent le résultat sur six fiches. Il reste à relire l’aperçu avec l’auteur avant de passer au statut publié.

@@ -177,3 +177,21 @@ Le statut reste en brouillon pour la relecture de l’auteur prévue en E.
 - [x] Chercher par titre de chapitre dans les deux langues et distinguer un sigle court comme
   RAG d’une partie de mot comme dans « average ». Donner un but à chaque simulation et relier
   le résultat au réglage, même à la limite où aucun réglage ne convient.
+
+## I — Clarté des schémas
+
+- [x] Examiner les 392 schémas par paires, fiche et approfondissement, puis revenir à la situation
+  et au calcul de chaque exemple ambigu. Conserver les tracés, tableaux et grilles qui permettent
+  déjà de lire directement les valeurs. Refaire 56 dessins sur 54 fiches et adapter les textes
+  de remplacement dans les deux langues.
+- [x] Rendre les erreurs visibles. La mention « 10 errors » donnait le total sans montrer la
+  différence entre un oubli et un ajout. Sur la fiche MOTA, comparer la voiture sans cadre
+  au cadre vide, puis retrouver la voiture qui change de numéro. Sur la fiche des masques,
+  comparer les deux cadres superposés au secteur de 40 % réellement sélectionné.
+- [x] Montrer ce que l’on compte. Pour la même recherche, trois documents utiles sur les cinq
+  affichés donnent 60 % de précision. Retrouver ces trois documents parmi les dix utiles du
+  catalogue donne 30 % de rappel. Pour le premier rang utile, le quatrième lien pertinent
+  ne modifie pas le résultat acquis au troisième rang.
+- [x] Faire relire séparément les dessins. À petite taille, renforcer le contour des documents
+  absents, rendre visible le trait perdu du E et indiquer les risques prédits des deux machines.
+  Les constats viennent d’une relecture éditoriale.
