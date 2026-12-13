@@ -8,7 +8,7 @@
 
 - Les billets sur la vision par ordinateur, le tri de rondelles et les contrôles qualité dans NetLogo prennent les trois premières places du blog, dans cet ordre.
 
-- [Article sur les hypergraphes et HyphaGraph](contenu/blog/hyphagraph.md) publié avec une vignette photographique dédiée sur l’accueil et dans la liste du blog. La couverture et les douze schémas restent dans le billet.
+- [Article sur les hypergraphes et HyphaGraph](contenu/blog/hyphagraph.md) publié avec une vignette illustrée où trois hyperarêtes lumineuses se croisent au-dessus des études ouvertes. La couverture et les douze schémas restent dans le billet.
 
 ## Métriques des systèmes ML et IA (2026-12-12)
 
