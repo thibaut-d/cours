@@ -1,5 +1,9 @@
 # TODO
 
+## Accueil de Seedwy (2026-12-13)
+
+- L’accroche présente les trois domaines du site, les données, le langage et l’image.
+
 ## Blog Seedwy (2026-12-13)
 
 - Les billets sur la vision par ordinateur, le tri de rondelles et les contrôles qualité dans NetLogo prennent les trois premières places du blog, dans cet ordre.
