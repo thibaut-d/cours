@@ -46,7 +46,7 @@ export function installerLecteur() {
     const initial = bouton.textContent;
     message.textContent = limite
       ? (en ? 'Monthly allowance reached. Reading in your browser.' : 'Quota mensuel insuffisant. Lecture par le navigateur.')
-      : (en ? 'Microsoft unavailable. Reading in your browser.' : 'Microsoft indisponible. Lecture par le navigateur.');
+      : (en ? 'Reading in your browser.' : 'Lecture par le navigateur.');
     bouton.textContent = en ? 'Stop reading' : 'Arrêter la lecture';
     bouton.setAttribute('aria-pressed', 'true');
     const fin = () => {
@@ -101,7 +101,10 @@ export function installerLecteur() {
         body: JSON.stringify({ nombre }),
         cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(10000),
       });
-      if (reponse.status === 429) return navigateur(bouton, chunks, message, true);
+      if (reponse.status === 429) {
+        const refus = await reponse.json().catch(() => null);
+        return navigateur(bouton, chunks, message, refus?.limite !== 'rythme');
+      }
       if (!reponse.ok) throw new Error();
       const { jeton, domaine } = await reponse.json();
       if (!jeton || !domaine) throw new Error();

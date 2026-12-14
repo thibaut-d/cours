@@ -14,11 +14,11 @@
 
 ## Lecteur immersif Microsoft (2026-12-14)
 
-- Décision du 14 décembre. Aucun code ni compte pour les lecteurs. Interface et bascule automatique vérifiées localement avec le service simulé. Publication en attente de la sécurisation et de la validation de la réservation publique sur Azure.
+- Décision du 14 décembre. Aucun code ni compte pour les lecteurs. Interface et bascule automatique vérifiées localement avec le service simulé. Activation publique distincte du déploiement, désactivée par défaut.
 
 - Intégration Azure choisie pour les cartes, les chapitres et le texte libre en français et anglais. Le bouton « Écouter » reste autonome.
-- [Accès et déploiement](docs/recettes/lecteur-microsoft.md). Fonctions et compteur déployés en France centrale, adresse configurée pour la publication. Accès privé, texte et surlignage vérifiés avec le lecteur Microsoft.
-- Bascule vers la voix du navigateur si la lecture dépasserait 2 500 000 caractères par mois UTC ou si le service échoue. Compteur partagé et accès par billet temporaire. Utiliser uniquement un abonnement personnel isolé de tout accès professionnel.
+- [Accès et déploiement](docs/recettes/lecteur-microsoft.md). Fonctions et compteur déployés en France centrale, adresse configurée pour la publication. Limites partagées par IP de 20 ouvertures par minute et 40 000 caractères par jour UTC. Au-delà, lecture par le navigateur.
+- Bascule vers la voix du navigateur si la lecture dépasserait 2 500 000 caractères par mois UTC ou si le service échoue. Compteur partagé avec empreintes journalières des adresses. Utiliser uniquement un abonnement personnel isolé de tout accès professionnel.
 - Surveiller les alertes de coût et de rythme et la fin de l’essai gratuit. Conserver la protection contre les dépenses. Si le service est suspendu, retirer la variable de publication et republier pour masquer les commandes Microsoft.
 
 ## Accueil de Seedwy (2026-12-13)
