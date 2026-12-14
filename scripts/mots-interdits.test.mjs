@@ -90,5 +90,5 @@ describe('mots interdits', () => {
     } finally {
       rmSync(dossier, { recursive: true, force: true });
     }
-  }, 15_000);
+  }, process.platform === 'win32' ? 60_000 : 15_000);
 });

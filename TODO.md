@@ -8,6 +8,7 @@
 
 - Intégration Azure choisie pour les cartes, les chapitres et le texte libre en français et anglais. Le bouton « Écouter » reste autonome.
 - [Accès et déploiement](docs/recettes/lecteur-microsoft.md). Parcours testé avec un service simulé. Le lecteur reste masqué en production tant que l’adresse de la fonction est absente.
+- Bascule vers la voix du navigateur si la lecture dépasserait 2 500 000 caractères par mois UTC ou si le service échoue. Compteur partagé et accès par billet temporaire. Utiliser uniquement un abonnement personnel isolé de tout accès professionnel.
 - À faire après accord sur les ressources potentiellement facturées : déployer la fonction et son identité dédiée, vérifier l’audio et le suivi des mots en conditions réelles, puis activer le lecteur sur le site.
 
 ## Accueil de Seedwy (2026-12-13)

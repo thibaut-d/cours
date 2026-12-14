@@ -1,7 +1,7 @@
 import { lireReglages } from './reglages';
 
 type Passage = { content: string; lang: string; mimeType: 'text/plain' };
-type Acces = { jeton: string; domaine: string; expiration: number };
+type Acces = { billet: string; expiration: number };
 type Lecteur = {
   launchAsync(jeton: string, domaine: string, texte: { chunks: Passage[] }, options: {
     uiLang: string; cookiePolicy: 0; onExit: () => void; timeout: number;
@@ -29,7 +29,7 @@ async function charger() {
 
 const cle = 'cours-lecteur-microsoft';
 function valide(acces: Acces | null): acces is Acces {
-  return !!acces?.jeton && !!acces.domaine && acces.expiration > Date.now() + 30000;
+  return !!acces?.billet && acces.expiration > Date.now() + 30000;
 }
 
 export function installerLecteur() {
@@ -47,9 +47,56 @@ export function installerLecteur() {
     catch { return null; }
   }
 
+  let arreter: (() => void) | undefined;
+  function navigateur(bouton: HTMLButtonElement, chunks: Passage[], message: HTMLElement, limite: boolean) {
+    const impossible = en ? 'Speech unavailable on this device.' : 'Lecture vocale indisponible sur cet appareil.';
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+      message.textContent = impossible;
+      return;
+    }
+    const synthese = window.speechSynthesis;
+    const initial = bouton.textContent;
+    message.textContent = limite
+      ? (en ? 'Monthly allowance reached. Reading in your browser.' : 'Quota mensuel insuffisant. Lecture par le navigateur.')
+      : (en ? 'Microsoft unavailable. Reading in your browser.' : 'Microsoft indisponible. Lecture par le navigateur.');
+    bouton.textContent = en ? 'Stop reading' : 'Arrêter la lecture';
+    bouton.setAttribute('aria-pressed', 'true');
+    const fin = () => {
+      if (arreter !== fin) return;
+      arreter = undefined;
+      bouton.textContent = initial;
+      bouton.removeAttribute('aria-pressed');
+      message.remove();
+      synthese.cancel();
+    };
+    arreter = fin;
+    const segments = chunks.flatMap(({ content, lang }) =>
+      (content.match(/.{1,180}(?:\s+|$)|.{1,180}/gsu) ?? []).map(texte => ({ texte, lang })));
+    function suivant() {
+      if (arreter !== fin) return;
+      const segment = segments.shift();
+      if (!segment) return fin();
+      const voix = new SpeechSynthesisUtterance(segment.texte);
+      voix.lang = segment.lang;
+      voix.rate = lireReglages().vitesse;
+      voix.onend = suivant;
+      voix.onerror = () => {
+        if (arreter !== fin) return;
+        fin();
+        message.textContent = impossible;
+        bouton.after(message);
+      };
+      synthese.speak(voix);
+    }
+    suivant();
+  }
+  window.addEventListener('pagehide', () => arreter?.());
   let enCours = false;
   async function ouvrir(bouton: HTMLButtonElement, chunks: Passage[]) {
     if (enCours) return;
+    const meme = bouton.getAttribute('aria-pressed') === 'true';
+    arreter?.();
+    if (meme) return;
     const message = document.createElement('p');
     message.setAttribute('role', 'status');
     bouton.parentElement?.querySelector('[data-etat-lecture]')?.remove();
@@ -65,16 +112,28 @@ export function installerLecteur() {
     bouton.setAttribute('aria-busy', 'true');
     message.textContent = en ? 'Opening…' : 'Ouverture…';
     try {
-      document.querySelector<HTMLButtonElement>('.btn-ecouter[aria-pressed="true"]')?.click();
+      document.querySelector<HTMLButtonElement>('article .btn-ecouter[aria-pressed="true"]')?.click();
+      const nombre = chunks.reduce((somme, partie) => somme + partie.content.length, 0);
+      const reponse = await fetch(adresse + '/reserver', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ billet: acces.billet, nombre }),
+        cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(10000),
+      });
+      if (session()?.billet !== acces.billet) return;
+      if (reponse.status === 429) return navigateur(bouton, chunks, message, true);
+      if (!reponse.ok) throw new Error();
+      const { jeton, domaine } = await reponse.json();
+      if (!jeton || !domaine) throw new Error();
       const lecteur = await charger();
-      await lecteur.launchAsync(acces.jeton, acces.domaine, { chunks }, {
+      if (session()?.billet !== acces.billet) return;
+      await lecteur.launchAsync(jeton, domaine, { chunks }, {
         uiLang: langue, cookiePolicy: 0, timeout: 20000,
         readAloudOptions: { speed: lireReglages().vitesse },
         onExit: () => bouton.focus(),
       });
       message.remove();
     } catch {
-      message.textContent = erreur;
+      if (session()?.billet === acces.billet) navigateur(bouton, chunks, message, false);
     } finally {
       bouton.removeAttribute('aria-busy');
       enCours = false;
@@ -123,9 +182,10 @@ export function installerLecteur() {
         activer.disabled = false;
       }
     };
-    texte.oninput = () => { bouton.disabled = !texte.value.trim(); };
+    texte.oninput = () => { arreter?.(); bouton.disabled = !texte.value.trim(); };
     bouton.onclick = () => ouvrir(bouton, [passage(texte.value.trim())]);
     bloc.querySelector<HTMLButtonElement>('#quitter')!.onclick = () => {
+      arreter?.();
       sessionStorage.removeItem(cle);
       texte.value = '';
       bouton.disabled = true;
@@ -135,11 +195,15 @@ export function installerLecteur() {
     return;
   }
 
+  document.addEventListener('click', e => {
+    if (e.target instanceof Element && e.target.closest('article .btn-ecouter:not([data-immersif])')) arreter?.();
+  }, true);
   if (!valide(session())) return;
   function ajouter(cible: Element, titre: string, morceaux: Passage[]) {
     if (!morceaux.length) return;
     const bouton = document.createElement('button');
     bouton.type = 'button';
+    bouton.dataset.immersif = '';
     bouton.className = 'btn-ecouter';
     bouton.textContent = titre;
     bouton.onclick = () => ouvrir(bouton, morceaux);
