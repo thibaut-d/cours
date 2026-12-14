@@ -2,7 +2,7 @@
 
 ## Physique-chimie de 6e (2026-12-14)
 
-- [Mesurer la matière](contenu/6e/physique-chimie/mesurer-la-matiere/lecon.yaml) reprend le chapitre 2 sur la masse, le volume et leur lien. Les 22 cartes illustrées et les 12 questions sont en brouillon pour relecture par l’auteur.
+- [Mesurer la matière](contenu/6e/physique-chimie/mesurer-la-matiere/lecon.yaml) reprend le chapitre 2 sur la masse, le volume et leur lien. La carte « masse d’un litre » compare l’huile et l’eau avant le calcul de la densité. Les 23 cartes illustrées et les 12 questions sont en brouillon pour relecture par l’auteur.
 
 ## CV bilingue (2026-12-14)
 
