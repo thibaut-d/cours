@@ -10,9 +10,14 @@ const QUALITE_IMPRESSION = 80;
 /**
  * Adresse d'une copie JPEG de `largeur` px au plus, que le diaporama imprime à la place du WebP : Chromium
  * recopie un JPEG tel quel dans le PDF mais y stocke un WebP décompressé, 8 à 9 fois plus lourd. Fond blanc
- * si l'image a de la transparence (aucune image de leçon n'en a aujourd'hui).
+ * si elle a un canal alpha. Les schémas déclarés transparents gardent leur WebP.
  */
-export async function jpegPourImpression(source: ImageMetadata, largeur: number): Promise<string> {
+export async function jpegPourImpression(
+  source: ImageMetadata | undefined,
+  largeur: number | undefined,
+  fondTransparent?: boolean,
+): Promise<string | undefined> {
+  if (!source || !largeur || fondTransparent) return undefined;
   const copie = await getImage({ src: source, width: Math.min(source.width, largeur), format: 'jpg', quality: QUALITE_IMPRESSION, background: '#ffffff' });
   return copie.src;
 }

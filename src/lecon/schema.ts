@@ -14,6 +14,7 @@ const etiquette = z.object({
 
 const imageFichier = z.object({
   fichier: z.string().min(1), // chemin relatif au dossier de la leçon
+  fondTransparent: z.boolean().optional(),
   alt: texte,
   credit: z.union([
     z.literal('generee'),
