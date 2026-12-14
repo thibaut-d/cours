@@ -2,6 +2,10 @@
 
 Date : 2026-12-06. Statut : en attente de validation par l'auteur.
 
+## CV (2026-12-14)
+
+L’onglet CV propose le parcours détaillé et les initiatives en français et en anglais, avec un PDF synthétique par langue. Seuls le parcours et les liens professionnels sont publics.
+
 ## Intention
 
 Ce dépôt ne produit plus seulement les cours : il doit générer **tout le site seedwy.com**, vitrine de la
@@ -23,7 +27,7 @@ Tailwind 4), sans rien perdre de ce qui aide les lecteurs dyslexiques.
 
 ## Non-objectifs (pour l'instant)
 
-- CV, import des articles Medium, autres domaines de l'auteur (laboiteaidees, incartades.com, noher.com).
+- Import des articles Medium, autres domaines de l'auteur (laboiteaidees, incartades.com, noher.com).
 - Blog en anglais (le blog commence en français).
 - Toute fonction dynamique : le site reste statique.
 

@@ -15,6 +15,7 @@ export const MENU_ENTETE: Lien[] = [
   { text: 'Projets', href: lienSite('#projets') },
   { text: 'Cours', href: lien('') },
   { text: 'Blog', href: lienSite('blog/') },
+  { text: 'CV', href: lienSite('cv/') },
   { text: 'Contact', href: lienSite('contact/') },
 ];
 

@@ -1,5 +1,10 @@
 # TODO
 
+## CV bilingue (2026-12-14)
+
+- Onglet CV entre Blog et Contact. Parcours, enseignement et initiatives sur /cv/ et /en/cv/. Titre retenu « Responsable IA & ingénieur senior » / « AI Lead & Senior Engineer ».
+- Après modification de src/portail/cv.ts ou de la mise en page, lancer pnpm build puis node scripts/cv-pdf.mjs et vérifier les deux PDF A4 dans public/cv/ avant publication.
+
 ## Accueil du portail (2026-12-14)
 
 - La section « Derniers articles » affiche jusqu’à six billets publiés et propose un bouton « Tous les articles » sous la grille.
