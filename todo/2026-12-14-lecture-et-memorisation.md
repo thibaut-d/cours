@@ -1,6 +1,6 @@
 # Lire et mémoriser dans les cours
 
-Décisions du 14 décembre 2026. Première étape réalisée sur les trois fiches pilotes. [Retour au suivi](../TODO.md).
+Décisions du 14 décembre 2026. Présentation des trois pilotes validée et généralisée en sixième. [Retour au suivi](../TODO.md).
 
 ## Périmètre
 
@@ -26,20 +26,23 @@ L’image, le mot et la phrase restent visibles ensemble. La fiche et la mosaïq
 - [ ] Vérifier la lisibilité à l’impression.
 - [ ] Coordonner l’écoute du mot et de la phrase avec le [chantier du lecteur Microsoft](https://github.com/thibaut-d/cours/blob/main/docs/recettes/lecteur-microsoft.md). Garder « Écouter » autonome. Vérifier que le suivi vocal laisse les syllabes lisibles. Distinguer les essais simulés des vérifications en conditions réelles.
 
-Les 44 cartes de SVT et les 32 cartes d’histoire portent un champ facultatif `decoupage` à côté de `motCle`. Par exemple, `ger|mi|na|tion` doit restituer exactement « germination ». Le séparateur change la couleur sans ajouter de caractère visible. La fiche de vocabulaire garde ses listes de syllabes dans chaque langue. Les sorties de présentation gardent leur mise en page.
+Les 1 695 cartes de français, histoire, géographie et SVT de sixième portent un champ facultatif `decoupage` à côté de `motCle`. Par exemple, `ger|mi|na|tion` doit restituer exactement « germination ». Le séparateur change la couleur sans ajouter de caractère visible. La fiche de vocabulaire garde ses listes de syllabes dans chaque langue. Les sorties de présentation gardent leur mise en page.
 
 ## 2. Séparer le cours et les exercices
 
-- [ ] En primaire et au collège, regrouper les exercices retenus dans **un seul volet « S’entraîner » en fin de fiche**, après le dernier chapitre, fermé par défaut. Retirer les blocs d’exercices intercalés entre les cartes. Garder les approfondissements au fil du cours.
+Les 649 séries de français conservent leurs données dans les cartes sources. Le volet final les rassemble dans l’ordre des chapitres. « Recommencer » agit uniquement sur la série concernée. Le déplacement ne vaut pas validation pédagogique.
+
+- [x] En primaire et au collège, regrouper les exercices retenus dans **un seul volet « S’entraîner » en fin de fiche**, après le dernier chapitre, fermé par défaut. Retirer les blocs d’exercices intercalés entre les cartes. Garder les approfondissements au fil du cours.
 - [ ] Relire les exercices de français existants avant de les reprendre. Pour chacun, identifier la compétence travaillée, l’intérêt de la consigne et ce que le corrigé permet de comprendre. Soumettre les cas douteux à l’auteur avant suppression ou remplacement. Aucune génération systématique d’exercices.
 - [ ] Distinguer les synthèses avec explication visible des activités qui demandent de répondre. Ranger ces dernières dans le volet final. Vérifier qu’on peut lire toute la leçon sans sollicitation ni réponse à révéler.
-- [ ] Lors de la réalisation, mettre en cohérence la règle de placement des exercices dans les consignes du dépôt et la recette de création des leçons.
+- [x] Lors de la réalisation, mettre en cohérence la règle de placement des exercices dans les consignes du dépôt et la recette de création des leçons.
 
 ## 3. Valider avant de généraliser
 
 - [ ] Observer une lecture libre sur téléphone. Repérer où le regard hésite entre image et mot, quelles syllabes gênent et si l’élève peut suivre la voix. Comparer à sa demande les couleurs et le texte uni. Distinguer ce qu’on a observé de ce qu’on suppose. Ne consigner aucune donnée personnelle dans le dépôt.
 - [ ] Vérifier les fiches et mosaïques à 390 et 1280 px, le débordement à 320 px, les grands caractères, les deux thèmes et les sorties PDF, diaporama et PowerPoint. Contrôler que les pages hors cours restent inchangées.
-- [ ] Après relecture, étendre les choix validés aux autres cours de sixième, puis au collège et au primaire. Sur l’accueil **des cours**, rendre les aides faciles à découvrir et expliquer leur usage. Ne pas attribuer une efficacité universelle à la coloration.
+- [x] Étendre la présentation validée aux 59 autres cours de sixième. Conserver les repères illustrés et les 13 pictogrammes des cartes d’histoire sans photographie ni schéma.
+- [ ] Adapter les aides aux autres classes du collège et au primaire à mesure que les cours seront disponibles. Sur l’accueil **des cours**, rendre les aides faciles à découvrir et expliquer leur usage. Ne pas attribuer une efficacité universelle à la coloration.
 - [ ] Étudier séparément la coloration des phrases, les lettres muettes et les groupes de lettres qui correspondent à un son. Éviter de cumuler plusieurs codes visuels sans essai de lecture.
 
 ## 4. Vérifier séparément le supérieur

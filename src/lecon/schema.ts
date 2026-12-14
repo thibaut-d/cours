@@ -90,8 +90,8 @@ const carte = z
     analyse: analyse.optional(),
     exercices: z.array(exercice).min(1).optional(),
   })
-  .refine((c) => !c.decoupage || (c.image && c.decoupage.replaceAll('|', '') === c.motCle), {
-    message: 'Le découpage doit reproduire exactement le mot-clé de la carte illustrée.',
+  .refine((c) => !c.decoupage || ((c.image || c.picto) && c.decoupage.replaceAll('|', '') === c.motCle), {
+    message: 'Le découpage doit reproduire exactement le mot-clé de la carte avec image ou pictogramme.',
     path: ['decoupage'],
   })
   .refine((c) => !c.formuleTex || c.formule?.trim(), {

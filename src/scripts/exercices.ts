@@ -1,7 +1,7 @@
 import { decouperPhrase, normaliserReponse } from '../lib/grammaire';
 import { lireReglages } from './reglages';
 
-// Bloc « S'entraîner » : exercices interactifs repliés sous une carte (toucher, choisir, écrire).
+// Bloc « S'entraîner » : exercices interactifs regroupés par carte (toucher, choisir, écrire).
 // Rien n'est enregistré : l'état vit dans la page et disparaît avec elle.
 
 export type DonneesItem =
@@ -107,7 +107,7 @@ export function activerExercices(racine: ParentNode = document): void {
   const synthese = 'speechSynthesis' in window ? window.speechSynthesis : undefined;
   const langue = document.documentElement.lang.startsWith('en') ? 'en-GB' : 'fr-FR';
 
-  for (const bloc of racine.querySelectorAll<HTMLDetailsElement>('details.exercices')) {
+  for (const bloc of racine.querySelectorAll<HTMLElement>('details.exercices .exo-corps')) {
     const remises: (() => void)[] = [];
 
     for (const item of bloc.querySelectorAll<HTMLElement>('.exo')) {
@@ -215,6 +215,7 @@ export function activerExercices(racine: ParentNode = document): void {
       synthese?.cancel();
       for (const remettre of remises) remettre();
     });
-    bloc.hidden = false;
+    const volet = bloc.closest('details');
+    if (volet) volet.hidden = false;
   }
 }

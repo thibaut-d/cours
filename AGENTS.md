@@ -132,8 +132,12 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
     par étape, l'auteur choisit les coupures) ; `- terme: sens` liste de définitions ; le reste en paragraphes
     courts. Format : `src/lib/en-savoir-plus.ts`.
 - **Questions qui peuvent tomber** en fin de chapitre, réponse visible dessous.
-- **Exercices interactifs** (champ `exercices` d'une carte) : repliés sous la carte, dans le bloc
-  « S'entraîner », après le « en savoir plus ». Trois types seulement : `toucher` (les mots de la phrase sont
+- **Fiches de sixième** : placer l’image et le mot-clé ensemble, puis une phrase courte. Renseigner
+  `decoupage` en reprenant exactement le mot-clé avec une barre entre deux syllabes (ex. `ger|mi|na|tion`).
+  Les cartes bilingues gardent leurs propres listes. La mosaïque reprend les mêmes mots, toujours visibles.
+- **Exercices interactifs** (champ `exercices` d'une carte) : en primaire et au collège, les séries sont réunies
+  dans un seul volet « S'entraîner », fermé en fin de fiche. Ailleurs, elles restent repliées sous la carte,
+  après le « en savoir plus ». Ne pas en générer systématiquement. Trois types seulement : `toucher` (les mots de la phrase sont
   des boutons, les bons marqués d'un `*`), `choisir` (deux à quatre boutons) et `ecrire` (un champ court à la
   place du `___`). Chaque item a un `indice` (la méthode, jamais la réponse) ; `explication` facultative. Rien
   n'est enregistré (ni score ni progression) ; caché sans JavaScript ; absents du diaporama, du PDF et du

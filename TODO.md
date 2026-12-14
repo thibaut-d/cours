@@ -8,8 +8,9 @@
 
 [Plan de travail pour les cours](todo/2026-12-14-lecture-et-memorisation.md). Périmètre limité à la rubrique Cours. Le contenu scientifique reste prioritaire dans le supérieur.
 
-- Première étape sur [le vocabulaire bilingue](contenu/6e/vocabulaire/mots-difficiles-francais-anglais/lecon.yaml), [le haricot et la fleur](contenu/6e/svt/fleur-et-fruit/lecon.yaml) et [le Néolithique](contenu/6e/histoire/neolithique/lecon.yaml). Le mot suit l’image. Les cartes et les mosaïques partagent les mêmes syllabes et le choix des couleurs.
-- À relire avec un élève avant extension. Vérifier aussi les sorties imprimées. Les exercices des autres fiches restent à regrouper en fin de fiche. La lecture vocale suit son propre chantier.
+- Présentation des trois pilotes validée puis étendue aux 62 fiches de sixième. Les 1 695 mots-clés des quatre matières et les 281 paires du vocabulaire bilingue partagent le réglage de coloration avec leur mosaïque. Les frises restent chronologiques.
+- Les 31 fiches de français regroupent les 649 séries dans un volet fermé en fin de fiche. Aucun exercice ajouté ni supprimé. L’intérêt pédagogique des séries reste à examiner. La lecture vocale suit son propre chantier.
+- À poursuivre après retour de lecture sur les fiches généralisées, notamment les mots techniques et les noms propres. Vérifier les supports imprimés avant d’étendre le dispositif aux autres niveaux.
 
 ## Lecteur immersif Microsoft (2026-12-14)
 

@@ -45,7 +45,7 @@ for (const theme of ['light', 'dark'] as const)
     expect(violations).toEqual([]);
   });
 
-// Bloc « S'entraîner » : exercices interactifs repliés sous une carte. Rien n'est enregistré.
+// Bloc « S'entraîner » : exercices interactifs repliés en fin de fiche. Rien n'est enregistré.
 const ouvrirExercices = async (page: import('@playwright/test').Page) => {
   const bloc = page.locator('details.exercices').first();
   await bloc.locator('summary').click();
@@ -55,10 +55,28 @@ const ouvrirExercices = async (page: import('@playwright/test').Page) => {
 
 test('exercices : le bloc « S\'entraîner (n) » est replié, montré par le script', async ({ page }) => {
   await page.goto(url);
-  const bloc = page.locator('details.exercices').first();
+  const bloc = page.locator('details.exercices');
+  await expect(bloc).toHaveCount(1);
+  await expect(page.locator('.carte .exercices')).toHaveCount(0);
+  await expect(page.locator('.chapitre + details.exercices-fin')).toBeVisible();
   await expect(bloc).toBeVisible();
   await expect(bloc.locator('summary')).toHaveText("S'entraîner (4)");
   await expect(bloc.locator('.exo').first()).toBeHidden();
+});
+
+test('exercices : chaque série garde sa propre remise à zéro dans le volet commun', async ({ page }) => {
+  await page.goto(url);
+  const bloc = await ouvrirExercices(page);
+  await expect(bloc.locator('.exo-corps')).toHaveCount(2);
+  const champ = bloc.locator('.exo-champ');
+  await champ.fill('chantons');
+  const boutons = bloc.getByRole('button', { name: 'Recommencer' });
+  await boutons.first().click();
+  await expect(champ).toHaveValue('chantons');
+  await boutons.last().click();
+  await expect(champ).toHaveValue('');
+  await expect(page.locator('.notion-picto .mot-cle')).toHaveText('le groupe sujet');
+  await expect(page.locator('.vignette-illustree .syllabe')).toHaveText(['le', 'groupe', 'su', 'jet']);
 });
 
 test('exercices : sans JavaScript, le bloc n\'apparaît pas', async ({ browser }) => {
@@ -121,7 +139,7 @@ test('exercices : choisir, deux erreurs puis « Voir la réponse », puis Recomm
   await item.locator('.exo-voir').click();
   await expect(item.locator('.exo-reponse')).toBeVisible();
   await expect(item.locator('.exo-reponse')).toContainText('chantons');
-  await bloc.getByRole('button', { name: 'Recommencer' }).click();
+  await bloc.getByRole('button', { name: 'Recommencer' }).first().click();
   await expect(item.locator('.exo-reponse')).toBeHidden();
   await expect(item.locator('.exo-voir')).toBeHidden();
   await expect(item.locator('.exo-retour')).toBeEmpty();
@@ -154,6 +172,9 @@ test('exercices : à 320 px en très grande taille, pas de défilement horizonta
   const bloc = await ouvrirExercices(page);
   await bloc.locator('.exo').nth(0).getByRole('button', { name: 'aboie' }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  const champ = bloc.locator('.exo-champ').first();
+  const limite = await champ.evaluate(e => e.getBoundingClientRect().right);
+  expect(limite).toBeLessThanOrEqual(320);
   const hauteur = await bloc.locator('.exo-mot').first().evaluate((e) => e.getBoundingClientRect().height);
   expect(hauteur).toBeGreaterThanOrEqual(48);
 });

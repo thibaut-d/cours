@@ -376,9 +376,19 @@ conception : `docs/superpowers/specs/2026-12-07-francais-6e-design.md` (A1, A2, 
 `src/lib/grammaire.ts` (découpage, étiquettes), `src/lecon/exercices.ts` (contrôles de `pnpm valider`),
 `src/components/Exercices.astro` et `src/scripts/exercices.ts` (bloc « S'entraîner »).
 
+### Les mots à retenir en sixième
+
+Dans chaque carte illustrée, écrire `motCle: germination` puis `decoupage: "ger|mi|na|tion"` au même niveau.
+Relire chaque découpage à voix haute. Pour un monosyllabe ou un sigle, reprendre le mot entier sans barre.
+Les espaces, apostrophes, accents et signes de ponctuation restent identiques. La fiche et la mosaïque
+partagent ce découpage et le choix de coloration. Pour le vocabulaire bilingue, garder les listes
+`vocabulaire.fr` et `vocabulaire.en`.
+
 ### Les exercices (`exercices`)
 
-Sur la fiche, un bloc replié « S'entraîner (n) » sous la carte, après le « en savoir plus ». Juste : coche,
+Garder chaque série dans sa carte source. En primaire et au collège, la fiche les rassemble par chapitre
+dans un unique volet « S'entraîner (n) », fermé après le dernier chapitre. Chaque série garde ses consignes
+et son bouton « Recommencer ». Aux autres niveaux, le bloc reste sous la carte, après le « en savoir plus ». Juste : coche,
 « Juste ! » et l'`explication` ; faux : croix, « Pas encore. » et l'`indice`, on réessaie ; au deuxième essai
 faux, « Voir la réponse ». Un bouton « Recommencer » par bloc, un bouton « Écouter » par item (consigne puis
 phrase, le blanc lu « blanc »). Rien n'est enregistré ; le diaporama, le PDF et le PowerPoint ignorent les
