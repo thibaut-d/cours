@@ -56,3 +56,9 @@ export function controlerMiseEnPage(m: MesureImpression): string[] {
 export function controlerDiaporamasTrouves(diaporamas: string[]): string[] {
   return diaporamas.length === 0 ? ['aucun diaporama trouvé dans dist/'] : [];
 }
+
+/** Les exports des cours restent produits dans le navigateur. Le portail distribue deux CV. */
+export function exportInterdit(chemin: string): boolean {
+  if (chemin === 'cv/Thibaut-Deveraux-CV-FR.pdf' || chemin === 'cv/Thibaut-Deveraux-CV-EN.pdf') return false;
+  return /\.(pdf|pptx)$/i.test(chemin);
+}

@@ -3,13 +3,13 @@
 // fausse (diapositive décalée, document plus large qu'une page : tout le PDF serait réduit) est une erreur
 // (code de sortie 1) ; une diapositive qui déborde n'est qu'un avertissement. Le PDF est produit par
 // l'impression du diaporama chez le lecteur et le PowerPoint dans son navigateur : ce script n'écrit aucun
-// fichier et vérifie même qu'aucun .pdf ni .pptx n'est resté dans dist/.
+// fichier et vérifie même qu'aucun export de cours n'est resté dans dist/.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize, relative, sep } from 'node:path';
 import { chromium, type Browser } from '@playwright/test';
-import { controlerDiaporamasTrouves, controlerMiseEnPage } from '../src/exports/fichiers';
+import { exportInterdit, controlerDiaporamasTrouves, controlerMiseEnPage } from '../src/exports/fichiers';
 
 const DIST = 'dist';
 const BASE = '/'; // site servi à la racine (astro.config.mjs) ; les diaporamas sont sous dist/cours/
@@ -27,13 +27,16 @@ function trouverDiaporamas(dossier: string): string[] {
   return trouves.sort();
 }
 
-/** Fichiers .pdf ou .pptx présents dans dist/ : il ne doit y en avoir aucun. */
+/** Exports statiques non autorisés dans dist/. */
 function fichiersInterdits(dossier: string): string[] {
   const trouves: string[] = [];
   for (const e of readdirSync(dossier, { withFileTypes: true })) {
     const chemin = join(dossier, e.name);
     if (e.isDirectory()) trouves.push(...fichiersInterdits(chemin));
-    else if (/\.(pdf|pptx)$/i.test(e.name)) trouves.push(relative(DIST, chemin).split(sep).join('/'));
+    else {
+      const fichier = relative(DIST, chemin).split(sep).join('/');
+      if (exportInterdit(fichier)) trouves.push(fichier);
+    }
   }
   return trouves;
 }
@@ -160,7 +163,7 @@ async function principal(): Promise<number> {
     await navigateur.close();
     serveur.close();
   }
-  for (const f of fichiersInterdits(DIST)) r.erreurs.push(`${f} : aucun fichier .pdf ni .pptx ne doit être publié (le navigateur les produit)`);
+  for (const f of fichiersInterdits(DIST)) r.erreurs.push(`${f} : export statique interdit (seuls les deux PDF du CV sont autorisés)`);
   for (const a of r.avertissements) console.log(`avertissement : ${a}`);
   for (const e of r.erreurs) console.log(`ERREUR : ${e}`);
   const duree = ((Date.now() - debut) / 1000).toFixed(1);

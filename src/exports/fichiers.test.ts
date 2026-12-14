@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Lecon } from '../lecon/schema';
-import { controlerDiaporamasTrouves, controlerMiseEnPage, nomExport, telechargements } from './fichiers';
+import { exportInterdit, controlerDiaporamasTrouves, controlerMiseEnPage, nomExport, telechargements } from './fichiers';
 
 function lecon(extra: Partial<Lecon> = {}): Lecon {
   return {
@@ -74,4 +74,13 @@ describe('controlerDiaporamasTrouves', () => {
   it('aucun diaporama dans dist/ : erreur (construction incomplète ou chemins changés)', () =>
     expect(controlerDiaporamasTrouves([])).toEqual(['aucun diaporama trouvé dans dist/']));
   it('au moins un diaporama : rien à signaler', () => expect(controlerDiaporamasTrouves(['6e/histoire/rome/diaporama/'])).toEqual([]));
+});
+
+it('réserve les PDF statiques aux deux versions du CV du portail', () => {
+  expect(exportInterdit('cv/Thibaut-Deveraux-CV-FR.pdf')).toBe(false);
+  expect(exportInterdit('cv/Thibaut-Deveraux-CV-EN.pdf')).toBe(false);
+  expect(exportInterdit('cours/cv/Thibaut-Deveraux-CV-EN.pdf')).toBe(true);
+  expect(exportInterdit('cv/autre.PDF')).toBe(true);
+  expect(exportInterdit('cv/Thibaut-Deveraux-CV-FR.pptx')).toBe(true);
+  expect(exportInterdit('cours/test.PPTX')).toBe(true);
 });
