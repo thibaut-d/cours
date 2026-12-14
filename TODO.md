@@ -2,7 +2,7 @@
 
 ## Physique-chimie de 6e (2026-12-14)
 
-- [Mesurer la matière](contenu/6e/physique-chimie/mesurer-la-matiere/lecon.yaml) reprend le chapitre 2 sur la masse, le volume et leur lien. La carte « masse d’un litre » montre comment lire directement la densité approchée d’un liquide à partir de la masse en kilogrammes. Les 23 cartes illustrées et les 12 questions sont en brouillon pour relecture par l’auteur.
+- [Mesurer la matière](contenu/6e/physique-chimie/mesurer-la-matiere/lecon.yaml) reprend le chapitre 2 sur la masse, le volume et leur lien. La carte « litre » montre les deux sens de conversion entre L et mL avec les flèches × 1 000 et ÷ 1 000. La carte « masse d’un litre » montre comment lire directement la densité approchée d’un liquide à partir de la masse en kilogrammes. Les 23 cartes illustrées et les 12 questions sont en brouillon pour relecture par l’auteur.
 
 ## CV bilingue (2026-12-14)
 
