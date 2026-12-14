@@ -1,5 +1,9 @@
 # TODO
 
+## Accueil du portail (2026-12-14)
+
+- La section « Derniers articles » affiche jusqu’à six billets publiés et propose un bouton « Tous les articles » sous la grille.
+
 ## Lecture et mémorisation dans les cours (2026-12-14)
 
 [Plan de travail pour les cours](todo/2026-12-14-lecture-et-memorisation.md). Périmètre limité à la rubrique Cours. Le contenu scientifique reste prioritaire dans le supérieur.

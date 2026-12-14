@@ -72,8 +72,12 @@ test('accueil : « Derniers articles » et date du dernier billet dans la boîte
   await expect(section.locator('h2')).toHaveText('Derniers articles');
   await expect(section.locator('article')).toHaveCount(2);
   await expect(section.locator('a[href="/blog/essai-complet/"]').first()).toBeVisible();
+  const liensBlog = section.getByRole('link', { name: 'Tous les articles' });
+  await expect(liensBlog).toHaveCount(2);
   await expect(page.locator('#projets article').first()).toContainText('Dernier article : 1er février 2026');
   await axeSansViolation(page);
+  await liensBlog.last().click();
+  await expect(page).toHaveURL('/blog/');
 });
 
 test('billet et liste en sombre, à 1280 px : Axe sans violation', async ({ page }) => {

@@ -97,7 +97,7 @@ en gardant ce qui aide à la lecture.
 - **Pendant l'étape 1, les cours gardent leur apparence actuelle** ; seule leur position dans le site change.
   Tailwind ne doit pas modifier le rendu des pages de cours tant que l'étape 2 n'est pas faite (sa
   réinitialisation CSS globale, « preflight », ne doit pas les atteindre).
-- **Accueil** : titre court + une phrase ; grille de quatre boîtes ; bloc « Derniers articles » (2 à 3).
+- **Accueil** : titre court + une phrase ; grille de quatre boîtes ; bloc « Derniers articles » (jusqu’à six articles, décision du 2026-12-14), avec un lien vers le blog en haut et un bouton « Tous les articles » sous la grille.
   Contenu des boîtes :
   - *Algiagraph* — « Un graphe de connaissances construit à partir de documents sourcés : les contradictions
     restent visibles, chaque conclusion remonte à sa source en deux clics. » Étiquettes : Graphe de
