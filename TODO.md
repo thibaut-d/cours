@@ -3,6 +3,7 @@
 ## CV bilingue (2026-12-14)
 
 - Onglet CV entre Blog et Contact. Parcours, enseignement et initiatives sur /cv/ et /en/cv/. Titre retenu « Responsable IA & ingénieur senior » / « AI Lead & Senior Engineer ».
+- Les deux langues présentent les applications en vision, robotique, contrôle qualité, NLP et analyse de publications médicales. Les détails du choix de modèle pour Sereniiti restent sur la page.
 - Après modification de src/portail/cv.ts ou de la mise en page, lancer pnpm build puis node scripts/cv-pdf.mjs et vérifier les deux PDF A4 dans public/cv/ avant publication.
 
 ## Accueil du portail (2026-12-14)
