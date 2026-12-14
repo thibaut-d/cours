@@ -170,6 +170,11 @@ gratuite, sans serveur), vitesse réglable. Une voix de synthèse est jugée acc
 Si la qualité déçoit, plan B : générer à l'avance des fichiers audio avec Piper (libre, local) et les
 publier comme des images. Aide secondaire : l'effort principal va au visuel.
 
+Décision du 14 décembre 2026. La lecture immersive des cartes, chapitres et textes libres
+doit fonctionner sans compte ni code. Si le passage dépasse le solde mensuel partagé de
+2 500 000 caractères ou si Microsoft est indisponible, la voix du navigateur prend le relais
+automatiquement. Le bouton « Écouter » reste indépendant.
+
 ### 4.6 Réglages de lecture
 
 Taille du texte, espacement (normal / aéré), fond (crème, blanc, 1-2 autres), mémorisés dans le navigateur

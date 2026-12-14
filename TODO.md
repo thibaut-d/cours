@@ -14,6 +14,8 @@
 
 ## Lecteur immersif Microsoft (2026-12-14)
 
+- Décision du 14 décembre. Aucun code ni compte pour les lecteurs. Interface et bascule automatique vérifiées localement avec le service simulé. Publication en attente de la sécurisation et de la validation de la réservation publique sur Azure.
+
 - Intégration Azure choisie pour les cartes, les chapitres et le texte libre en français et anglais. Le bouton « Écouter » reste autonome.
 - [Accès et déploiement](docs/recettes/lecteur-microsoft.md). Fonctions et compteur déployés en France centrale, adresse configurée pour la publication. Accès privé, texte et surlignage vérifiés avec le lecteur Microsoft.
 - Bascule vers la voix du navigateur si la lecture dépasserait 2 500 000 caractères par mois UTC ou si le service échoue. Compteur partagé et accès par billet temporaire. Utiliser uniquement un abonnement personnel isolé de tout accès professionnel.
