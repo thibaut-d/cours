@@ -15,9 +15,9 @@
 ## Lecteur immersif Microsoft (2026-12-14)
 
 - Intégration Azure choisie pour les cartes, les chapitres et le texte libre en français et anglais. Le bouton « Écouter » reste autonome.
-- [Accès et déploiement](docs/recettes/lecteur-microsoft.md). Parcours testé avec un service simulé. Le lecteur reste masqué en production tant que l’adresse de la fonction est absente.
+- [Accès et déploiement](docs/recettes/lecteur-microsoft.md). Fonctions et compteur déployés en France centrale, adresse configurée pour la publication. Accès privé, texte et surlignage vérifiés avec le lecteur Microsoft.
 - Bascule vers la voix du navigateur si la lecture dépasserait 2 500 000 caractères par mois UTC ou si le service échoue. Compteur partagé et accès par billet temporaire. Utiliser uniquement un abonnement personnel isolé de tout accès professionnel.
-- À faire après accord sur les ressources potentiellement facturées : déployer la fonction et son identité dédiée, vérifier l’audio et le suivi des mots en conditions réelles, puis activer le lecteur sur le site.
+- Surveiller les alertes de coût et de rythme et la fin de l’essai gratuit. Conserver la protection contre les dépenses. Si le service est suspendu, retirer la variable de publication et republier pour masquer les commandes Microsoft.
 
 ## Accueil de Seedwy (2026-12-13)
 

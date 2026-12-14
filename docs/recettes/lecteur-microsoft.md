@@ -15,6 +15,14 @@ Utiliser uniquement un abonnement personnel et un profil de navigateur séparé.
 - Créer une clé **de fonction** dédiée à lecture. La transmettre en privé aux utilisateurs autorisés. Ne jamais distribuer de clé hôte ou administrateur. Ne jamais mettre une clé dans une URL, le dépôt, une variable publique ou les journaux.
 - Vérifier que POST sans clé renvoie 401, que l’origine autorisée fonctionne et que l’essai sur une phrase publique permet d’ouvrir, écouter et fermer le lecteur. Dans GitHub Actions, définir la variable de dépôt `PUBLIC_LECTEUR_AZURE` avec l’URL HTTPS de la fonction terminée par `/api/lecture`, sans paramètre. Relancer la publication.
 
+## Exploitation
+
+Le déploiement utilise Flex Consumption sans instance permanente, en France centrale. L’utilisateur retrouve le code dans le portail Azure personnel, dans l’application de fonctions, sous la fonction **lecture**, rubrique **Clés de fonction**, ligne **seedwy**. Ne jamais copier l’URL complète avec une clé. Pour renouveler le code, créer et tester une nouvelle clé dédiée avant de révoquer la précédente.
+
+Le budget du groupe signale les coûts réels à 10 %, 50 % et 100 % d’une unité monétaire par mois. Azure Monitor surveille chaque heure la somme de ProcessedCharacters sur les dernières 24 heures. Le seuil de 64 516 caractères indique un rythme d’environ deux millions sur 31 jours. Ce calcul ne mesure pas un cumul mensuel. Le compteur de réservation mensuel reste indépendant.
+
+Le compte d’essai peut être suspendu à l’épuisement du crédit ou à la fin de l’essai. Ne jamais changer de formule sans accord explicite. Pour tester une publication, utiliser une phrase neutre, vérifier la progression du surlignage, fermer le lecteur puis tester une carte et un chapitre dans le même onglet.
+
 ## Utilisation
 
 Ouvrir « Lecteur immersif Microsoft » depuis une fiche. Saisir le code. Dans le même onglet, coller un texte ou retourner sur la fiche et la recharger pour voir les commandes des cartes et chapitres. Seul le billet temporaire est conservé dans sessionStorage jusqu’à la fermeture de l’onglet ou la désactivation. Renouveler l’accès après expiration. Pour retirer un accès, révoquer sa clé dans Azure. Les jetons déjà délivrés restent valides jusqu’à expiration.
