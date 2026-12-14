@@ -14,6 +14,10 @@
 
 - La section « Derniers articles » affiche jusqu’à six billets publiés et propose un bouton « Tous les articles » sous la grille.
 
+## Unités et conversions au collège (2026-12-14)
+
+- [Leçon illustrée en brouillon](contenu/college/mathematiques/unites-et-conversions/lecon.yaml). Sept chapitres adaptent le support fourni en cartes courtes, avec 18 exercices et 14 questions corrigées. Les schémas de conversion ont été revus. La leçon attend la relecture de l’auteur.
+
 ## Lecture et mémorisation dans les cours (2026-12-14)
 
 [Plan de travail pour les cours](todo/2026-12-14-lecture-et-memorisation.md). Périmètre limité à la rubrique Cours. Le contenu scientifique reste prioritaire dans le supérieur.
