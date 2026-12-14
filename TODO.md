@@ -19,7 +19,9 @@
 
 ## Lecteur immersif Microsoft (2026-12-14)
 
-- Décision du 14 décembre. Aucun code ni compte pour les lecteurs. Interface et bascule automatique vérifiées localement avec le service simulé. Activation publique distincte du déploiement, désactivée par défaut.
+- Accès public activé avec limites par IP. Pour la synthèse, séparer les passages, normaliser les espaces et développer les dates abrégées qui bloquaient la première carte du Néolithique.
+
+- Décision du 14 décembre. Aucun code ni compte pour les lecteurs. Bascule automatique vérifiée pour les refus du serveur et les erreurs de lancement.
 
 - Intégration Azure choisie pour les cartes, les chapitres et le texte libre en français et anglais. Le bouton « Écouter » reste autonome.
 - [Accès et déploiement](docs/recettes/lecteur-microsoft.md). Fonctions et compteur déployés en France centrale, adresse configurée pour la publication. Limites partagées par IP de 20 ouvertures par minute et 40 000 caractères par jour UTC. Au-delà, lecture par le navigateur.

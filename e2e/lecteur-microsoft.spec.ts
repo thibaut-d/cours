@@ -20,9 +20,10 @@ test('lecture sans compte, texte libre, carte et chapitre', async ({ page }) => 
   await page.goto(fiche);
   await page.getByText('Lecteur immersif Microsoft').click();
   await expect(page.locator('input[type=password]')).toHaveCount(0);
-  await page.locator('#passage').fill('Un <texte> à écouter.');
+  await page.locator('#passage').fill('Un <texte> à écouter. Vers 10\u202f000\u00a0av.\u00a0J.-\u2060C., puis en 220 apr. J.-C.');
   await page.locator('#ouvrir').click();
   await expect.poll(() => appels[0]).toContain('Un <texte> à écouter.');
+  expect(appels[0]).toContain('Vers 10 000 avant Jésus-Christ, puis en 220 après Jésus-Christ.');
   expect(appels[0]).toContain('text/plain');
   await page.goto(fiche);
   await page.getByText('Lecture immersive', { exact: true }).first().click();

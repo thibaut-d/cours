@@ -8,6 +8,14 @@ type Lecteur = {
   }): Promise<unknown>;
 };
 
+function textePourLecture(texte: string) {
+  // Les espaces insécables et le gluon du tiret servent uniquement à la mise en page.
+  return texte.replace(/[\u00a0\u202f]/g, ' ').replace(/\u2060/g, '')
+    .replace(/\b(av|apr)\. +J\.-C\./g, (_, periode) =>
+      periode === 'av' ? 'avant Jésus-Christ.' : 'après Jésus-Christ.')
+    .replace(/Jésus-Christ\.(?=[,;:.!?]| +\p{Ll})/gu, 'Jésus-Christ');
+}
+
 async function charger() {
   const fenetre = window as Window & { ImmersiveReader?: Lecteur };
   if (!fenetre.ImmersiveReader) {
@@ -32,7 +40,7 @@ export function installerLecteur() {
   if (!bloc || !adresse) return;
   const en = document.documentElement.lang.startsWith('en');
   const langue = en ? 'en-GB' : 'fr-FR';
-  const passage = (content: string, lang = langue): Passage => ({ content, lang, mimeType: 'text/plain' });
+  const passage = (content: string, lang = langue): Passage => ({ content: textePourLecture(content), lang, mimeType: 'text/plain' });
   bloc.hidden = false;
 
   let arreter: (() => void) | undefined;
@@ -82,6 +90,8 @@ export function installerLecteur() {
   let enCours = false;
   async function ouvrir(bouton: HTMLButtonElement, chunks: Passage[]) {
     if (enCours) return;
+    // Le lecteur concatène les passages sans ajouter de séparation.
+    chunks = chunks.map((partie, i) => i ? { ...partie, content: '\n' + partie.content } : partie);
     const meme = bouton.getAttribute('aria-pressed') === 'true';
     arreter?.();
     if (meme) return;
@@ -111,7 +121,7 @@ export function installerLecteur() {
       const lecteur = await charger();
       await lecteur.launchAsync(jeton, domaine, { chunks }, {
         uiLang: langue, cookiePolicy: 0, timeout: 20000,
-        readAloudOptions: { autoplay: true, speed: lireReglages().vitesse },
+        readAloudOptions: { autoplay: true, speed: Math.round(lireReglages().vitesse * 4) / 4 },
         onExit: () => bouton.focus(),
       });
       message.remove();
