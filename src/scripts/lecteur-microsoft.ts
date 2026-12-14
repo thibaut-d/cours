@@ -1,7 +1,7 @@
-import { detailVisible, boutonCarte } from './ecouter';
+import { detailCarte, boutonCarte } from './ecouter';
 import { lireReglages } from './reglages';
 
-type Passage = { content: string; lang: string; mimeType: 'text/plain' };
+type Passage = { intertitre?: boolean; content: string; lang: string; mimeType: 'text/plain' };
 type Lecteur = {
   launchAsync(jeton: string, domaine: string, texte: { chunks: Passage[] }, options: {
     uiLang: string; cookiePolicy: 0; onExit: () => void; timeout: number;
@@ -60,21 +60,45 @@ export function installerLecteur() {
       : (en ? 'Reading in your browser.' : 'Lecture par le navigateur.');
     libelle.textContent = libelle === bouton ? (en ? 'Stop reading' : 'Arrêter la lecture') : modele!.dataset.libArreter!;
     bouton.setAttribute('aria-pressed', 'true');
+    const fenetre = document.querySelector<HTMLDialogElement>('#lecture-navigateur');
+    const contenu = fenetre?.querySelector<HTMLElement>('.passages');
+    const lignes = chunks.map(({ content, lang, intertitre }) => {
+      const ligne = document.createElement(intertitre ? 'h2' : 'p');
+      ligne.lang = lang;
+      ligne.textContent = content.trim();
+      return ligne;
+    });
     const fin = () => {
       if (arreter !== fin) return;
       arreter = undefined;
       libelle.textContent = initial;
       bouton.setAttribute('aria-pressed', 'false');
       message.remove();
+      if (fenetre?.open) fenetre.close();
+      contenu?.replaceChildren();
       synthese.cancel();
     };
     arreter = fin;
-    const segments = chunks.flatMap(({ content, lang }) =>
-      (content.match(/.{1,180}(?:\s+|$)|.{1,180}/gsu) ?? []).map(texte => ({ texte, lang })));
+    if (fenetre && contenu && typeof fenetre.showModal === 'function') {
+      contenu.replaceChildren(...lignes);
+      fenetre.querySelector('button')!.onclick = fin;
+      fenetre.oncancel = fin;
+      fenetre.showModal();
+      contenu.scrollTop = 0;
+    }
+    let active: HTMLElement | undefined;
+    const segments = chunks.flatMap(({ content, lang }, index) =>
+      (content.trim().match(/.{1,180}(?:\s+|$)|.{1,180}/gsu) ?? []).map(texte => ({ texte, lang, ligne: lignes[index] })));
     function suivant() {
       if (arreter !== fin) return;
       const segment = segments.shift();
       if (!segment) return fin();
+      if (segment.ligne !== active && fenetre?.open && contenu) {
+        active?.removeAttribute('aria-current');
+        active = segment.ligne;
+        active?.setAttribute('aria-current', 'true');
+        if (active) contenu.scrollTop = Math.max(0, active.offsetTop - contenu.clientHeight / 4);
+      }
       const voix = new SpeechSynthesisUtterance(segment.texte);
       voix.lang = segment.lang;
       voix.rate = lireReglages().vitesse;
@@ -94,7 +118,7 @@ export function installerLecteur() {
   async function ouvrir(bouton: HTMLButtonElement, chunks: Passage[]) {
     if (enCours) return;
     // Le lecteur concatène les passages sans ajouter de séparation.
-    chunks = chunks.map((partie, i) => i ? { ...partie, content: '\n' + partie.content } : partie);
+    chunks = chunks.map((partie, i) => i ? { ...partie, content: (partie.intertitre ? '\n\n' : '\n') + partie.content } : partie);
     const meme = bouton.getAttribute('aria-pressed') === 'true';
     arreter?.();
     if (meme) return;
@@ -122,7 +146,8 @@ export function installerLecteur() {
       const { jeton, domaine } = await reponse.json();
       if (!jeton || !domaine) throw new Error();
       const lecteur = await charger();
-      await lecteur.launchAsync(jeton, domaine, { chunks }, {
+      const passages = chunks.map(({ content, lang, mimeType }) => ({ content, lang, mimeType }));
+      await lecteur.launchAsync(jeton, domaine, { chunks: passages }, {
         uiLang: langue, cookiePolicy: 0, timeout: 20000,
         readAloudOptions: { autoplay: true, speed: Math.round(lireReglages().vitesse * 4) / 4 },
         onExit: () => bouton.focus(),
@@ -152,7 +177,9 @@ export function installerLecteur() {
     if (motFrancais) parties.push(passage(motFrancais, 'fr-FR'));
     if (motAnglais) parties.push(passage(motAnglais, 'en-GB'));
     if (texte) parties.push(passage(texte));
-    for (const bloc of detailVisible(carte)) parties.push(passage(bloc));
+    detailCarte(carte).forEach((texte, i) => {
+      parties.push({ ...passage(texte), intertitre: i === 0 });
+    });
     return parties;
   }
 

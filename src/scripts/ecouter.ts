@@ -1,10 +1,11 @@
-// Lire au clic pour tenir compte des volets ouverts après le chargement.
-// Ignorer les commandes, les images et les exercices.
-export function detailVisible(carte: HTMLElement): string[] {
-  const corps = carte.querySelector('details.en-savoir-plus[open] > .esp-corps');
-  if (!corps) return [];
-  return Array.from(corps.querySelectorAll(':scope > p, :scope > ul > li'))
+// Le texte du volet existe dans la fiche même quand il est replié.
+export function detailCarte(carte: HTMLElement) {
+  const volet = carte.querySelector('details.en-savoir-plus');
+  if (!volet) return [];
+  const titre = volet.querySelector('summary')?.textContent?.trim();
+  const textes = Array.from(volet.querySelectorAll('.esp-corps > p, .esp-corps > ul > li'))
     .map(bloc => bloc.textContent?.trim() ?? '').filter(Boolean);
+  return titre && textes.length ? [titre, ...textes] : textes;
 }
 
 export function boutonCarte(carte: HTMLElement, modele: HTMLTemplateElement) {

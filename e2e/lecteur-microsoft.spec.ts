@@ -32,7 +32,9 @@ test('lecture sans compte, texte libre, carte et chapitre', async ({ page }) => 
   await ecouter.click();
   await expect.poll(() => appels.length).toBe(2);
   expect(appels[1]).toContain(await page.locator('article.carte').first().getAttribute('data-texte'));
-  expect(appels[1]).not.toContain('Premier paragraphe');
+  expect(appels[1]).toContain('En savoir plus');
+  expect(appels[1]).toContain('Premier paragraphe');
+  await expect(carte.locator('details.en-savoir-plus')).not.toHaveAttribute('open', '');
   await carte.locator('.en-savoir-plus summary').click();
   await ecouter.click();
   await expect.poll(() => appels.length).toBe(3);
@@ -46,7 +48,9 @@ test('lecture sans compte, texte libre, carte et chapitre', async ({ page }) => 
   await carte.locator('.en-savoir-plus summary').click();
   await ecouter.click();
   await expect.poll(() => appels.length).toBe(5);
-  expect(appels[4]).not.toContain('Premier paragraphe');
+  expect(appels[4]).toBe(appels[1]);
+  expect(appels[2]).toBe(appels[1]);
+  expect(appels[3]).toContain('Les premiers foyers');
   await page.goto('/cours/en/lecture/');
   await expect(page.locator('#passage')).toBeVisible();
 });
@@ -75,4 +79,31 @@ test('quota ou panne, la voix du navigateur prend le relais et peut être arrêt
     await expect(page.locator('#ouvrir')).toHaveText('Ouvrir le lecteur');
   }
   expect(lus).toEqual(['À demain', 'À demain']);
+});
+
+test('la voix du navigateur lit et affiche les détails repliés des cartes et du chapitre', async ({ page }) => {
+  await page.route('**/api/lecture/reserver', route => route.fulfill({ status: 429 }));
+  await page.addInitScript(() => {
+    const lus: string[] = [];
+    Reflect.set(window, 'lus', lus);
+    window.speechSynthesis.speak = voix => {
+      lus.push(voix.text);
+      if (!voix.text.includes('Second paragraphe')) setTimeout(() => voix.dispatchEvent(new Event('end')), 5);
+    };
+  });
+  await page.goto('/cours/6e/histoire/essai-publie/');
+  const carte = page.locator('article.carte').first();
+  const fenetre = page.getByRole('dialog', { name: 'Lecture à voix haute' });
+  for (const nom of ['Écouter', 'Écouter le chapitre']) {
+    await page.evaluate(() => Reflect.set(window, 'debutLecture', Reflect.get(window, 'lus').length));
+    await page.getByRole('button', { name: nom, exact: true }).first().click();
+    await expect(fenetre.getByRole('heading', { name: 'En savoir plus' }).first()).toBeVisible();
+    await expect(fenetre.locator('[aria-current]')).toContainText('Second paragraphe');
+    const lus = await page.evaluate(() => Reflect.get(window, 'lus').slice(Reflect.get(window, 'debutLecture')));
+    expect(lus.join(' ')).toMatch(/anthropologiquement.*En savoir plus.*Premier paragraphe.*Second paragraphe/);
+    if (nom === 'Écouter') await fenetre.getByRole('button').click();
+    else await page.keyboard.press('Escape');
+    await expect(fenetre).toBeHidden();
+    await expect(carte.locator('.en-savoir-plus')).not.toHaveAttribute('open', '');
+  }
 });

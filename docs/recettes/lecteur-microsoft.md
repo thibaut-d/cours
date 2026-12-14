@@ -26,9 +26,9 @@ Le compte d’essai peut être suspendu à l’épuisement du crédit ou à la f
 
 ## Utilisation
 
-Sur une carte, choisir « Écouter ». Ouvrir « En savoir plus » avant de lancer la lecture pour inclure le détail. « Écouter le chapitre » lit aussi les détails ouverts. Pour un texte libre, choisir « Coller un texte à lire ». Aucun code ni compte requis. Le lecteur demande la lecture automatique quand le navigateur le permet.
+Sur une carte, choisir « Écouter ». La carte et le chapitre incluent toujours les approfondissements après leur intertitre, même si les volets sont repliés. En mode navigateur, une fenêtre affiche le passage en cours. « Arrêter » ou Échap ferme la fenêtre et coupe le son. Pour un texte libre, choisir « Coller un texte à lire ». Aucun code ni compte requis. Le lecteur demande la lecture automatique quand le navigateur le permet.
 
-La fonction reçoit la longueur, jamais le passage. Le lecteur Microsoft reçoit les passages à l’ouverture. Aucun texte collé n’est enregistré par le site. La lecture de chapitre reprend le titre, l’introduction et les textes principaux des cartes, avec les approfondissements ouverts, hors exercices.
+La fonction reçoit la longueur, jamais le passage. Le lecteur Microsoft reçoit les passages à l’ouverture. Aucun texte collé n’est enregistré par le site. La lecture de chapitre reprend le titre, l’introduction et les textes principaux des cartes, avec tous les approfondissements, hors exercices.
 
 ## Seuil mensuel
 

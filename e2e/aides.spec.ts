@@ -110,7 +110,7 @@ test('écouter lit le texte de la carte', async ({ page }) => {
   const [[texte, langue]] = await page.evaluate(() => (window as any).__lu);
   expect(texte).toContain('anthropologiquement');
   expect(langue).toBe('fr-FR');
-  await expect(page.getByRole('button', { name: 'Arrêter' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Arrêter' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('écouter une leçon en anglais : en-GB', async ({ page }) => {

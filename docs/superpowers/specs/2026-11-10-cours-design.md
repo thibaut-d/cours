@@ -173,7 +173,7 @@ publier comme des images. Aide secondaire : l'effort principal va au visuel.
 Décision du 14 décembre 2026. La lecture immersive des cartes, chapitres et textes libres
 doit fonctionner sans compte ni code. Si le passage dépasse le solde mensuel partagé de
 2 500 000 caractères ou si Microsoft est indisponible, la voix du navigateur prend le relais
-automatiquement. Un seul bouton « Écouter » par carte. Les détails ouverts au clic sont lus avec la carte ou le chapitre. Les détails repliés sont ignorés.
+automatiquement. Un seul bouton « Écouter » par carte. Chaque carte et chaque chapitre incluent systématiquement les détails après leur intertitre, sans modifier les volets. La voix du navigateur suit le même texte dans une fenêtre de lecture.
 
 ### 4.6 Réglages de lecture
 
