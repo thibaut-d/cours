@@ -1,5 +1,9 @@
 # TODO
 
+## Physique-chimie de 6e (2026-12-14)
+
+- [Mesurer la matière](contenu/6e/physique-chimie/mesurer-la-matiere/lecon.yaml) reprend le chapitre 2 sur la masse, le volume et leur lien. Les 22 cartes illustrées et les 12 questions sont en brouillon pour relecture par l’auteur.
+
 ## CV bilingue (2026-12-14)
 
 - Onglet CV entre Blog et Contact. Parcours, enseignement et initiatives sur /cv/ et /en/cv/. Titre retenu « Responsable IA & ingénieur senior » / « AI Lead & Senior Engineer ».
