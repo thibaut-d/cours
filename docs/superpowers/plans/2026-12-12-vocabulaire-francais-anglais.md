@@ -93,3 +93,9 @@
 - [x] Ajouter vingt-quatre paires de mots usuels, leurs dessins et douze questions de rappel.
 - [x] Faire relire les découpages, les étymologies, les dessins et les questions indépendamment.
 - [x] Vérifier le rendu à 390 et 1280 px avant la publication du brouillon pour relecture.
+
+## Le déjeuner, les objets de la table, les oiseaux et les jeux
+
+- [x] Ajouter vingt-quatre paires de mots usuels, leurs dessins et douze questions de rappel.
+- [x] Faire relire les découpages, les étymologies, les dessins et les questions indépendamment.
+- [x] Vérifier le rendu à 390 et 1280 px avant la publication du brouillon pour relecture.
