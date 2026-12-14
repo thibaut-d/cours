@@ -1,3 +1,4 @@
+import { detailVisible, boutonCarte } from './ecouter';
 import { lireReglages } from './reglages';
 
 type Passage = { content: string; lang: string; mimeType: 'text/plain' };
@@ -37,11 +38,12 @@ async function charger() {
 export function installerLecteur() {
   const bloc = document.querySelector<HTMLElement>('[data-lecteur]');
   const adresse = bloc?.dataset.lecteur;
-  if (!bloc || !adresse) return;
+  const modele = document.querySelector<HTMLTemplateElement>('template[data-ecouter]');
+  if (!adresse && (!modele || !window.speechSynthesis)) return;
   const en = document.documentElement.lang.startsWith('en');
   const langue = en ? 'en-GB' : 'fr-FR';
   const passage = (content: string, lang = langue): Passage => ({ content: textePourLecture(content), lang, mimeType: 'text/plain' });
-  bloc.hidden = false;
+  if (bloc) bloc.hidden = false;
 
   let arreter: (() => void) | undefined;
   function navigateur(bouton: HTMLButtonElement, chunks: Passage[], message: HTMLElement, limite: boolean) {
@@ -51,17 +53,18 @@ export function installerLecteur() {
       return;
     }
     const synthese = window.speechSynthesis;
-    const initial = bouton.textContent;
+    const libelle = bouton.querySelector('.mot') ?? bouton;
+    const initial = libelle.textContent;
     message.textContent = limite
       ? (en ? 'Monthly allowance reached. Reading in your browser.' : 'Quota mensuel insuffisant. Lecture par le navigateur.')
       : (en ? 'Reading in your browser.' : 'Lecture par le navigateur.');
-    bouton.textContent = en ? 'Stop reading' : 'Arrêter la lecture';
+    libelle.textContent = libelle === bouton ? (en ? 'Stop reading' : 'Arrêter la lecture') : modele!.dataset.libArreter!;
     bouton.setAttribute('aria-pressed', 'true');
     const fin = () => {
       if (arreter !== fin) return;
       arreter = undefined;
-      bouton.textContent = initial;
-      bouton.removeAttribute('aria-pressed');
+      libelle.textContent = initial;
+      bouton.setAttribute('aria-pressed', 'false');
       message.remove();
       synthese.cancel();
     };
@@ -104,7 +107,7 @@ export function installerLecteur() {
     bouton.setAttribute('aria-busy', 'true');
     message.textContent = en ? 'Opening…' : 'Ouverture…';
     try {
-      document.querySelector<HTMLButtonElement>('article .btn-ecouter[aria-pressed="true"]')?.click();
+      if (!adresse) return navigateur(bouton, chunks, message, false);
       const nombre = chunks.reduce((somme, partie) => somme + partie.content.length, 0);
       const reponse = await fetch(adresse + '/reserver', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -133,8 +136,8 @@ export function installerLecteur() {
     }
   }
 
-  const texte = bloc.querySelector('textarea');
-  if (texte) {
+  const texte = bloc?.querySelector('textarea');
+  if (texte && bloc) {
     const bouton = bloc.querySelector<HTMLButtonElement>('#ouvrir')!;
     bouton.disabled = !texte.value.trim();
     texte.oninput = () => { arreter?.(); bouton.disabled = !texte.value.trim(); };
@@ -142,36 +145,37 @@ export function installerLecteur() {
     return;
   }
 
-  document.addEventListener('click', e => {
-    if (e.target instanceof Element && e.target.closest('article .btn-ecouter:not([data-immersif])')) arreter?.();
-  }, true);
-  function ajouter(cible: Element, titre: string, morceaux: Passage[]) {
-    if (!morceaux.length) return;
+  if (!modele) return;
+  function contenuCarte(carte: HTMLElement) {
+    const { motFrancais, motAnglais, texte } = carte.dataset;
+    const parties: Passage[] = [];
+    if (motFrancais) parties.push(passage(motFrancais, 'fr-FR'));
+    if (motAnglais) parties.push(passage(motAnglais, 'en-GB'));
+    if (texte) parties.push(passage(texte));
+    for (const bloc of detailVisible(carte)) parties.push(passage(bloc));
+    return parties;
+  }
+
+  for (const chapitre of document.querySelectorAll('.chapitre')) {
+    const cartes = Array.from(chapitre.querySelectorAll<HTMLElement>('article.carte'));
+    for (const carte of cartes) {
+      const bouton = boutonCarte(carte, modele);
+      bouton.onclick = () => ouvrir(bouton, contenuCarte(carte));
+    }
+    const titre = chapitre.querySelector('.chapitre-titre');
+    if (!titre || !cartes.length) continue;
     const bouton = document.createElement('button');
     bouton.type = 'button';
-    bouton.dataset.immersif = '';
     bouton.className = 'btn-ecouter';
-    bouton.textContent = titre;
-    bouton.onclick = () => ouvrir(bouton, morceaux);
-    cible.after(bouton);
-  }
-  for (const chapitre of document.querySelectorAll('.chapitre')) {
-    const titre = chapitre.querySelector('.chapitre-titre');
-    if (!titre) continue;
-    const ensemble = [passage(titre.textContent ?? '')];
-    for (const intro of chapitre.querySelectorAll(':scope > .fiche-introduction')) {
-      ensemble.push(passage(intro.textContent ?? ''));
-    }
-    for (const carte of chapitre.querySelectorAll<HTMLElement>('article.carte')) {
-      const { motFrancais, motAnglais, texte } = carte.dataset;
-      const parties: Passage[] = [];
-      if (motFrancais) parties.push(passage(motFrancais, 'fr-FR'));
-      if (motAnglais) parties.push(passage(motAnglais, 'en-GB'));
-      if (texte) parties.push(passage(texte));
-      ensemble.push(...parties);
-      const fin = carte.lastElementChild;
-      if (fin) ajouter(fin, en ? 'Immersive Reader' : 'Lecture immersive', parties);
-    }
-    ajouter(titre, en ? 'Read chapter with Microsoft' : 'Lire le chapitre avec Microsoft', ensemble);
+    bouton.dataset.immersif = '';
+    bouton.textContent = en ? 'Listen to the chapter' : 'Écouter le chapitre';
+    bouton.onclick = () => {
+      const ensemble = [passage(titre.textContent ?? '')];
+      for (const intro of chapitre.querySelectorAll(':scope > .fiche-introduction')) {
+        ensemble.push(passage(intro.textContent ?? ''));
+      }
+      ouvrir(bouton, ensemble.concat(cartes.flatMap(contenuCarte)));
+    };
+    titre.after(bouton);
   }
 }

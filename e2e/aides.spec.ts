@@ -104,7 +104,9 @@ test('écouter lit le texte de la carte', async ({ page }) => {
     window.speechSynthesis.speak = (u: any) => (window as any).__lu.push([u.text, u.lang]);
   });
   await page.goto(url);
-  await page.getByRole('button', { name: 'Écouter' }).first().click();
+  await page.route('**/api/lecture/reserver', route => route.fulfill({ status: 429 }));
+  await page.getByRole('button', { name: 'Écouter', exact: true }).first().click();
+  await page.waitForFunction(() => (window as any).__lu.length > 0);
   const [[texte, langue]] = await page.evaluate(() => (window as any).__lu);
   expect(texte).toContain('anthropologiquement');
   expect(langue).toBe('fr-FR');
@@ -117,18 +119,20 @@ test('écouter une leçon en anglais : en-GB', async ({ page }) => {
     window.speechSynthesis.speak = (u: any) => (window as any).__lu.push([u.text, u.lang]);
   });
   await page.goto('/cours/en/superieur/data-sciences/essai-anglais/');
-  await page.getByRole('button', { name: 'Listen' }).first().click();
+  await page.route('**/api/lecture/reserver', route => route.fulfill({ status: 503 }));
+  await page.getByRole('button', { name: 'Listen', exact: true }).first().click();
+  await page.waitForFunction(() => (window as any).__lu.length > 0);
   const [[, langue]] = await page.evaluate(() => (window as any).__lu);
   expect(langue).toBe('en-GB');
 });
 
-test('sans synthèse vocale : pas de bouton', async ({ page }) => {
+test('sans voix locale, le lecteur Microsoft reste accessible', async ({ page }) => {
   await page.addInitScript(() => {
     delete (window as any).speechSynthesis;
   });
   await page.goto(url);
   await expect(page.locator('article.carte').first()).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Écouter' })).toHaveCount(0);
+  await expect(page.locator('article.carte').first().getByRole('button', { name: 'Écouter' })).toBeVisible();
 });
 
 test("stockage bloqué : la fiche s'affiche", async ({ browser }) => {

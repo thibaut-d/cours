@@ -1,6 +1,6 @@
 # Lecteur immersif Microsoft
 
-Le site reste statique. Sans la variable de compilation `PUBLIC_LECTEUR_AZURE`, aucune page de lecture libre ni commande Microsoft ne s’affiche. Le bouton « Écouter » reste indépendant.
+Le site reste statique. Sans la variable de compilation `PUBLIC_LECTEUR_AZURE`, aucune page de lecture libre ni commande Microsoft ne s’affiche. Dans ce cas, « Écouter » utilise directement la voix du navigateur.
 
 ## Activation de la lecture publique
 
@@ -26,9 +26,9 @@ Le compte d’essai peut être suspendu à l’épuisement du crédit ou à la f
 
 ## Utilisation
 
-Sur une carte, choisir « Lecture immersive ». Pour un chapitre, choisir « Lire le chapitre avec Microsoft ». Pour un texte libre, ouvrir « Lecteur immersif Microsoft » et coller le texte. Aucun code ni compte requis. Le lecteur demande la lecture automatique quand le navigateur le permet.
+Sur une carte, choisir « Écouter ». Ouvrir « En savoir plus » avant de lancer la lecture pour inclure le détail. « Écouter le chapitre » lit aussi les détails ouverts. Pour un texte libre, choisir « Coller un texte à lire ». Aucun code ni compte requis. Le lecteur demande la lecture automatique quand le navigateur le permet.
 
-La fonction reçoit la longueur, jamais le passage. Le lecteur Microsoft reçoit les passages à l’ouverture. Aucun texte collé n’est enregistré par le site. La lecture de chapitre reprend le titre, l’introduction et les textes principaux des cartes, hors exercices et approfondissements.
+La fonction reçoit la longueur, jamais le passage. Le lecteur Microsoft reçoit les passages à l’ouverture. Aucun texte collé n’est enregistré par le site. La lecture de chapitre reprend le titre, l’introduction et les textes principaux des cartes, avec les approfondissements ouverts, hors exercices.
 
 ## Seuil mensuel
 
