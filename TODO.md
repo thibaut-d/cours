@@ -57,7 +57,7 @@ Le premier fichier à lire pour reprendre le travail (Claude ou Codex). Le tenir
 
 ## Blog — vision par ordinateur (2026-12-13)
 
-- [Vision par ordinateur à plusieurs étages : de la segmentation au diagnostic](https://seedwy.com/blog/lire-une-tache/) suit les étapes de l’analyse d’image et montre comment croiser ses résultats avec les mesures d’humidité du terreau. La vignette 16:9 montre le fruit entier, du pédoncule à la lésion.
+- [Vision par ordinateur à plusieurs étages : de la segmentation au diagnostic](https://seedwy.com/blog/lire-une-tache/) suit les étapes de l’analyse d’image et montre comment croiser ses résultats avec les mesures d’humidité du terreau. Depuis le 14 décembre 2026, la vignette 16:9 montre deux piments orange suspendus, dont un taché à la pointe. Les illustrations du billet restent inchangées.
 
 ## Blog — graphes et RAG en médecine (2026-12-12)
 
