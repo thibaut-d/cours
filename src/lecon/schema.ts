@@ -64,6 +64,10 @@ const carte = z
   .object({
     picto: slug.optional(),
     motCle: z.string().optional(),
+    // Les barres indiquent les changements de couleur, sans modifier le mot lu ou exporté.
+    decoupage: texte.refine(t => !/(?<!\p{L})\||\|(?!\p{L})/u.test(t), {
+      message: 'Chaque barre doit séparer deux lettres.',
+    }).optional(),
     identifiant: slug.optional(),
     synonymes: z.array(texte).optional(),
     vocabulaire: vocabulaire.optional(),
@@ -85,6 +89,10 @@ const carte = z
     image: image.optional(),
     analyse: analyse.optional(),
     exercices: z.array(exercice).min(1).optional(),
+  })
+  .refine((c) => !c.decoupage || (c.image && c.decoupage.replaceAll('|', '') === c.motCle), {
+    message: 'Le découpage doit reproduire exactement le mot-clé de la carte illustrée.',
+    path: ['decoupage'],
   })
   .refine((c) => !c.formuleTex || c.formule?.trim(), {
     message: 'Une formule TeX exige aussi une formule en texte pour la lecture et le PowerPoint.',

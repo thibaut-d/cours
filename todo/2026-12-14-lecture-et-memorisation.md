@@ -1,6 +1,6 @@
 # Lire et mémoriser dans les cours
 
-Décisions du 14 décembre 2026. Plan à réaliser. [Retour au suivi](../TODO.md).
+Décisions du 14 décembre 2026. Première étape réalisée sur les trois fiches pilotes. [Retour au suivi](../TODO.md).
 
 ## Périmètre
 
@@ -16,13 +16,17 @@ L’image, le mot et la phrase restent visibles ensemble. La fiche et la mosaïq
 
 ## 1. Essayer sur trois fiches de sixième
 
-- [ ] **Vocabulaire** — conserver les deux mots côte à côte sous le dessin. Vérifier le découpage et la prononciation dans chaque langue. Revoir la consigne d’ouverture pour qu’elle invite à regarder, lire et écouter.
-- [ ] **[De la fleur au fruit](../contenu/6e/svt/fleur-et-fruit/lecon.yaml)** — suivre une même plante au fil des étapes. Vérifier que le détail qui distingue la germination de la plantule est visible sur téléphone. Garder les légendes près de ce qu’elles désignent.
-- [ ] **[La révolution néolithique](../contenu/6e/histoire/neolithique/lecon.yaml)** — vérifier quel détail de la scène donne du sens au mot. Pour une notion abstraite, garder la phrase qui explique ce que l’image seule ne permet pas de déduire.
-- [ ] Sur ces fiches, rapprocher l’image et le mot. Déplacer les commandes secondaires, numéros et crédits qui les séparent, en gardant l’agrandissement et les crédits accessibles. Reprendre le mot dans la phrase quand la répétition éclaire le sens.
-- [ ] Proposer une alternance de deux couleurs sur les mots à retenir. Essayer ce réglage par défaut en sixième, avec un choix visible et mémorisé pour revenir au texte uni. Préserver l’orthographe, la copie du mot entier, la lecture vocale, les contrastes et les couleurs d’analyse grammaticale. Vérifier les découpages ambigus à la main.
-- [ ] Réutiliser les mosaïques existantes avec les mêmes images, mots et couleurs. Conserver les frises lorsque la chronologie est essentielle. Vérifier la lisibilité à l’impression.
+- [x] **Vocabulaire** — garder les deux mots sous le dessin, y compris dans la mosaïque. Inviter à regarder, lire et écouter dès l’ouverture.
+- [ ] Relire les découpages bilingues avec la prononciation retenue lors du chantier vocal.
+- [x] **[De la fleur au fruit](../contenu/6e/svt/fleur-et-fruit/lecon.yaml)** — suivre une même plante au fil des étapes. Vérifier que le détail qui distingue la germination de la plantule est visible sur téléphone. Garder les légendes près de ce qu’elles désignent.
+- [x] **[La révolution néolithique](../contenu/6e/histoire/neolithique/lecon.yaml)** — vérifier quel détail de la scène donne du sens au mot. Pour une notion abstraite, garder la phrase qui explique ce que l’image seule ne permet pas de déduire.
+- [x] Sur ces fiches, rapprocher l’image et le mot. Déplacer les commandes secondaires, numéros et crédits qui les séparent, en gardant l’agrandissement et les crédits accessibles. Reprendre le mot dans la phrase quand la répétition éclaire le sens.
+- [x] Proposer une alternance de deux couleurs sur les mots à retenir. Essayer ce réglage par défaut en sixième, avec un choix visible et mémorisé pour revenir au texte uni. Préserver l’orthographe, la copie du mot entier, la lecture vocale, les contrastes et les couleurs d’analyse grammaticale. Vérifier les découpages ambigus à la main.
+- [x] Réutiliser les mosaïques existantes avec les mêmes images, mots et couleurs. Conserver les frises lorsque la chronologie est essentielle.
+- [ ] Vérifier la lisibilité à l’impression.
 - [ ] Coordonner l’écoute du mot et de la phrase avec le [chantier du lecteur Microsoft](https://github.com/thibaut-d/cours/blob/main/docs/recettes/lecteur-microsoft.md). Garder « Écouter » autonome. Vérifier que le suivi vocal laisse les syllabes lisibles. Distinguer les essais simulés des vérifications en conditions réelles.
+
+Les 44 cartes de SVT et les 32 cartes d’histoire portent un champ facultatif `decoupage` à côté de `motCle`. Par exemple, `ger|mi|na|tion` doit restituer exactement « germination ». Le séparateur change la couleur sans ajouter de caractère visible. La fiche de vocabulaire garde ses listes de syllabes dans chaque langue. Les sorties de présentation gardent leur mise en page.
 
 ## 2. Séparer le cours et les exercices
 

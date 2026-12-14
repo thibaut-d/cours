@@ -12,6 +12,21 @@ const avecImage = (etiquettes: unknown) => ({
 });
 
 describe('leconSchema', () => {
+  it('conserve le mot-clé entier et refuse les séparations ambiguës ou les lettres perdues', () => {
+    const avecDecoupage = (decoupage: string) => ({
+      ...base,
+      chapitres: [{ titre: 'c', cartes: [{
+        motCle: 'pièce polie', decoupage, image: { aGenerer: 'objet', alt: 'Objet' },
+      }] }],
+    });
+    const carte = leconSchema.parse(avecDecoupage('pièce po|lie')).chapitres[0]!.cartes[0]!;
+    expect(carte.motCle).toBe('pièce polie');
+    expect(carte.decoupage).toBe('pièce po|lie');
+    for (const texte of ['piece po|lie', 'pièce po||lie', 'pièce |polie', 'pièce polie|', '|pièce polie']) {
+      expect(leconSchema.safeParse(avecDecoupage(texte)).success).toBe(false);
+    }
+  });
+
   it('exige une version linéaire de la formule composée pour la voix et le PowerPoint', () => {
     const avecFormule = (formule?: string) => ({
       ...base,

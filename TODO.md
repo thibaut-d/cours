@@ -2,7 +2,10 @@
 
 ## Lecture et mémorisation dans les cours (2026-12-14)
 
-[Plan de travail pour les cours](todo/2026-12-14-lecture-et-memorisation.md). Commencer en sixième par l’image et le mot toujours visibles ensemble, les syllabes réglables et les mosaïques. Réserver les exercices à un volet en fin de fiche. Dans le supérieur, préserver en priorité le contenu scientifique. Le portail, le portfolio et le blog restent hors périmètre.
+[Plan de travail pour les cours](todo/2026-12-14-lecture-et-memorisation.md). Périmètre limité à la rubrique Cours. Le contenu scientifique reste prioritaire dans le supérieur.
+
+- Première étape sur [le vocabulaire bilingue](contenu/6e/vocabulaire/mots-difficiles-francais-anglais/lecon.yaml), [le haricot et la fleur](contenu/6e/svt/fleur-et-fruit/lecon.yaml) et [le Néolithique](contenu/6e/histoire/neolithique/lecon.yaml). Le mot suit l’image. Les cartes et les mosaïques partagent les mêmes syllabes et le choix des couleurs.
+- À relire avec un élève avant extension. Vérifier aussi les sorties imprimées. Les exercices des autres fiches restent à regrouper en fin de fiche. La lecture vocale suit son propre chantier.
 
 ## Lecteur immersif Microsoft (2026-12-14)
 

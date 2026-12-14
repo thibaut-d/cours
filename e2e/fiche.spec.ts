@@ -3,6 +3,27 @@ import AxeBuilder from '@axe-core/playwright';
 
 const url = '/cours/6e/histoire/essai-publie/';
 
+test('le mot reste entier sous son image et le choix des couleurs persiste', async ({ page }) => {
+  await page.goto(url);
+  const choix = page.getByRole('checkbox', { name: 'Colorer les syllabes' });
+  const carte = page.locator('#carte-1-3');
+  const mot = carte.locator('.illustration-cadre + .notion .mot-cle');
+  await expect(mot).toHaveText('estuaire');
+  await expect(carte.locator('.phrase')).toHaveCount(1);
+  await expect(carte).toHaveAttribute('data-texte', /^estuaire\./);
+  const couleurs = () => mot.locator('.syllabe').evaluateAll(elements =>
+    new Set(elements.map(e => getComputedStyle(e).color)).size);
+  await expect(choix).toBeChecked();
+  expect(await couleurs()).toBe(2);
+  await choix.uncheck();
+  await page.reload();
+  await expect(choix).not.toBeChecked();
+  expect(await couleurs()).toBe(1);
+  await page.locator('html').evaluate(el => el.classList.add('dark'));
+  expect(await couleurs()).toBe(1);
+  await expect(mot).toHaveText('estuaire');
+});
+
 test('le sommaire mène à un exemple illustré, lisible sans ouvrir les détails', async ({ page }) => {
   await page.goto('/cours/en/superieur/essai/essai-bilingue/');
   await page.locator('#sommaire input').fill('claire');
