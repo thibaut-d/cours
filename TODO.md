@@ -4,6 +4,10 @@
 
 - Pilote : [Détecter et comprendre les dérives](contenu/superieur/data-sciences/detecter-comprendre-derives/lecon.yaml), corrigé en français et en anglais d’après le [compte rendu](docs/relectures/2026-12-14-detecter-comprendre-derives.md). L’étalon de 90 % et l’exigence de 85 % sont posés dès l’ouverture. La question de départ est tranchée et l’éclairage de nuit est annoncé au chapitre 2. La carte sur le délai de retour passe au chapitre 3.
 - Défauts à chercher dans les 46 autres leçons : un repère donné trop tard, une question d’ouverture jamais tranchée, une cause qui surgit en fin de cours, une carte placée avant sa question, des noms qui changent.
+- **Fait le 15 décembre** pour les 46 autres leçons ([plan](docs/superpowers/plans/2026-12-15-relecture-superieur.md), onze comptes rendus `docs/relectures/2026-12-15-lot-*.md`). Chaque lot a été relu puis vérifié par un agent distinct. Aucun calcul n’était faux. Les corrections portent sur des objets nommés avant d’être présentés, des noms qui changent, des faits à préciser (lemmatisation, DeepSeek-R1-Zero, pondération de censure de l’IBS) et l’alignement des deux langues. Les cours NLP ont reçu leurs introductions de leçon et de chapitre.
+- Reste à faire :
+  - Images à refaire par Codex : `deployer-un-classifieur/validation.webp` (ligne du seuil 0,40), `vit-transformer-block/14-position-variants-detail.webp` (barres non proportionnelles), l’image 16 de `nlp-llm-agents` (un client MCP par serveur) et l’image 10 de `nlp-real-project` (« interpretation »).
+  - Questions pour l’auteur, détaillées dans chaque compte rendu : par exemple la consigne de A et B dans le cours RAG, la taille de BERT dans `nlp-real-project`, le choix entre « jeton » et « token », la comparaison Swin à échelle égale et l’introduction de `nlp-domains`, déjà publiée.
 
 ## Physique-chimie de 6e (2026-12-14)
 
