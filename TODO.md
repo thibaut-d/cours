@@ -1,5 +1,10 @@
 # TODO
 
+## Relecture des cours du supérieur avec « Relire pour comprendre » (2026-12-15)
+
+- Pilote : [Détecter et comprendre les dérives](contenu/superieur/data-sciences/detecter-comprendre-derives/lecon.yaml), corrigé en français et en anglais d’après le [compte rendu](docs/relectures/2026-12-14-detecter-comprendre-derives.md). L’étalon de 90 % et l’exigence de 85 % sont posés dès l’ouverture. La question de départ est tranchée et l’éclairage de nuit est annoncé au chapitre 2. La carte sur le délai de retour passe au chapitre 3.
+- Défauts à chercher dans les 46 autres leçons : un repère donné trop tard, une question d’ouverture jamais tranchée, une cause qui surgit en fin de cours, une carte placée avant sa question, des noms qui changent.
+
 ## Physique-chimie de 6e (2026-12-14)
 
 - [Mesurer la matière](contenu/6e/physique-chimie/mesurer-la-matiere/lecon.yaml) reprend le chapitre 2 sur la masse, le volume et leur lien. La carte « litre » montre les deux sens de conversion entre L et mL avec les flèches × 1 000 et ÷ 1 000. La carte « masse d’un litre » montre comment lire directement la densité approchée d’un liquide à partir de la masse en kilogrammes. Les 23 cartes illustrées et les 12 questions sont en brouillon pour relecture par l’auteur.
