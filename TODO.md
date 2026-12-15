@@ -16,7 +16,7 @@
 
 ## Unités et conversions au collège (2026-12-14)
 
-- [Leçon illustrée en brouillon](contenu/college/mathematiques/unites-et-conversions/lecon.yaml). Le support fourni est adapté en 57 cartes, avec une illustration transparente et un approfondissement par carte. Les cartes « kilomètre », « micromètre », « masse », « centilitre » et « millilitre » montrent la mesure directement sur la piste, le globule rouge, la balance, les cuillères doseuses et la seringue. Les notions avancées comptent 34 schémas supplémentaires. Les 18 exercices et les 14 questions corrigées restent disponibles. La leçon attend la relecture de l’auteur.
+- [Leçon illustrée en brouillon](contenu/college/mathematiques/unites-et-conversions/lecon.yaml). La carte « micromètre » montre le globule en volume et sa cote sous le dessin. La carte « gramme » montre le trombone posé sur le plateau d’une balance numérique. Le support fourni est adapté en 57 cartes, avec une illustration transparente et un approfondissement par carte. Les cartes « kilomètre », « micromètre », « masse », « centilitre » et « millilitre » montrent la mesure directement sur la piste, le globule rouge, la balance, les cuillères doseuses et la seringue. Les notions avancées comptent 34 schémas supplémentaires. Les 18 exercices et les 14 questions corrigées restent disponibles. La leçon attend la relecture de l’auteur.
 
 ## Lecture et mémorisation dans les cours (2026-12-14)
 
