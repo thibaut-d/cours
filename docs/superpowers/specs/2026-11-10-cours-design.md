@@ -2,10 +2,12 @@
 
 **Création de cours et travaux pratiques (décision de l’auteur du 12 décembre 2026).**
 
-- Seul Astra est autorisé à créer des cours du supérieur (faculté, master, ingénieur), dans toutes les langues et dès le brouillon. Les études de cas sont autorisées. Les TP inventés sont interdits.
+- Parmi les modèles OpenAI (ChatGPT), seul Astra est autorisé à créer des cours du supérieur (faculté, master, ingénieur), dans toutes les langues et dès le brouillon. Les études de cas sont autorisées. Les TP inventés sont interdits.
+- Parmi les modèles Anthropic (précision de l’auteur du 17 décembre 2026), Claude Opus et Claude Fable sont autorisés à créer des cours du supérieur ; Claude Sonnet peut créer des cours jusqu’au lycée (école, collège, lycée).
 - Sol et les modèles OpenAI de niveau inférieur peuvent créer des cours uniquement pour l’école, le collège et le lycée. Cette restriction s’applique aussi aux traductions et aux créations déléguées.
 - Sur toute la plateforme et à tous les niveaux, il est formellement interdit à tout modèle ChatGPT de créer un TP, sauf adaptation d’une source externe validée par l’auteur, d’un article de l’auteur ou de l’un de ses propres TP. Identifier précisément la source avant toute adaptation. Une simple référence bibliographique ne suffit pas à justifier un TP inventé.
 - Astra doit en outre obtenir l’autorisation explicite de l’auteur avant de créer ou d’adapter un TP, même en brouillon. Une demande de poursuivre les cours ne vaut pas autorisation. En l’absence de support admissible, s’abstenir.
+- Un cas d’usage qui sert de fil rouge illustratif dans un cours (un incident suivi de chapitre en chapitre, par exemple) n’est pas un TP (précision de l’auteur du 17 décembre 2026).
 
 Date : 2026-11-10. Statut : **validé par le propriétaire** le 2026-11-10, point par point.
 Recherche associée : [docs/recherche/2026-11-10-mise-en-page-dyslexie.md](../../recherche/2026-11-10-mise-en-page-dyslexie.md)
@@ -117,6 +119,8 @@ Une colonne qui défile verticalement, la même sur ordinateur (centrée, plus g
      ouvrir la leçon sur la situation, les prérequis et le résultat visé. Introduire chaque chapitre avant
      ses cartes. Expliquer le mécanisme dans le texte visible, puis l’éprouver sur un exemple, une limite
      et une décision argumentée. En ingénierie, donner les données de départ et les moyens de vérifier le résultat.
+     Aucune limite de longueur (décision du 2026-12-17) : un sujet reste une seule grande leçon en chapitres,
+     même longue, plutôt que plusieurs leçons plus difficiles à trouver.
    La validation **avertit** quand un objectif est dépassé ; elle ne bloque pas la construction.
    Chaque carte :
    - une **grande illustration** qui montre l'idée, sans aucun texte dedans ;

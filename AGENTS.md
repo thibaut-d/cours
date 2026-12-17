@@ -83,10 +83,12 @@ Ne jamais contourner ces crochets (`--no-verify` interdit).
 
 **Création de cours et travaux pratiques (décision de l’auteur du 12 décembre 2026).**
 
-- Seul Astra est autorisé à créer des cours du supérieur (faculté, master, ingénieur), dans toutes les langues et dès le brouillon. Les études de cas sont autorisées. Les TP inventés sont interdits.
+- Parmi les modèles OpenAI (ChatGPT), seul Astra est autorisé à créer des cours du supérieur (faculté, master, ingénieur), dans toutes les langues et dès le brouillon. Les études de cas sont autorisées. Les TP inventés sont interdits.
+- Parmi les modèles Anthropic (précision de l’auteur du 17 décembre 2026), Claude Opus et Claude Fable sont autorisés à créer des cours du supérieur ; Claude Sonnet peut créer des cours jusqu’au lycée (école, collège, lycée).
 - Sol et les modèles OpenAI de niveau inférieur peuvent créer des cours uniquement pour l’école, le collège et le lycée. Cette restriction s’applique aussi aux traductions et aux créations déléguées.
 - Sur toute la plateforme et à tous les niveaux, il est formellement interdit à tout modèle ChatGPT de créer un TP, sauf adaptation d’une source externe validée par l’auteur, d’un article de l’auteur ou de l’un de ses propres TP. Identifier précisément la source avant toute adaptation. Une simple référence bibliographique ne suffit pas à justifier un TP inventé.
 - Astra doit en outre obtenir l’autorisation explicite de l’auteur avant de créer ou d’adapter un TP, même en brouillon. Une demande de poursuivre les cours ne vaut pas autorisation. En l’absence de support admissible, s’abstenir.
+- Un cas d’usage qui sert de fil rouge illustratif dans un cours (un incident suivi de chapitre en chapitre, par exemple) n’est pas un TP (précision de l’auteur du 17 décembre 2026).
 
 À la relecture d’une leçon, d’un cas d’usage, d’un exemple, d’un TP ou d’un article du blog, appliquer le skill
 [Relire pour comprendre](.agents/skills/relire-pour-comprendre/SKILL.md) au support que le lecteur aura en main, y compris les fichiers distribués.
@@ -109,7 +111,9 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
 - **Une idée par carte**, mots-clés en **minuscules grasses**, phrases courtes. Les objectifs de nombre de
   cartes et de longueur par public (`OBJECTIFS`, `src/lecon/avertissements.ts` ; une classe ou un cycle suit son cycle,
   le primaire suit le collège, `professeurs` et `tout-public` suivent le supérieur) sont des **objectifs, pas des
-  règles** : `pnpm valider` avertit ; au-delà, découper en chapitres ou en leçons.
+  règles** : `pnpm valider` avertit ; au-delà, découper en chapitres ou en leçons. **Au supérieur, aucune
+  limite de longueur** (décision de l'auteur du 2026-12-17) : un sujet reste une seule grande leçon découpée
+  en chapitres, même longue, plutôt que plusieurs leçons plus difficiles à trouver.
 - **Supérieur, notamment master et ingénieur (décision du 2026-12-11)** : choisir le nombre de cartes d’après
   les prérequis, le raisonnement et les décisions à maîtriser. La leçon s’ouvre sur une introduction visible
   qui présente la situation, les connaissances supposées et ce que le lecteur saura réaliser. Chaque chapitre
