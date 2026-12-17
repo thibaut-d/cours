@@ -110,7 +110,7 @@
 
 - L’auteur a validé le 17 décembre 2026 le billet [Quand l’IA écrit le code, qu’évalue-t-on dans un projet étudiant ?](contenu/blog/evaluer-un-projet-etudiant-avec-l-ia.md) et sa vignette. Les contrôles et les captures en clair et en sombre ont été vérifiés avant publication.
 
-- Une ouverture sur la dette d’intention relie l’apprentissage de la SLN à la maintenance d’un service en entreprise. La conclusion se concentre sur les choix de l’équipe en entreprise et mentionne l’expression qui circule sur LinkedIn.
+- Une ouverture sur la dette d’intention relie l’apprentissage de la SLN à la maintenance d’un service en entreprise. La conclusion se concentre sur les choix de l’équipe en entreprise.
 
 ## Blog Seedwy (2026-12-13)
 
