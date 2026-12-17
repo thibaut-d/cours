@@ -72,4 +72,15 @@ describe('blocsEnSavoirPlus', () => {
       { type: 'formule', texte: `Attention(Q,${NBSP}K,${NBSP}V)\n= softmax(Q${NBSP}·${NBSP}Kᵀ${NBSP}/${NBSP}√d) · V` },
     ]);
   });
+  it('garde l’indentation relative des lignes de suite d’une formule (code, JSON) et retire leur marge commune', () => {
+    expect(blocsEnSavoirPlus('= async with Client(s) as c:\n    rep = await c.call()\nprint(rep)')).toEqual([
+      { type: 'formule', texte: 'async with Client(s) as c:\n    rep = await c.call()\nprint(rep)' },
+    ]);
+    expect(blocsEnSavoirPlus('= densité =\n  habitants\n  ÷ superficie')).toEqual([
+      { type: 'formule', texte: 'densité =\nhabitants\n÷ superficie' },
+    ]);
+    expect(blocsEnSavoirPlus('= {\n  "a": {\n    "b": 1\n  }\n}')).toEqual([
+      { type: 'formule', texte: '{\n  "a": {\n    "b": 1\n  }\n}' },
+    ]);
+  });
 });

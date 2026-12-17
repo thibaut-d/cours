@@ -1,7 +1,7 @@
 // Découpe le texte replié « en savoir plus » d'une carte en blocs affichables. Blocs séparés par une ligne vide :
 // « = … » est une formule (seule sur sa ligne, en grand), « ## … » un petit intertitre, des lignes « - … » une
 // liste, le reste un paragraphe (ses retours à la ligne deviennent des espaces). Une formule peut tenir sur
-// plusieurs lignes : chacune est affichée telle quelle, et une formule ne se coupe jamais entre parenthèses. Dans une liste, « terme: sens »
+// plusieurs lignes : chacune est affichée telle quelle, avec son indentation relative, et une formule ne se coupe jamais entre parenthèses. Dans une liste, « terme: sens »
 // (ou « terme : sens ») sépare un terme court, affiché en gras, de sa définition.
 
 export type ElementListe = { terme?: string; texte: string };
@@ -42,7 +42,13 @@ export function blocsEnSavoirPlus(texte: string): BlocEnSavoirPlus[] {
       if (lignes.every((l) => l.startsWith('- '))) return { type: 'liste', items: lignes.map((l) => element(l.slice(2).trim())) };
       if (bloc.startsWith('= ')) {
         // Chaque ligne d'une formule reste une ligne : l'auteur choisit où une longue formule se coupe.
-        const texteFormule = [lignes[0]!.slice(2).trim(), ...lignes.slice(1)].map(insecablesEntreParentheses).join('\n');
+        // Les lignes de suite gardent leur indentation relative (code, JSON) ; seule leur marge commune est retirée.
+        const suite = bloc.split(/\r?\n/).slice(1).map((l) => l.trimEnd());
+        const marges = suite.filter((l) => l.length > 0).map((l) => l.length - l.trimStart().length);
+        const marge = marges.length > 0 ? Math.min(...marges) : 0;
+        const texteFormule = [lignes[0]!.slice(2).trim(), ...suite.map((l) => l.slice(marge))]
+          .map(insecablesEntreParentheses)
+          .join('\n');
         return { type: 'formule', texte: texteFormule };
       }
       if (lignes.length === 1 && bloc.startsWith('## ')) return { type: 'intertitre', texte: bloc.slice(3).trim() };

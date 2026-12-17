@@ -69,7 +69,8 @@ Pièges :
             alt: …
   ```
   Une formule longue s'écrit sur plusieurs lignes : chaque ligne est affichée telle quelle et la formule ne se
-  coupe jamais entre parenthèses ; en très grande taille de texte, c'est sa boîte qui défile. La phrase visible
+  coupe jamais entre parenthèses ; les lignes de suite gardent leur indentation relative (code Python, JSON), seule leur
+  marge commune est retirée ; en très grande taille de texte, c'est sa boîte qui défile. La phrase visible
   de la carte reste courte.
 - **Chapitres** : un par sous-partie ; chacun a sa vue d'ensemble (`ensemble: { type: mosaique }` ou une
   frise), sa `formule` finale et 2 à 4 questions.
