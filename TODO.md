@@ -74,6 +74,10 @@
 
 - L’accroche présente les trois domaines du site, les données, le langage et l’image.
 
+## Blog Seedwy (2026-12-17)
+
+- L’auteur a validé le 17 décembre 2026 le billet [Quand l’IA écrit le code, qu’évalue-t-on dans un projet étudiant ?](contenu/blog/evaluer-un-projet-etudiant-avec-l-ia.md) et sa vignette. Les contrôles et les captures en clair et en sombre ont été vérifiés avant publication.
+
 ## Blog Seedwy (2026-12-13)
 
 - Les billets sur la vision par ordinateur, le tri de rondelles et les contrôles qualité dans NetLogo prennent les trois premières places du blog, dans cet ordre.
