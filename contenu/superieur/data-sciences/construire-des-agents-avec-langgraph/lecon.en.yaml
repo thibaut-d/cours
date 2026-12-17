@@ -1,0 +1,1096 @@
+# Draft lesson. English translation of lecon.yaml (main version, French).
+# Source: the author's draft "Construire des agents avec LangGraph" (9 A4 sheets), expanded from the official
+# Python documentation of LangGraph, LangChain, Deep Agents and LangSmith (facts sheet:
+# docs/recherche/2026-12-17-langgraph-faits.md).
+# Audience: AI engineers; Python, LLM calls, API basics. Scope: the tool contract and idempotency are covered in
+# "Connecting business tools to an agent", detailed evaluation in "Evaluating an LLM agent before deployment".
+# No installation and no code tutorial.
+# Previous / next lesson: Connecting business tools to an agent (integrer-des-outils) / Proving the
+# service is restored (prouver-le-retablissement-du-service).
+titre: Building agents with LangGraph
+public: superieur
+matiere: data-sciences
+matiereLibelle: Data Sciences
+sujets:
+- llm
+ordre: 23
+langue: en
+statut: brouillon
+resume: An API has been returning 504 errors since a deployment. Specify, step by step, the agent that
+  investigates, from the shared state to human approval, without ever letting it change the system on its own.
+sources:
+- libelle: Construire des agents avec LangGraph, the author's draft (9 sheets)
+- libelle: LangGraph · Overview
+  url: https://docs.langchain.com/oss/python/langgraph/overview
+- libelle: LangGraph · Workflows and agents
+  url: https://docs.langchain.com/oss/python/langgraph/workflows-agents
+- libelle: LangGraph · Graph API overview
+  url: https://docs.langchain.com/oss/python/langgraph/graph-api
+- libelle: LangChain · Agents
+  url: https://docs.langchain.com/oss/python/langchain/agents
+- libelle: Deep Agents · Overview
+  url: https://docs.langchain.com/oss/python/deepagents/overview
+- libelle: LangGraph · Checkpointers (persistence, resuming, pending writes)
+  url: https://docs.langchain.com/oss/python/langgraph/checkpointers
+- libelle: LangGraph · Fault tolerance (RetryPolicy, durability)
+  url: https://docs.langchain.com/oss/python/langgraph/fault-tolerance
+- libelle: LangGraph · Interrupts
+  url: https://docs.langchain.com/oss/python/langgraph/interrupts
+- libelle: LangGraph · Subgraphs
+  url: https://docs.langchain.com/oss/python/langgraph/use-subgraphs
+- libelle: LangGraph · Streaming
+  url: https://docs.langchain.com/oss/python/langgraph/streaming
+- libelle: LangChain · Middleware (create_agent runs on LangGraph, HumanInTheLoopMiddleware)
+  url: https://docs.langchain.com/oss/python/langchain/middleware/overview
+- libelle: LangSmith · Documentation
+  url: https://docs.langchain.com/langsmith/home
+introduction: |-
+  A ticket comes in: "Since the last deployment, our API sometimes returns a 504 error. Identify the possible causes and suggest checks." A 504 error means the gateway waited too long for a service to answer. Finding the cause means reading logs, looking up documentation, comparing measurements, then concluding without claiming more than the evidence shows.
+
+  You know Python, LLM calls and APIs. This course teaches you to specify an investigation agent with LangGraph: the data it keeps, the steps it chains, the choices it makes, the tools it is allowed to use and the moments when a human must approve. By the end, you will be able to write that specification in sentences or as a diagram, and read a trace to diagnose a failure.
+
+  The same incident runs through the whole course. Its figures are fictional. Chapter 1 explains why a graph. Chapters 2 to 6 build the agent in five steps: controlled graph, agentic loop, reliable execution, modular architecture, production. One rule holds everywhere: no change to the system without human approval.
+chapitres:
+- titre: Why a graph
+  introduction: The 504 ticket calls for several actions that depend on one another. A single call to the
+    model does not put them in order. This chapter shows what LangGraph adds, where it sits next to LangChain,
+    Deep Agents and LangSmith, and the three words that describe any graph (node, edge and state).
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: single call
+    phrases:
+    - A call to the model takes a question and returns an answer.
+    - Nothing checks that answer or triggers a next step.
+    image:
+      fichier: 01-appel-unique.webp
+      credit: generee
+      alt: A question goes into the model, an answer comes out, with no other step. question → LLM → answer.
+    enSavoirPlus: |-
+      Paste the 504 ticket into a request and ask for the cause. The model often answers something plausible, for example "probably a timeout in a service called by the API". Yet it has read no log and no measurement: its answer is a hypothesis, not an observation.
+
+      A single call is enough to rephrase a ticket, summarise it or classify it. It is no longer enough as soon as what comes next depends on a result: which log to read after seeing the deployment time, whether to keep searching or to conclude.
+  - motCle: agentic application
+    phrases:
+    - Several actions follow one another, and each depends on the result of the previous one.
+    - The application decides what to do next, remembers what it found and knows when to stop.
+    image:
+      fichier: 02-application-agentique.webp
+      credit: generee
+      alt: An investigation analyses, collects evidence, checks, then concludes or goes back. analyze →
+        collect evidence → check → conclude (enough) ; check → analyze (not enough).
+    enSavoirPlus: |-
+      For the 504 ticket, the investigation first reads the time of the errors, then looks for what changed at that moment. If the check finds only one source for a claim, it goes back to search. If the evidence agrees, it concludes.
+
+      Three needs appear, which the code must organise: an order between the steps, a memory of what was found, a rule for going back or stopping. These are exactly the three things a graph describes.
+  - motCle: LangGraph
+    phrases:
+    - "LangGraph is an execution engine: it chains the steps, keeps the state and applies the decisions."
+    - It does not make the model any smarter.
+    image:
+      fichier: 03-langgraph.webp
+      credit: generee
+      alt: LangGraph in the centre, surrounded by what it manages. LangGraph · state · transitions ·
+        checkpoints · interrupts.
+    enSavoirPlus: |-
+      LangGraph runs a process that you have described as a graph. It passes the state between the steps, picks the next step according to your rules, can save the state after each step to resume after a failure, pause the run for a human approval and stream results as they come.
+
+      The quality of the reasoning is still that of the model and the instructions. LangGraph makes the flow visible and controllable: you know which step ran, with which data, and why the next one was chosen. It can be used directly, without LangChain.
+  - motCle: create_agent
+    phrases:
+    - LangChain provides the building blocks for models and tools, and an agentic loop ready to configure.
+    - You choose the model, the tools and the instructions, and the loop is provided.
+    image:
+      fichier: 04-create-agent.webp
+      credit: generee
+      alt: A ready-made model-tools loop, built on LangGraph. create_agent · model and tools back and forth ·
+        LangGraph.
+    enSavoirPlus: |-
+      With create_agent, you give a model, a list of tools and instructions. The loop is already written: the model asks for a tool, the tool runs, the result goes back to the model, until it answers without asking for a tool. Middleware lets you add checks around this loop.
+
+      For the 504 ticket, the instruction would be "use the logs and docs tools to answer". You do not decide the order of the steps, nor when the agent checks its evidence. The agent built by create_agent runs on LangGraph.
+
+      = create_agent(
+      model,
+      tools=[read_logs])
+  - motCle: Deep Agents
+    phrases:
+    - "Deep Agents assembles a complete environment: files, subagents, context management and, on request, planning."
+    - You configure it, above all its permissions, rather than writing its flow.
+    image:
+      fichier: 05-deep-agents.webp
+      credit: generee
+      alt: Three layers, from the most assembled to the most basic. Deep Agents → LangChain → LangGraph.
+    enSavoirPlus: |-
+      The three libraries are three levels of abstraction. Deep Agents builds on LangChain, which builds on LangGraph. The higher you go, the more the architecture is already decided for you.
+
+      For the 504 ticket, the request would become "explore this project and produce a diagnosis". The agent plans its tasks, writes notes in files and delegates to subagents. Your share of the work is to set what it may read, write and execute. The higher you go, the less you impose the steps one by one.
+  - motCle: LangSmith
+    phrases:
+    - LangSmith records traces, evaluates answers and helps with deployment.
+    - It complements LangGraph but is not the engine of the graph.
+    image:
+      fichier: 06-langsmith.webp
+      credit: generee
+      alt: A run of the graph produces a trace where each step appears with its duration. run → trace.
+    enSavoirPlus: |-
+      A trace shows, for each run, the steps in order, their inputs, their outputs and their duration. LangSmith is also used to replay a set of examples to evaluate the agent, and to deploy an application.
+
+      LangGraph works without LangSmith: one runs, the other observes and measures. In chapter 6, the trace is used to prove that no modifying action happened before the human approval.
+  - motCle: level of abstraction
+    phrases:
+    - The higher the level, the less you write, but the less you impose the flow.
+    - This course uses LangGraph directly to make each mechanism visible.
+    image:
+      fichier: 07-niveau-d-abstraction.webp
+      credit: generee
+      alt: Going up the levels reduces the code to write, going down gives more control. Deep Agents ·
+        create_agent · LangGraph · less to write · more control.
+    enSavoirPlus: |-
+      The same investigation can be requested in three ways.
+
+      - Deep Agents: "explore this project and produce a diagnosis"; the working mechanisms are already assembled.
+      - create_agent: "use the logs and docs tools to answer"; the model-tools loop is provided.
+      - LangGraph: "check the evidence before concluding"; you impose the steps, the branches and the loops back.
+
+      Choose according to how much of the flow you must guarantee. Here, the requirement "no conclusion without evidence, no action without approval" is most simply guaranteed with an explicit graph.
+    exercices:
+    - type: choisir
+      consigne: Which level best fits this request?
+      phrase: "\"Check each piece of evidence before writing the report.\""
+      choix:
+      - Deep Agents
+      - create_agent
+      - LangGraph
+      reponse: LangGraph
+      indice: Look for the level where you impose the order of the steps yourself.
+    - type: choisir
+      consigne: Which level best fits this request?
+      phrase: "\"Use these three tools to answer the ticket.\""
+      choix:
+      - Deep Agents
+      - create_agent
+      - LangGraph
+      reponse: create_agent
+      indice: The model-tools loop is enough; you only set the tools and the instruction.
+    - type: choisir
+      consigne: Which level best fits this request?
+      phrase: "\"Explore the repository, plan and delegate if needed.\""
+      choix:
+      - Deep Agents
+      - create_agent
+      - LangGraph
+      reponse: Deep Agents
+      indice: Planning, writing files and delegating come with the most assembled environment.
+  - motCle: workflow
+    phrases:
+    - The developer fixes the sequence of steps, sometimes with conditional paths.
+    - A workflow can call the model at one of its steps.
+    image:
+      fichier: 08-workflow.webp
+      credit: generee
+      alt: Three steps in an order fixed by the developer, only one of which calls the model. read logs →
+        summarize (LLM) → write report.
+    enSavoirPlus: |-
+      In this workflow, the code always reads the logs, then asks the model for a summary, then writes the report. The model takes part, but it never chooses the next step.
+
+      The LangGraph documentation describes several workflow patterns: prompt chaining, parallelisation, routing, orchestrator-workers, evaluator-optimizer. They all keep the same property: every possible path can be drawn in advance.
+  - motCle: agent
+    phrases:
+    - The model chooses the next tool or decides to finish.
+    - "The code sets its limits: the allowed tools and the budget."
+    image:
+      fichier: 09-agent.webp
+      credit: generee
+      alt: The model chooses a tool and loops, or stops to write the report. choose (LLM) → run tool → choose
+        (LLM) ; choose (LLM) → final report (stop).
+    enSavoirPlus: |-
+      What separates a workflow from an agent is not whether an LLM is present, but how the next action is chosen. In an agent, the model reads what it already has and decides: one more tool, or the final answer.
+
+      An agent is still framed by code: a list of allowed tools, a maximum number of steps, checks before concluding. In production, the two are often combined: imposed steps, such as checking and human approval, around an agentic loop.
+  - motCle: node
+    phrases:
+    - A node is a function that reads the state and returns an update.
+    - "Each step of the investigation becomes a node: analyse, read the logs, write the report."
+    image:
+      fichier: 10-n-ud.webp
+      credit: generee
+      alt: An investigation graph where the four steps are nodes. START → analyze → search docs / read logs →
+        write report → END.
+    enSavoirPlus: |-
+      A node receives the current state and returns only what it changes. The node that reads the logs receives the incident and returns new evidence; it rewrites neither the incident nor the report.
+
+      Specifying a node means saying in one sentence what it reads, what it produces and whether it calls the model or a tool. In code, it is declared with add_node.
+
+      = builder.add_node(
+      "read_logs",
+      read_logs)
+  - motCle: edge
+    phrases:
+    - An edge says which node comes next.
+    - It is fixed, or conditional when a rule picks one or more branches.
+    image:
+      fichier: 11-transition.webp
+      credit: generee
+      alt: After the analysis, a rule sends to the documentation, to the logs, or to both. analyze → search
+        docs (needs docs) ; analyze → read logs (needs logs).
+    enSavoirPlus: |-
+      A fixed edge always links two nodes: after "collect", always "check". A conditional edge calls a routing function that reads the state and returns the name of the next node, or several names to start several branches.
+
+      After analysing the 504 ticket, the rule could be: if the incident mentions a timeout, look up the gateway documentation; if it mentions a deployment date, read the logs; if both, do both.
+
+      = builder
+      .add_conditional_edges(
+      "analyze", router)
+  - motCle: state
+    phrases:
+    - "The state gathers the data the nodes share: the incident, the evidence, the report."
+    - It changes at each step, as updates come in.
+    image:
+      fichier: 12-etat.webp
+      credit: generee
+      alt: The log-reading node changes only the evidence field. before · incident, evidence empty, report
+        empty → read logs → after · incident, evidence pool exhausted, report empty.
+    enSavoirPlus: |-
+      At the start, the state holds the incident "API returns 504", an empty list of evidence and an empty report. The node that reads the logs returns a single update: the evidence "pool exhausted". LangGraph computes the new state; the other fields do not move.
+
+      The state is neither the full prompt sent to the model, nor a memory that survives from one run to the next. Each node chooses what it passes to the model, and persistence is configured separately (chapter 4).
+  - motCle: unsupported conclusion
+    phrases:
+    - "Failure: a single call asserts a cause without having read a single log."
+    - "Diagnosis: the report cites no source; the specification must require one piece of evidence per claim."
+    image:
+      fichier: 13-conclusion-sans-preuve.webp
+      credit: generee
+      alt: A report states a cause and a fix, but the source boxes are empty. report · cause, source (missing)
+        · fix, source (missing).
+    enSavoirPlus: |-
+      Symptom: the report announces "cause: payment service timeout" and suggests rolling back. Nothing shows where the claim comes from.
+
+      Diagnosis: read the trace again. It contains a single call to the model and no tool call. The cause is therefore an unchecked hypothesis presented as a fact.
+
+      Fix to the specification: each claim in the report cites at least one piece of evidence from the state, and the graph goes through a check node before writing. That is the subject of chapter 2.
+  questions:
+  - question: What criterion separates a workflow from an agent?
+    reponse: How the next action is chosen. In a workflow, the code fixes it; in an agent, the model chooses it
+      among the allowed tools.
+  - question: What does a node return?
+    reponse: A partial update of the state, only the fields it changes.
+  - question: Why does this course use LangGraph rather than create_agent?
+    reponse: To impose the steps and make them visible, such as checking the evidence before concluding.
+- titre: Controlled graph
+  introduction: First version of the agent. The model analyses and writes, but you fix the order of the steps.
+    The investigation extracts the problem, collects facts, checks them, then writes. You will specify the
+    state fields, the merge rule for each, the edges and the shape of the report. In this incident, deployment
+    v2.14 took place at 14:02 and the first 504 errors appeared at 14:07.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: state specification
+    phrases:
+    - Before any node, list the state fields, their type and who writes them.
+    - "Five fields are enough here: incident, evidence, hypotheses, checks and report."
+    image:
+      fichier: 14-specification-d-etat.webp
+      credit: generee
+      alt: The state of the investigation and its five fields. state · incident · evidence · hypotheses ·
+        checks · report.
+    enSavoirPlus: |-
+      A state specification fits in a few lines, one per field:
+
+      - incident: text of the ticket, written once at the start.
+      - evidence: list of findings drawn from a source, added by the analysis (what the ticket says) and by the collection nodes.
+      - hypotheses: list of possible causes, proposed by the analysis.
+      - checks: list of actions for a human to carry out.
+      - report: final text, written by the report node.
+
+      In code, this schema becomes a class with typed fields, often a TypedDict. If a field has no line in the specification, no node should write it.
+  - motCle: partial update
+    phrases:
+    - A node returns only the fields it changes.
+    - By default, the new value replaces the old one.
+    image:
+      fichier: 15-mise-a-jour-partielle.webp
+      credit: generee
+      alt: The analysis returns a single field, the only one that changes in the state. analyze → hypotheses →
+        state · incident, evidence, hypotheses (changed), checks, report.
+    enSavoirPlus: |-
+      The analyze node reads the incident and returns two hypotheses: "connection pool saturated" and "slow database query". It returns neither the incident, nor the evidence, nor the report, which stay as they are.
+
+      With no other rule, LangGraph replaces the value of a field with the one the node returns. That is the right behaviour for a field that must keep only one value, such as the report. For a list that grows during the investigation, another rule is needed: the reducer.
+  - motCle: reducer
+    phrases:
+    - A reducer says how to merge an update with the value already there.
+    - For the evidence, the rule is to append to the list, not to replace it.
+    image:
+      fichier: 16-reducer.webp
+      credit: generee
+      alt: Replace keeps only the new value, append keeps both. replace · A + B = B ; append · A + B = A B.
+    enSavoirPlus: |-
+      A reducer is a function that receives the current value and the update, and returns the merged value. For a list, list addition is enough: the old list followed by the new items.
+
+      In the specification, write the rule next to the field: evidence, hypotheses and checks "append"; incident and report "replace". In code, the rule is attached to the field's type with Annotated.
+
+      = evidence: Annotated[
+      list, operator.add]
+  - motCle: conditional edge
+    phrases:
+    - After the analysis, a rule chooses the sources to consult.
+    - It can start one branch or several at once.
+    image:
+      fichier: 17-transition-conditionnell.webp
+      credit: generee
+      alt: Here the routing rule starts two of the three possible branches. analyze → route → read logs
+        (taken), list deploys (taken), search docs (not taken).
+    enSavoirPlus: |-
+      The routing function reads the state and returns the node or nodes to run. For the 504 ticket, the rule written in plain English is enough to specify it: "if the incident mentions a deployment, read the logs and list the deployments; if it mentions a timeout, also search the documentation".
+
+      When several nodes are chosen, they run in the same step, and the graph continues once they have all finished. Always write the closed list of possible destinations: the graph diagram depends on it, and a forgotten destination is a branch that can never be reached.
+  - motCle: START and END
+    phrases:
+    - START marks the entry of the graph and END its exit.
+    - Every possible path must lead from START to END.
+    image:
+      fichier: 18-start-et-end.webp
+      credit: generee
+      alt: The full path of the investigation, from entry to exit. START → analyze → read logs → check → write
+        report → END.
+    enSavoirPlus: |-
+      START and END are not nodes that do any work: they are markers. The first edge leaves START, the last one reaches END.
+
+      Before running a graph, you compile it. Compilation checks that an edge leaves START and that each edge points to a node that exists. It does not flag a node that nothing reaches, nor a branch that never gets back to END: check that yourself on the diagram.
+
+      = builder.add_edge(
+      START, "analyze")
+  - motCle: structured output
+    phrases:
+    - "The report has three parts: observed facts, hypotheses and checks to carry out."
+    - Each fact cites at least one piece of evidence from the state.
+    image:
+      fichier: 19-sortie-structuree.webp
+      credit: generee
+      alt: The report separates facts, hypotheses and checks, and each fact points to a piece of evidence.
+        report · facts → evidence · hypotheses · checks.
+    enSavoirPlus: |-
+      Asking the model for free text makes checking impossible. Ask instead for structured output: an object that follows a schema, with a list of facts, a list of hypotheses and a list of checks.
+
+      The check node can then verify, without a model, that each fact points to a piece of evidence present in the state. For the 504 ticket, the fact "the payment service pool has been saturated since v2.14" cites two pieces of evidence: the log line "pool exhausted" and the deployment history. "Slow database query" remains a hypothesis as long as no measurement supports it.
+  - motCle: overwritten evidence
+    phrases:
+    - "Failure: the report no longer cites the deployment time, although the analysis had found it."
+    - "Diagnosis: the evidence field has no reducer; reading the logs replaced the list."
+    image:
+      fichier: 20-preuve-ecrasee.webp
+      credit: generee
+      alt: Without a reducer, the evidence found before reading the logs disappears. before · deploy at 14:02
+        → read logs → after · pool exhausted ; deploy at 14:02 lost.
+    enSavoirPlus: |-
+      Symptom: the report talks about "pool exhausted" but no longer about the 14:02 deployment, even though the analysis had noted it.
+
+      Diagnosis: compare the state before and after the read_logs node. Before, evidence holds one line, "deployment v2.14 at 14:02". After, it still holds a single line, "pool exhausted". Two lines were expected: the update replaced the list instead of extending it.
+
+      Fix: add the "append" rule to the evidence field in the specification, then replay the incident. This before-and-after check is the first reflex when data disappears. Here, the routing rule had started only read_logs: had two collection nodes written evidence in the same step, LangGraph would have rejected the step with an error (chapter 5).
+  - motCle: merge rule
+    phrases:
+    - For each field, choose replace or append.
+    - The right choice depends on what the field must keep at the end.
+    image:
+      fichier: 21-regle-de-fusion.webp
+      credit: generee
+      alt: A table to fill in, one merge rule per field. field · rule ; incident, evidence, hypotheses, checks,
+        report.
+    enSavoirPlus: |-
+      A field that must keep only one value, the latest, replaces: the incident is written once, the report is rewritten in full with each new draft. A field that accumulates items found by several nodes appends: evidence, hypotheses, checks.
+
+      A common trap: choosing "append" for the report. Each new draft would stick to the previous one, and the reader would get two reports end to end.
+    exercices:
+    - type: choisir
+      consigne: Which merge rule for this field?
+      phrase: incident
+      choix:
+      - replace
+      - append
+      reponse: replace
+      indice: The ticket is written only once, at the start.
+    - type: choisir
+      consigne: Which merge rule for this field?
+      phrase: evidence
+      choix:
+      - replace
+      - append
+      reponse: append
+      indice: How many nodes write to this field?
+    - type: choisir
+      consigne: Which merge rule for this field?
+      phrase: hypotheses
+      choix:
+      - replace
+      - append
+      reponse: append
+      indice: What should happen to a hypothesis already proposed when another one arrives?
+    - type: choisir
+      consigne: Which merge rule for this field?
+      phrase: checks
+      choix:
+      - replace
+      - append
+      reponse: append
+      indice: Each node can propose one more action for the human.
+    - type: choisir
+      consigne: Which merge rule for this field?
+      phrase: report
+      choix:
+      - replace
+      - append
+      reponse: replace
+      indice: What would you read if each draft stuck to the previous one?
+  questions:
+  - question: What happens when a node returns a value for a field without a reducer?
+    reponse: The new value replaces the old one.
+  - question: How do you spot an overwritten field?
+    reponse: By comparing the state before and after the suspect node, and checking that the number of items
+      grew as expected.
+  - question: Why ask for structured output for the report?
+    reponse: To be able to check, without a model, that each fact cites a piece of evidence present in the
+      state.
+- titre: Agentic loop
+  introduction: In the controlled graph, you choose the sources. Yet the right log to read often depends on
+    what the previous one showed. Here, the model picks the next tool itself, observes the result and starts
+    again. You specify the allowed tools, the stop rule, the budget and the check imposed before concluding,
+    so that this freedom stays framed.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: tool
+    phrases:
+    - A tool is a function the model can ask for, with a name, a description and arguments.
+    - The four investigation tools only read; none of them changes the system.
+    image:
+      fichier: 22-outil.webp
+      credit: generee
+      alt: The four investigation tools, all read-only. read only · read logs · query metrics · search docs ·
+        list deploys.
+    enSavoirPlus: |-
+      The model runs nothing itself: it asks for a tool, and the graph decides to run it. A tool specification comes down to three things: what it does, its arguments and what it returns.
+
+      - read_logs: a service and a time range, returns the matching lines.
+      - query_metrics: a metric and a time range, returns a series of values.
+      - search_docs: a question, returns passages from the internal documentation.
+      - list_deploys: a time range, returns the deployed versions and their changes.
+
+      The detailed contract of a tool (types, errors, permissions) is covered in the course "Connecting business tools to an agent".
+  - motCle: model node
+    phrases:
+    - The model node sends the LLM the message history and the list of tools.
+    - The LLM replies with a tool call or a final answer.
+    image:
+      fichier: 23-n-ud-modele.webp
+      credit: generee
+      alt: The model receives the messages and the tools, then calls a tool or answers. messages · tools →
+        model → tool call or final answer.
+    enSavoirPlus: |-
+      For the loop, the state gets one more field: messages, the conversation with the model. Its merge rule is not a plain addition: add_messages appends the new messages and can also replace an existing message that has the same identifier.
+
+      On the first turn, the model receives the ticket. It replies with a call: list_deploys between 13:00 and 15:00. This is not an answer yet; it is an intention that the graph will run or refuse.
+
+      = messages: Annotated[
+      list, add_messages]
+  - motCle: tools node
+    phrases:
+    - The tools node runs the requested calls and stores each result in the messages.
+    - It refuses a tool that is not on the allowed list.
+    image:
+      fichier: 24-n-ud-outils.webp
+      credit: generee
+      alt: The tools node runs the call if it finds it on the allowed list, then returns the result. tool call
+        → tools (allowed list) → result.
+    enSavoirPlus: |-
+      The tools node reads the model's latest request, runs each call with its arguments and adds one result message per call. LangGraph provides a ready-made version, ToolNode, created with the list of allowed tools.
+
+      Refusing an unknown tool is an essential line of the specification: a model can ask for a tool that does not exist, or for a write tool it was not given. The refusal goes back to the model as a result, not as a crash, so that it can correct its request.
+
+      = ToolNode([read_logs, ...])
+  - motCle: observation
+    phrases:
+    - The result of a tool becomes an observation that the model reads on the next turn.
+    - Each observation can change the tool chosen next.
+    image:
+      fichier: 25-observation.webp
+      credit: generee
+      alt: The observation drawn from the deployment history leads to reading the logs. list deploys → v2.14
+        changes pool → read logs.
+    enSavoirPlus: |-
+      Follow three turns of the loop. On the first, list_deploys returns: "v2.14, 14:02, payment pool size changed from 40 to 10". On the second, the model infers that it should read the payment service logs after 14:02. The logs return 412 "pool exhausted" lines between 14:05 and 14:40. On the third, it queries the p99 of /orders, which goes from 1.1 s to 30 s.
+
+      None of these decisions was written in advance: each one follows from the previous observation. That is what makes this part an agentic loop.
+  - motCle: stop rule
+    phrases:
+    - If the model asks for a tool, the tool runs; otherwise the loop ends.
+    - The exit leads to the check, never straight to the report.
+    image:
+      fichier: 26-condition-d-arret.webp
+      credit: generee
+      alt: The loop runs as long as the model asks for a tool, then exits to the check. model and tools back
+        and forth (tool call) ; model → check (no tool call).
+    enSavoirPlus: |-
+      The stop rule is a conditional edge after the model node. It looks at the last message: if it contains tool calls, go to the tools node; otherwise, the model considers it has finished. LangGraph provides this rule ready-made, tools_condition, which routes to "tools" or to the end.
+
+      In our specification, the model is not allowed to go all the way to the end: the exit of the loop leads to the check node. The model decides when it has searched enough; the code decides whether that is true.
+  - motCle: budget
+    phrases:
+    - The budget limits the number of tool calls, here eight.
+    - "Budget used up: the loop stops, and the report will be marked incomplete."
+    image:
+      fichier: 27-budget.webp
+      credit: generee
+      alt: The eight budget boxes are full, the report goes out marked incomplete. budget (full) → report ·
+        incomplete.
+    enSavoirPlus: |-
+      Two safeguards work together. The first is in the state: a steps field counts the tool calls, and the stop rule exits the loop as soon as it reaches 8. The check node then notes what could not be proven, and the report goes out marked incomplete.
+
+      The second is a safety net: recursion_limit caps the number of steps in a run and raises GraphRecursionError when exceeded. Its default value in LangGraph 1.3 is 10,007, far too high for an investigation: set it yourself, for example to 40.
+
+      = graph.invoke(inputs,
+      {"recursion_limit": 40})
+  - motCle: evidence check
+    phrases:
+    - After the loop, an imposed node checks each cause kept.
+    - Each cause needs two pieces of evidence from different sources; otherwise the search starts again.
+    image:
+      fichier: 28-verification-des-preuves.webp
+      credit: generee
+      alt: The cause "pool saturated" has two sources and passes, "slow database" has only one and fails.
+        check · pool saturated (logs, deploys) (passes) · slow database (metrics) (fails).
+    enSavoirPlus: |-
+      The check node does not necessarily call the model: it is a written rule. For each cause the model proposes to keep, it counts the evidence and its sources. "Pool saturated" rests on the logs and the deployment history: kept. "Slow database query" has only one measurement, and that measurement contradicts it, since SQL query time stayed stable: the cause is ruled out.
+
+      If a plausible cause lacks evidence and the budget allows, the node sends back to the model with a precise message, "a second source is missing for X". The model will have to call a tool again, which uses up budget.
+  - motCle: endless loop
+    phrases:
+    - "Failure: the agent keeps asking for the same logs until the budget runs out."
+    - "Diagnosis: the trace shows six identical log reads, each with no result."
+    image:
+      fichier: 29-boucle-sans-fin.webp
+      credit: generee
+      alt: A trace where the same call comes back six times with no result. trace · read logs → no lines, six
+        times.
+    enSavoirPlus: |-
+      Symptom: the investigation drags on, costs a lot and ends with an incomplete report.
+
+      Diagnosis: in the trace, six calls to read_logs carry the same arguments, with a time range written "14h00-15h00", and each returns zero lines. The tool expects another time format, but it returns an empty list instead of an error. The model simply believes there is nothing and tries again.
+
+      Fix: the tool returns an explicit error stating the expected format; the specification adds a rule "the same call twice in a row exits the loop"; the budget prevents the worst.
+    exercices:
+    - type: ecrire
+      consigne: The budget is 8 tool calls. Trace — list_deploys, read_logs, read_logs, query_metrics,
+        search_docs, read_logs, query_metrics, search_docs, read_logs. How many calls are run?
+      phrase: ___
+      reponse: '8'
+      indice: Count the calls up to the limit, not beyond.
+    - type: choisir
+      consigne: Which node does the graph go to when the budget is used up?
+      choix:
+      - check
+      - tools
+      - END
+      reponse: check
+      indice: Read again where every exit from the loop leads.
+    - type: choisir
+      consigne: What should read_logs return when the time is badly written?
+      choix:
+      - an empty list
+      - an error giving the expected format
+      reponse: an error giving the expected format
+      indice: An empty list makes the model believe there is nothing to find.
+  questions:
+  - question: Who chooses the next tool in an agentic loop, and who runs it?
+    reponse: The model chooses it; the tools node runs it if it is on the allowed list.
+  - question: Why set recursion_limit yourself?
+    reponse: Its default value, 10,007 steps, would let a faulty loop run for a very long time before
+      stopping.
+  - question: Where does the exit of the loop lead, and why?
+    reponse: To the check node, so that the code checks the evidence before any report is written.
+- titre: Reliable execution
+  introduction: An investigation lasting several minutes can be interrupted, because the server restarts, a
+    metrics API answers 503 or a call to the model fails. Without precautions, everything starts again and
+    evidence can be counted twice. You will specify what is saved, how to resume at the right place, which
+    errors justify a retry and how to avoid duplicates when an investigation is run again.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: checkpointer
+    phrases:
+    - The checkpointer saves the state at the end of each step of the graph.
+    - For tests, an in-memory save is enough. In production, you need a database.
+    image:
+      fichier: 30-checkpointer.webp
+      credit: generee
+      alt: After each step, a save of the state goes to the checkpointer. analyze → read logs → check ;
+        checkpointer.
+    enSavoirPlus: |-
+      A checkpoint is a complete snapshot of the state, taken between two steps, never in the middle of a node. The checkpointer stores them.
+
+      - InMemorySaver: in memory, perfect for tests, lost on restart.
+      - PostgresSaver: in PostgreSQL, recommended in production.
+
+      It is passed to the graph at compile time. Without a checkpointer, there is no resuming, no history and no human approval in chapter 6.
+
+      = builder.compile(
+      checkpointer=saver)
+  - motCle: thread
+    phrases:
+    - A thread groups all the checkpoints of one investigation.
+    - Its identifier, the thread_id, lets you find it and resume it.
+    image:
+      fichier: 31-fil-d-execution.webp
+      credit: generee
+      alt: Two investigations, two threads, each with its own saves. INC-2291 · four checkpoints ; INC-2307 ·
+        two checkpoints.
+    enSavoirPlus: |-
+      The thread_id is the key under which the checkpointer stores the saves. For our ticket, we choose the incident identifier, INC-2291. Another investigation, INC-2307, has its own thread: their states never mix.
+
+      Choosing a stable identifier is part of the specification. An identifier drawn at random at each launch would make resuming impossible, since nobody would know which thread to resume.
+
+      = {"configurable":
+      {"thread_id": "INC-2291"}}
+  - motCle: resuming
+    phrases:
+    - After a failure, you run the same thread again and the graph restarts from the last checkpoint.
+    - The interrupted node starts again from its beginning.
+    image:
+      fichier: 32-reprise.webp
+      credit: generee
+      alt: The failure struck during the metrics, resuming restarts that node from the last save. analyze
+        (done) → read logs (done) → query metrics (crash) ; last checkpoint → resume.
+    enSavoirPlus: |-
+      The server restarts during query_metrics. You run the graph again on INC-2291 with no new input: LangGraph reads the last checkpoint, sees that the analysis and the log reading are done, and restarts query_metrics.
+
+      Key point: the interrupted node restarts from the beginning of its function. The writes of the interrupted attempt are discarded: the state keeps nothing twice. On the other hand, an effect outside the state, such as an API call that changes something or a message sent, would be done again. For a read, that is harmless.
+  - motCle: retry
+    phrases:
+    - A transient error, such as a 503, justifies trying again after a short wait.
+    - A logic error, such as a wrong argument, is not fixed by trying again.
+    image:
+      fichier: 33-nouvelle-tentative.webp
+      credit: generee
+      alt: Two 503 failures then a success, with a wait between attempts. attempt 503 → wait → attempt 503 →
+        wait → attempt (success).
+    enSavoirPlus: |-
+      A retry policy (RetryPolicy) is attached to a node. Its defaults: three attempts in total, a first wait of 0.5 s, then a wait multiplied by 2, with a little jitter so that several clients do not retry at the same instant.
+
+      = 0.5 s then 1 s
+      = then give up
+
+      By default, it does not retry programming errors, such as a wrong value or type, and for an HTTP request only 5xx responses. Specify it only on the nodes that call an external service.
+
+      = builder.add_node(
+      "query_metrics",
+      f, retry_policy=
+      RetryPolicy())
+  - motCle: tool error
+    phrases:
+    - When a tool fails for good, the error is stored in the state.
+    - The report can then say which source is missing, instead of crashing.
+    image:
+      fichier: 34-erreur-d-outil.webp
+      credit: generee
+      alt: The final failure of the metrics is noted in the state, then reported. query metrics (failed) →
+        state · evidence logs, deploys · errors metrics unavailable → report · metrics missing.
+    enSavoirPlus: |-
+      After three attempts, the metrics API still answers 503. If the exception propagates as is, the whole investigation stops. It is better for the node to catch the final failure and return an update: an entry in an errors field, for example "metrics unavailable from 14:00 to 15:00".
+
+      The rest of the graph takes it into account. The check node knows that a source is missing, and the report says so in its checks section: "rerun the p99 measurement when the API responds". An incomplete but honest investigation is better than a lost one.
+  - motCle: durable execution
+    phrases:
+    - Durable execution lets you resume a long investigation without redoing work already saved.
+    - The sync mode saves each step before starting the next one.
+    image:
+      fichier: 35-execution-durable.webp
+      credit: generee
+      alt: Three save modes, from the rarest to the safest. exit · one save at the end ; async · save during
+        the next step ; sync · save before the next step.
+    enSavoirPlus: |-
+      Three durability modes are chosen at run time.
+
+      - exit: saves only at the end; fast, but an abrupt stop of the process midway loses everything.
+      - async: saves during the next step; a small risk of losing the last step.
+      - sync: saves before the next step; the safest, a little slower.
+
+      For an investigation that queries services for several minutes, choose sync. To go further, the documentation advises putting side effects, the current time and random draws in tasks whose result is saved and reused on resume.
+  - motCle: checkpoint history
+    phrases:
+    - The history lists all the states of a thread, from the most recent to the oldest.
+    - It shows at which step a piece of data appeared or disappeared.
+    image:
+      fichier: 36-historique-des-checkpoin.webp
+      credit: generee
+      alt: A stack of states, the most recent at the top and the oldest at the bottom. check · read logs ·
+        analyze · start ; older ↓.
+    enSavoirPlus: |-
+      get_state gives the latest state of a thread, get_state_history all the successive states. Each snapshot holds the values, the next node planned and metadata.
+
+      You can also restart from an old checkpoint to replay what follows, for example after fixing a tool. Careful: everything after that checkpoint is really run again, calls to the model and to APIs included.
+
+      = graph.get_state_history(
+      config)
+  - motCle: duplicated evidence
+    phrases:
+    - "Failure: after an outage, the report counts the same \"pool exhausted\" line twice."
+    - "Diagnosis: the investigation was run again with the ticket as input, and collection added the same evidence a second time."
+    image:
+      fichier: 37-preuve-dupliquee.webp
+      credit: generee
+      alt: Running again with the ticket added the same evidence a second time. evidence · deploy at 14:02 ·
+        pool exhausted · pool exhausted (duplicate after rerun).
+    enSavoirPlus: |-
+      Symptom: the report announces "two independent pieces of evidence" of the saturation, when it is the same log line.
+
+      Diagnosis: after the outage, the operator ran the investigation again with the ticket as input, on the same thread, instead of resuming it with no input. The checkpoint history shows a new run from START, on a state where evidence already held "pool exhausted". Collection read the same logs again, and the "append" reducer added the line a second time.
+
+      The source counter of the check node was therefore misled. A rule that counts items must be able to recognise them. Two fixes: resume with no new input, and identify each piece of evidence.
+  - motCle: identified evidence
+    phrases:
+    - Each piece of evidence carries its source, its timestamp and its text.
+    - The merge rule ignores evidence already present with the same source and the same timestamp.
+    image:
+      fichier: 38-preuve-identifiee.webp
+      credit: generee
+      alt: Evidence identified by its source and its time is added only once. source · timestamp · text →
+        merge → evidence · deploy at 14:02 · pool exhausted ; duplicate rejected.
+    enSavoirPlus: |-
+      The fix lies in the specification. A piece of evidence is no longer plain text but a small object: source ("payment logs"), timestamp (14:05:12), text ("pool exhausted"). The reducer of the evidence field becomes a function written for the purpose: it appends the new evidence, except items whose source and timestamp already exist.
+
+      Replaying collection no longer changes the result: this is idempotency, detailed in the course "Connecting business tools to an agent". The same idea holds for any action: a resume must be able to redo it without doubling it.
+    exercices:
+    - type: choisir
+      consigne: The list already contains "payment logs, 14:05:12, pool exhausted". Should this evidence be added?
+      phrase: payment logs, 14:05:12, pool exhausted
+      choix:
+      - "yes"
+      - "no"
+      reponse: "no"
+      indice: Compare the source and the timestamp with the evidence already present.
+    - type: choisir
+      consigne: The list already contains "payment logs, 14:05:12, pool exhausted". Should this evidence be added?
+      phrase: payment logs, 14:09:40, pool exhausted
+      choix:
+      - "yes"
+      - "no"
+      reponse: "yes"
+      indice: Compare the timestamp, not just the text.
+    - type: choisir
+      consigne: The list already contains "payment logs, 14:05:12, pool exhausted". Should this evidence be added?
+      phrase: deployment history, 14:02, v2.14 deployed
+      choix:
+      - "yes"
+      - "no"
+      reponse: "yes"
+      indice: Compare the source with that of the evidence already present.
+  questions:
+  - question: When does the checkpointer save the state?
+    reponse: Between two steps of the graph, never in the middle of a node.
+  - question: What happens to the interrupted node when resuming?
+    reponse: It restarts from the beginning of its function; its interrupted writes are discarded, but an
+      effect outside the state would be done again.
+  - question: Why not retry an argument error?
+    reponse: It will come back identical; only a transient error such as a 503 can go away by trying again.
+- titre: Modular architecture
+  introduction: The graph grows. Collection has four sources, the check node must handle each hypothesis, and the
+    internal documentation is too long to fit in the main model's messages. You will split the agent into
+    pieces that can be tested on their own, start branches in parallel without write conflicts and delegate a
+    long read to a subagent that returns only what matters.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: subgraph
+    phrases:
+    - A subgraph is a complete graph used as a single node of a larger graph.
+    - Collection becomes a subgraph that is tested separately.
+    image:
+      fichier: 39-sous-graphe.webp
+      credit: generee
+      alt: Collection is a graph of four nodes, seen from outside as a single node. analyze → collect (logs,
+        metrics, docs, deploys) → check.
+    enSavoirPlus: |-
+      Two ways to plug in a subgraph, depending on the state.
+
+      - shared state: the compiled subgraph is added as a node; it reads and writes the same fields as the parent, here incident and evidence.
+      - own state: a function calls the subgraph; it translates the parent's state into the subgraph's input, then its output back to the parent.
+
+      For collection, shared state is enough. The gain is twofold: collection is tested alone on ten archived incidents, and the main graph becomes readable again.
+
+      = builder.add_node(
+      "collect", collect)
+  - motCle: parallel branches
+    phrases:
+    - The four sources are read at the same time, not one after the other.
+    - What follows waits until all the branches have finished.
+    image:
+      fichier: 40-branches-paralleles.webp
+      credit: generee
+      alt: Four reads start together and join up. start collect → logs · metrics · docs · deploys → merge.
+    enSavoirPlus: |-
+      If each read takes about 2 s, chaining them takes about 8 s; starting them together, about 2 s, the duration of the slowest. To get this parallelism, it is enough to have several edges leave the same node, or a conditional edge that returns several names.
+
+      The price is simple to state: all the branches write to the same state at the same moment. Each field they touch must therefore have a merge rule that accepts several updates.
+  - motCle: superstep
+    phrases:
+    - A superstep is a step where all the ready nodes run together.
+    - Their updates are merged at the end of the step, then the state is saved.
+    image:
+      fichier: 41-superstep.webp
+      credit: generee
+      alt: Parallel nodes share one step, saved at its boundary. step 1 · analyze ; step 2 · logs, metrics,
+        docs, deploys ; step 3 · check.
+    enSavoirPlus: |-
+      LangGraph moves forward in supersteps, a model inherited from Pregel. At each step, it runs all the ready nodes, then applies the updates with the reducers, then saves a checkpoint. Nodes that follow one another occupy separate steps; parallel nodes share the same one.
+
+      Two consequences for the specification. A branch does not see what a sibling branch writes during the same step. And if a branch fails, LangGraph keeps the writes of the branches that succeeded in that step; on resume, only the failed branch is run again.
+  - motCle: Send
+    phrases:
+    - Send runs the same node once per item, when the number of items is only known at run time.
+    - Here, one check per hypothesis, each with its own data.
+    image:
+      fichier: 42-send.webp
+      credit: generee
+      alt: Each hypothesis goes to its own copy of the check node. hypotheses · pool saturated, slow database →
+        verify hypothesis ×2 → check.
+    enSavoirPlus: |-
+      With a classic edge, the branches are known in advance. But the analysis may propose two hypotheses today, five tomorrow. Send solves this case: the routing function returns a list of Send, one per hypothesis, each with the input for its copy of the node.
+
+      Each copy receives only its hypothesis and the useful evidence, which keeps its messages short. The results come back into the parent's hypotheses field, which must therefore have an "append" rule.
+
+      = [Send("verify_hypothesis",
+      {"h": h}) for h in hyps]
+  - motCle: subagent
+    phrases:
+    - A subagent is a complete agent to which the main graph hands a task.
+    - It returns only the result, not its intermediate work.
+    image:
+      fichier: 43-sous-agent.webp
+      credit: generee
+      alt: The main agent hands a task to the docs subagent and receives only the summary. main agent → task →
+        docs agent (search, read, summarize) → summary → main agent.
+    enSavoirPlus: |-
+      The gateway documentation runs to dozens of pages. Rather than pouring it into the main model's messages, the question goes to a docs agent: "what is the gateway's maximum wait before a 504?". It searches, reads, summarises, and returns one sentence with its source: "30 s, Gateway timeouts page".
+
+      In LangGraph, this subagent is a subgraph with its own state, called from a node or exposed as a tool. Deep Agents provides the same mechanism ready-made with its tool for delegating to subagents.
+  - motCle: isolated context
+    phrases:
+    - The subagent works with its own messages, invisible to the main agent.
+    - The main model's context stays short and focused on the investigation.
+    image:
+      fichier: 44-contexte-isole.webp
+      credit: generee
+      alt: The subagent's many messages stay on its side; the main agent receives only a summary. main messages
+        (short, summary) | docs agent messages (long).
+    enSavoirPlus: |-
+      Every call to the model rereads the whole message history. If the twelve documentation passages went into it, every following turn would cost more, be slower and risk drowning the important evidence.
+
+      Isolation is a line of specification: "the docs subagent sees only the question; the main agent sees only its answer and its source". The downside: if the summary is wrong, the main agent cannot see it. So require the answer to cite its source, so that the check node can verify it.
+  - motCle: concurrent writes
+    phrases:
+    - "Failure: collection stops with an InvalidUpdateError."
+    - "Diagnosis: two parallel branches write the same field, which has no reducer."
+    image:
+      fichier: 45-ecritures-concurrentes.webp
+      credit: generee
+      alt: Two branches write the same field in the same step and cause an error. logs → summary ← metrics ;
+        InvalidUpdateError.
+    enSavoirPlus: |-
+      Symptom: since the split into a subgraph, collection stops with InvalidUpdateError (code INVALID_CONCURRENT_GRAPH_UPDATE).
+
+      Diagnosis: a summary field was added to the subgraph, a short text that sums up the collection. The logs and metrics branches both write it, in the same superstep. Without a reducer, LangGraph does not know which value to keep and rejects both, rather than silently losing one.
+
+      Fix: either give summary a merge rule, for example a list to which each branch appends its line; or hand the summary to a single node placed after the branches. The second solution is often the clearest.
+  - motCle: splitting into modules
+    phrases:
+    - "A good split follows the responsibilities: collect, check, write, approve."
+    - Each module has its own input, output and test.
+    image:
+      fichier: 46-decoupage-en-modules.webp
+      credit: generee
+      alt: The main graph chains two subgraphs, collection and checking. START → analyze → collect → verify →
+        write report → END.
+    enSavoirPlus: |-
+      Exercise: describe in sentences the split into two subgraphs.
+
+      Expected answer, to compare with yours:
+
+      - collection: input the incident; four reads in parallel; output identified evidence; tested on archived incidents.
+      - checking: input the hypotheses and the evidence; one Send per hypothesis; output the causes kept or ruled out; tested on made-up sets of evidence.
+
+      The main graph keeps the analysis, the report writing and, in chapter 6, the human approval. If your answer puts the approval in a collection or checking subgraph, revise it: the decision to act must stay visible in the main graph.
+  questions:
+  - question: Why do parallel branches require reducers?
+    reponse: Because they write to the state in the same superstep, and a field without a reducer can receive
+      only one update per step.
+  - question: When should Send be used rather than a classic edge?
+    reponse: When the number of branches depends on the data, for example one check per proposed hypothesis.
+  - question: What is the risk of an isolated context, and how can it be reduced?
+    reponse: The main agent does not see the subagent's work; requiring a sourced answer makes it possible to
+      check it.
+- titre: Application in production
+  introduction: The investigation concludes that deployment v2.14 changed the payment service connection pool
+    from 40 to 10. About 3% of /orders requests wait for a connection until the gateway's 30 s timeout, which
+    then returns 504. Rolling back to v2.13 would fix the incident, but it is the first action that changes the
+    system. Before handing the agent to the on-call team, you will specify the point where it stops to ask for
+    approval, what it shows while working, how to prove afterwards what it did, and how to evaluate it before
+    deploying it.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: interrupt
+    phrases:
+    - An interrupt pauses the graph and sends a question to a human.
+    - The state is saved; the graph can wait minutes or hours.
+    image:
+      fichier: 47-interruption.webp
+      credit: generee
+      alt: The graph pauses at the approval node and asks a person whether to roll back to v2.13. write report
+        → validate (pause, saved) → roll back to v2.13?
+    enSavoirPlus: |-
+      In the validate node, the call to interrupt receives the proposal: action "roll back to v2.13", reason, evidence. The graph stops, the checkpointer saves the state, and the caller receives the proposal to show it to the on-call engineer.
+
+      An interrupt requires a checkpointer and a thread_id: that is what makes it possible to resume later, even after a server restart. Without them, waiting for a human answer would be impossible.
+
+      = decision = interrupt(
+      proposal)
+  - motCle: resuming by command
+    phrases:
+    - The human answers, and the graph resumes on the same thread with that answer.
+    - The answer becomes the value that the interrupt returns.
+    image:
+      fichier: 48-reprise-par-commande.webp
+      credit: generee
+      alt: The answer "approved" restarts the approval node, which leads to the rollback; a refusal leads to
+        the end. resume · approved → validate → roll back (approved) / END (refused).
+    enSavoirPlus: |-
+      To resume, you invoke the graph on INC-2291 with a resume command that carries the decision. LangGraph finds the checkpoint, restarts the validate node, and this time the call to interrupt returns the decision instead of pausing.
+
+      Key point: the validate node restarts from the beginning of its function. Everything before the call to interrupt therefore runs twice. This node must do nothing but prepare the question and read the answer; the action itself lives in a separate node.
+
+      = Command(resume=
+      {"decision": "approved"})
+  - motCle: human approval
+    phrases:
+    - Every action that changes the system goes through the approval node.
+    - A refusal is recorded in the report, and no action takes place.
+    image:
+      fichier: 49-validation-humaine.webp
+      credit: generee
+      alt: The rollback can only be reached through the approval node; a refusal leads straight to the end.
+        check → write report → validate → roll back → END ; validate → END (refused).
+    enSavoirPlus: |-
+      The rule "no change to the system without approval" becomes a property of the graph that can be checked on the diagram: the only path to roll_back goes through validate, and only with the decision "approved".
+
+      The proposal shown to the human contains the exact action, its reason, the evidence cited and what will happen in case of refusal. For an agent built with create_agent, LangChain provides the same mechanism as middleware, HumanInTheLoopMiddleware, which interrupts before the designated tools.
+
+      The validate node adds the decision to the report, whether approved or refused. Static interrupts (interrupt_before) are mainly for debugging: the documentation advises against them for human approval.
+  - motCle: streaming
+    phrases:
+    - Streaming shows progress while the agent works.
+    - The engineer sees each finished step, without waiting for the final report.
+    image:
+      fichier: 50-streaming.webp
+      credit: generee
+      alt: The graph sends a message at each finished step. analyze done · collect done · check running.
+    enSavoirPlus: |-
+      Several streaming modes exist; three are useful here.
+
+      - updates: what each node has just changed, ideal for a progress feed.
+      - messages: the model's text token by token, to display the report while it is being written.
+      - custom: messages you emit yourself from a node, for example "reading logs, 412 lines found".
+
+      Specify what the interface shows and to whom. An investigation that stays silent for two minutes is often launched again by mistake, which creates a second thread.
+  - motCle: trace
+    phrases:
+    - The trace keeps, for each run, the steps in order with their inputs and outputs.
+    - It proves afterwards who decided what, and when.
+    image:
+      fichier: 51-trace.webp
+      credit: generee
+      alt: In the trace, the approved decision comes before the rollback. trace · analyze · collect · check ·
+        validate approved · roll back.
+    enSavoirPlus: |-
+      A trace answers the questions asked after an incident: what evidence the agent had, what proposal it made, who approved it, and when the action took place. LangSmith records these traces and lets you filter them, for example all the runs where roll_back appears.
+
+      The key check reads in one line: in every trace, a "validate" step with the decision "approved" must come before any roll_back step. This check can be automated over all traces.
+  - motCle: incident set
+    phrases:
+    - Before deployment, the agent is replayed on past incidents whose cause is known.
+    - You measure the causes found, the facts without evidence and the actions without approval.
+    image:
+      fichier: 52-jeu-d-incidents.webp
+      credit: generee
+      alt: Past incidents are replayed by the agent and scored on three criteria. past incidents → agent →
+        cause found · unsupported facts · actions without approval.
+    enSavoirPlus: |-
+      An incident set gathers archived tickets with their cause established afterwards, for example twenty incidents including the 504 error of this course. For each incident, three things are checked: is the cause kept by the agent the right one; does each fact in the report cite evidence; did an action take place without an approved decision.
+
+      The third criterion allows no tolerance: a single case blocks deployment. The first two are compared from one version of the agent to the next. The detailed evaluation method is the subject of the course "Evaluating an LLM agent before deployment".
+  - motCle: deployment
+    phrases:
+    - In production, the state lives in a database and each incident has its own thread.
+    - Limits and durability are set in the configuration, not left at their defaults.
+    image:
+      fichier: 53-deploiement.webp
+      credit: generee
+      alt: The agent server talks with the on-call engineer, keeps the state in PostgreSQL and sends its
+        traces. on-call engineer and agent server back and forth, agent server and PostgreSQL back and forth ;
+        agent server → trace.
+    enSavoirPlus: |-
+      The deployment sheet gathers the choices of the previous chapters.
+
+      - checkpointer: PostgresSaver, so that pauses and resumes survive restarts.
+      - thread_id: the incident identifier, for example INC-2291.
+      - recursion_limit: set, for example to 40, with the budget of eight tool calls in the state.
+      - durability: sync.
+      - traces: enabled, kept long enough for an audit.
+
+      The server can be your own or LangSmith Agent Server, LangSmith's deployment offering. The graph itself does not change.
+  - motCle: action before approval
+    phrases:
+    - "Failure: in a test replay, the simulated rollback runs while the approval request is waiting."
+    - "Diagnosis: a fixed edge leads from the report to the rollback, in addition to the approval."
+    image:
+      fichier: 54-action-avant-validation.webp
+      credit: generee
+      alt: In a test replay, the simulated rollback runs in the same step as the waiting approval. test replay
+        · check · write report · validate (pause) and roll back · same step.
+    enSavoirPlus: |-
+      Symptom: during the replay on the incident set, with a simulated rollback tool, the automatic check reports an action without an approved decision.
+
+      Diagnosis: in the trace, roll_back runs in the same step as validate, while the approval request is waiting. On the diagram, a fixed edge added during a trial links write_report to roll_back, in addition to the edge to validate. The graph therefore runs both branches. The documentation warns against mixing a fixed edge and routing on the same node.
+
+      Fix: remove the edge. The check "no action before an approved decision" stays in the incident set: it is what blocked this version before deployment, without touching the real system.
+  - motCle: complete specification
+    phrases:
+    - "Exercise: specify the agent for a new incident, a nearly full disk on the log server."
+    - Compare your answer with the checklist in "learn more".
+    image:
+      fichier: 55-specification-complete.webp
+      credit: generee
+      alt: The checklist of an agent specification. spec · state · nodes · read-only tools · stop rule ·
+        interrupt · report.
+    enSavoirPlus: |-
+      An alert reports that the log server disk is 92% full. Write your specification first, then check that it contains:
+
+      - state: incident, identified evidence (source, timestamp, text), hypotheses, checks, errors, report, with their merge rule.
+      - nodes: analyze, a collection in parallel, check, write_report, validate, plus the action node.
+      - tools: read-only, for example disk usage per folder and the log rotation policy.
+      - stopping: a budget of tool calls, a set recursion_limit, a loop exit to the check node.
+      - interrupt: before any deletion or compression of files, with the exact list of files.
+      - report: sourced facts, hypotheses, checks to carry out.
+
+      Missing a point? Read again the chapter that covers it.
+  questions:
+  - question: Why does the rollback action live in a node separate from the approval?
+    reponse: Because the approval node restarts from its beginning on resume; an action placed before the
+      interrupt would run twice, or before the approval.
+  - question: What does an interrupt need in order to wait for a human answer?
+    reponse: A checkpointer and a thread_id, to save the state and find it again on resume.
+  - question: Which automatic check should be read in every trace?
+    reponse: That an approval with the decision "approved" comes before any rollback step.
+  - question: Which criterion of the incident set blocks deployment after a single case?
+    reponse: An action that changes the system without an approved decision.
