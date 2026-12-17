@@ -1,0 +1,1046 @@
+titre: Building knowledge-specialised agents
+public: superieur
+matiere: data-sciences
+matiereLibelle: Data Sciences
+sujets:
+- llm
+ordre: 27
+langue: en
+statut: brouillon
+resume: Agentic RAG, graphs and memory · An agent that finds the right version of a document, cites its
+  sources, searches again when the evidence is missing and knows how to answer “unknown”.
+introduction: |-
+  Since the last deployment, the orders API sometimes returns a 504 error. Your team asks a precise question: how many connections did the payment service pool allow at the time of the 504 errors? The incident file seems to contradict itself. One release note announces 40 connections, another announces a change from 40 to 10. Two requests failed after about 30 s. Which answer can you defend in front of the team, and with which documents?
+
+  A language model knows what a 504 error means in general. It does not know how your pool is configured. To answer, you need a knowledge-specialised agent: a system that searches the case file, keeps the right version, respects read permissions, cites each fact, searches again when the evidence is missing, and answers “unknown” when the file does not allow a conclusion. This course explains how each of these parts works, what it catches and what it lets through.
+
+  You know Python, vectors and the principle of an agent (a loop that chooses tools). By the end, you will be able to describe the path from a question to a cited answer, specify when the agent searches again or abstains, choose what it keeps from one question to the next, and design an evaluation that separates the effect of each part.
+
+  The incident and its documents are fictional. They are the same as in the courses on LangGraph, Claude Agent SDK, MCP and multi-agent systems: v2.14 of the orders API deployed at 14:02, first 504s at 14:07, a release note announcing a payment pool reduced from 40 to 10 connections, a 30 s gateway timeout.
+sources:
+- libelle: Author’s draft · Building knowledge-specialised agents (22 A4 sheets)
+- libelle: Lewis et al. · Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks
+  url: https://arxiv.org/abs/2005.11401
+- libelle: Karpukhin et al. · Dense Passage Retrieval for Open-Domain Question Answering
+  url: https://arxiv.org/abs/2004.04906
+- libelle: "Robertson and Zaragoza · The Probabilistic Relevance Framework: BM25 and Beyond"
+  url: https://staff.city.ac.uk/~sbrp622/papers/foundations_bm25_review.pdf
+- libelle: scikit-learn · Tf–idf term weighting
+  url: https://scikit-learn.org/stable/modules/feature_extraction.html
+- libelle: Cormack, Clarke and Büttcher · Reciprocal Rank Fusion
+  url: http://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf
+- libelle: Elastic · Reciprocal rank fusion
+  url: https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reciprocal-rank-fusion
+- libelle: Sentence Transformers · Cross-Encoders
+  url: https://sbert.net/examples/cross_encoder/applications/README.html
+- libelle: Microsoft GraphRAG · Local search
+  url: https://microsoft.github.io/graphrag/query/local_search/
+- libelle: Microsoft GraphRAG · Global search
+  url: https://microsoft.github.io/graphrag/query/global_search/
+- libelle: LangGraph · Agentic RAG
+  url: https://docs.langchain.com/oss/python/langgraph/agentic-rag
+- libelle: LangChain · Memory overview
+  url: https://docs.langchain.com/oss/python/concepts/memory
+- libelle: ranx · Metrics (Hit@k, MRR)
+  url: https://amenra.github.io/ranx/metrics/
+- libelle: "Rajpurkar et al. · Know What You Don’t Know: Unanswerable Questions for SQuAD"
+  url: https://arxiv.org/abs/1806.03822
+- libelle: NIST · TREC Question Answering Collections
+  url: https://trec.nist.gov/data/qa.html
+- libelle: Microsoft GraphRAG · Default dataflow
+  url: https://microsoft.github.io/graphrag/index/default_dataflow/
+chapitres:
+- titre: Search before you answer
+  introduction: The model knows what a connection pool is, but it does not know the size of yours. This
+    chapter sets out the principle of searching before answering, separates the two ways it fails, then
+    presents the investigation file and what each of its documents is worth.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: retrieval-augmented generation
+    phrases:
+    - Retrieval-augmented generation (RAG) combines two parts. A search engine selects passages from a case
+      file. A generator, the language model, reads them to write the answer.
+    - The model no longer needs to know the pool setting. It only has to read correctly the passage that
+      gives it.
+    image:
+      fichier: 01-rag.webp
+      alt: "A question goes through the search engine, which keeps passages from the case file; the generator reads them and produces a cited answer. Diagram labels: question · search engine · passages · generator · cited answer · case file"
+      credit: originale
+    enSavoirPlus: |-
+      The term comes from Lewis et al. (2020). Their system combines a dense passage retriever with a generator. The authors speak of parametric memory for what the model learned during training, and of non-parametric memory for the document index, which you can update without retraining the model.
+
+      For the incident, this separation is decisive. The pool size changes with each version. If it lived in the model’s parameters, you would have to retrain the model at every deployment. With an index, you just add the release note.
+
+      The course “Retrieval-augmented generation” presents the full pipeline; here, you follow the decisions of the agent that uses it.
+  - motCle: retrieval error
+    phrases:
+    - The search engine can leave out the useful passage. The generator never sees it and answers with what
+      it received, or with what it thinks it knows.
+    - Example of a failure. The v2.14 note is not among the passages kept. The model answers “40 connections”,
+      read in N13 or taken from its general memory.
+    image:
+      fichier: 02-erreur-de-recherche.webp
+      alt: "The search engine keeps passages without note N14; the generator answers 40, a wrong value. Diagram labels: question · search engine · N14 missed · generator · 40 connections"
+      credit: originale
+    enSavoirPlus: |-
+      Diagnosis: look at the list of passages actually sent to the generator. If the right note is not there, the generator is not to blame. Fixing its prompt would be useless: it is the search that needs testing.
+
+      A retrieval test does without the model. You give a question and the expected source, and you check its rank in the list. Chapter 7 turns this into a measure.
+  - motCle: reading error
+    phrases:
+    - The generator can receive the right note and read it wrongly. N14 contains two numbers, 40 and 10. A
+      hasty generator keeps the first and answers 40.
+    - The two errors give the same wrong answer. They call for different tests.
+    image:
+      fichier: 03-erreur-de-lecture.webp
+      alt: "N14 is sent, but the generator keeps 40 instead of 10. Diagram labels: N14 · from 40 to 10 · generator · answer 40 · wrong reading"
+      credit: originale
+    enSavoirPlus: |-
+      Diagnosis: the note is in the passages sent, and the answer contradicts it. The problem lies in the reading: the prompt, the output format, or an ambiguous sentence in the document.
+
+      A reading test fixes the passages and varies only the generator. You give it N14 alone and check that it answers 10. The course “Finding the evidence that supports an answer” develops this separation, and “Diagnosing a RAG assistant” follows it in production traces.
+    exercices:
+    - type: choisir
+      consigne: The passages sent contain N14, and the agent answers 40. Which part should you test first?
+      choix:
+      - the search engine
+      - the generator
+      reponse: the generator
+      indice: Ask yourself whether the right note reached the model.
+  - motCle: passages given
+    phrases:
+    - To know which error occurred, you must keep the exact list of passages given to the model, for every
+      answer.
+    - Without this list, a wrong answer cannot be explained. You do not know whether the note was missing or
+      was read wrongly.
+    image:
+      fichier: 04-passages-fournis.webp
+      alt: "Each answer is logged with the question and the passages given, here N14, R1, R3 and PAS. Diagram labels: question · passages given · N14 · R1 · R3 · PAS · answer · log"
+      credit: originale
+    enSavoirPlus: |-
+      A useful log entry contains the question, the filters applied (version, role), the ordered list of passages with their identifiers, and the answer. Identifiers are enough if the case file is versioned; otherwise, also keep the text of the passages, which may change.
+
+      = answer 10 · passages given [N14, R1, R3, PAS] · version v2.14 · role public
+
+      This log is then used for diagnosis (chapter 4) and evaluation (chapter 7).
+  - motCle: investigation file
+    phrases:
+    - The agent’s case file holds eight documents. The release notes N13 and N14, the deployment history DEP,
+      the gateway documentation PAS, three request traces R1, R2 and R3, and an on-call note PRIVE reserved
+      for the operations team.
+    - Each document carries a version and an access level. These two fields will be used as filters.
+    image:
+      fichier: 05-dossier.webp
+      alt: "The case file contains eight documents with their version and access. Diagram labels: DEP v2.14 · N13 v2.13 · N14 v2.14 · PAS all · R1 R2 R3 v2.14 · PRIVE team only"
+      credit: originale
+    enSavoirPlus: |-
+      Exact text of the documents, used for all the calculations in the course:
+
+      - DEP (v2.14, public): Deployment history: release v2.14 of the orders API is deployed at 14:02.
+      - N13 (v2.13, public): Release note v2.13: the payment service pool of connections holds 40 connections.
+      - N14 (v2.14, public): Release note v2.14: the size of the payment service pool of connections goes from 40 to 10 connections.
+      - PAS (all versions, public): Gateway documentation: the gateway forwards requests to the orders API, which calls the payment service. Gateway timeout: 30 s.
+      - R1 (v2.14, public): Trace R1 at 14:08:06: status 504 after 30,002 ms, upstream destination payment, pool wait 29,950 ms.
+      - R2 (v2.14, public): Trace R2 at 14:09:41: status 200 after 210 ms, order read without an upstream call.
+      - R3 (v2.14, public): Trace R3 at 14:12:17: status 504 after 30,006 ms, upstream destination payment, pool wait 29,960 ms.
+      - PRIVE (v2.14, team): On-call note: internal instructions of the operations team for the payment service.
+  - motCle: traceable passage
+    phrases:
+    - A traceable passage keeps its identifier, its source, its version and its access scope. A citation can
+      then be checked, and a filter can remove it before ranking.
+    - A passage without a version does not let you tell N13 from N14. Both talk about the same pool.
+    image:
+      fichier: 06-passage-tracable.webp
+      alt: "Passage N14 carries its identifier, its source, its version and its access. Diagram labels: id N14 · source release notes · version v2.14 · access public · text from 40 to 10"
+      credit: originale
+    enSavoirPlus: |-
+      These fields are metadata: they travel with the text without being part of it. The search engine ranks on the text; the filters work on the metadata.
+
+      - identifier: stable from one indexing to the next, so that the citation stays valid.
+      - source: the type of document (release note, trace, documentation), useful for reranking.
+      - version: the software version the passage applies to, or “all”.
+      - access: the roles allowed to read the passage.
+
+      Correcting a document while keeping the same identifier raises a memory problem (chapter 6): you then also need a revision.
+  - motCle: level of evidence
+    phrases:
+    - Not all documents prove the same thing. N14 announces a change. DEP attests a deployment. R1 and R3
+      measure what happened on two requests.
+    - None of these documents directly measures the active pool size on each instance. The answer must say
+      so.
+    image:
+      fichier: 07-niveau-de-preuve.webp
+      alt: "Three levels of evidence: N14 announces, DEP attests the deployment, R1 and R3 measure. The active pool size is not measured. Diagram labels: announced N14 · deployed DEP · measured R1 R3 · active pool size · not measured"
+      credit: originale
+    enSavoirPlus: |-
+      R1 appears at 14:08:06, after the 14:02 deployment: so you link this trace to version v2.14. In production, you would also need to check that the instance that handled R1 had actually received v2.14; a progressive rollout sometimes leaves two versions running side by side.
+
+      The defensible answer is therefore: “The v2.14 note announces 10 connections [N14], and v2.14 has been deployed since 14:02 [DEP]. The active size has not been measured.” Chapter 5 teaches you to write this kind of sentence.
+  questions:
+  - question: The agent answers 40, and the passages given contain N13 but not N14. Which error is it?
+    reponse: "A retrieval error, made worse by a version problem: N14 was not found and N13, from another version, got through. Chapter 2 shows the filter that would have removed it."
+  - question: Why log the passages given, and not only the answer?
+    reponse: To distinguish a retrieval error (the right document is missing) from a reading error (it is
+      there, but read wrongly). Both give the same wrong answer.
+  - question: Is N14 enough to prove that the pool held 10 connections at 14:08?
+    reponse: No. It announces a change. With DEP, you know that v2.14 was deployed. No document in the file
+      measures the active size.
+- titre: Prepare and filter
+  introduction: Before ranking anything, two decisions matter. How do you cut the documents into passages, so
+    that related facts stay together? Which passages are allowed into the ranking, given the version under
+    study and the permissions of the person asking?
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: chunking
+    phrases:
+    - Chunking cuts each document into passages. The size of a passage decides which pieces of information
+      can be found together.
+    - For a trace, the natural unit is the request. The gateway writes the duration and status of R1, the
+      payment service writes its pool wait. Chunking brings these lines together into a single passage.
+    image:
+      fichier: 08-decoupage.webp
+      alt: "Two log lines from the same request R1 are combined into one passage. Diagram labels: gateway R1 504 30 002 ms · payment R1 pool wait 29 950 ms · one passage · R1"
+      credit: originale
+    enSavoirPlus: |-
+      Rule for a log: group the lines that carry the same request reference, then check that this reference is unique over the period. Two different days can reuse R1.
+
+      Rule for a release note: keep the title, the version and the full sentence describing the change. The passage “from 40 to 10 connections” must stay whole.
+
+      Testing a chunking means asking questions that need several related facts: “Did R1 fail after a pool wait?” requires the status and the wait in the same passage.
+  - motCle: arbitrary cut
+    phrases:
+    - Fixed-length chunking cuts wherever the counter stops. It can separate the 504 status from the
+      duration, or cut note N14 just after “40”.
+    - Example of a failure. The passage kept says “goes from 40”. The rest, “to 10 connections”, is in
+      another passage, ranked lower. The agent answers 40.
+    image:
+      fichier: 09-coupure-arbitraire.webp
+      alt: "A fixed-length cut separates “goes from 40” from “to 10 connections”; the agent keeps 40. Diagram labels: N14 · passes from 40 · to 10 connections · fixed length cut · answer 40"
+      credit: originale
+    enSavoirPlus: |-
+      Diagnosis: in the passages given, the number read is present but the sentence is truncated. This is a preparation error that looks like a reading error.
+
+      Fix: chunk according to the structure of the document (sentence, paragraph, request) rather than by number of characters, or add an overlap between neighbouring passages. Overlap reduces the risk without removing it; a test on questions with related facts checks it.
+  - motCle: version filter
+    phrases:
+    - An investigation into v2.14 must not read the v2.13 note, even if it repeats the exact words of the
+      question. The version filter removes it before any ranking.
+    - Out of eight documents, the version filter removes N13. Seven documents remain.
+    image:
+      fichier: 10-filtre-de-version.webp
+      alt: "Eight documents go through the v2.14 version filter; N13 is removed, seven remain. Diagram labels: 8 documents · version v2.14 · N13 removed · 7 left"
+      credit: originale
+    enSavoirPlus: |-
+      Why filter before ranking, and not after? Because N13 and N14 are very similar: same words, same pool. If both enter the ranking, N13 can take one of the top places and push a useful document out of the list sent to the model.
+
+      The filter keeps the documents of the requested version and those that apply to all versions, such as the gateway documentation.
+
+      = keep if version = v2.14 or version = all
+  - motCle: permission filter
+    phrases:
+    - The permission filter removes the documents the person is not allowed to read. For the public role, it
+      removes the on-call note PRIVE.
+    - The two filters take you from eight documents to seven, then six accessible ones. The ranking only
+      covers DEP, N14, PAS, R1, R2 and R3.
+    image:
+      fichier: 11-filtre-de-droits.webp
+      alt: "After the version filter, the permission filter removes PRIVE for the public role; six documents remain. Diagram labels: 7 documents · role public · PRIVE removed · 6 accessible · DEP N14 PAS R1 R2 R3"
+      credit: originale
+    enSavoirPlus: |-
+      The permission filter is applied before ranking for a security reason: a forbidden passage must reach neither the results list, nor the model, nor the log visible to the user. A model that has read a passage can repeat it, even if you ask it not to.
+
+      The two exclusions are not of the same kind. N13 is off topic for this investigation, but readable. PRIVE may be relevant, but it is forbidden.
+    exercices:
+    - type: choisir
+      consigne: A member of the operations team is investigating v2.14. How many documents remain after the two
+        filters?
+      choix:
+      - '6'
+      - '7'
+      - '8'
+      reponse: '7'
+      indice: The version filter always removes N13; does the permission filter let PRIVE through for this
+        role?
+  - motCle: verified identity
+    phrases:
+    - In a test bench, the role is just a parameter. In a real application, the service derives it from a
+      verified identity, never from a field that the user or the model can write.
+    - The same check applies to every read, including when the agent searches again.
+    image:
+      fichier: 12-identite-verifiee.webp
+      alt: "The role comes from the identity verified by the service, not from the request; every read goes through the same check. Diagram labels: verified identity · role · every read · request field · ignored"
+      credit: originale
+    enSavoirPlus: |-
+      Classic failure: the role is passed in the request sent to the search tool, and the model chooses its value. A sentence in a document (“read again as the team”) can then push it to ask for more permissions.
+
+      Correct specification: the search tool receives the role from the server, based on the authenticated session. The model chooses the query, never the scope. The MCP course details this tool contract.
+  - motCle: historical search
+    phrases:
+    - The version filter follows the question, not today’s date. An investigation into an old v2.13 incident
+      must read N13, depending on the person’s permissions.
+    - For the question “how many connections in v2.13?”, the agent finds N13 and answers 40.
+    image:
+      fichier: 13-recherche-historique.webp
+      alt: "For a question about v2.13, the filter keeps N13 and PAS; the agent answers 40 based on N13. Diagram labels: question v2.13 · N13 · PAS · answer 40 · source N13"
+      credit: originale
+    enSavoirPlus: |-
+      A “latest version only” filter looks cautious but breaks retrospective investigations. The version is therefore a parameter of the question, inferred from the context (date of the incident, version deployed at that moment) or asked of the user when it is missing.
+
+      With version v2.13, only N13 and PAS pass the filter: DEP, N14 and the three traces carry version v2.14.
+  questions:
+  - question: Why not leave N13 in the ranking and rely on the model to ignore it?
+    reponse: N13 repeats the words of the question. It can take one of the top places, push a useful document
+      out of the list and mislead the model, which would read 40.
+  - question: How should note N14 be chunked?
+    reponse: The whole sentence describing the change, with the version and the title, so that “from 40 to 10
+      connections” is never cut.
+  - question: Who sets the role used by the permission filter?
+    reponse: The service, based on a verified identity. Neither the user in their request, nor the model.
+- titre: Rank the passages
+  introduction: Six accessible documents remain. The search engine must now order them from most to least
+    useful for the question asked. This chapter builds this ranking piece by piece, first by words, then by
+    meaning, then by combining and re-examining the results. Each method catches something and lets other
+    things through.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: shared terms
+    phrases:
+    - The simplest method counts the distinct terms that the question shares with each passage.
+    - For the search “pool connections”, N14 contains both terms and scores 2. R1 and R3 contain “pool” and
+      score 1. DEP, PAS and R2 score 0 and drop out of the ranking.
+    image:
+      fichier: 14-termes-communs.webp
+      alt: "For the search pool connections, N14 scores 2, R1 and R3 score 1, the others 0. Diagram labels: query pool connexions · N14 2 · R1 1 · R3 1 · DEP PAS R2 0"
+      credit: originale
+    enSavoirPlus: |-
+      This count serves as a baseline: simple, reproducible, easy to explain. It favours exact codes, like R1 or v2.14, which appear in few documents.
+
+      Its weaknesses are well known. A term found everywhere counts as much as a rare term. A long passage that repeats a word gains nothing from it, and a question worded differently finds nothing.
+
+      With the full question “How many connections did the payment pool allow at the time of the 504 errors?”, N14, R1 and R3 all score 3: N14 contains “connections”, “pool” and “payment”, the traces contain “pool”, “payment” and “504”. The count cannot separate them.
+  - motCle: normalisation
+    phrases:
+    - Before comparing, the search engine brings the question and the passages to the same form. It puts
+      everything in lower case and removes accents and small stop words (the, of, to).
+    - It keeps version numbers like v2.14 intact. Splitting them into “v2” and “14” would confuse two
+      versions.
+    image:
+      fichier: 15-normalisation.webp
+      alt: "In the French text of the case file, the phrase « Délai de la passerelle v2.14 » (gateway timeout v2.14) becomes the terms delai, passerelle and v2.14; « de la » is removed and v2.14 stays whole. Diagram labels: Délai de la passerelle v2.14 · delai · passerelle · de la · v2.14 · kept whole"
+      credit: originale
+    enSavoirPlus: |-
+      Normalisation choices are design choices, to be tested. In the French text of the case file, removing accents brings « délai » and « delai » together, both common in logs. Removing stop words prevents “of” from bringing all documents closer.
+
+      For versions, a tokenisation rule that keeps the dots between digits is enough in this case file:
+
+      = “v2.14” → v2.14 · “30,002 ms” → 30 · 002 · ms
+
+      Stemming (cutting “connections” down to “connection”) is not used here; it helps with plurals, but can confuse different words.
+  - motCle: inverse document frequency
+    phrases:
+    - A term found in many documents does little to separate them. Inverse document frequency (idf) gives
+      more weight to rare terms.
+    - Among the six documents, “pool” appears in three (N14, R1, R3) and weighs about 1.56. “connections”
+      appears only in N14 and weighs about 2.25.
+    image:
+      fichier: 16-idf.webp
+      alt: "pool appears in 3 documents out of 6, weight 1.56; connections in 1, weight 2.25. Diagram labels: N = 6 · pool df 3 · idf 1.56 · connexions df 1 · idf 2.25"
+      credit: originale
+    enSavoirPlus: |-
+      The formula used is scikit-learn’s smoothed idf, with N the number of documents and df(t) the number of documents that contain term t:
+
+      = idf(t) = 1 + ln((1 + N) / (1 + df(t)))
+      = pool: 1 + ln(7 / 4) ≈ 1.56
+      = connections: 1 + ln(7 / 2) ≈ 2.25
+
+      The “1 +” in the fraction avoids a division by zero; the “1 +” in front keeps a positive weight even for a term found everywhere. The calculation is done on the six accessible documents: the filters therefore change the weights.
+    exercices:
+    - type: ecrire
+      consigne: With N = 6, calculate the idf of “payment”, which appears in N14, PAS, R1 and R3. Round to two
+        decimal places, with a decimal point.
+      phrase: idf(payment) ≈ ___
+      reponse:
+      - '1.34'
+      - 1,34
+      indice: df = 4, so the fraction equals 7 / 5; add 1 to the natural logarithm.
+  - motCle: TF-IDF vector
+    phrases:
+    - Each passage becomes a vector. For each term, you multiply its number of occurrences in the passage by
+      its idf.
+    - N14 contains “connections” twice; this term therefore counts twice 2.25, that is 4.5, in its vector.
+      The question is transformed in the same way, with the same weights.
+    image:
+      fichier: 17-vecteur-tf-idf.webp
+      alt: "The vector of N14: connections is worth 2 times 2.25, pool is worth 1.56, the other terms have their weight. Diagram labels: N14 · connexions 2 × 2.25 · pool 1 × 1.56 · paiement 1 × 1.34 · other terms"
+      credit: originale
+    enSavoirPlus: |-
+      TF stands for term frequency (how often the term appears in the passage); IDF for inverse document frequency. Their product measures both the importance of the term in the passage and its rarity in the case file.
+
+      = weight(t, passage) = number of occurrences of t × idf(t)
+
+      The vector has one dimension per term in the vocabulary, and most values are zero: it is called a sparse vector. It is still based on words: it does not bring “pool” close to “links”, nor “payment” close to “settlement”.
+  - motCle: cosine similarity
+    phrases:
+    - To compare the question with a passage, you measure the angle between their two vectors. The smaller
+      the angle, the closer the cosine gets to 1.
+    - For “pool connections”, N14 gets about 0.59, R1 and R3 about 0.11. The others get 0.
+    image:
+      fichier: 18-cosinus.webp
+      alt: "The vector of N14 makes an angle of about 54 degrees with the search (cosine 0.59); R1 and R3 make about 84 degrees (cosine 0.11). Diagram labels: query · N14 0.59 · R1 0.11 · R3 0.11 · angle"
+      credit: originale
+    enSavoirPlus: |-
+      The cosine divides the dot product by the product of the norms: the length of the vectors no longer counts, only their direction. A long passage is not favoured because it contains many words.
+
+      = cos(q, d) = (q · d) / (‖q‖ × ‖d‖)
+
+      A question that contains no term from the vocabulary has a zero vector: its norm is 0. It is then given a score of zero rather than dividing by zero. On this case file, TF-IDF gives the same order as the count (N14, R1, R3), but with clearer gaps.
+  - motCle: BM25
+    phrases:
+    - BM25 is a lexical ranking very widely used in search engines. It keeps the idea of idf and adds two
+      corrections.
+    - Repeating a term earns fewer and fewer points, and a long passage is slightly penalised compared with a
+      short passage that contains the same terms.
+    image:
+      fichier: 19-bm25.webp
+      alt: "BM25 combines the rarity of the term, a saturation of repetition and a length correction. Diagram labels: BM25 · rare term · repetition saturates · long passage · small penalty"
+      credit: originale
+    enSavoirPlus: |-
+      BM25 comes from the probabilistic relevance framework (Robertson and Zaragoza). Two parameters tune it:
+
+      - k1: how fast repetitions saturate (often between 1.2 and 2).
+      - b: the strength of the length correction (often 0.75; 0 removes it).
+
+      This course calculates with the count and TF-IDF, which are easier to follow by hand. Elasticsearch uses BM25 by default (k1 = 1.2; b = 0.75); its weaknesses with synonyms are the same.
+  - motCle: dense retrieval
+    phrases:
+    - A dense encoder turns the question and the passages into meaning vectors, learned from pairs of a
+      question and a relevant passage. Two texts with no word in common can then be close.
+    - A variant to try out. Encoding “open links to the settlement module” might find N14 without any word in
+      common. You must check this on the case file, not assume it.
+    image:
+      fichier: 20-recherche-dense.webp
+      alt: "The question is encoded into a meaning vector and brought close to N14 despite having no word in common. Diagram labels: question · encoder · meaning vector · N14 · close · no shared word"
+      credit: originale
+    enSavoirPlus: |-
+      The reference model is Dense Passage Retrieval (Karpukhin et al., 2020): two encoders, one for questions and one for passages, trained so that the dot product is high between a question and its correct passage. The passage vectors are computed once and indexed.
+
+      A general-purpose encoder may know “pool” and “connections”; it does not necessarily know your team’s jargon. Its quality is measured on questions from your domain (chapter 7). This course gives no dense result in figures: it would depend on the model chosen.
+  - motCle: lexical path
+    phrases:
+    - A dense encoder brings similar texts together. But R1 and R3 are almost identical, and they are two
+      different requests.
+    - For codes, identifiers and versions, you keep a search on exact words alongside the dense search. This
+      is called hybrid search.
+    image:
+      fichier: 21-voie-lexicale.webp
+      alt: "The question goes through two paths, exact words and dense vectors, each producing a list of candidates. Diagram labels: question · exact words · dense vectors · candidates · R1 ≠ R3"
+      credit: originale
+    enSavoirPlus: |-
+      A test to plan: ask “status of R1” and check that R1 comes first, not R3. A dense encoder may rank them equal, because their texts differ only by a few digits. The lexical path, on the other hand, finds the term “r1” in a single document, with a high idf.
+
+      The same reasoning applies to v2.13 and v2.14: for a meaning model, they are almost the same strings; for a filter or a lexical index, they are two versions.
+  - motCle: reciprocal rank fusion
+    phrases:
+    - Two methods give two lists. Reciprocal rank fusion (RRF) combines them without comparing their scores,
+      which are not on the same scale.
+    - For each list it appears in, each document receives 1 divided by the sum of 60 and its rank. N14,
+      first in both lists, gets about 0.0328, the best score.
+    image:
+      fichier: 22-rrf.webp
+      alt: "Two lists rank N14, R1, R3; fusion gives N14 0.0328, R1 0.0323, R3 0.0317. Diagram labels: count · TF-IDF · N14 1 1 · R1 2 2 · R3 3 3 · fused N14 R1 R3"
+      credit: originale
+    enSavoirPlus: |-
+      Formula from Cormack et al. (2009), with the constant k = 60 from the paper, used by default by Elasticsearch:
+
+      = RRF(d) = Σ 1 / (k + rank(d)) over the lists where d appears
+      = N14: 1/61 + 1/61 ≈ 0.0328
+      = R1: 1/62 + 1/62 ≈ 0.0323 · R3: 1/63 + 1/63 ≈ 0.0317
+
+      A document missing from a list receives nothing from it. The RRF score is used to order; it is neither a probability nor a measure of truth. Here, fusing the count and TF-IDF changes no rank: the two lists already agree. When the counts are tied, R1 comes before R3 because of the order of the case file.
+    exercices:
+    - type: ecrire
+      consigne: On another search, PAS is missing from list A and fourth in list B. Calculate its RRF score with
+        k = 60, as a fraction.
+      phrase: RRF(PAS) = ___
+      reponse:
+      - 1/64
+      - 1 / 64
+      indice: Only one list contributes; add the rank to 60.
+  - motCle: reranking
+    phrases:
+    - The first ranking is fast but rough. A second step re-examines the top candidates and can change their
+      order.
+    - For the question “Which setting explains the payment pool wait?”, traces R1 and R3 come before N14. A
+      domain rule puts release notes first for a question about a setting value. N14 moves to first place.
+      Only the top passages are then sent to the model.
+    image:
+      fichier: 23-reclassement.webp
+      alt: "The first ranking gives R1, R3, N14; reranking puts N14 first, then R1, R3. Diagram labels: candidates R1 R3 N14 · rerank · N14 R1 R3 · first passages only"
+      credit: originale
+    enSavoirPlus: |-
+      Reranking only works on its input list. It can move N14 up from third to first place. It cannot recover a passage that the first step did not find.
+
+      The rule in this course is simple and deterministic: for a question about a setting, a release note moves ahead of the other sources, without changing the order among them. It is specialised: for “what happened on R1?”, it would be wrong. Such a rule must therefore depend on the type of question, and be tested on both cases.
+  - motCle: cross-encoder
+    phrases:
+    - A cross-encoder reads the question and a passage together, and produces a relevance score for the pair.
+      It reads the whole pair, which two separate vectors do not allow.
+    - It costs one pass of the model per candidate. So you only apply it to the top results of a fast
+      search.
+    image:
+      fichier: 24-encodeur-croise.webp
+      alt: "The cross-encoder reads each question and passage pair for the first ten candidates and produces a score. Diagram labels: question + passage · cross-encoder · score · top 10 only · slower"
+      credit: originale
+    enSavoirPlus: |-
+      The difference from the dense encoder used for retrieval: that one encodes the question and the passage separately, which makes it possible to precompute the passage vectors. The cross-encoder cannot precompute anything: each pair is a new calculation.
+
+      What to measure before adopting it: the time added per request, for 10 or 50 candidates, and the gain on the rank of the correct source. This course describes it without giving figures; its effect depends on the model and the case file.
+  - motCle: question with no shared word
+    phrases:
+    - Example of a failure. The question “How many open links are there to the settlement module?” asks the
+      same thing as the pool question, with other words.
+    - After normalisation, it shares no term with the six documents. The count, TF-IDF and fusion return
+      three empty lists. Reranking has nothing to rerank.
+    image:
+      fichier: 25-question-sans-mot-commun.webp
+      alt: "The question about links and settlement shares no word with the case file; the three methods return an empty list. Diagram labels: liaisons ouvertes · module de règlement · count [ ] · TF-IDF [ ] · RRF [ ] · no shared term"
+      credit: originale
+    enSavoirPlus: |-
+      Diagnosis: the three lists are empty, not just badly ordered. Adding results (taking the top ten instead of two) is useless when no passage has a positive score. Fusing two methods that ignore the same synonyms does not recover anything either.
+
+      Two possible responses: a search by meaning (dense encoder), or rephrasing the question with the vocabulary of the case file. The next chapter shows the second, which the agent decides on by itself.
+  questions:
+  - question: Why does “connections” weigh more than “pool” in this case file?
+    reponse: It appears only in N14, whereas “pool” appears in three documents. A rare term separates the
+      passages better.
+  - question: Can reranking rescue the question with no shared word?
+    reponse: No. It only works on the input list, which is empty.
+  - question: Why keep a lexical path if dense retrieval understands meaning?
+    reponse: For identifiers and versions, such as R1 and R3 or v2.13 and v2.14, which a meaning encoder can
+      confuse.
+- titre: Deciding to search again
+  introduction: Until now, the search was done once. The question with no shared word shows the limit of this
+    choice. In agentic RAG, the system looks at what it found, judges whether the evidence is enough, and
+    decides to search differently or to stop. This chapter specifies these decisions and teaches you to read
+    them in a trace.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: agentic RAG
+    phrases:
+    - In agentic RAG, retrieval becomes a loop. The agent searches, evaluates the passages, then decides to
+      answer, to rephrase, or to stop without an answer.
+    - The difference from simple RAG lies in this decision, made after seeing the results.
+    image:
+      fichier: 26-rag-agentique.webp
+      alt: "The agent searches, evaluates the passages, then answers, or rephrases and searches again; after two tries without enough evidence, it stops and answers unknown. Diagram labels: search · evaluate · enough · answer · not enough · rephrase · 2 tries used · stop · unknown"
+      credit: originale
+    enSavoirPlus: |-
+      LangGraph’s agentic RAG tutorial follows this pattern. A generate_query_or_respond node decides whether to call the search tool or to answer; the retrieve node runs the search; a transition function, grade_documents, judges relevance and routes to generate_answer or to rewrite_question.
+
+      = retrieve → (grade_documents) → generate_answer
+      = retrieve → (grade_documents) → rewrite_question → generate_query_or_respond
+
+      The course “Building agents with LangGraph” explains nodes and conditional transitions; here, the focus is on the decision rule itself.
+  - motCle: sufficient evidence
+    phrases:
+    - The agent needs a rule to judge the passages. The one in this course applies to a single kind of
+      question, a setting value.
+    - The evidence is enough if a note of the right version is among the top two results and contains a
+      readable final value. For N14, “from 40 to 10 connections” gives 10.
+    image:
+      fichier: 27-preuve-suffisante.webp
+      alt: "The rule checks four conditions: a release note, of the right version, in the top two results, with a readable final value. Diagram labels: release note · right version · top 2 · final value · enough"
+      credit: originale
+    enSavoirPlus: |-
+      “Final value” matters: N14 contains 40 and 10. The rule extracts the last number followed by “connections”, that is, the value after the change.
+
+      = enough evidence if one of the top 2 is a release note · and it contains “N connections”
+      = value = last N found
+
+      This rule would be wrong for a general question (“what happened at 14:08?”). A real application associates a rule with each type of question, or hands the judgement to an evaluator model, which must also be tested.
+  - motCle: rephrasing
+    phrases:
+    - When the evidence is missing, the agent rewrites the question with the vocabulary of the case file. Here,
+      it adds “size of the payment pool of connections”.
+    - The question about links to the settlement module then finds N14 first, ahead of R1, R3 and PAS.
+    image:
+      fichier: 28-reformulation.webp
+      alt: "The original question finds nothing; the rephrasing adds size of the payment pool of connections and finds N14, R1, R3, PAS. Diagram labels: try A · [ ] · add pool size words · try B · N14 R1 R3 PAS"
+      credit: originale
+    enSavoirPlus: |-
+      The rephrasing in this course is fixed: the same phrase is added to every question about the pool. This is deliberate, so that the gain can be attributed and reproduced. It would be unsuitable for another question.
+
+      A version using a language model would choose the words itself, from the question and the passages already seen. It is more general, but less predictable: two runs can produce two different queries. You then need to log every query produced.
+  - motCle: try budget
+    phrases:
+    - A loop with no limit can search forever. The agent in this course is allowed two tries, the original
+      question and then a single rephrasing.
+    - After two failures, it stops and answers that the value is unknown.
+    image:
+      fichier: 29-budget-d-essais.webp
+      alt: "Two tries at most: try A, then try B after rephrasing, then a stop with an unknown value. Diagram labels: try A · fail · try B · fail · stop · unknown · max 2 tries"
+      credit: originale
+    enSavoirPlus: |-
+      A failure to anticipate: a loop that rephrases again and again, widening the query each time. The passages brought back become less and less relevant, and one of them ends up containing a number followed by “connections”, from another version or another service.
+
+      Diagnosis: the trace shows longer and longer queries and a final source unrelated to the question. Fix: a fixed budget, and an evidence rule that requires the right version. A budget in number of tries is often paired with a budget in time or tokens.
+  - motCle: abstention
+    phrases:
+    - Abstaining means answering “unknown” with the reason, instead of inventing a value. It is a correct
+      answer when the case file does not contain the evidence.
+    - If N14 is removed from the case file, both tries bring back R1, R3 and PAS. No note gives a value. The
+      agent answers “pool size unknown, no source”.
+    image:
+      fichier: 30-abstention.webp
+      alt: "Without N14, the tries bring back R1, R3 and PAS, with no release note; the agent answers unknown. Diagram labels: N14 removed · R1 R3 PAS · no release note · pool size unknown · no source"
+      credit: originale
+    enSavoirPlus: |-
+      Traces R1 and R3 do talk about the pool: they contain waits of 29,950 and 29,960 ms. A generator without an abstention rule might derive a size from them. That would be an unjustified answer: a wait does not give the number of connections.
+
+      Abstention must be built into the output format (an empty value field and a reason), otherwise the model will fill in the field. Chapter 7 shows how to measure it.
+  - motCle: trace of tries
+    phrases:
+    - The trace logs each try, with its query and its list of results. It lets you attribute a gain to the
+      right step.
+    - "For the question about links, try A returns an empty list, try B returns N14, R1, R3, PAS. Result: 10
+      connections, source N14. The gain comes from the rephrasing, not from the ranking."
+    image:
+      fichier: 31-trace-des-essais.webp
+      alt: "The trace shows try A empty, try B with N14 first, then the result 10 connections, source N14. Diagram labels: try A · [ ] · try B · N14 R1 R3 PAS · result 10 · source N14"
+      credit: originale
+    enSavoirPlus: |-
+      Exact trace, version v2.14, role public:
+
+      = try A: “How many open links are there to the settlement module?” → []
+      = try B: … + “size of the payment pool of connections” → [N14, R1, R3, PAS]
+      = result: 10 connections · source N14
+
+      Why A fails: none of the terms of the question exists in the case file, so both rankings are empty. Why B succeeds: the rephrasing brings “size”, “pool”, “connections” and “payment”, all of which N14 contains. The course “Diagnosing a RAG assistant” follows this kind of trace in production.
+    exercices:
+    - type: choisir
+      consigne: After RRF fusion is added, the question about links finds N14. The trace shows an empty try A
+        and a successful try B. What should you attribute the gain to?
+      choix:
+      - RRF fusion
+      - the rephrasing
+      - the reranking
+      reponse: the rephrasing
+      indice: Look at which try found N14 and at what distinguishes the two tries.
+  - motCle: deterministic controller
+    phrases:
+    - The controller in this course uses no model to decide. The evidence rule, the rephrasing and the budget
+      are fixed. Two runs give the same trace.
+    - A version using a language model could judge relevance and choose the next query. It is more flexible,
+      but each decision becomes an output to check.
+    image:
+      fichier: 32-controleur.webp
+      alt: "A fixed controller always gives the same trace; a controller with a model chooses by itself but must be checked. Diagram labels: fixed rules · same trace · LLM controller · flexible · check each decision"
+      credit: originale
+    enSavoirPlus: |-
+      Starting with a deterministic controller has a practical advantage: it serves as a baseline. When you replace it with a model, you compare the two on the same questions (chapter 7), and you see what the model really adds.
+
+      With a judge model, two new failures appear: it can declare evidence from another version sufficient, or keep searching when the answer is already there. Both can be read in the trace, provided you also log the judge’s justification.
+  questions:
+  - question: Why limit the agent to a single rephrasing?
+    reponse: To bound the loop and keep the gain attributable. Beyond that, queries widen and end up bringing
+      back an unrelated source.
+  - question: Without N14, R1 and R3 still talk about the pool. Why does the agent not answer?
+    reponse: They give a wait, not a pool size. The rule requires a release note with a readable value.
+  - question: A trace shows try A succeeding. What can you conclude about the rephrasing?
+    reponse: Nothing for this question, as it was not used. Its effect is measured on the questions where try
+      A fails.
+- titre: Cite and connect
+  introduction: The agent has found its documents. It must now write an answer that the team can check, where
+    each fact points to its passage and the interpretation is kept apart from the facts. Some questions also
+    require connecting two documents that do not share the words of the question. That is the role of an
+    evidence graph.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: per-claim citation
+    phrases:
+    - Each claim in the answer carries the reference of the passage that supports it, and only that one.
+    - “The v2.14 note announces a change of the pool from 40 to 10 connections [N14]. R1 fails with a 504
+      after 30,002 ms [R1]. R3 fails with a 504 after 30,006 ms [R3].”
+    image:
+      fichier: 33-citation.webp
+      alt: "Three claims, each linked to its passage: N14, R1, R3. Diagram labels: pool 40 → 10 · N14 · R1 504 30 002 ms · R1 · R3 504 30 006 ms · R3"
+      credit: originale
+    enSavoirPlus: |-
+      A global citation at the end of the answer (“sources: N14, R1, R3”) does not tell you which fact comes from where. A per-claim citation can be checked one by one: you open the passage and look for the sentence in it.
+
+      This check can be automatic for numbers: 30,002 must appear in R1, 10 in N14. For a qualitative claim, you need a human reviewer or a judge model, itself tested.
+  - motCle: fact and interpretation
+    phrases:
+    - A diagnosis combines cited facts and an interpretation. The interpretation must be presented as such,
+      along with what remains unknown.
+    - “Both failures [R1, R3] occur 2 and 6 ms after the gateway’s 30 s timeout [PAS]. These durations are
+      consistent with a pool wait lasting up to that timeout. The active pool size has not been measured.”
+    image:
+      fichier: 34-fait-et-interpretation.webp
+      alt: "The cited facts lead to an interpretation marked as such, and to what remains unknown. Diagram labels: facts N14 R1 R3 PAS · interpretation · compatible with pool wait · unknown · active pool size"
+      credit: originale
+    enSavoirPlus: |-
+      The gaps relative to the timeout are calculated from the cited documents:
+
+      = R1: 30,002 − 30,000 = +2 ms
+      = R3: 30,006 − 30,000 = +6 ms
+
+      “Consistent with” is the right phrase: the durations do not prove the cause, but they do not contradict it. The course “Building agents with LangGraph” asks for the same three-part report: observed facts, hypotheses, checks to carry out.
+  - motCle: adversarial check
+    phrases:
+    - Before publishing, you look, for each claim, for the document that would prove it. If no document in
+      the case file can prove it, the claim is removed from the answer.
+    - Example of a failure. The answer says “the payment service slowed down”. You would need to compare its
+      processing times before and after 14:02. No trace in the case file gives them.
+    image:
+      fichier: 35-verification-contradictoire.webp
+      alt: "The claim that payment slowed down looks for its evidence; it would need times before and after 14:02, missing from the case file; the claim is removed. Diagram labels: payment slowed down · needs before and after · not in file · removed"
+      credit: originale
+    enSavoirPlus: |-
+      Trap: the sentence “the payment service slowed down” cites R1, which is indeed relevant. But R1 only measures the total duration and the pool wait. A citation that is relevant for a measurement does not validate the causal explanation.
+
+      The traces even point elsewhere: almost all of R1’s duration (29,950 ms out of 30,002) is pool wait, not processing. An explanation based on the pool is therefore more consistent than a slowdown of the service, without being proven.
+    exercices:
+    - type: choisir
+      consigne: Which claim does the case file not allow you to support?
+      choix:
+      - R3 fails after 30,006 ms
+      - the v2.14 note announces 10 connections
+      - the payment service processes more slowly
+      reponse: the payment service processes more slowly
+      indice: For each sentence, look for the passage that contains the measurement.
+  - motCle: evidence graph
+    phrases:
+    - Some questions require connecting two documents. “Which component should you examine after R1 failed?”
+      R1 names the payment service, PAS says that the orders API calls it.
+    - An evidence graph connects entities through relations taken from the passages. R1 points to payment,
+      the orders API calls payment. The path leads to the orders API, the component that v2.14 changed
+      [DEP].
+    image:
+      fichier: 36-graphe-de-preuves.webp
+      alt: "R1 points to the payment service; the orders API also points to payment; the path connects R1 to the orders API. Diagram labels: R1 · upstream · payment · calls · orders API · source R1 · source PAS"
+      credit: originale
+    enSavoirPlus: |-
+      Each relation keeps its source, so that the path can be cited:
+
+      = R1 → upstream → payment [R1]
+      = orders API → calls → payment [PAS]
+      = gateway → forwards → orders API [PAS]
+
+      The path identifies a component to examine. It does not prove that this component is responsible. For R2, the trace says “without an upstream call”: the path function, which requires a sourced relation at every step, returns an empty list.
+  - motCle: direction of relations
+    phrases:
+    - A relation has a direction. “The orders API calls payment” does not mean “payment calls the API”.
+    - To go from R1 to the orders API, you follow the relation from R1 to payment, then go back up the “calls”
+      relation against its direction. In this diagram, the solid arrows show the search path; the dotted
+      arrow shows the path of requests on the network.
+    image:
+      fichier: 37-sens-des-relations.webp
+      alt: "The path follows R1 to payment, then goes back up the calls relation to the orders API; network traffic goes the other way. Diagram labels: R1 · payment · orders API · follow · go back up · network traffic"
+      credit: originale
+    enSavoirPlus: |-
+      A common mistake: storing relations without direction, or making them all symmetric to “find more paths”. The graph then connects anything to anything in two steps.
+
+      Good practice: keep the direction in storage, and explicitly allow certain relations to be traversed backwards, with a different label (“is called by”). The answer can then say exactly which relation was followed, and in which direction.
+  - motCle: local search
+    phrases:
+    - In Microsoft’s GraphRAG, local search starts from an entity and examines its neighbourhood, its
+      relations and the passages they come from.
+    - To investigate the payment service, you start from this entity, follow its close relations and reach
+      R1, R3 and PAS. You limit the neighbourhood to avoid unrelated components.
+    image:
+      fichier: 38-recherche-locale.webp
+      alt: "Local search starts from the payment entity and follows its direct relations: traces R1 and R3, and the orders API, described by PAS. Diagram labels: local search · payment · R1 · R3 · orders API · source PAS · limit 1 hop"
+      credit: originale
+    enSavoirPlus: |-
+      GraphRAG builds its graph automatically: a model extracts entities and relations from each passage, then indexing groups the entities into communities (hierarchical Leiden algorithm). Local search combines the entities close to the question, their relations and the source passages.
+
+      On a case file of eight documents, following the direct relations of payment by hand is enough. Building a full GraphRAG index requires a richer corpus; the course “Retrieval-augmented generation” details its cost.
+  - motCle: global search
+    phrases:
+    - Global search answers questions about the whole corpus, such as “which causes keep coming back in our
+      incidents over the past year?”.
+    - GraphRAG then relies on reports written for each community of the graph. It queries each report, then
+      aggregates the partial answers.
+    image:
+      fichier: 39-recherche-globale.webp
+      alt: "The global question is put to each community report; the partial answers are aggregated into a summary. Diagram labels: global question · community reports · partial answers · aggregate · summary"
+      credit: originale
+    enSavoirPlus: |-
+      It is a two-step process, map-reduce style: each community report produces a scored partial answer, then a synthesis step keeps the best ones and combines them.
+
+      For the 504 incident, global search makes no sense: the question is about a precise fact. It would become useful with a file of several hundred incidents, for example to notice that pool reductions come up often.
+  questions:
+  - question: Why cite per claim rather than at the end of the answer?
+    reponse: To check each fact in its passage. A global list does not say which document supports which
+      sentence.
+  - question: Does the path R1 → payment ← orders API prove that the orders API caused the failure?
+    reponse: No. It points to a component to examine. Responsibility requires other measurements.
+  - question: Local or global search for “how many connections in v2.14”?
+    reponse: Neither is needed. The question targets a precise passage, which a standard search finds. Local
+      search is for exploring an entity, global search for summarising a corpus.
+- titre: Memory
+  introduction: An investigation does not fit into one question. The team follows up, comes back the next day,
+    and the case file changes in the meantime. What should the agent keep from one question to the next, and
+    what should it forget when a source disappears?
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: conversation memory
+    phrases:
+    - Conversation memory keeps the state of the current dialogue. After a question about R1, “And for R3?”
+      makes sense because the agent remembers the version under study and what was being looked for.
+    - The agent then rewrites it as “status and duration of R3, version v2.14” before searching.
+    image:
+      fichier: 40-memoire-de-conversation.webp
+      alt: "The question And for R3? is completed with the dialogue state, version v2.14 and the topic status and duration, before the search. Diagram labels: and for R3? · dialogue state · v2.14 · status and duration · rewritten question"
+      credit: originale
+    enSavoirPlus: |-
+      In LangGraph, this short-term memory is tied to a conversation thread and kept by a checkpointer: each thread keeps its own state, invisible from another thread.
+
+      What to keep is more precise than the raw history: the incident reference, the version, the role, the sources already cited. Copying the whole history into each search query would add words that blur the ranking.
+  - motCle: long-term memory
+    phrases:
+    - Long-term memory outlives the conversation. It suits stable preferences, such as “answer in
+      milliseconds” or “always cite the version”.
+    - It does not suit, as it is, a fact that changes with each deployment, such as the pool size.
+    image:
+      fichier: 41-memoire-durable.webp
+      alt: "Long-term memory keeps preferences from one session to the next; a fact like the pool size must be checked again. Diagram labels: session 1 · session 2 · preferences kept · pool size · check again"
+      credit: originale
+    enSavoirPlus: |-
+      In LangGraph, long-term memory lives in a store, organised by namespaces and shared between conversation threads. You can write preferences per user or per team into it.
+
+      If you store an operational fact there, you must store its source and version with it, and check before each reuse that the source still exists and applies to the requested version.
+  - motCle: perishable fact
+    phrases:
+    - A perishable fact depends on a state of the system that can change. The notes give 40 for v2.13 and 10
+      for v2.14. The figure may change again in v2.15.
+    - Preferences are kept. Perishable facts are kept with their source, or recalculated.
+    image:
+      fichier: 42-fait-perissable.webp
+      alt: "The pool size changes with the versions: 40 in v2.13, 10 in v2.14, maybe something else in v2.15. Diagram labels: v2.13 40 · v2.14 10 · v2.15 ? · preference · perishable fact"
+      credit: originale
+    enSavoirPlus: |-
+      Typical failure: long-term memory contains “payment pool: 10 connections”. If a version v2.15 goes back to 40 connections, the agent still answers 10, without searching, because the answer is in memory.
+
+      A simple rule separates the two cases: anything that describes the system (settings, versions, topology) is perishable; anything that describes how the team works (units, format, language) is a preference.
+  - motCle: memory key
+    phrases:
+    - A remembered answer is stored under a key. The key in this course combines the role, the version and the
+      question.
+    - Under the key (public, v2.14, pool question), the agent keeps the reference N14, not the number 10. At
+      each read, it reads N14 again to get the value.
+    image:
+      fichier: 43-cle-de-memoire.webp
+      alt: "The key combines role, version and question; the value kept is the reference N14, read again each time. Diagram labels: key · role public · version v2.14 · question · value N14 · read again"
+      credit: originale
+    enSavoirPlus: |-
+      The role is part of the key for a permissions reason: an answer computed for the operations team, from PRIVE, must never be served again to the public role.
+
+      = key = (role, version, question)
+      = value = reference to the source, not the answer
+
+      Keeping the reference rather than the value forces the agent to read the source again: if it has been corrected or removed, the agent sees it.
+  - motCle: invalidation
+    phrases:
+    - Invalidating means erasing a memory entry whose source has disappeared or changed. The answer is then
+      recalculated from the current case file.
+    - The test case file removes N14 after a first answer. The agent erases the reference under the key,
+      searches again and answers “pool size unknown, no source”.
+    image:
+      fichier: 44-invalidation.webp
+      alt: "After N14 is removed, the memory entry is erased; the new search answers unknown. Diagram labels: memory N14 · N14 removed · erase · search again · unknown · no source"
+      credit: originale
+    enSavoirPlus: |-
+      Example of a failure: without invalidation, the agent reads its memory, finds 10 there and answers 10 connections [N14], citing a document that no longer exists. Diagnosis: the cited source is missing from the current case file. A test that catches it: answer, remove the source, ask the question again, check that the value and the source are empty.
+
+      For a team, add to the key the identity of the document scope and the index revision. Also test two subtler cases: the revocation of a permission, and the correction of a document that keeps the same identifier.
+  - motCle: expiry
+    phrases:
+    - An expiry time erases entries after a set period, for example one hour.
+    - On its own, it is not enough. If N14 changes at 14:10 and the entry expires at 15:00, the agent serves
+      outdated information for fifty minutes.
+    image:
+      fichier: 45-expiration.webp
+      alt: "Between the source change at 14:10 and the expiry at 15:00, the agent serves an outdated answer for fifty minutes. Diagram labels: source changed 14:10 · expiry 15:00 · stale answer · 50 min"
+      credit: originale
+    enSavoirPlus: |-
+      Expiry limits how long an error lasts; it does not prevent it. Invalidation triggered by the change of the source is more accurate, but requires knowing when a source changes (revision number, modification date).
+
+      In practice, you combine the two: event-based invalidation when you can detect it, expiry as a safety net.
+    exercices:
+    - type: ecrire
+      consigne: The source changes at 09:20, and the memory entry expires at 10:00. For how many minutes can the
+        agent serve an outdated answer?
+      phrase: ___ minutes
+      reponse: '40'
+      indice: Count the time between the change and the expiry.
+  questions:
+  - question: Why is the role part of the memory key?
+    reponse: So that a role is never served an answer computed from documents it is not allowed to read.
+  - question: Do “answer in milliseconds” and “the pool has 10 connections” go in the same place?
+    reponse: No. The first is a lasting preference. The second is a perishable fact, to be kept with its
+      source and checked again.
+  - question: What should the agent answer if N14 has been removed since its last answer?
+    reponse: “Pool size unknown, no source”, after erasing the entry and searching again.
+- titre: Measure and defend
+  introduction: Each part of the agent has been justified by an example. You still have to measure it on a set
+    of questions, with figures that separate the effect of the search engine, of the rephrasing and of
+    abstention. Then you have to defend an architecture in front of the team, with evidence.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: Hit@k
+    phrases:
+    - Hit@k counts the questions whose expected source appears in the top k results.
+    - On six evaluation questions, the count, TF-IDF and RRF fusion put the correct source in first place five
+      times, and all miss the same question, the one about links to the settlement module. Hit@2 is 5/6 for
+      each. You take k = 2 because the evidence rule looks at the top two results.
+    image:
+      fichier: 46-hit-at-k.webp
+      alt: "Six questions, five sources found in first place, one missed by all three methods: Hit@2 = 5/6. Diagram labels: 6 questions · 5 found rank 1 · 1 missed · Hit@2 5/6 · count TF-IDF RRF"
+      credit: originale
+    enSavoirPlus: |-
+      The six questions and their expected source:
+
+      - Q1: How many connections did the payment pool allow? → N14
+      - Q2: When was version v2.14 deployed? → DEP
+      - Q3: What timeout does the gateway apply? → PAS
+      - Q4: Status and duration of request R1? → R1
+      - Q5: Did request R2 fail? → R2
+      - Q6: How many open links are there to the settlement module? → N14
+
+      You measure the initial ranking, before any rephrasing, to isolate the effect of the search engine. When each question has a single expected source, Hit@k is also recall at k.
+  - motCle: mean reciprocal rank
+    phrases:
+    - Mean reciprocal rank (MRR) takes the position into account. A source in first place is worth 1, in
+      second 1/2, in third 1/3, missing 0. You average over the questions.
+    - "Here, five questions are worth 1 and one is worth 0: the average is about 0.833 for the count, TF-IDF and RRF fusion."
+    image:
+      fichier: 47-mrr.webp
+      alt: "Five questions are worth 1, one is worth 0; the average gives 0.833. Diagram labels: rank 1 = 1 · rank 2 = 1/2 · missing = 0 · 1 1 1 1 1 0 · MRR 0.833"
+      credit: originale
+    enSavoirPlus: |-
+      = MRR = (1 / number of questions) × Σ 1 / rank of the first correct source
+      = here: (1 + 1 + 1 + 1 + 1 + 0) / 6 ≈ 0.833
+
+      The three methods have exactly the same scores. These six cases help you understand the metrics; they do not let you separate the methods in general. For that, you need more numerous and more varied questions: synonyms, similar codes, different versions.
+    exercices:
+    - type: ecrire
+      consigne: On four questions, the correct source is at ranks 1, 2, missing, 1. Calculate the MRR, with a
+        decimal point.
+      phrase: MRR = ___
+      reponse:
+      - '0.625'
+      - 0,625
+      indice: Add 1, 1/2, 0 and 1, then divide by 4.
+  - motCle: unanswerable question
+    phrases:
+    - A test set that contains only documented questions never measures abstention. You must add cases where
+      the correct answer is “unknown”.
+    - Three cases for the pool question. With N14 present, the answer is 10 connections, source N14. With N14
+      removed, it is unknown, no source. With only N13 in v2.14, it is unknown, no source of the right
+      version.
+    image:
+      fichier: 48-question-sans-reponse.webp
+      alt: "Three test cases: N14 present gives 10, N14 removed gives unknown, only N13 in v2.14 gives unknown, no source of the right version. Diagram labels: N14 present · 10 · N14 removed · unknown · only N13 in v2.14 · unknown · wrong version"
+      credit: originale
+    enSavoirPlus: |-
+      The third case tests the version filter as much as abstention: N13 contains “40 connections”, exactly what the rule is looking for. If it passes the filter, the agent answers 40 with a source, and the test fails.
+
+      SQuAD 2.0 (Rajpurkar et al., 2018) applies this idea: it adds more than 50,000 unanswerable questions, so that the system learns to abstain. The course transposes this idea to an agent.
+  - motCle: needless abstention
+    phrases:
+    - On the documented questions, you count needless abstentions. An abstention is needless when the agent
+      answers “unknown” while the evidence is in the case file.
+    - The rate is calculated on the documented questions only.
+    image:
+      fichier: 49-abstention-inutile.webp
+      alt: "Out of ten documented questions, the agent leaves two unanswered: needless abstention 2/10 = 20%. Diagram labels: 10 answerable · 8 answered · 2 unknown · 20 % needless abstention"
+      credit: originale
+    enSavoirPlus: |-
+      Worked exercise. A system answers eight documented questions out of ten.
+
+      = needless abstention = 2 / 10 = 20%
+
+      A high rate points to an overly cautious agent: an evidence rule that is too strict, a search that misses passages that are there, or a try budget that is too short. The trace of tries tells you which.
+  - motCle: unjustified answer
+    phrases:
+    - On the unanswerable questions, you count unjustified answers. An answer is unjustified when the agent
+      asserts a value that the case file does not prove.
+    - The rate is calculated on the unanswerable questions only. Always publish the number of cases in each
+      group, because the two rates do not have the same denominator.
+    image:
+      fichier: 50-reponse-injustifiee.webp
+      alt: "Out of five questions without evidence, the agent answers one: unjustified answer 1/5 = 20%. Diagram labels: 5 unanswerable · 4 unknown · 1 answered · 20 % unjustified"
+      credit: originale
+    enSavoirPlus: |-
+      The exercise continued. The same system answers one question without evidence out of five.
+
+      = unjustified answer = 1 / 5 = 20%
+
+      Both rates are 20%, but they do not carry the same weight: the second rests on only five cases, and one more or one fewer moves it by 20 points. Also examine the accuracy of the answers given: an answer given to a documented question can be wrong.
+  - motCle: controlled comparison
+    phrases:
+    - To know what a part adds, you start from a baseline system and change only one thing at a time. Same
+      questions, same case file, same filters.
+    - Adding RRF fusion changes no useful rank on this case file. Adding the rephrasing rescues the question
+      about links to the settlement module (Q6). The rephrasing is what you should test first.
+    image:
+      fichier: 51-comparaison-controlee.webp
+      alt: "You start from a baseline, change a single part, then measure on a held-out test. Diagram labels: baseline · one change · held-out test · RRF no change · rephrasing Q6 found"
+      credit: originale
+    enSavoirPlus: |-
+      Classic failure: you add dense retrieval, fusion and rephrasing at the same time, the score goes up, and the team concludes that dense retrieval is useful. Nothing allows you to say so.
+
+      Correct plan: a baseline (count only), then one variant per added part, each measured with Hit@k, MRR, needless abstention and unjustified answers. The traces then let you attribute each gain to the try that produced it.
+  - motCle: held-out test
+    phrases:
+    - The tuning (evidence rule, rephrasing, reranking) is done on part of the questions. Another part, set
+      aside before any tuning, is used for the final measurement.
+    - Otherwise, you tune the agent on the very questions used to judge it, and the score overestimates how it
+      will do on new questions.
+    image:
+      fichier: 52-test-reserve.webp
+      alt: "Twelve questions: six for tuning, six held out before any tuning for the final measurement. Diagram labels: 12 questions · 6 for tuning · 6 held out · final measure · no peeking"
+      credit: originale
+    enSavoirPlus: |-
+      The rephrasing in this course was written while looking at Q6. Its success on Q6 therefore proves nothing about another question with other synonyms. Only unseen questions will tell.
+
+      Good practice: write the held-out questions before looking at the results, with synonyms, similar codes (R1 and R3), different versions and unanswerable cases. Open them only once, for the final measurement.
+  - motCle: evaluation rubric
+    phrases:
+    - Final exercise. Prepare twelve new questions on the case file, with synonyms, codes and unanswerable
+      cases. Hold out half of them before any tuning. Compare the rankings and the retry on the same
+      questions, then recommend an architecture.
+    - The ten-point rubric gives 3 points to the annotated set, 2 to the controlled comparison, 2 to
+      traceability, 2 to abstention and 1 to the recommendation.
+    image:
+      fichier: 53-grille.webp
+      alt: "The ten-point rubric: annotated set 3, controlled comparison 2, traceability 2, abstention 2, recommendation 1. Diagram labels: annotated set 3 · controlled comparison 2 · traceability 2 · abstention 2 · recommendation 1 · total 10"
+      credit: originale
+    enSavoirPlus: |-
+      Marking checklist:
+
+      - annotated set (3): twelve questions, each with its expected source or “unanswerable”; at least two synonyms, two similar codes, two unanswerable cases; six held out and dated before any tuning.
+      - controlled comparison (2): a single part changes per variant; same questions and same filters.
+      - traceability (2): for each answer, the queries, the passages given and the cited source are logged.
+      - abstention (2): both rates are given with their number of cases.
+      - recommendation (1): it relies on the held-out questions and names what remains unknown.
+
+      On this case file, the expected recommendation: fusion alone changes nothing; test the rephrasing first, on unseen questions.
+  questions:
+  - question: The three methods have the same MRR. Are they equivalent?
+    reponse: On these six questions, yes. In general, you cannot say; you need a larger and more varied set.
+  - question: Why publish the number of cases in each group with the abstention rates?
+    reponse: Because the two rates do not have the same denominator. With five cases, one more error moves the
+      rate by 20 points.
+  - question: Why must the rephrasing be evaluated on held-out questions?
+    reponse: It was written while looking at the question about links (Q6). Its success on that question says
+      nothing about new questions.
