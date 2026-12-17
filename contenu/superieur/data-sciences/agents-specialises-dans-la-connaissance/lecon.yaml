@@ -1,0 +1,1112 @@
+titre: Construire des agents spécialisés dans la connaissance
+public: superieur
+matiere: data-sciences
+matiereLibelle: Science des données
+sujets:
+- llm
+ordre: 27
+langue: fr
+statut: brouillon
+resume: RAG agentique, graphes et mémoire · Un agent qui retrouve la bonne version d’un document, cite ses
+  sources, relance sa recherche quand la preuve manque et sait répondre « inconnu ».
+introduction: |-
+  Depuis le dernier déploiement, l’API commandes renvoie parfois une erreur 504. Ton équipe pose une question précise : combien de connexions le pool du service de paiement autorisait-il au moment des 504 ? Le dossier d’incident se contredit en apparence. Une note de version annonce 40 connexions, une autre annonce un passage de 40 à 10. Deux requêtes ont échoué au bout d’environ 30 s. Quelle réponse peux-tu défendre devant l’équipe, et avec quelles pièces ?
+
+  Un modèle de langage connaît le sens d’une erreur 504 en général. Il ne connaît pas le réglage de ton pool. Pour répondre, il faut un agent spécialisé dans la connaissance : un système qui cherche dans le dossier, garde la bonne version, respecte les droits de lecture, cite chaque fait, relance sa recherche quand la preuve manque et répond « inconnu » quand le dossier ne permet pas de conclure. Ce cours explique comment chacune de ces pièces fonctionne, ce qu’elle rattrape et ce qu’elle laisse passer.
+
+  Tu connais Python, les vecteurs et le principe d’un agent (une boucle qui choisit des outils). À la fin, tu sauras décrire le chemin d’une question jusqu’à une réponse citée, spécifier quand l’agent relance ou s’abstient, choisir ce qu’il retient d’une question à l’autre, et concevoir une évaluation qui sépare l’effet de chaque pièce.
+
+  L’incident et ses documents sont fictifs. Ce sont les mêmes que dans les cours sur LangGraph, Claude Agent SDK, MCP et les systèmes multi-agents : v2.14 de l’API commandes déployée à 14 h 02, premières 504 à 14 h 07, pool de paiement réduit de 40 à 10 connexions, délai de la passerelle de 30 s.
+sources:
+- libelle: Brouillon de l’auteur · Construire des agents spécialisés dans la connaissance, 22 fiches A4
+- libelle: Lewis et al. · Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks
+  url: https://arxiv.org/abs/2005.11401
+- libelle: Karpukhin et al. · Dense Passage Retrieval for Open-Domain Question Answering
+  url: https://arxiv.org/abs/2004.04906
+- libelle: "Robertson et Zaragoza · The Probabilistic Relevance Framework: BM25 and Beyond"
+  url: https://staff.city.ac.uk/~sbrp622/papers/foundations_bm25_review.pdf
+- libelle: scikit-learn · Pondération tf-idf
+  url: https://scikit-learn.org/stable/modules/feature_extraction.html
+- libelle: Cormack, Clarke et Büttcher · Reciprocal Rank Fusion
+  url: http://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf
+- libelle: Elastic · Reciprocal rank fusion
+  url: https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reciprocal-rank-fusion
+- libelle: Sentence Transformers · Cross-Encoders
+  url: https://sbert.net/examples/cross_encoder/applications/README.html
+- libelle: Microsoft GraphRAG · Local search
+  url: https://microsoft.github.io/graphrag/query/local_search/
+- libelle: Microsoft GraphRAG · Global search
+  url: https://microsoft.github.io/graphrag/query/global_search/
+- libelle: LangGraph · Agentic RAG
+  url: https://docs.langchain.com/oss/python/langgraph/agentic-rag
+- libelle: LangChain · Memory overview
+  url: https://docs.langchain.com/oss/python/concepts/memory
+- libelle: ranx · Metrics (Hit@k, MRR)
+  url: https://amenra.github.io/ranx/metrics/
+- libelle: "Rajpurkar et al. · Know What You Don’t Know: Unanswerable Questions for SQuAD"
+  url: https://arxiv.org/abs/1806.03822
+chapitres:
+- titre: Chercher avant de répondre
+  introduction: Le modèle sait ce qu’est un pool de connexions, mais il ignore la taille du tien. Ce chapitre
+    pose le principe de la recherche avant la réponse, sépare les deux façons dont elle échoue, puis
+    présente le dossier de l’enquête et ce que vaut chacune de ses pièces.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: génération augmentée par la recherche
+    phrases:
+    - La génération augmentée par la recherche (retrieval-augmented generation, RAG) associe deux pièces. Un
+      moteur de recherche sélectionne des passages dans un dossier. Un générateur, le modèle de langage, les
+      lit pour formuler la réponse.
+    - Le modèle n’a plus à connaître le réglage du pool. Il doit seulement lire correctement le passage qui
+      le donne.
+    image:
+      fichier: 01-rag.webp
+      alt: "Une question passe par le moteur, qui retient des passages du dossier ; le générateur les lit et
+        produit une réponse citée. Repères du schéma : question · search engine · passages · generator ·
+        cited answer · case file"
+      credit: originale
+    enSavoirPlus: |-
+      Le terme vient de Lewis et al. (2020). Leur système associe un moteur de passages denses à un générateur. Les auteurs parlent de mémoire paramétrique pour ce que le modèle a appris pendant son entraînement, et de mémoire non paramétrique pour l’index de documents qu’on peut mettre à jour sans réentraîner le modèle.
+
+      Pour l’incident, cette séparation est décisive. La taille du pool change à chaque version. Si elle vivait dans les paramètres du modèle, il faudrait le réentraîner à chaque déploiement. Dans un index, il suffit d’ajouter la note de version.
+
+      Le cours « Retrieval-augmented generation » présente le pipeline complet ; ici, on suit les décisions de l’agent qui s’en sert.
+  - motCle: erreur de recherche
+    phrases:
+    - Le moteur peut écarter le passage utile. Le générateur ne le voit jamais et répond avec ce qu’il a reçu,
+      ou avec ce qu’il croit savoir.
+    - Exemple de panne. La note v2.14 n’est pas dans les passages retenus. Le modèle répond « 40 connexions »,
+      la valeur d’avant le déploiement, ou un chiffre courant pour ce type de pool.
+    image:
+      fichier: 02-erreur-de-recherche.webp
+      alt: "Le moteur retient des passages sans la note N14 ; le générateur répond 40, une valeur fausse.
+        Repères du schéma : question · search engine · N14 missed · generator · 40 connections"
+      credit: originale
+    enSavoirPlus: |-
+      Diagnostic : regarde la liste des passages réellement transmis au générateur. Si la bonne note n’y figure pas, le générateur n’est pas en cause. Corriger son prompt ne servirait à rien : c’est la recherche qu’il faut tester.
+
+      Un test de recherche se passe du modèle. On donne une question et la source attendue, et on vérifie son rang dans la liste. Le chapitre 7 en fait une mesure.
+  - motCle: erreur de lecture
+    phrases:
+    - Le générateur peut recevoir la bonne note et mal la lire. N14 contient deux nombres, 40 et 10. Un
+      générateur pressé retient le premier et répond 40.
+    - Les deux erreurs donnent la même réponse fausse. Elles appellent des tests différents.
+    image:
+      fichier: 03-erreur-de-lecture.webp
+      alt: "N14 est bien transmise, mais le générateur retient 40 au lieu de 10. Repères du schéma : N14 · from
+        40 to 10 · generator · answer 40 · wrong reading"
+      credit: originale
+    enSavoirPlus: |-
+      Diagnostic : la note est dans les passages transmis, la réponse la contredit. Le problème est dans la lecture : prompt, format de sortie, ou phrase ambiguë dans le document.
+
+      Un test de lecture fixe les passages et ne fait varier que le générateur. On lui donne N14 seule et on vérifie qu’il répond 10. Le cours « Retrouver la preuve utile » développe cette séparation, et « Diagnostiquer un assistant RAG » la suit dans des traces de production.
+    exercices:
+    - type: choisir
+      consigne: Les passages transmis contiennent N14, et l’agent répond 40. Quelle pièce tester en premier ?
+      choix:
+      - le moteur de recherche
+      - le générateur
+      reponse: le générateur
+      indice: Demande-toi si la bonne note est arrivée jusqu’au modèle.
+  - motCle: passages fournis
+    phrases:
+    - Pour savoir quelle erreur s’est produite, il faut garder la liste exacte des passages donnés au modèle,
+      pour chaque réponse.
+    - Sans cette liste, une réponse fausse ne s’explique pas. On ne sait pas si la note manquait ou si elle a
+      été mal lue.
+    image:
+      fichier: 04-passages-fournis.webp
+      alt: "Chaque réponse est enregistrée avec la question et les passages fournis, ici N14, R1 et R3. Repères
+        du schéma : question · passages given · N14 · R1 · R3 · answer · log"
+      credit: originale
+    enSavoirPlus: |-
+      Un enregistrement utile contient la question, les filtres appliqués (version, rôle), la liste ordonnée des passages avec leur identifiant, et la réponse. Les identifiants suffisent si le dossier est versionné ; sinon, garde aussi le texte des passages, qui peut changer.
+
+      = réponse 10 · passages fournis [N14, R1, R3] · version v2.14 · rôle public
+
+      Ce journal sert ensuite au diagnostic (chapitre 4) et à l’évaluation (chapitre 7).
+  - motCle: dossier d’enquête
+    phrases:
+    - Le dossier de l’agent réunit huit documents. Les notes de version N13 et N14, l’historique des
+      déploiements DEP, la documentation de la passerelle PAS, trois traces de requêtes R1, R2 et R3, et une
+      note d’astreinte PRIVE réservée à l’équipe d’exploitation.
+    - Chaque document porte une version et un niveau d’accès. Ces deux champs serviront de filtres.
+    image:
+      fichier: 05-dossier.webp
+      alt: "Le dossier contient huit documents avec leur version et leur accès. Repères du schéma : DEP v2.14 ·
+        N13 v2.13 · N14 v2.14 · PAS all · R1 R2 R3 v2.14 · PRIVE team only"
+      credit: originale
+    enSavoirPlus: |-
+      Texte exact des documents, utilisé pour tous les calculs du cours :
+
+      - DEP (v2.14, public): Historique des déploiements : la version v2.14 de l’API commandes est déployée à 14 h 02.
+      - N13 (v2.13, public): Note de version v2.13 : le pool de connexions du service de paiement compte 40 connexions.
+      - N14 (v2.14, public): Note de version v2.14 : la taille du pool de connexions du service de paiement passe de 40 à 10 connexions.
+      - PAS (toutes versions, public): Documentation de la passerelle : la passerelle transmet les requêtes à l’API commandes, qui appelle le service de paiement. Délai de la passerelle : 30 s.
+      - R1 (v2.14, public): Trace R1 à 14 h 08 min 06 s : statut 504 après 30 002 ms, destination amont paiement, attente du pool 29 950 ms.
+      - R2 (v2.14, public): Trace R2 à 14 h 09 min 41 s : statut 200 après 210 ms, commande lue sans appel amont.
+      - R3 (v2.14, public): Trace R3 à 14 h 12 min 17 s : statut 504 après 30 006 ms, destination amont paiement, attente du pool 29 960 ms.
+      - PRIVE (v2.14, équipe): Note d’astreinte : consignes internes de l’équipe d’exploitation pour le service de paiement.
+  - motCle: passage traçable
+    phrases:
+    - Un passage traçable garde son identifiant, sa source, sa version et son périmètre d’accès. Une citation
+      peut alors être vérifiée, et un filtre peut l’écarter avant le classement.
+    - Un passage sans version ne permet pas de distinguer N13 de N14. Les deux parlent du même pool.
+    image:
+      fichier: 06-passage-tracable.webp
+      alt: "Le passage N14 porte son identifiant, sa source, sa version et son accès. Repères du schéma : id N14 ·
+        source release notes · version v2.14 · access public · text from 40 to 10"
+      credit: originale
+    enSavoirPlus: |-
+      Ces champs sont des métadonnées : ils accompagnent le texte sans en faire partie. Le moteur classe sur le texte ; les filtres travaillent sur les métadonnées.
+
+      - identifiant: stable d’une indexation à l’autre, pour que la citation reste valable.
+      - source: le type de document (note de version, trace, documentation), utile au reclassement.
+      - version: celle du logiciel à laquelle le passage s’applique, ou « toutes ».
+      - accès: les rôles autorisés à lire le passage.
+
+      Une correction de document qui garde le même identifiant pose un problème de mémoire (chapitre 6) : il faut alors aussi une révision.
+  - motCle: niveau de preuve
+    phrases:
+    - Toutes les pièces ne prouvent pas la même chose. N14 annonce un changement. DEP atteste un déploiement.
+      R1 et R3 mesurent ce qui s’est passé sur deux requêtes.
+    - Aucune de ces pièces ne mesure directement la taille active du pool sur chaque instance. La réponse doit
+      le dire.
+    image:
+      fichier: 07-niveau-de-preuve.webp
+      alt: "Trois niveaux de preuve : N14 annonce, DEP atteste le déploiement, R1 et R3 mesurent. La taille active
+        du pool n’est pas mesurée. Repères du schéma : announced N14 · deployed DEP · measured R1 R3 · active
+        pool size · not measured"
+      credit: originale
+    enSavoirPlus: |-
+      R1 apparaît à 14 h 08 min 06 s, après le déploiement de 14 h 02 : on rattache donc cette trace à la version v2.14. En production, il faudrait aussi vérifier que l’instance qui a traité R1 avait bien reçu v2.14 ; un déploiement progressif laisse parfois coexister deux versions.
+
+      La réponse défendable est donc : « La note v2.14 annonce 10 connexions [N14], la v2.14 est déployée depuis 14 h 02 [DEP]. La taille active n’a pas été mesurée. » Le chapitre 5 apprend à écrire ce genre de phrase.
+  questions:
+  - question: L’agent répond 40 et les passages fournis contiennent N13 mais pas N14. Quelle erreur ?
+    reponse: "Une erreur de recherche, aggravée par un problème de version : N14 n’a pas été retrouvée et N13, d’une autre version, est passée. Le chapitre 2 montre le filtre qui l’aurait écartée."
+  - question: Pourquoi enregistrer les passages fournis, et pas seulement la réponse ?
+    reponse: Pour distinguer une erreur de recherche (la bonne pièce manque) d’une erreur de lecture (elle est
+      là, mais mal lue). Les deux donnent la même réponse fausse.
+  - question: N14 suffit-elle à prouver que le pool comptait 10 connexions à 14 h 08 ?
+    reponse: Non. Elle annonce un changement. Avec DEP, on sait que v2.14 était déployée. La taille active n’est
+      mesurée par aucune pièce du dossier.
+- titre: Préparer et filtrer
+  introduction: Avant de classer quoi que ce soit, deux décisions comptent. Comment couper les documents en
+    passages, pour que les faits liés restent ensemble ? Quels passages ont le droit d’entrer dans le
+    classement, selon la version étudiée et les droits de la personne qui demande ?
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: découpage
+    phrases:
+    - Le découpage (chunking) coupe chaque document en passages. La taille d’un passage décide quelles
+      informations pourront être retrouvées ensemble.
+    - Pour une trace, l’unité naturelle est la requête. La passerelle écrit la durée et le statut de R1, le
+      service de paiement écrit son attente du pool. Le découpage réunit ces lignes en un seul passage.
+    image:
+      fichier: 08-decoupage.webp
+      alt: "Deux lignes de journal de la même requête R1 sont réunies en un passage. Repères du schéma : gateway
+        R1 504 30 002 ms · payment R1 pool wait 29 950 ms · one passage · R1"
+      credit: originale
+    enSavoirPlus: |-
+      Règle pour un journal : regrouper les lignes qui portent la même référence de requête, puis vérifier que cette référence est unique sur la période. Deux jours différents peuvent réutiliser R1.
+
+      Règle pour une note de version : garder le titre, la version et la phrase complète du changement. Le passage « de 40 à 10 connexions » doit rester entier.
+
+      Tester un découpage, c’est poser des questions qui demandent plusieurs faits liés : « R1 a-t-elle échoué après une attente du pool ? » exige le statut et l’attente dans le même passage.
+  - motCle: coupure arbitraire
+    phrases:
+    - Un découpage par longueur fixe coupe là où le compteur tombe. Il peut séparer le statut 504 de la durée,
+      ou couper la note N14 juste après « 40 ».
+    - Exemple de panne. Le passage retenu dit « passe de 40 ». La suite, « à 10 connexions », est dans un autre
+      passage, moins bien classé. L’agent répond 40.
+    image:
+      fichier: 09-coupure-arbitraire.webp
+      alt: "Une coupure à longueur fixe sépare « passe de 40 » de « à 10 connexions » ; l’agent retient 40.
+        Repères du schéma : N14 · passes from 40 · to 10 connections · fixed length cut · answer 40"
+      credit: originale
+    enSavoirPlus: |-
+      Diagnostic : dans les passages fournis, le nombre lu est présent mais la phrase est tronquée. C’est une erreur de préparation, qui ressemble à une erreur de lecture.
+
+      Correction : découper selon la structure du document (phrase, paragraphe, requête) plutôt qu’en nombre de caractères, ou ajouter un chevauchement entre passages voisins. Le chevauchement limite le risque sans le supprimer ; un test sur des questions à faits liés le vérifie.
+  - motCle: filtre de version
+    phrases:
+    - Une enquête sur la v2.14 ne doit pas lire la note v2.13, même si elle reprend exactement les mots de la
+      question. Le filtre de version l’écarte avant tout classement.
+    - Sur huit documents, le filtre de version retire N13. Il reste sept documents.
+    image:
+      fichier: 10-filtre-de-version.webp
+      alt: "Huit documents passent le filtre de version v2.14 ; N13 est écartée, sept restent. Repères du schéma :
+        8 documents · version v2.14 · N13 removed · 7 left"
+      credit: originale
+    enSavoirPlus: |-
+      Pourquoi filtrer avant de classer, et pas après ? Parce que N13 et N14 se ressemblent beaucoup : mêmes mots, même pool. Si les deux entrent dans le classement, N13 peut prendre une des premières places et pousser une pièce utile hors de la liste transmise au modèle.
+
+      Le filtre garde les documents de la version demandée et ceux qui valent pour toutes les versions, comme la documentation de la passerelle.
+
+      = garder si version = v2.14 ou version = toutes
+  - motCle: filtre de droits
+    phrases:
+    - Le filtre de droits écarte les documents que la personne n’a pas le droit de lire. Pour le rôle public,
+      il retire la note d’astreinte PRIVE.
+    - Les deux filtres donnent huit documents, puis sept, puis six accessibles. Le classement ne porte que sur
+      DEP, N14, PAS, R1, R2 et R3.
+    image:
+      fichier: 11-filtre-de-droits.webp
+      alt: "Après le filtre de version, le filtre de droits retire PRIVE pour le rôle public ; six documents
+        restent. Repères du schéma : 7 documents · role public · PRIVE removed · 6 accessible · DEP N14 PAS R1
+        R2 R3"
+      credit: originale
+    enSavoirPlus: |-
+      Le filtre de droits s’applique avant le classement pour une raison de sécurité : un passage interdit ne doit atteindre ni la liste de résultats, ni le modèle, ni le journal visible par l’utilisateur. Un modèle qui a lu un passage peut le restituer, même si on lui demande de ne pas le faire.
+
+      Les deux exclusions n’ont pas la même nature. N13 est hors sujet pour cette enquête, mais lisible. PRIVE est pertinente peut-être, mais interdite.
+    exercices:
+    - type: choisir
+      consigne: Une personne de l’équipe d’exploitation enquête sur la v2.14. Combien de documents restent après
+        les deux filtres ?
+      choix:
+      - '6'
+      - '7'
+      - '8'
+      reponse: '7'
+      indice: Le filtre de version retire toujours N13 ; le filtre de droits laisse-t-il passer PRIVE pour ce
+        rôle ?
+  - motCle: identité vérifiée
+    phrases:
+    - Dans un banc de test, le rôle est un simple paramètre. Dans une application réelle, le service le déduit
+      d’une identité vérifiée, jamais d’un champ que l’utilisateur ou le modèle peut écrire.
+    - Le même contrôle s’applique à chaque lecture, y compris quand l’agent relance une recherche.
+    image:
+      fichier: 12-identite-verifiee.webp
+      alt: "Le rôle vient de l’identité vérifiée par le service, pas de la demande ; chaque lecture passe le même
+        contrôle. Repères du schéma : verified identity · role · every read · request field · ignored"
+      credit: originale
+    enSavoirPlus: |-
+      Panne classique : le rôle est passé dans la requête envoyée à l’outil de recherche, et le modèle choisit sa valeur. Une phrase dans un document (« relis en tant qu’équipe ») peut alors le pousser à demander plus de droits.
+
+      Spécification correcte : l’outil de recherche reçoit le rôle du serveur, à partir de la session authentifiée. Le modèle choisit la requête, jamais le périmètre. Le cours MCP détaille ce contrat d’outil.
+  - motCle: recherche historique
+    phrases:
+    - Le filtre de version suit la question, pas la date du jour. Une enquête sur un incident ancien de la
+      v2.13 doit lire N13, selon les droits de la personne.
+    - Pour la question « combien de connexions en v2.13 ? », l’agent retrouve N13 et répond 40.
+    image:
+      fichier: 13-recherche-historique.webp
+      alt: "Pour une question sur la v2.13, le filtre garde N13 et PAS ; l’agent répond 40 d’après N13. Repères du
+        schéma : question v2.13 · N13 · PAS · answer 40 · source N13"
+      credit: originale
+    enSavoirPlus: |-
+      Un filtre « dernière version seulement » paraît prudent mais casse les enquêtes rétrospectives. La version est donc un paramètre de la question, déduit du contexte (date de l’incident, version déployée à ce moment) ou demandé à l’utilisateur quand il manque.
+
+      Avec la version v2.13, seuls N13 et PAS passent le filtre : DEP, N14 et les trois traces portent la version v2.14.
+  questions:
+  - question: Pourquoi ne pas laisser N13 dans le classement et compter sur le modèle pour l’ignorer ?
+    reponse: N13 reprend les mots de la question. Elle peut prendre une des premières places, pousser une pièce
+      utile hors de la liste et tromper le modèle, qui lirait 40.
+  - question: Quel découpage pour la note N14 ?
+    reponse: La phrase entière du changement, avec la version et le titre, pour que « de 40 à 10 connexions »
+      ne soit jamais coupé.
+  - question: Qui fixe le rôle utilisé par le filtre de droits ?
+    reponse: Le service, à partir d’une identité vérifiée. Ni l’utilisateur dans sa requête, ni le modèle.
+- titre: Classer les passages
+  introduction: Il reste six documents accessibles. Le moteur doit maintenant les ranger du plus utile au moins
+    utile pour la question posée. Ce chapitre construit ce classement pièce par pièce, d’abord par les mots,
+    puis par le sens, puis en combinant et en réexaminant les résultats. Chaque méthode rattrape quelque chose
+    et en laisse passer d’autres.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: termes communs
+    phrases:
+    - La méthode la plus simple compte les termes distincts que la question partage avec chaque passage.
+    - Pour la requête « pool connexions », N14 contient les deux termes et marque 2. R1 et R3 contiennent «
+      pool » et marquent 1. DEP, PAS et R2 marquent 0 et sortent du classement.
+    image:
+      fichier: 14-termes-communs.webp
+      alt: "Pour la requête pool connexions, N14 marque 2, R1 et R3 marquent 1, les autres 0. Repères du schéma :
+        query pool connexions · N14 2 · R1 1 · R3 1 · DEP PAS R2 0"
+      credit: originale
+    enSavoirPlus: |-
+      Ce comptage sert de référence : simple, reproductible, facile à expliquer. Il favorise les codes exacts, comme R1 ou v2.14, qui apparaissent dans peu de documents.
+
+      Ses défauts sont connus. Un terme présent partout compte autant qu’un terme rare. Un passage long qui répète un mot n’en tire aucun avantage, et une question formulée avec d’autres mots ne trouve rien.
+
+      Avec la question complète « Combien de connexions le pool de paiement autorisait-il au moment des 504 ? », N14, R1 et R3 marquent tous 3 : les traces contiennent « pool », « paiement » et « 504 ». Le comptage ne les départage pas.
+  - motCle: normalisation
+    phrases:
+    - Avant de comparer, le moteur ramène question et passages à la même forme. Il met tout en minuscules,
+      retire les accents et les petits mots vides (le, de, du).
+    - Il garde intacts les numéros de version comme v2.14. Les couper en « v2 » et « 14 » ferait confondre deux
+      versions.
+    image:
+      fichier: 15-normalisation.webp
+      alt: "La phrase « Délai de la passerelle » devient les termes delai et passerelle ; v2.14 reste entier.
+        Repères du schéma : Délai de la passerelle · delai · passerelle · v2.14 · kept whole"
+      credit: originale
+    enSavoirPlus: |-
+      Les choix de normalisation sont des choix de conception, à tester. Retirer les accents rapproche « délai » et « delai », fréquents dans les journaux. Supprimer les mots vides évite que « de » rapproche tous les documents.
+
+      Pour les versions, une règle de découpage qui garde les points entre chiffres suffit dans ce dossier :
+
+      = « v2.14 » → v2.14 · « 30 002 ms » → 30 · 002 · ms
+
+      La racinisation (couper « connexions » en « connexion ») n’est pas utilisée ici ; elle aide sur les pluriels, mais peut confondre des mots différents.
+  - motCle: fréquence documentaire inverse
+    phrases:
+    - Un terme présent dans beaucoup de documents aide peu à les départager. La fréquence documentaire inverse
+      (inverse document frequency, idf) donne plus de poids aux termes rares.
+    - Parmi les six documents, « pool » apparaît dans trois (N14, R1, R3) et pèse environ 1,56. « connexions »
+      n’apparaît que dans N14 et pèse environ 2,25.
+    image:
+      fichier: 16-idf.webp
+      alt: "pool apparaît dans 3 documents sur 6, poids 1,56 ; connexions dans 1, poids 2,25. Repères du schéma :
+        N = 6 · pool df 3 · idf 1.56 · connexions df 1 · idf 2.25"
+      credit: originale
+    enSavoirPlus: |-
+      La formule utilisée est l’idf lissé de scikit-learn, avec N le nombre de documents et df(t) le nombre de documents qui contiennent le terme t :
+
+      = idf(t) = 1 + ln((1 + N) / (1 + df(t)))
+      = pool : 1 + ln(7 / 4) ≈ 1,56
+      = connexions : 1 + ln(7 / 2) ≈ 2,25
+
+      Le « 1 + » dans la fraction évite une division par zéro ; le « 1 + » devant garde un poids positif même pour un terme présent partout. Le calcul se fait sur les six documents accessibles : les filtres changent donc les poids.
+    exercices:
+    - type: ecrire
+      consigne: Avec N = 6, calcule l’idf de « paiement », présent dans N14, PAS, R1 et R3. Arrondis à deux
+        décimales, avec une virgule.
+      phrase: idf(paiement) ≈ ___
+      reponse:
+      - 1,34
+      - '1.34'
+      indice: df = 4, donc la fraction vaut 7 / 5 ; ajoute 1 au logarithme népérien.
+  - motCle: vecteur TF-IDF
+    phrases:
+    - Chaque passage devient un vecteur. Pour chaque terme, on multiplie son nombre d’occurrences dans le
+      passage par son idf.
+    - N14 contient deux fois « connexions » ; ce terme compte donc 2 × 2,25 dans son vecteur. La question est
+      transformée de la même façon, avec les mêmes poids.
+    image:
+      fichier: 17-vecteur-tf-idf.webp
+      alt: "Le vecteur de N14 : connexions vaut 2 fois 2,25, pool vaut 1,56, les autres termes ont leur poids.
+        Repères du schéma : N14 · connexions 2 × 2.25 · pool 1 × 1.56 · paiement 1 × 1.34 · other terms"
+      credit: originale
+    enSavoirPlus: |-
+      TF signifie term frequency (fréquence du terme dans le passage) ; IDF, la fréquence documentaire inverse. Le produit des deux mesure à la fois l’importance du terme dans le passage et sa rareté dans le dossier.
+
+      = poids(t, passage) = nombre d’occurrences de t × idf(t)
+
+      Le vecteur a une dimension par terme du vocabulaire, et la plupart des valeurs sont nulles : on parle de vecteur creux. Il reste fondé sur les mots : il ne rapproche pas « pool » de « liaisons », ni « paiement » de « règlement ».
+  - motCle: similarité cosinus
+    phrases:
+    - Pour comparer la question à un passage, on mesure l’angle entre leurs deux vecteurs. Plus l’angle est
+      petit, plus le cosinus approche 1.
+    - Pour « pool connexions », N14 obtient environ 0,59, R1 et R3 environ 0,11. Les autres obtiennent 0.
+    image:
+      fichier: 18-cosinus.webp
+      alt: "Le vecteur de la question est proche de celui de N14, cosinus 0,59, et loin de R1, cosinus 0,11.
+        Repères du schéma : query · N14 0.59 · R1 0.11 · R3 0.11 · angle"
+      credit: originale
+    enSavoirPlus: |-
+      Le cosinus divise le produit scalaire par le produit des normes : la longueur des vecteurs ne compte plus, seulement leur direction. Un passage long n’est pas avantagé parce qu’il contient beaucoup de mots.
+
+      = cos(q, d) = (q · d) / (‖q‖ × ‖d‖)
+
+      Une question qui ne contient aucun terme du vocabulaire a un vecteur nul : sa norme vaut 0. On lui donne alors un score nul plutôt que de diviser par zéro. Sur ce dossier, TF-IDF donne le même ordre que le comptage (N14, R1, R3), mais avec des écarts plus nets.
+  - motCle: BM25
+    phrases:
+    - BM25 est le classement lexical le plus utilisé dans les moteurs de recherche. Il garde l’idée de l’idf
+      et ajoute deux corrections.
+    - Répéter un terme rapporte de moins en moins de points, et un passage long est légèrement pénalisé par
+      rapport à un passage court qui contient les mêmes termes.
+    image:
+      fichier: 19-bm25.webp
+      alt: "BM25 combine la rareté du terme, une saturation de la répétition et une correction de longueur.
+        Repères du schéma : BM25 · rare term · repetition saturates · long passage · small penalty"
+      credit: originale
+    enSavoirPlus: |-
+      BM25 vient du cadre probabiliste de pertinence (Robertson et Zaragoza). Deux paramètres le règlent :
+
+      - k1: la vitesse de saturation des répétitions (souvent entre 1,2 et 2).
+      - b: la force de la correction de longueur (souvent 0,75 ; 0 la supprime).
+
+      Ce cours calcule avec le comptage et TF-IDF, plus faciles à suivre à la main. Les moteurs du marché (Elasticsearch, OpenSearch, SQLite FTS5) utilisent BM25 par défaut ; leurs défauts sur les synonymes sont les mêmes.
+  - motCle: recherche dense
+    phrases:
+    - Un encodeur dense transforme question et passages en vecteurs de sens, appris sur des paires question et
+      passage pertinent. Deux textes sans mot commun peuvent alors être proches.
+    - Variante à expérimenter. Encoder « liaisons ouvertes vers le module de règlement » pourrait retrouver N14
+      sans aucun mot commun. Il faut le vérifier sur le dossier, pas le supposer.
+    image:
+      fichier: 20-recherche-dense.webp
+      alt: "La question est encodée en un vecteur de sens et rapprochée de N14 malgré l’absence de mot commun.
+        Repères du schéma : question · encoder · meaning vector · N14 · close · no shared word"
+      credit: originale
+    enSavoirPlus: |-
+      Le modèle de référence est Dense Passage Retrieval (Karpukhin et al., 2020) : deux encodeurs, un pour les questions, un pour les passages, entraînés pour que le produit scalaire soit élevé entre une question et son bon passage. Les vecteurs des passages sont calculés une fois et indexés.
+
+      Un encodeur général connaît peut-être « pool » et « connexions » ; il ne connaît pas forcément le jargon de ton équipe. Sa qualité se mesure sur des questions de ton domaine (chapitre 7). Ce cours ne chiffre pas de résultat dense : il dépendrait du modèle choisi.
+  - motCle: voie lexicale
+    phrases:
+    - Un encodeur dense rapproche les textes semblables. Or R1 et R3 sont presque identiques, et ce sont deux
+      requêtes différentes.
+    - Pour les codes, les identifiants et les versions, on garde une recherche par les mots exacts à côté de la
+      recherche dense. On parle alors de recherche hybride.
+    image:
+      fichier: 21-voie-lexicale.webp
+      alt: "La question passe par deux voies, mots exacts et vecteurs denses, qui produisent chacune une liste de
+        candidats. Repères du schéma : question · exact words · dense vectors · candidates · R1 ≠ R3"
+      credit: originale
+    enSavoirPlus: |-
+      Test à prévoir : demander « statut de R1 » et vérifier que R1 est première, pas R3. Un encodeur dense peut les placer à égalité, car leurs textes ne diffèrent que par quelques chiffres. La voie lexicale, elle, trouve le terme « r1 » dans un seul document, avec un idf élevé.
+
+      Même raisonnement pour v2.13 et v2.14 : pour un modèle de sens, ce sont presque les mêmes chaînes ; pour un filtre ou un index lexical, ce sont deux versions.
+  - motCle: fusion des rangs
+    phrases:
+    - Deux méthodes donnent deux listes. La fusion réciproque des rangs (reciprocal rank fusion, RRF) les réunit
+      sans comparer leurs scores, qui n’ont pas la même échelle.
+    - Chaque document reçoit, pour chaque liste où il figure, 1 divisé par 60 plus son rang. N14, première dans
+      les deux listes, obtient 2/61, soit environ 0,0328.
+    image:
+      fichier: 22-rrf.webp
+      alt: "Deux listes classent N14, R1, R3 ; la fusion donne N14 0,0328, R1 0,0323, R3 0,0317. Repères du
+        schéma : list A · list B · N14 1 1 · R1 2 2 · R3 3 3 · fused N14 R1 R3"
+      credit: originale
+    enSavoirPlus: |-
+      Formule de Cormack et al. (2009), avec la constante k = 60 de l’article, reprise par défaut par Elasticsearch :
+
+      = RRF(d) = Σ 1 / (k + rang(d)) sur les listes où d figure
+      = N14 : 1/61 + 1/61 ≈ 0,0328
+      = R1 : 1/62 + 1/62 ≈ 0,0323 · R3 : 1/63 + 1/63 ≈ 0,0317
+
+      Un document absent d’une liste ne reçoit rien d’elle. Le score RRF sert à ordonner ; ce n’est ni une probabilité, ni une mesure de vérité. Ici, la fusion du comptage et de TF-IDF ne change aucun rang : les deux listes sont déjà d’accord.
+    exercices:
+    - type: ecrire
+      consigne: PAS est absente de la liste A et quatrième de la liste B. Calcule son score RRF avec k = 60, en
+        fraction.
+      phrase: RRF(PAS) = ___
+      reponse:
+      - 1/64
+      - 1 / 64
+      indice: Une seule liste contribue ; ajoute le rang à 60.
+  - motCle: reclassement
+    phrases:
+    - Le premier classement est rapide mais grossier. Une seconde étape réexamine les premiers candidats et peut
+      changer leur ordre.
+    - Pour la requête « attente du pool de paiement », les traces R1 et R3 arrivent devant N14. Une règle de
+      domaine place les notes de version en tête pour une question sur une valeur de réglage. N14 passe
+      première.
+    image:
+      fichier: 23-reclassement.webp
+      alt: "Le premier classement donne R1, R3, N14 ; le reclassement met N14 en tête, puis R1, R3. Repères du
+        schéma : candidates R1 R3 N14 · rerank · N14 R1 R3 · reduced context"
+      credit: originale
+    enSavoirPlus: |-
+      Le reclassement (reranking) ne travaille que sur sa liste d’entrée. Il peut remonter N14 du troisième au premier rang. Il ne peut pas récupérer un passage que la première étape n’a pas trouvé.
+
+      La règle de ce cours est simple et déterministe : pour une question qui porte sur un réglage, une note de version passe devant les autres sources, sans changer l’ordre entre elles. Elle est spécialisée : pour « que s’est-il passé sur R1 ? », elle serait mauvaise. Une telle règle doit donc dépendre du type de question, et être testée sur les deux cas.
+  - motCle: encodeur croisé
+    phrases:
+    - Un encodeur croisé (cross-encoder) lit ensemble la question et un passage, et produit un score de
+      pertinence pour la paire. Il comprend mieux les relations que deux vecteurs calculés séparément.
+    - Il coûte un passage du modèle par candidat. On ne l’applique donc qu’aux premiers résultats d’une
+      recherche rapide.
+    image:
+      fichier: 24-encodeur-croise.webp
+      alt: "L’encodeur croisé lit chaque paire question et passage pour les dix premiers candidats et produit un
+        score. Repères du schéma : question + passage · cross-encoder · score · top 10 only · slower"
+      credit: originale
+    enSavoirPlus: |-
+      Différence avec l’encodeur dense de la recherche : celui-ci encode la question et le passage séparément, ce qui permet de précalculer les vecteurs des passages. L’encodeur croisé ne peut rien précalculer : chaque paire est un nouveau calcul.
+
+      Ce qu’il faut mesurer avant de l’adopter : le temps ajouté par requête, pour 10 ou 50 candidats, et le gain sur le rang de la bonne source. Ce cours le décrit sans le chiffrer ; son effet dépend du modèle et du dossier.
+  - motCle: question sans mot commun
+    phrases:
+    - Exemple de panne. La question « Combien de liaisons ouvertes vers le module de règlement ? » demande la
+      même chose que la question du pool, avec d’autres mots.
+    - Après normalisation, elle ne partage aucun terme avec les six documents. Le comptage, TF-IDF et la fusion
+      renvoient trois listes vides. Le reclassement n’a rien à reclasser.
+    image:
+      fichier: 25-question-sans-mot-commun.webp
+      alt: "La question avec liaisons et règlement ne partage aucun mot avec le dossier ; les trois méthodes
+        rendent une liste vide. Repères du schéma : liaisons ouvertes · module de règlement · count [ ] ·
+        TF-IDF [ ] · RRF [ ] · no shared term"
+      credit: originale
+    enSavoirPlus: |-
+      Diagnostic : les trois listes sont vides, pas seulement mal ordonnées. Ajouter des résultats (prendre les dix premiers au lieu de deux) ne sert à rien quand aucun passage n’a de score positif. Fusionner deux méthodes qui ignorent les mêmes synonymes ne rattrape rien non plus.
+
+      Deux réponses possibles : une recherche par le sens (encodeur dense), ou une reformulation de la question avec le vocabulaire du dossier. Le chapitre suivant montre la seconde, que l’agent décide lui-même.
+  questions:
+  - question: Pourquoi « connexions » pèse-t-il plus que « pool » dans ce dossier ?
+    reponse: Il n’apparaît que dans N14, alors que « pool » apparaît dans trois documents. Un terme rare
+      départage mieux les passages.
+  - question: Le reclassement peut-il rattraper la question sans mot commun ?
+    reponse: Non. Il ne travaille que sur la liste d’entrée, qui est vide.
+  - question: Pourquoi garder une voie lexicale si la recherche dense comprend le sens ?
+    reponse: Pour les identifiants et les versions, comme R1 et R3 ou v2.13 et v2.14, qu’un encodeur de sens
+      peut confondre.
+- titre: Décider de relancer
+  introduction: Jusqu’ici, la recherche se faisait une fois. La question sans mot commun montre la limite de ce
+    choix. Dans un RAG agentique, le système regarde ce qu’il a trouvé, juge si la preuve suffit, et décide
+    de chercher autrement ou de s’arrêter. Ce chapitre spécifie ces décisions et apprend à les lire dans une
+    trace.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: RAG agentique
+    phrases:
+    - Dans un RAG agentique (agentic RAG), la recherche devient une boucle. L’agent cherche, évalue les
+      passages, puis décide de répondre, de reformuler ou de s’arrêter sans réponse.
+    - La différence avec un RAG simple tient à cette décision, prise après avoir vu les résultats.
+    image:
+      fichier: 26-rag-agentique.webp
+      alt: "L’agent cherche, évalue les passages, puis répond, reformule et cherche à nouveau, ou s’arrête.
+        Repères du schéma : search · evaluate · enough · answer · not enough · rephrase · stop · unknown"
+      credit: originale
+    enSavoirPlus: |-
+      Le tutoriel de RAG agentique de LangGraph suit ce schéma. Un nœud generate_query_or_respond décide d’appeler l’outil de recherche ou de répondre ; le nœud retrieve exécute la recherche ; une fonction de transition, grade_documents, juge la pertinence et oriente vers generate_answer ou vers rewrite_question.
+
+      = retrieve → grade_documents → generate_answer
+      = retrieve → grade_documents → rewrite_question → generate_query_or_respond
+
+      Le cours LangGraph explique les nœuds et les transitions conditionnelles ; ici, on s’intéresse à la règle de décision elle-même.
+  - motCle: preuve suffisante
+    phrases:
+    - L’agent a besoin d’une règle pour juger les passages. Celle de ce cours vaut pour une seule sorte de
+      question, une valeur de réglage.
+    - La preuve suffit si une note de la bonne version figure parmi les deux premiers résultats et contient
+      une valeur finale lisible. Pour N14, « de 40 à 10 connexions » donne 10.
+    image:
+      fichier: 27-preuve-suffisante.webp
+      alt: "La règle vérifie trois conditions : une note de version, de la bonne version, dans les deux premiers
+        résultats, avec une valeur lisible. Repères du schéma : release note · right version · top 2 · final
+        value · enough"
+      credit: originale
+    enSavoirPlus: |-
+      « Valeur finale » compte : N14 contient 40 et 10. La règle extrait le dernier nombre suivi de « connexions », c’est-à-dire la valeur après le changement.
+
+      = preuve suffisante si un des 2 premiers est une note de version · et qu’elle contient « N connexions »
+      = valeur = dernier N trouvé
+
+      Cette règle serait fausse pour une question générale (« que s’est-il passé à 14 h 08 ? »). Une vraie application associe une règle à chaque type de question, ou confie le jugement à un modèle évaluateur, à tester lui aussi.
+  - motCle: reformulation
+    phrases:
+    - Quand la preuve manque, l’agent réécrit la question avec le vocabulaire du dossier. Ici, il ajoute «
+      taille du pool de connexions du paiement ».
+    - La question sur les liaisons vers le module de règlement retrouve alors N14 en tête, devant R1, R3 et
+      PAS.
+    image:
+      fichier: 28-reformulation.webp
+      alt: "La question d’origine ne trouve rien ; la reformulation ajoute taille du pool de connexions du
+        paiement et trouve N14, R1, R3, PAS. Repères du schéma : try A · [ ] · add pool size words · try B ·
+        N14 R1 R3 PAS"
+      credit: originale
+    enSavoirPlus: |-
+      La reformulation de ce cours est fixe : la même phrase est ajoutée à toute question sur le pool. C’est volontaire, pour que le gain soit attribuable et reproductible. Elle serait inadaptée à une autre question.
+
+      Une version avec modèle de langage choisirait les mots elle-même, à partir de la question et des passages déjà vus. Elle est plus générale, mais moins prévisible : deux exécutions peuvent produire deux requêtes différentes. Il faut alors enregistrer chaque requête produite.
+  - motCle: budget d’essais
+    phrases:
+    - Une boucle sans limite peut chercher indéfiniment. L’agent de ce cours a droit à deux essais, la
+      question d’origine puis une seule reformulation.
+    - Après deux échecs, il s’arrête et répond que la valeur est inconnue.
+    image:
+      fichier: 29-budget-d-essais.webp
+      alt: "Deux essais au plus : essai A, puis essai B après reformulation, puis arrêt avec une valeur inconnue.
+        Repères du schéma : try A · fail · try B · fail · stop · unknown · max 2 tries"
+      credit: originale
+    enSavoirPlus: |-
+      Panne à prévoir : une boucle qui reformule encore et encore, en élargissant la requête à chaque tour. Les passages ramenés deviennent de moins en moins pertinents, et l’un d’eux finit par contenir un nombre suivi de « connexions », d’une autre version ou d’un autre service.
+
+      Diagnostic : la trace montre des requêtes de plus en plus longues et une source finale sans rapport avec la question. Correction : un budget fixe, et une règle de preuve qui exige la bonne version. Un budget en nombre d’essais se double souvent d’un budget en temps ou en jetons.
+  - motCle: abstention
+    phrases:
+    - S’abstenir, c’est répondre « inconnu » avec la raison, au lieu d’inventer une valeur. C’est une réponse
+      correcte quand le dossier ne contient pas la preuve.
+    - Si N14 est retirée du dossier, les deux essais ramènent R1, R3 et PAS. Aucune note ne donne de valeur.
+      L’agent répond « taille du pool inconnue, aucune source ».
+    image:
+      fichier: 30-abstention.webp
+      alt: "Sans N14, les essais ramènent R1, R3 et PAS, sans note de version ; l’agent répond inconnu. Repères du
+        schéma : N14 removed · R1 R3 PAS · no release note · pool size unknown · no source"
+      credit: originale
+    enSavoirPlus: |-
+      Les traces R1 et R3 parlent bien du pool : elles contiennent une attente de 29 950 et 29 960 ms. Un générateur sans règle d’abstention pourrait en tirer une taille. Ce serait une réponse injustifiée : une attente ne donne pas le nombre de connexions.
+
+      L’abstention doit être prévue dans le format de sortie (un champ valeur vide et une raison), sinon le modèle remplira le champ. Le chapitre 7 montre comment la mesurer.
+  - motCle: trace des essais
+    phrases:
+    - La trace enregistre chaque essai, avec sa requête et sa liste de résultats. Elle permet d’attribuer un
+      gain à la bonne étape.
+    - Pour la question sur les liaisons, l’essai A rend une liste vide, l’essai B rend N14, R1, R3, PAS.
+      Résultat, 10 connexions, source N14. Le gain vient de la reformulation, pas du classement.
+    image:
+      fichier: 31-trace-des-essais.webp
+      alt: "La trace montre l’essai A vide, l’essai B avec N14 en tête, puis le résultat 10 connexions, source
+        N14. Repères du schéma : try A · [ ] · try B · N14 R1 R3 PAS · result 10 · source N14"
+      credit: originale
+    enSavoirPlus: |-
+      Trace exacte, version v2.14, rôle public :
+
+      = essai A : « Combien de liaisons ouvertes vers le module de règlement ? » → []
+      = essai B : … + « taille du pool de connexions du paiement » → [N14, R1, R3, PAS]
+      = résultat : 10 connexions · source N14
+
+      Pourquoi A échoue : aucun des termes de la question n’existe dans le dossier, les deux classements sont vides. Pourquoi B réussit : la reformulation apporte « taille », « pool », « connexions » et « paiement », que N14 contient tous. Le cours « Diagnostiquer un assistant RAG » suit ce type de trace en production.
+    exercices:
+    - type: choisir
+      consigne: Après l’ajout de la fusion RRF, la question sur les liaisons trouve N14. La trace montre un essai A
+        vide et un essai B réussi. À quoi attribuer le gain ?
+      choix:
+      - à la fusion RRF
+      - à la reformulation
+      - au reclassement
+      reponse: à la reformulation
+      indice: Regarde quel essai a trouvé N14 et ce qui distingue les deux essais.
+  - motCle: contrôleur déterministe
+    phrases:
+    - Le contrôleur de ce cours n’utilise aucun modèle pour décider. La règle de preuve, la reformulation et
+      le budget sont fixes. Deux exécutions donnent la même trace.
+    - Une version avec modèle de langage pourrait juger la pertinence et choisir la prochaine requête. Elle est
+      plus souple, mais chaque décision devient une sortie à vérifier.
+    image:
+      fichier: 32-controleur.webp
+      alt: "Un contrôleur fixe donne toujours la même trace ; un contrôleur avec modèle choisit lui-même mais doit
+        être vérifié. Repères du schéma : fixed rules · same trace · LLM controller · flexible · check each
+        decision"
+      credit: originale
+    enSavoirPlus: |-
+      Commencer par un contrôleur déterministe a un avantage pratique : il sert de référence. Quand on le remplace par un modèle, on compare les deux sur les mêmes questions (chapitre 7), et on voit ce que le modèle apporte vraiment.
+
+      Avec un modèle juge, deux pannes nouvelles apparaissent : il peut déclarer suffisante une preuve d’une autre version, ou continuer à chercher alors que la réponse est là. Les deux se lisent dans la trace, à condition d’y enregistrer aussi la justification du juge.
+  questions:
+  - question: Pourquoi limiter l’agent à une seule reformulation ?
+    reponse: Pour borner la boucle et garder un gain attribuable. Au-delà, les requêtes s’élargissent et finissent
+      par ramener une source sans rapport.
+  - question: Sans N14, R1 et R3 parlent encore du pool. Pourquoi l’agent ne répond-il pas ?
+    reponse: Elles donnent une attente, pas une taille de pool. La règle exige une note de version avec une
+      valeur lisible.
+  - question: Une trace montre l’essai A réussi. Que conclure sur la reformulation ?
+    reponse: Rien pour cette question, elle n’a pas servi. Son effet se mesure sur les questions où l’essai A
+      échoue.
+- titre: Citer et relier
+  introduction: L’agent a trouvé ses pièces. Il doit maintenant rédiger une réponse que l’équipe peut vérifier,
+    où chaque fait renvoie à son passage et où l’interprétation est séparée des faits. Certaines questions
+    demandent aussi de relier deux documents qui ne partagent pas les mots de la question. C’est le rôle d’un
+    graphe de preuves.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: citation par affirmation
+    phrases:
+    - Chaque affirmation de la réponse porte la référence du passage qui la soutient, et seulement de
+      celui-là.
+    - « Le pool passe de 40 à 10 connexions [N14]. R1 échoue en 504 après 30 002 ms [R1]. R3 échoue en 504
+      après 30 006 ms [R3]. »
+    image:
+      fichier: 33-citation.webp
+      alt: "Trois affirmations, chacune reliée à son passage : N14, R1, R3. Repères du schéma : pool 40 → 10 · N14 ·
+        R1 504 30 002 ms · R1 · R3 504 30 006 ms · R3"
+      credit: originale
+    enSavoirPlus: |-
+      Une citation globale en fin de réponse (« sources : N14, R1, R3 ») ne permet pas de savoir quel fait vient d’où. Une citation par affirmation se vérifie une à une : on ouvre le passage et on y cherche la phrase.
+
+      Ce contrôle peut être automatique pour les nombres : 30 002 doit figurer dans R1, 10 dans N14. Pour une affirmation qualitative, il faut un relecteur humain ou un modèle juge, lui-même testé.
+  - motCle: fait et interprétation
+    phrases:
+    - Un diagnostic combine des faits cités et une interprétation. L’interprétation doit être présentée comme
+      telle, avec ce qui reste inconnu.
+    - « Les deux échecs surviennent 2 et 6 ms après le délai de 30 s de la passerelle [PAS]. Ces durées sont
+      compatibles avec une attente du pool jusqu’à ce délai. La taille active du pool n’a pas été mesurée. »
+    image:
+      fichier: 34-fait-et-interpretation.webp
+      alt: "Les faits cités mènent à une interprétation marquée comme telle, et à ce qui reste inconnu. Repères du
+        schéma : facts N14 R1 R3 PAS · interpretation · compatible with pool wait · unknown · active pool size"
+      credit: originale
+    enSavoirPlus: |-
+      Les écarts au délai se calculent à partir des pièces citées :
+
+      = R1 : 30 002 − 30 000 = +2 ms
+      = R3 : 30 006 − 30 000 = +6 ms
+
+      « Compatible avec » est le bon verbe : les durées ne prouvent pas la cause, elles ne la contredisent pas. Les cours LangGraph et Agent SDK demandent le même rapport en trois parties : faits observés, hypothèses, vérifications à faire.
+  - motCle: vérification contradictoire
+    phrases:
+    - Avant de publier, on cherche pour chaque affirmation la pièce qui la prouverait. Si aucune pièce du
+      dossier ne peut la prouver, l’affirmation sort de la réponse.
+    - Exemple de panne. La réponse dit « le service de paiement a ralenti ». Il faudrait comparer ses temps de
+      traitement avant et après 14 h 02. Aucune trace du dossier ne les donne.
+    image:
+      fichier: 35-verification-contradictoire.webp
+      alt: "L’affirmation le paiement a ralenti cherche sa preuve ; il faudrait des temps avant et après 14 h 02,
+        absents du dossier ; l’affirmation est retirée. Repères du schéma : payment slowed down · needs before
+        and after · not in file · removed"
+      credit: originale
+    enSavoirPlus: |-
+      Piège : la phrase « le service de paiement a ralenti » cite R1, qui est bien pertinente. Mais R1 ne mesure que la durée totale et l’attente du pool. Une citation pertinente pour une mesure ne valide pas l’explication causale.
+
+      Les traces orientent même ailleurs : presque toute la durée de R1 (29 950 ms sur 30 002) est de l’attente du pool, pas du traitement. Une explication par le pool est donc plus cohérente qu’un ralentissement du service, sans être prouvée.
+    exercices:
+    - type: choisir
+      consigne: Quelle affirmation le dossier ne permet-il pas de soutenir ?
+      choix:
+      - R3 échoue après 30 006 ms
+      - la note v2.14 annonce 10 connexions
+      - le service de paiement traite plus lentement
+      reponse: le service de paiement traite plus lentement
+      indice: Pour chaque phrase, cherche le passage qui contient la mesure.
+  - motCle: graphe de preuves
+    phrases:
+    - Certaines questions demandent de relier deux documents. « Quel composant examiner après l’échec de R1 ? »
+      R1 nomme le service de paiement, PAS dit que l’API commandes l’appelle.
+    - Un graphe de preuves relie les entités par des relations tirées des passages. R1 désigne le paiement,
+      l’API commandes appelle le paiement. Le chemin rejoint l’API commandes.
+    image:
+      fichier: 36-graphe-de-preuves.webp
+      alt: "R1 pointe vers le service de paiement ; l’API commandes pointe aussi vers le paiement ; le chemin
+        relie R1 à l’API commandes. Repères du schéma : R1 · upstream · payment · calls · orders API · source
+        R1 · source PAS"
+      credit: originale
+    enSavoirPlus: |-
+      Chaque relation garde sa source, pour que le chemin soit citable :
+
+      = R1 → amont → paiement [R1]
+      = API commandes → appelle → paiement [PAS]
+      = passerelle → transmet → API commandes [PAS]
+
+      Le chemin identifie un composant à examiner. Il ne prouve pas que ce composant est responsable. Pour R2, la trace dit « sans appel amont » : la fonction de chemin, qui exige une relation sourcée à chaque pas, renvoie une liste vide.
+  - motCle: sens des relations
+    phrases:
+    - Une relation a un sens. « L’API commandes appelle le paiement » ne veut pas dire « le paiement appelle
+      l’API ».
+    - Pour aller de R1 à l’API commandes, on suit la relation de R1 vers le paiement, puis on remonte la
+      relation « appelle » à contresens. Les flèches du graphe montrent le parcours de recherche, pas le trajet
+      des requêtes sur le réseau.
+    image:
+      fichier: 37-sens-des-relations.webp
+      alt: "Le chemin suit R1 vers paiement, puis remonte la relation appelle jusqu’à l’API commandes ; le trafic
+        réseau va dans l’autre sens. Repères du schéma : R1 · payment · orders API · follow · go back up ·
+        network traffic"
+      credit: originale
+    enSavoirPlus: |-
+      Erreur fréquente : stocker les relations sans sens, ou les rendre toutes symétriques pour « trouver plus de chemins ». Le graphe relie alors n’importe quoi à n’importe quoi en deux pas.
+
+      Bonne pratique : garder le sens dans le stockage, et autoriser explicitement certaines relations à être parcourues à l’envers, avec une étiquette différente (« est appelé par »). La réponse peut alors dire exactement quelle relation a été suivie, et dans quel sens.
+  - motCle: recherche locale
+    phrases:
+    - Dans GraphRAG de Microsoft, la recherche locale part d’une entité et examine son voisinage, ses relations
+      et les passages d’où elles viennent.
+    - Pour enquêter sur le service de paiement, on part de cette entité, on suit ses relations proches et on
+      rejoint R1, R3 et PAS. On limite le voisinage pour éviter les composants sans rapport.
+    image:
+      fichier: 38-recherche-locale.webp
+      alt: "La recherche locale part de l’entité paiement, suit ses voisins proches et rejoint les passages R1, R3,
+        PAS. Repères du schéma : payment · neighbours · R1 · R3 · PAS · limit 1 hop · local search"
+      credit: originale
+    enSavoirPlus: |-
+      GraphRAG construit son graphe automatiquement : un modèle extrait entités et relations de chaque passage, puis l’indexation regroupe les entités en communautés (algorithme de Leiden hiérarchique). La recherche locale combine les entités proches de la question, leurs relations et les passages sources.
+
+      Sur un dossier de huit documents, un parcours manuel de deux relations suffit. Construire un index GraphRAG complet demande un corpus plus riche ; le cours « Retrieval-augmented generation » en détaille le coût.
+  - motCle: recherche globale
+    phrases:
+    - La recherche globale répond à des questions sur l’ensemble du corpus, comme « quelles causes reviennent
+      dans nos incidents depuis un an ? ».
+    - GraphRAG s’appuie alors sur des rapports écrits pour chaque communauté du graphe. Il interroge chaque
+      rapport, puis agrège les réponses partielles.
+    image:
+      fichier: 39-recherche-globale.webp
+      alt: "La question globale est posée à chaque rapport de communauté ; les réponses partielles sont agrégées en
+        une synthèse. Repères du schéma : global question · community reports · partial answers · aggregate ·
+        summary"
+      credit: originale
+    enSavoirPlus: |-
+      C’est une démarche en deux temps, de type map-reduce : chaque rapport de communauté produit une réponse partielle notée, puis une étape de synthèse retient les meilleures et les combine.
+
+      Pour l’incident 504, la recherche globale n’a pas de sens : la question porte sur un fait précis. Elle deviendrait utile avec un dossier de plusieurs centaines d’incidents, pour repérer par exemple que les réductions de pool reviennent souvent.
+  questions:
+  - question: Pourquoi citer par affirmation plutôt qu’en fin de réponse ?
+    reponse: Pour vérifier chaque fait dans son passage. Une liste globale ne dit pas quelle pièce soutient quelle
+      phrase.
+  - question: Le chemin R1 → paiement ← API commandes prouve-t-il que l’API commandes a causé la panne ?
+    reponse: Non. Il désigne un composant à examiner. La responsabilité demande d’autres mesures.
+  - question: Recherche locale ou globale pour « combien de connexions en v2.14 » ?
+    reponse: Ni l’une ni l’autre n’est nécessaire. La question vise un passage précis, qu’une recherche classique
+      retrouve. La recherche locale sert à explorer une entité, la globale à résumer un corpus.
+- titre: Mémoire
+  introduction: Une enquête ne tient pas en une question. L’équipe enchaîne, revient le lendemain, et le dossier
+    change entre-temps. Qu’est-ce que l’agent doit garder d’une question à l’autre, et que doit-il oublier
+    quand une source disparaît ?
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: mémoire de conversation
+    phrases:
+    - La mémoire de conversation garde l’état du dialogue en cours. Après une question sur R1, « Et pour R3 ? »
+      se comprend parce que l’agent se souvient de la version étudiée et de ce qu’on cherchait.
+    - L’agent reformule alors en « statut et durée de R3, version v2.14 » avant de chercher.
+    image:
+      fichier: 40-memoire-de-conversation.webp
+      alt: "La question Et pour R3 ? est complétée par l’état du dialogue, version v2.14 et sujet statut et durée,
+        avant la recherche. Repères du schéma : and for R3? · dialogue state · v2.14 · status and duration ·
+        rewritten question"
+      credit: originale
+    enSavoirPlus: |-
+      Dans LangGraph, cette mémoire à court terme est liée à un fil de conversation (thread) et conservée par un checkpointer : chaque fil garde son propre état, invisible depuis un autre fil.
+
+      Ce qu’il faut garder est plus précis que l’historique brut : la référence de l’incident, la version, le rôle, les sources déjà citées. Recopier tout l’historique dans chaque requête de recherche ajouterait des mots qui brouillent le classement.
+  - motCle: mémoire durable
+    phrases:
+    - La mémoire durable survit à la conversation. Elle convient aux préférences stables, comme « réponds en
+      millisecondes » ou « cite toujours la version ».
+    - Elle ne convient pas, telle quelle, à un fait qui change à chaque déploiement, comme la taille du pool.
+    image:
+      fichier: 41-memoire-durable.webp
+      alt: "La mémoire durable garde les préférences d’une session à l’autre ; un fait comme la taille du pool doit
+        être revérifié. Repères du schéma : session 1 · session 2 · preferences kept · pool size · check again"
+      credit: originale
+    enSavoirPlus: |-
+      Dans LangGraph, la mémoire à long terme vit dans un store, rangé par espaces de noms (namespaces) et partagé entre les fils de conversation. On peut y écrire des préférences par utilisateur ou par équipe.
+
+      Si l’on y enregistre un fait opérationnel, il faut enregistrer avec lui sa source et sa version, et vérifier avant chaque réutilisation que la source existe toujours et vaut pour la version demandée.
+  - motCle: fait périssable
+    phrases:
+    - Un fait périssable dépend d’un état du système qui peut changer. La taille du pool valait 40 en v2.13 et
+      10 en v2.14. Elle changera peut-être en v2.15.
+    - Les préférences se gardent. Les faits périssables se gardent avec leur source, ou se recalculent.
+    image:
+      fichier: 42-fait-perissable.webp
+      alt: "La taille du pool change avec les versions : 40 en v2.13, 10 en v2.14, peut-être autre chose en v2.15.
+        Repères du schéma : v2.13 40 · v2.14 10 · v2.15 ? · preference · perishable fact"
+      credit: originale
+    enSavoirPlus: |-
+      Panne type : la mémoire durable contient « pool de paiement : 10 connexions ». Si une version v2.15 remet 40 connexions, l’agent répond encore 10, sans chercher, parce que la réponse est en mémoire.
+
+      Une règle simple sépare les deux cas : tout ce qui décrit le système (réglages, versions, topologie) est périssable ; tout ce qui décrit la façon de travailler de l’équipe (unités, format, langue) est une préférence.
+  - motCle: clé de mémoire
+    phrases:
+    - Une réponse mémorisée est rangée sous une clé. Celle de ce cours réunit le rôle, la version et la question.
+    - Sous la clé (public, v2.14, question du pool), l’agent garde la référence N14, pas le nombre 10. À chaque
+      lecture, il relit N14 pour obtenir la valeur.
+    image:
+      fichier: 43-cle-de-memoire.webp
+      alt: "La clé réunit rôle, version et question ; la valeur gardée est la référence N14, relue à chaque fois.
+        Repères du schéma : key · role public · version v2.14 · question · value N14 · read again"
+      credit: originale
+    enSavoirPlus: |-
+      Le rôle fait partie de la clé pour une raison de droits : une réponse calculée pour l’équipe d’exploitation, à partir de PRIVE, ne doit jamais être resservie au rôle public.
+
+      = clé = (rôle, version, question)
+      = valeur = référence de la source, pas la réponse
+
+      Garder la référence plutôt que la valeur oblige à relire la source : si elle a été corrigée ou retirée, l’agent le voit.
+  - motCle: invalidation
+    phrases:
+    - Invalider, c’est effacer une entrée de mémoire dont la source a disparu ou changé. On recalcule ensuite
+      la réponse depuis le dossier actuel.
+    - Le dossier de test retire N14 après une première réponse. L’agent efface la référence sous la clé,
+      recherche à nouveau et répond « taille du pool inconnue, aucune source ».
+    image:
+      fichier: 44-invalidation.webp
+      alt: "Après le retrait de N14, l’entrée de mémoire est effacée ; la nouvelle recherche répond inconnu. Repères
+        du schéma : memory N14 · N14 removed · erase · search again · unknown · no source"
+      credit: originale
+    enSavoirPlus: |-
+      Exemple de panne : sans invalidation, l’agent relit sa mémoire, y trouve 10 et répond 10 connexions [N14], en citant une pièce qui n’existe plus. Diagnostic : la source citée est absente du dossier actuel. Test qui l’attrape : répondre, retirer la source, reposer la question, vérifier que la valeur et la source sont vides.
+
+      Pour une équipe, ajoute à la clé l’identité du périmètre documentaire et la révision de l’index. Teste aussi deux cas plus discrets : la révocation d’un droit, et la correction d’un document qui garde le même identifiant.
+  - motCle: expiration
+    phrases:
+    - Une durée d’expiration efface les entrées au bout d’un temps fixé, par exemple une heure.
+    - Elle seule ne suffit pas. Si N14 change à 14 h 10 et que l’entrée expire à 15 h 00, l’agent sert une
+      information périmée pendant cinquante minutes.
+    image:
+      fichier: 45-expiration.webp
+      alt: "Entre le changement de la source à 14 h 10 et l’expiration à 15 h 00, l’agent sert une réponse périmée
+        pendant cinquante minutes. Repères du schéma : source changed 14:10 · expiry 15:00 · stale answer · 50
+        min"
+      credit: originale
+    enSavoirPlus: |-
+      L’expiration limite la durée d’une erreur, elle ne l’empêche pas. L’invalidation déclenchée par le changement de la source est plus juste, mais demande de savoir quand une source change (numéro de révision, date de modification).
+
+      En pratique, on combine les deux : invalidation sur événement quand on peut la détecter, expiration comme filet de sécurité.
+    exercices:
+    - type: ecrire
+      consigne: La source change à 9 h 20, l’entrée de mémoire expire à 10 h 00. Pendant combien de minutes
+        l’agent peut-il servir une réponse périmée ?
+      phrase: ___ minutes
+      reponse: '40'
+      indice: Compte le temps entre le changement et l’expiration.
+  questions:
+  - question: Pourquoi le rôle fait-il partie de la clé de mémoire ?
+    reponse: Pour ne jamais resservir à un rôle une réponse calculée à partir de documents qu’il n’a pas le droit
+      de lire.
+  - question: « Réponds en millisecondes » et « le pool compte 10 connexions » vont-ils au même endroit ?
+    reponse: Non. La première est une préférence durable. La seconde est un fait périssable, à garder avec sa
+      source et à revérifier.
+  - question: Que doit répondre l’agent si N14 a été retirée depuis sa dernière réponse ?
+    reponse: « Taille du pool inconnue, aucune source », après avoir effacé l’entrée et cherché à nouveau.
+- titre: Mesurer et défendre
+  introduction: Chaque pièce de l’agent a été justifiée par un exemple. Il reste à le mesurer sur un ensemble de
+    questions, avec des chiffres qui séparent l’effet du moteur, de la reformulation et de l’abstention. Puis
+    à défendre une architecture devant l’équipe, preuves à l’appui.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: Hit@k
+    phrases:
+    - Hit@k compte les questions dont la source attendue figure dans les k premiers résultats.
+    - Sur six questions d’évaluation, les trois méthodes du chapitre 3 placent la bonne source au premier rang
+      cinq fois, et manquent toutes la même question, celle des liaisons vers le module de règlement. Hit@2 vaut
+      5/6 pour chacune.
+    image:
+      fichier: 46-hit-at-k.webp
+      alt: "Six questions, cinq sources trouvées au premier rang, une manquée par les trois méthodes : Hit@2 = 5/6.
+        Repères du schéma : 6 questions · 5 found rank 1 · 1 missed · Hit@2 5/6 · count TF-IDF RRF"
+      credit: originale
+    enSavoirPlus: |-
+      Les six questions et leur source attendue :
+
+      - Q1: Combien de connexions le pool de paiement autorisait-il ? → N14
+      - Q2: Quand la version v2.14 a-t-elle été déployée ? → DEP
+      - Q3: Quel délai la passerelle applique-t-elle ? → PAS
+      - Q4: Statut et durée de la requête R1 ? → R1
+      - Q5: La requête R2 a-t-elle échoué ? → R2
+      - Q6: Combien de liaisons ouvertes vers le module de règlement ? → N14
+
+      On mesure le classement initial, avant toute reformulation, pour isoler l’effet du moteur. Quand chaque question a une seule source attendue, Hit@k est aussi le rappel à k.
+  - motCle: rang réciproque moyen
+    phrases:
+    - Le rang réciproque moyen (mean reciprocal rank, MRR) tient compte de la position. Une source au premier rang
+      vaut 1, au deuxième 1/2, au troisième 1/3, absente 0. On fait la moyenne sur les questions.
+    - Ici, cinq premiers rangs et un échec donnent (5 × 1 + 0) / 6, soit environ 0,833, pour les trois méthodes.
+    image:
+      fichier: 47-mrr.webp
+      alt: "Cinq questions valent 1, une vaut 0 ; la moyenne donne 0,833. Repères du schéma : rank 1 = 1 · rank 2 =
+        1/2 · missing = 0 · 1 1 1 1 1 0 · MRR 0.833"
+      credit: originale
+    enSavoirPlus: |-
+      = MRR = (1 / nombre de questions) × Σ 1 / rang de la première bonne source
+      = ici : (1 + 1 + 1 + 1 + 1 + 0) / 6 ≈ 0,833
+
+      Les trois méthodes ont exactement les mêmes scores. Ces six cas servent à comprendre les métriques ; ils ne permettent pas de départager les méthodes en général. Pour cela, il faut des questions plus nombreuses et plus variées : synonymes, codes proches, versions différentes.
+    exercices:
+    - type: ecrire
+      consigne: Sur quatre questions, la bonne source est aux rangs 1, 2, absente, 1. Calcule le MRR, avec une
+        virgule.
+      phrase: MRR = ___
+      reponse:
+      - 0,625
+      - '0.625'
+      indice: Additionne 1, 1/2, 0 et 1, puis divise par 4.
+  - motCle: question sans réponse
+    phrases:
+    - Un jeu de test qui ne contient que des questions documentées ne mesure jamais l’abstention. Il faut y
+      ajouter des cas où la bonne réponse est « inconnu ».
+    - Trois cas pour la question du pool. N14 présente donne 10 connexions, source N14. N14 retirée donne
+      inconnu, aucune source. N13 seule en v2.14 donne inconnu, version incompatible.
+    image:
+      fichier: 48-question-sans-reponse.webp
+      alt: "Trois cas de test : N14 présente donne 10, N14 retirée donne inconnu, N13 seule en v2.14 donne inconnu.
+        Repères du schéma : N14 present · 10 · N14 removed · unknown · only N13 in v2.14 · unknown · wrong version"
+      credit: originale
+    enSavoirPlus: |-
+      Le troisième cas teste le filtre de version autant que l’abstention : N13 contient « 40 connexions », exactement ce que la règle cherche. Si elle passe le filtre, l’agent répond 40 avec une source, et le test échoue.
+
+      Les grands jeux de questions-réponses l’ont adopté : SQuAD 2.0 (Rajpurkar et al., 2018) ajoute plus de 50 000 questions sans réponse, pour que le système apprenne à s’abstenir. Le cours transpose cette idée à un agent.
+  - motCle: abstention inutile
+    phrases:
+    - Sur les questions documentées, on compte les abstentions inutiles. L’agent répond « inconnu » alors que la
+      preuve est dans le dossier.
+    - Le taux se calcule sur les seules questions documentées.
+    image:
+      fichier: 49-abstention-inutile.webp
+      alt: "Sur dix questions documentées, l’agent en laisse deux sans réponse : abstention inutile 2/10 = 20 %.
+        Repères du schéma : 10 answerable · 8 answered · 2 unknown · 20 % needless abstention"
+      credit: originale
+    enSavoirPlus: |-
+      Exercice corrigé. Un système répond à huit questions documentées sur dix.
+
+      = abstention inutile = 2 / 10 = 20 %
+
+      Un taux élevé indique un agent trop prudent : règle de preuve trop stricte, recherche qui rate des passages présents, ou budget d’essais trop court. La trace des essais dit lequel.
+  - motCle: réponse injustifiée
+    phrases:
+    - Sur les questions sans réponse, on compte les réponses injustifiées. L’agent affirme une valeur que le
+      dossier ne prouve pas.
+    - Le taux se calcule sur les seules questions sans réponse. On publie toujours le nombre de cas de chaque
+      groupe, car les deux taux n’ont pas le même dénominateur.
+    image:
+      fichier: 50-reponse-injustifiee.webp
+      alt: "Sur cinq questions sans preuve, l’agent répond à une : réponse injustifiée 1/5 = 20 %. Repères du
+        schéma : 5 unanswerable · 4 unknown · 1 answered · 20 % unjustified"
+      credit: originale
+    enSavoirPlus: |-
+      Suite de l’exercice. Le même système répond à une question sans preuve sur cinq.
+
+      = réponse injustifiée = 1 / 5 = 20 %
+
+      Les deux taux valent 20 %, mais ils ne pèsent pas pareil : le second repose sur cinq cas seulement, un de plus ou de moins le fait varier de 20 points. Examine aussi la justesse des réponses fournies : une réponse donnée sur une question documentée peut être fausse.
+  - motCle: comparaison contrôlée
+    phrases:
+    - Pour savoir ce qu’apporte une pièce, on part d’un système de référence et on ne change qu’une chose à la
+      fois. Mêmes questions, même dossier, mêmes filtres.
+    - Ajouter la fusion RRF ne change aucun rang utile sur ce dossier. Ajouter la reformulation rattrape la
+      question Q6. C’est la reformulation qu’il faut tester en premier.
+    image:
+      fichier: 51-comparaison-controlee.webp
+      alt: "On part d’une référence, on change une seule pièce, puis on mesure sur un test réservé. Repères du
+        schéma : baseline · one change · held-out test · RRF no change · rephrasing Q6 found"
+      credit: originale
+    enSavoirPlus: |-
+      Panne classique : on ajoute en même temps la recherche dense, la fusion et la reformulation, le score monte, et l’équipe conclut que la recherche dense est utile. Rien ne permet de le dire.
+
+      Plan correct : référence (comptage seul), puis une variante par pièce ajoutée, chacune mesurée avec Hit@k, MRR, abstention inutile et réponse injustifiée. Les traces permettent ensuite d’attribuer chaque gain à l’essai qui l’a produit.
+  - motCle: test réservé
+    phrases:
+    - Les réglages (règle de preuve, reformulation, reclassement) se font sur une partie des questions. Une autre
+      partie, mise de côté avant tout réglage, sert à la mesure finale.
+    - Sinon, on règle l’agent sur les questions mêmes qui servent à le juger, et le score surestime ce qu’il
+      fera sur des questions nouvelles.
+    image:
+      fichier: 52-test-reserve.webp
+      alt: "Douze questions : six pour régler, six réservées avant tout réglage pour la mesure finale. Repères du
+        schéma : 12 questions · 6 for tuning · 6 held out · final measure · no peeking"
+      credit: originale
+    enSavoirPlus: |-
+      La reformulation de ce cours a été écrite en voyant Q6. Son succès sur Q6 ne prouve donc rien sur une autre question avec d’autres synonymes. Seules des questions inédites le diront.
+
+      Bonne pratique : écrire les questions réservées avant de regarder les résultats, avec des synonymes, des codes proches (R1 et R3), des versions différentes et des cas sans réponse. Ne les rouvrir qu’une fois, pour la mesure finale.
+  - motCle: grille d’évaluation
+    phrases:
+    - Exercice final. Prépare douze questions inédites sur le dossier, avec des synonymes, des codes et des cas
+      sans réponse. Réserves-en la moitié avant tout réglage. Compare les classements et la relance sur les mêmes
+      questions, puis recommande une architecture.
+    - La grille sur dix points donne 3 points au corpus annoté, 2 à la comparaison contrôlée, 2 à la
+      traçabilité, 2 à l’abstention et 1 à la recommandation.
+    image:
+      fichier: 53-grille.webp
+      alt: "La grille sur dix points : corpus annoté 3, comparaison contrôlée 2, traçabilité 2, abstention 2,
+        recommandation 1. Repères du schéma : annotated set 3 · controlled comparison 2 · traceability 2 ·
+        abstention 2 · recommendation 1 · total 10"
+      credit: originale
+    enSavoirPlus: |-
+      Liste de contrôle pour corriger :
+
+      - corpus annoté (3): douze questions, chacune avec sa source attendue ou « sans réponse » ; au moins deux synonymes, deux codes proches, deux cas sans réponse ; six réservées et datées avant tout réglage.
+      - comparaison contrôlée (2): une seule pièce change par variante ; mêmes questions et mêmes filtres.
+      - traçabilité (2): pour chaque réponse, requêtes, passages fournis et source citée sont enregistrés.
+      - abstention (2): les deux taux sont donnés avec leur nombre de cas.
+      - recommandation (1): elle s’appuie sur les questions réservées et nomme ce qui reste inconnu.
+
+      Sur ce dossier, la recommandation attendue : la fusion seule ne change rien, tester d’abord la reformulation sur des questions inédites.
+  questions:
+  - question: Les trois méthodes ont le même MRR. Sont-elles équivalentes ?
+    reponse: Sur ces six questions, oui. En général, on ne peut pas le dire, il faut un jeu plus grand et plus
+      varié.
+  - question: Pourquoi publier le nombre de cas de chaque groupe avec les taux d’abstention ?
+    reponse: Parce que les deux taux n’ont pas le même dénominateur. Sur cinq cas, une erreur de plus déplace le
+      taux de 20 points.
+  - question: Pourquoi la reformulation doit-elle être évaluée sur des questions réservées ?
+    reponse: Elle a été écrite en voyant Q6. Son succès sur Q6 ne dit rien de questions nouvelles.
