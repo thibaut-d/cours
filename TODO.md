@@ -1,5 +1,12 @@
 # TODO
 
+## Évaluer et superviser des agents IA (2026-12-17)
+
+- [Leçon en brouillon](contenu/superieur/data-sciences/evaluer-et-superviser-des-agents-ia/lecon.yaml), en français et en anglais, d’après le brouillon de l’auteur (23 fiches). [Conception](docs/superpowers/specs/2026-12-17-superviser-des-agents-design.md), [fiche de faits](docs/recherche/2026-12-17-superviser-des-agents-faits.md). Sept chapitres, 40 cartes, un schéma SVG dessiné par Claude par carte (`schemas/`), le code seulement dans le « en savoir plus ».
+- Décision de l’auteur du 17 décembre : garder à côté le cours [Évaluer un agent LLM avant son déploiement](contenu/superieur/data-sciences/evaluer-un-agent-avant-deploiement/lecon.yaml) ; le nouveau cours porte sur la supervision et ne rappelle que l’évaluation dont il a besoin. Fil rouge : l’incident du pool de paiement (40 → 10 connexions) des cours voisins, trois lecteurs A, B et C sur six cas. Pas de TP.
+- Relu par un agent distinct (français), traduction vérifiée par un autre agent.
+- Reste à faire : relecture de l’auteur sur le site ; `ordre: 28`, juste après les agents de connaissance (27), à recaler avec les autres sessions du jour ; projet séparé possible : enrichir « Évaluer un agent LLM avant son déploiement » avec les fiches 2, 6, 14, 16 et 21 du brouillon (critère vérifiable, jeu réservé, abstentions, grille et juge calibré, seuil dans l’intégration continue).
+
 ## Concevoir des systèmes multi-agents (2026-12-17)
 
 - [Leçon en brouillon](contenu/superieur/data-sciences/concevoir-des-systemes-multi-agents/lecon.yaml), en français et en anglais, d’après le brouillon de l’auteur (21 fiches). [Conception](docs/superpowers/specs/2026-12-17-systemes-multi-agents-design.md), [fiche de faits](docs/recherche/2026-12-17-systemes-multi-agents-faits.md). Sept chapitres, 48 cartes, un schéma SVG dessiné par Claude par carte (`schemas/`), le code seulement dans le « en savoir plus ».

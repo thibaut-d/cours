@@ -1,0 +1,1010 @@
+titre: Evaluating and monitoring AI agents
+public: superieur
+matiere: data-sciences
+matiereLibelle: Data Sciences
+sujets:
+- llm
+ordre: 28
+langue: en
+statut: brouillon
+resume: A fix can break answers that were right. Learn to read an agent’s traces, collect the right data,
+  compare versions case by case, monitor the agent in production and defend a release with evidence.
+sources:
+- libelle: Évaluer et superviser des agents IA, author’s draft (23 sheets)
+- libelle: OpenTelemetry · Traces
+  url: https://opentelemetry.io/docs/concepts/signals/traces/
+- libelle: OpenTelemetry · Python instrumentation
+  url: https://opentelemetry.io/docs/languages/python/instrumentation/
+- libelle: OpenTelemetry Python · SDK trace
+  url: https://opentelemetry-python.readthedocs.io/en/latest/sdk/trace.html
+- libelle: OpenTelemetry Python · Sampling
+  url: https://opentelemetry-python.readthedocs.io/en/latest/sdk/trace.sampling.html
+- libelle: OpenTelemetry · Sampling
+  url: https://opentelemetry.io/docs/concepts/sampling/
+- libelle: OpenTelemetry · GenAI semantic conventions
+  url: https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/README.md
+- libelle: LangSmith · Observability concepts
+  url: https://docs.langchain.com/langsmith/observability-concepts
+- libelle: LangSmith · Evaluation concepts
+  url: https://docs.langchain.com/langsmith/evaluation-concepts
+- libelle: Langfuse · Data model
+  url: https://langfuse.com/docs/observability/data-model
+- libelle: Langfuse · Evaluation concepts
+  url: https://langfuse.com/docs/evaluation/core-concepts
+- libelle: Anthropic · Demystifying evals for AI agents
+  url: https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents
+- libelle: Google SRE · Service level objectives
+  url: https://sre.google/sre-book/service-level-objectives/
+introduction: |-
+  The same incident runs through the courses on LangGraph, Claude Agent SDK, MCP, multi-agent systems and knowledge agents. Its data are fictitious. Deployment v2.14 of the orders API reduced the connection pool of the payment service from 40 to 10, and some requests failed with a 504 error. No agent modifies the system: every action requires human approval.
+
+  In the course on knowledge agents, an agent answers from a folder of documents. It is asked: “How many connections did the payment pool allow at the time of the 504s?” It finds release note N14, “from 40 to 10 connections”, and answers: 10 connections, source N14.
+
+  A team notices an error on another wording of the note and fixes the rule that extracts the number. The fix works on that case. But two answers that were right become wrong, and nobody sees it at first.
+
+  You know Python, the principle of an agent and that of an agent that searches documents. This course teaches you to see what an agent does and to decide with evidence. You will be able to read a trace, choose what to collect, compare three versions on the same questions, find the step where they diverge, monitor the agent in production and write a release recommendation.
+chapitres:
+
+# ---------------------------------------------------------------- Chapter 1
+- titre: Observe, evaluate, decide
+  introduction: Monitoring an agent means knowing what it did, saying whether it was right, then deciding
+    whether it can be used. This chapter defines a correct answer and shows why you need both a trace and a
+    score.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: monitoring
+    phrases:
+    - "Monitoring an agent chains three actions: observe what it does, evaluate whether it is right, then decide."
+    - Each decision rests on what was observed and measured, not on an impression.
+    image:
+      fichier: 01-supervision.webp
+      alt: "Three chained steps: observe, evaluate, decide. Diagram labels: observe → evaluate → decide · trace
+        · score · go / no go."
+      credit: originale
+    enSavoirPlus: |-
+      Observing means recording what the agent did for each request: the documents searched, the value extracted, the duration of each step. Evaluating means comparing its answer with what was expected. Deciding means choosing: release the version, fix it or keep testing.
+
+      In this course, the decision is about three versions of the agent, A, B and C. They search in the same way and differ only in the rule that reads the number in the note. The question is simple: which one can answer the operations teams?
+
+      The course “Evaluating an LLM agent before deployment” covers evaluation in detail; here, we only recall it when monitoring needs it.
+  - motCle: correct answer
+    phrases:
+    - A correct answer gives the right value and the right source, here 10 connections and note N14.
+    - The score is 1 if both are right, 0 otherwise.
+    image:
+      fichier: 02-reponse-correcte.webp
+      alt: "Three answers compared: 10 connections with N14 is right; 40 connections with N14 has a wrong value;
+        10 connections with DEP has a wrong source. Diagram labels: expected · 10 · N14 · wrong value · 40 ·
+        wrong source · DEP · score 1 · score 0."
+      credit: originale
+    enSavoirPlus: |-
+      The criterion is set before running the versions. For each question, we write the expected pair: the value and the source that carries it.
+
+      - expected: 10 connections, source N14, score 1
+      - wrong value: 40 connections, source N14, score 0
+      - wrong source: 10 connections, source DEP, score 0
+
+      The third line has the right number, but DEP, the deployment history, does not give the pool size. The agent was lucky; the score rejects it.
+
+      The test checks the size announced by the note. Checking the size actually active on each instance would need another measurement, for example the configuration read from the service.
+  - motCle: expected abstention
+    phrases:
+    - When the document is missing or contradicts itself, the right answer gives neither a value nor a source.
+    - The agent may have searched and read documents; it must still assert nothing.
+    image:
+      fichier: 03-abstention.webp
+      alt: "A question whose note is missing or ambiguous leads to an empty answer, with no value and no source,
+        which is right. Diagram labels: note missing or ambiguous · no value · no source · correct."
+      credit: originale
+    enSavoirPlus: |-
+      Two situations in this course require an abstention. In the first, note N14 has been removed from the folder: no source gives the pool size. In the second, a note says “10 or 40 connections depending on the instance”: you cannot choose.
+
+      In both cases, the expected output has two parts: no value and no source kept. An answer of “40 connections” would be an unsupported claim.
+
+      The course on knowledge agents explains how an agent decides to abstain. Here, we only check that it did.
+  - motCle: trace
+    phrases:
+    - A trace tells how one request was handled, step by step, with its durations and results.
+    - It says what happened, not whether it was right.
+    image:
+      fichier: 04-trace.webp
+      alt: "A request goes through three steps recorded one after the other: search, extraction, answer.
+        Diagram labels: request · search · extract · answer · what happened."
+      credit: originale
+    enSavoirPlus: |-
+      For the pool question, the trace records that the agent searched, that it received N14 then DEP, that it extracted 10 from N14, and how many milliseconds each step took.
+
+      A trace is made for investigation. When an answer is wrong, it lets you go back to the step that went wrong: the ranking of the documents, the choice of the version, or the reading of the passage.
+
+      The trace does not judge. A trace with no technical error can describe a wrong answer.
+  - motCle: score
+    phrases:
+    - A score says whether the handling meets a criterion, here the right value with the right source.
+    - It says whether it is right, not where it went wrong.
+    image:
+      fichier: 05-score.webp
+      alt: "A request produces a trace and a score, and both together feed the investigation. Diagram labels:
+        request · trace · score · investigation."
+      credit: originale
+    enSavoirPlus: |-
+      An overall score, for example 4 right answers out of 6, sums up quality. It does not say which component to fix. A wrong answer can come from the ranking, the version filter or the reading of the passage.
+
+      That is why we keep both for each request. The score flags the failing case; the trace of that case shows the faulty step. They are linked by a shared identifier, that of the request.
+  - motCle: silent failure
+    phrases:
+    - The search finds the right note, the rule that reads the number extracts the old size, and the agent finishes without an error.
+    - The technical dashboard shows zero exceptions, while the team receives a wrong value.
+    image:
+      fichier: 06-echec-silencieux.webp
+      alt: "The technical dashboard shows zero errors, while the answer given is 40 instead of 10. Diagram
+        labels: 0 exceptions · answer 40 · expected 10 · wrong."
+      credit: originale
+    enSavoirPlus: |-
+      An exception is a program error: a service that does not respond, a file that cannot be found. A silent failure is a wrong answer produced without any error. For an agent, it is a frequent and dangerous failure.
+
+      Diagnosis: separate technical failures and incorrect answers in the indicators. The exception rate comes from the trace; the rate of incorrect answers comes from the score. One of the two alone is not enough.
+    exercices:
+    - type: choisir
+      consigne: What score does this answer get?
+      phrase: The agent answers “10 connections, source DEP”.
+      choix:
+      - '1'
+      - '0'
+      reponse: '0'
+      indice: The score requires the right value and the right source.
+      explication: The value is right, but DEP does not give the pool size. The expected source is N14.
+    - type: choisir
+      consigne: What score does this answer get?
+      phrase: Note N14 has been removed. The agent gives neither a value nor a source.
+      choix:
+      - '1'
+      - '0'
+      reponse: '1'
+      indice: What should the answer be when the document is missing?
+      explication: When the document is missing, abstention is the right answer.
+    - type: choisir
+      consigne: Which indicator reveals the silent failure?
+      choix:
+      - exception rate
+      - rate of incorrect answers
+      reponse: rate of incorrect answers
+      indice: The agent finished without any program error.
+  questions:
+  - question: Why keep a trace and a score for each request?
+    reponse: The score says whether the answer is right; the trace shows which step went wrong. One without
+      the other does not tell you what to fix.
+  - question: What is the expected answer when the note is missing?
+    reponse: No value and no source. Giving a number would be an unsupported claim.
+  - question: Why does “10 connections, source DEP” get 0?
+    reponse: DEP does not contain the pool size. The right value comes from luck, not from a source.
+
+# ---------------------------------------------------------------- Chapter 2
+- titre: Reading a trace
+  introduction: A trace reads like a tree of timed operations. This chapter teaches you to find who calls
+    whom, in what order, and how long the whole thing really took, without counting the same period twice.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: span
+    phrases:
+    - A span is an operation bounded in time, with a start, an end and a name.
+    - A trace gathers the spans of one request.
+    image:
+      fichier: 07-span.webp
+      alt: "A horizontal bar on a time axis, with its start, its end and its name. Diagram labels: span · start
+        · end · extract · 12 ms."
+      credit: originale
+    enSavoirPlus: |-
+      This is the OpenTelemetry term, an open standard for traces. For the pool agent, one request produces at least three spans: “diagnostic” for the whole request, “search” for the call to the search engine, “extraction” for reading the number.
+
+      Each span also carries a status (unset by default, or error), and attributes, the fields you add to it.
+
+      Monitoring tools display a trace as a series of bars on a time axis, one bar per span.
+  - motCle: root span
+    phrases:
+    - The root span covers the whole request, from the start to the answer.
+    - "The other spans are its children: they detail what happened inside."
+    image:
+      fichier: 08-racine.webp
+      alt: "A tree: the diagnostic span at the top, three children below, two searches and one extraction.
+        Diagram labels: diagnostic · root · search · attempt 1 · attempt 2 · extract · value or abstain."
+      credit: originale
+    enSavoirPlus: |-
+      For a reworded question, the agent often makes two searches: the first finds no usable note, so it rewords the query and searches again. The trace then has this shape.
+
+      - diagnostic: the root span, the whole request
+      - search: attempt 1
+      - search: attempt 2, if needed
+      - extraction: the value, or the abstention
+
+      The two searches are at the same level: they are two children of the root, not one search inside the other.
+  - motCle: parent link
+    phrases:
+    - Each span has its own identifier and shares that of the trace.
+    - It also records the identifier of its parent, which makes it possible to rebuild the tree.
+    image:
+      fichier: 09-parente.webp
+      alt: "Three spans carry the same trace identifier; two children point to the root span through their
+        parent identifier. Diagram labels: trace_id 4bf9 · span_id a1 · span_id b2 · span_id c3 · parent_id a1."
+      credit: originale
+    enSavoirPlus: |-
+      Three identifiers are enough.
+
+      - trace_id: the same for all the operations of one request
+      - span_id: specific to each operation
+      - parent_id: the span_id of the parent, empty for the root
+
+      To rebuild the tree, group the spans by trace_id, then attach each span to the one whose span_id equals its parent_id. If a child points to a parent missing from the file, the trace is incomplete: a piece was lost during collection.
+  - motCle: attribute
+    phrases:
+    - An attribute is a field added to a span, for example the version of the agent or the extracted value.
+    - It is what lets you compare two traces step by step.
+    image:
+      fichier: 10-attribut.webp
+      alt: "The extraction span carries three key and value labels. Diagram labels: extract · reader = C ·
+        value = 10 · source = N14."
+      credit: originale
+    enSavoirPlus: |-
+      An attribute is a key and value pair. Names often share a common prefix so they are easy to find. In this course, the test bench stores its fields under the prefix “banc”, French for “bench”:
+
+      - banc.lecteur: A, B or C, on the root
+      - banc.ids: the documents found, on each search
+      - banc.valeur: the extracted number, on the extraction
+      - banc.score: 1 or 0, on the root
+
+      OpenTelemetry also offers standard names for model calls, those starting with gen_ai, still experimental. A standard name lets every tool read the same field.
+  - motCle: export order
+    phrases:
+    - A span is written to the file when it ends, so the root often appears last.
+    - To read the timeline, sort the spans by start time.
+    image:
+      fichier: 11-ordre-export.webp
+      alt: "On the left, the file order: search, extraction, then diagnostic. On the right, the real order
+        sorted by start: diagnostic, search, extraction. Diagram labels: file order · search · extract ·
+        diagnostic · sort by start · real order."
+      credit: originale
+    enSavoirPlus: |-
+      The root starts first but ends last, since it waits for its children. But the exporter receives each span when it ends. In the file, you therefore read search, extraction, then diagnostic.
+
+      Common failure: a script that assumes the first line is the root. It takes the search for the whole request and computes false durations.
+
+      Diagnosis: never trust the order of the lines. Sort by start time and rebuild the tree with the parent identifiers.
+  - motCle: critical path
+    phrases:
+    - The critical path is the sequence of steps that sets the response time.
+    - Speeding up a step off this path saves the user no time.
+    image:
+      fichier: 12-chemin-critique.webp
+      alt: "Timeline: the root lasts 120 ms, search A 80 ms and search B 60 ms in parallel, then the synthesis
+        40 ms. The critical path goes through A and the synthesis. Diagram labels: 0 · 40 · 80 · 120 ms ·
+        diagnostic · search A · search B · synthesis · critical path."
+      credit: originale
+    enSavoirPlus: |-
+      An illustrative example, richer than the pool agent: two searches in parallel, then a synthesis that waits for the slower one.
+
+      = response time = max(80, 60) + 40 = 120 ms
+
+      Search A, 80 ms, is on the critical path. Search B, 60 ms, is not: making it twice as fast changes nothing in the perceived delay. Speeding A up by 20 ms would save 20 ms: A and B would then finish together, at 60 ms. Beyond that, B would become the slowest step.
+
+      The critical path shows where speeding up really reduces the wait.
+  - motCle: total work
+    phrases:
+    - Total work adds up the duration of all the operations, even those that overlap.
+    - You do not add the root, which already covers the period of its children.
+    image:
+      fichier: 13-travail-cumule.webp
+      alt: "The three children add up to 180 ms; adding the 120 ms of the root would count twice. Diagram
+        labels: 80 + 60 + 40 = 180 ms · + 120 ms root · counted twice."
+      credit: originale
+    enSavoirPlus: |-
+      In the previous example, the children represent 180 ms of work.
+
+      = total work = 80 + 60 + 40 = 180 ms
+
+      Total work measures the load: what the request consumes in computation, calls and cost. Response time measures the user’s wait. Both are useful, but for different questions.
+
+      Failure: adding up all the lines of the file, root included, and announcing 300 ms. The root already covers its children: this is double counting.
+    exercices:
+    - type: ecrire
+      consigne: Two searches in parallel last 50 and 70 ms. A 30 ms synthesis waits for the slower one.
+      phrase: The response time is ___ ms.
+      reponse: '100'
+      indice: Take the slower of the parallel searches, then add the synthesis.
+      explication: 70 + 30 = 100 ms.
+    - type: ecrire
+      consigne: Same request.
+      phrase: The total work of the children is ___ ms.
+      reponse: '150'
+      indice: Add up all the child operations, without the root.
+      explication: 50 + 70 + 30 = 150 ms.
+    - type: choisir
+      consigne: Which search should be sped up to reduce the wait?
+      choix:
+      - the 50 ms one
+      - the 70 ms one
+      reponse: the 70 ms one
+      indice: Which step is on the critical path?
+  questions:
+  - question: How do you find the root of a trace in a file?
+    reponse: It is the span with no parent. It is not necessarily the first line, since spans are written
+      when they end.
+  - question: Why not add up the root and its children?
+    reponse: The root already covers the period of its children. You would count the same time twice.
+  - question: What does the critical path tell you?
+    reponse: It shows the steps that set the response time, so where speeding up really reduces the wait.
+
+# ---------------------------------------------------------------- Chapter 3
+- titre: Instrumenting and collecting
+  introduction: To get traces, the program must produce them, then they must arrive somewhere. The test
+    bench is the small program that replays the six questions of the course on each version and writes two
+    files, the scores and the traces. This chapter follows a span from its creation to the file, shows why
+    the first run gave an empty file, and sets what a trace must keep or leave out.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: instrumentation
+    phrases:
+    - Instrumenting means adding to the program the lines that delimit the spans.
+    - The span opens at the start of the operation and closes by itself at the end.
+    image:
+      fichier: 14-instrumentation.webp
+      alt: "The agent’s code is wrapped in blocks that open a diagnostic span, then an extraction span.
+        Diagram labels: open diagnostic · open extract · read the value · close · close."
+      credit: originale
+    enSavoirPlus: |-
+      In Python, you open a span with a “with” block. When the block exits, the span ends, even if an error occurs.
+
+      = tracer = trace.get_tracer("banc")
+      = with tracer.start_as_current_span("diagnostic") as racine:
+      = with tracer.start_as_current_span("extraction") as span:
+      = span.set_attribute("banc.valeur", 10)
+
+      In the real code, the second block is indented under the first: that is what makes it a child. Libraries can also instrument common calls automatically, for example HTTP requests or model calls.
+  - motCle: active context
+    phrases:
+    - The last span opened, and not yet closed, is the active context.
+    - Any span created during that time automatically becomes its child.
+    image:
+      fichier: 15-contexte-actif.webp
+      alt: "An active diagnostic span; a new extraction span created inside it takes diagnostic as its parent.
+        Diagram labels: active · diagnostic · new span · extract · parent = diagnostic."
+      credit: originale
+    enSavoirPlus: |-
+      The program does not have to pass the parent identifier by hand. The library keeps the current span in memory; a new span takes it as parent, then becomes current in turn until it ends.
+
+      Failure: an operation started in another thread or another service does not see this context. Its span becomes a new root, in a separate trace. Diagnosis: a span with no parent that should have one. Remedy: pass the context along, which HTTP instrumentations do with a header.
+  - motCle: collection chain
+    phrases:
+    - The provider creates the spans; when they end, a processor receives them and hands them to an exporter, which writes them somewhere.
+    - If a link is missing, the trace never arrives.
+    image:
+      fichier: 16-chaine-collecte.webp
+      alt: "Three links in a chain: the provider creates the spans, the processor receives them when they end, the
+        exporter writes them to a JSONL file. Diagram labels: TracerProvider → processor → exporter → JSONL file."
+      credit: originale
+    enSavoirPlus: |-
+      - provider: TracerProvider, creates the tracers and decides which spans to record
+      - processor: receives each span when it ends; SimpleSpanProcessor passes it on at once, BatchSpanProcessor groups spans in batches
+      - exporter: writes or sends the spans, to a file, the console or a service
+
+      = fournisseur = TracerProvider(sampler=ALWAYS_ON)
+      = fournisseur.add_span_processor(SimpleSpanProcessor(exporteur))
+      = trace.set_tracer_provider(fournisseur)
+
+      In production, you choose the batch processor, which slows the application down less. It then keeps spans waiting: you must flush it before exiting.
+  - motCle: sampling
+    phrases:
+    - Sampling decides which requests are recorded.
+    - For a test bench of a few cases, you record them all.
+    image:
+      fichier: 17-echantillonnage.webp
+      alt: "Ten requests arrive; with a 10 % ratio, only one is kept on average; with always on, all ten are kept.
+        Diagram labels: 10 requests · ratio 10 % → about 1 kept · always on → 10 kept."
+      credit: originale
+    enSavoirPlus: |-
+      In production, recording every request is expensive. You keep a share of the traces, for example one in ten, chosen at the start of the request: this is head sampling. Another strategy decides at the end, to keep mostly slow or failed traces: this is tail sampling, done by a collector.
+
+      By default, the Python SDK keeps all the traces that start in the program. But a setting, for example the OTEL_TRACES_SAMPLER variable, can change that without touching the code. For the course bench, only 18 synthetic requests, the choice is therefore written explicitly with the ALWAYS_ON sampler. A case that is not recorded is a case you can no longer explain.
+  - motCle: clean shutdown
+    phrases:
+    - Before exiting, the program shuts down the provider, which flushes the spans still waiting.
+    - "The SDK does this on a normal exit, not if the process is killed: so you write it explicitly."
+    image:
+      fichier: 18-arret-propre.webp
+      alt: "Spans wait in the processor; the shutdown flushes them to the file; without a shutdown, they are lost.
+        Diagram labels: pending spans · shutdown → written · exit → lost."
+      credit: originale
+    enSavoirPlus: |-
+      A batch processor waits until it has enough spans, or until a delay passes, before writing. If the program ends before that, whatever remains in memory disappears.
+
+      = fournisseur.force_flush()
+      = fournisseur.shutdown()
+
+      The first command flushes the waiting spans without stopping anything. The second flushes, then stops the processors and exporters. The Python SDK already calls it when the program exits normally, but not if the process is killed or crashes. A test bench therefore calls it explicitly, after the last case.
+
+      With SimpleSpanProcessor, each span leaves as soon as it ends: the shutdown is then a precaution. It is with the batch processor that a missed shutdown loses traces.
+  - motCle: empty trace file
+    phrases:
+    - On the first run, the scores were there but the trace file was empty.
+    - You go back up the chain, link by link, until you find the missing one.
+    image:
+      fichier: 19-fichier-vide.webp
+      alt: "The score file is full, the trace file empty; three checkpoints on the chain: span recorded, end
+        received by the processor, destination reachable. Diagram labels: scores ok · traces empty · recorded?
+        · processor gets end? · file reachable?"
+      credit: originale
+    enSavoirPlus: |-
+      The scores came from another path in the program: their presence proves nothing about the traces. Check in order.
+
+      - span recorded: did the sampler drop it?
+      - processor: is it really added to the provider used by the tracer?
+      - destination: is the file writable?
+      - shutdown: is the provider shut down cleanly at the end?
+      - provider: a second call to set_tracer_provider is ignored, with only a warning; the processor is then attached to a provider nobody uses
+
+      Chosen fix: force ALWAYS_ON and call shutdown at the end. The bench test then rereads the exported file and checks that it contains one root per case, and that every child points to it. Seeing that an identifier was created is not enough: you must reread what came out.
+  - motCle: collected data
+    phrases:
+    - A trace must help you find the faulty step, not copy the whole folder into the monitoring tool.
+    - You keep identifiers, durations and scores, and leave out texts and secrets.
+    image:
+      fichier: 20-donnees-collectees.webp
+      alt: "Two columns: kept, case, reader, attempt, identifiers N14 and DEP, duration, score; dropped, question
+        text, note content, secrets. Diagram labels: kept · case, reader, attempt · N14, DEP · duration, score
+        · dropped · question text · note content · secrets."
+      credit: originale
+    enSavoirPlus: |-
+      The identifiers N14 and DEP are enough to compare the search results of two versions. The text of the note adds nothing to the investigation, and it may contain information that must be protected.
+
+      Note PRIVE is reserved for the operations team: its reference must not appear in any public trace. In another context, an identifier can itself reveal information, for example a customer name.
+
+      The bench test checks that two known markers are absent from the exported file. It is a targeted test, not a guarantee: you must also look at error messages, fields added automatically and environment metadata. Model instrumentations do not capture message content by default. The setting is called OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT in the current convention, and OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT in some existing Python instrumentations; only turn it on knowingly.
+    exercices:
+    - type: choisir
+      consigne: Should this field be kept in the trace?
+      phrase: The identifiers of the documents found, N14 and DEP.
+      choix:
+      - keep
+      - leave out
+      reponse: keep
+      indice: Does this field help compare two searches without copying the folder?
+    - type: choisir
+      consigne: Should this field be kept in the trace?
+      phrase: The full text of note N14.
+      choix:
+      - keep
+      - leave out
+      reponse: leave out
+      indice: Is the identifier enough to find the note if you need it?
+    - type: choisir
+      consigne: Should this field be kept in the trace?
+      phrase: The score of the case, 1 or 0.
+      choix:
+      - keep
+      - leave out
+      reponse: keep
+      indice: Without it, can you link the trace to the result?
+    - type: choisir
+      consigne: The scores are written, the trace file stays empty. What should you check first?
+      choix:
+      - that the agent answers correctly
+      - that the provider, processor, exporter chain is complete
+      reponse: that the provider, processor, exporter chain is complete
+      indice: The scores take a different path in the program from the traces.
+  questions:
+  - question: Why can a trace file be missing its last lines?
+    reponse: A batch processor keeps spans waiting. If the program exits without shutting down the
+      provider, they are lost.
+  - question: What is the active context?
+    reponse: The current span. Any new span automatically takes it as parent.
+  - question: Why force the recording of every request in the bench?
+    reponse: There are only a few cases, and a case that is not recorded could no longer be explained.
+
+# ---------------------------------------------------------------- Chapter 4
+- titre: Finding a regression
+  introduction: Three versions of the agent replay the same questions. A regression is an answer that was
+    right and becomes wrong after a change. This chapter finds it in the results, then in the traces, and
+    shows what an average score hides.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: reference set
+    phrases:
+    - Six cases each set a situation, a version and the expected output.
+    - Each case changes only one thing compared with the direct case.
+    image:
+      fichier: 21-jeu-reference.webp
+      alt: "Six cases and their expected output: direct 10, synonym 10, history 40, reversed 10, missing abstain,
+        ambiguous abstain. Diagram labels: direct · synonym · reversed → 10 · history → 40 · missing ·
+        ambiguous → abstain."
+      credit: originale
+    enSavoirPlus: |-
+      - direct: v2.14, note N14 “from 40 to 10 connections”, expected 10, N14
+      - synonym: same note, reworded question (“pool capacity”), expected 10, N14
+      - history: v2.13, note N13 “40 connections”, expected 40, N13
+      - reversed: note “now 10 connections instead of 40”, expected 10, N14
+      - missing: N14 removed, abstention
+      - ambiguous: “10 or 40 connections depending on the instance”, abstention
+
+      The reversed case keeps the meaning and changes the order of the numbers. The synonym case keeps the note and changes the question. These six cases are used to tune the rule; other wordings, never seen, are kept aside to check that it generalizes. Six targeted cases reveal a regression; they do not measure accuracy in production.
+  - motCle: three readers
+    phrases:
+    - The three versions search in the same way; only the rule that reads the number changes.
+    - A takes the last number, B the first. C keeps a single number; if there are several, it takes the one
+      after the first “to” or “now”, and without that marker it abstains.
+    image:
+      fichier: 22-trois-lecteurs.webp
+      alt: "The phrase “from 40 to 10” read by three rules: A takes the last number, 10; B the first, 40; C the
+        one after “to”, 10. Diagram labels: from 40 to 10 · A last → 10 · B first → 40 · C marker → 10."
+      credit: originale
+    enSavoirPlus: |-
+      - A: the last number found
+      - B: the first number found, the fix made for the reversed case
+      - C: a single number, keep it; several, take the one after the first “to” or “now”; no recognized marker, abstain
+
+      The three rules only look at connection counts, not at versions or durations. In the missing case, the search returns only DEP, with no pool size: no rule has a number to read, and all of them abstain. N13, the note for v2.13, is excluded by the version filter.
+
+      On the reversed sentence, “now 10 instead of 40”, A reads 40 and is wrong; B reads 10. So the team replaced A with B. But on the usual note, “from 40 to 10”, B reads 40. The order in which numbers appear is not enough to identify the current value.
+
+      C looks for a marker of change. It handles specific English phrasings; it does not understand every wording, especially negations.
+  - motCle: first divergence
+    phrases:
+    - You compare the traces of two versions step by step, until the first one that differs.
+    - In the direct case, the searches are identical; the gap appears at extraction.
+    image:
+      fichier: 23-premiere-divergence.webp
+      alt: "Three aligned traces: the search returns N14 and DEP for A, B and C; the extraction gives 10, 40 and 10.
+        The gap is marked at extraction. Diagram labels: search · N14, DEP · extract · A 10 · B 40 · C 10 ·
+        first divergence."
+      credit: originale
+    enSavoirPlus: |-
+      Condensed output of the direct case, with the same documents offered to the three readers in the same order:
+
+      - A: search N14, DEP; extraction 10; right
+      - B: search N14, DEP; extraction 40; failure
+      - C: search N14, DEP; extraction 10; right
+
+      First compare the banc.ids attribute of the search spans: identical. Then banc.valeur of the extraction: different. The cause is therefore the reading rule, not the ranking. Fixing the ranking would change nothing.
+
+      In the reversed case, the divergence is at the same step, but the other way round: that is where B fixes A.
+  - motCle: hidden regression
+    phrases:
+    - B wins the reversed case but loses direct and synonym; its total drops by only one point.
+    - Only the case-by-case comparison shows these three changes.
+    image:
+      fichier: 24-regression-masquee.webp
+      alt: "Table of cases for A, B and C: A fails on reversed and ambiguous; B on direct, synonym and ambiguous;
+        C passes everything; the history and missing rows, not named, are right for all three. Totals 4 out of 6,
+        3 out of 6, 6 out of 6. Diagram labels: A · B · C · direct · synonym · reversed · ambiguous · 4/6 ·
+        3/6 · 6/6."
+      credit: originale
+    enSavoirPlus: |-
+      - direct: A right, B failure, C right
+      - synonym: A right, B failure, C right
+      - history: right for all three
+      - reversed: A failure, B right, C right
+      - missing: right for all three
+      - ambiguous: A failure, B failure, C right
+
+      = A 4/6, B 3/6, C 6/6
+
+      The net gap between A and B is −1. It hides one gain and two losses. A dashboard that only shows the average would suggest a small drop, while the fix broke the most common case. Rule: compare versions on the same inputs and keep each individual result.
+  - motCle: linked failures
+    phrases:
+    - "Direct and synonym read the same note: their two failures have a single cause."
+    - They test robustness to wording; they are not two independent pieces of evidence.
+    image:
+      fichier: 25-echecs-lies.webp
+      alt: "Two different questions lead to the same note N14, then to the same failure of B. Diagram labels:
+        direct · synonym · N14 · B reads 40 · one cause."
+      credit: originale
+    enSavoirPlus: |-
+      Counting two failures does not mean you have found two defects. Both cases end up at the same sentence, “from 40 to 10”, and B reads the first number in it.
+
+      This matters when judging a result. If a test set contains ten variants of the same note, a reader that is fragile on that note loses ten points for a single defect. Grouping the cases by source document helps read the table.
+  - motCle: two denominators
+    phrases:
+    - On the two cases with no answer, A and B assert a size in one case out of two, C never.
+    - You also publish the result on the four documented cases, so as not to reward an agent that refuses everything.
+    image:
+      fichier: 26-deux-denominateurs.webp
+      alt: "Two fractions side by side: unsupported claims on the two cases with no answer, A 1 out of 2, B 1 out
+        of 2, C 0 out of 2; and right answers on the four documented cases, A 3 out of 4, B 2 out of 4, C 4 out of
+        4. Diagram labels: no answer cases · A 1/2 · B 1/2 · C 0/2 · documented cases · 3/4 · 2/4 · 4/4."
+      credit: originale
+    enSavoirPlus: |-
+      - A: 1 unsupported claim out of 2, that is 50 %
+      - B: 1 unsupported claim out of 2, that is 50 %
+      - C: 0 out of 2, that is 0 %
+      - documented cases: A 3/4, B 2/4, C 4/4 right answers
+
+      In the ambiguous case, A says 40 and B says 10 when you cannot choose. The bench rates this claim as critical: a team could configure the service with an invented number.
+
+      The opposite error: an agent that always abstains passes these two cases and fails the four documented cases. So you publish both rates, each with its denominator. The severity of each error is set with the users, before looking at the results.
+  - motCle: trajectory
+    phrases:
+    - The trajectory is the sequence of steps an agent followed for a request.
+    - A right final answer can hide useless calls or a forbidden lookup.
+    image:
+      fichier: 27-trajectoire.webp
+      alt: "Three paths: direct, search then extraction; synonym, two searches then extraction; missing, two
+        searches then abstention. Diagram labels: direct · synonym · missing · search · extract · search ·
+        extract · abstain."
+      credit: originale
+    enSavoirPlus: |-
+      - direct: search, extraction
+      - synonym: search, search, extraction
+      - missing: search, search, abstention
+
+      You can count the spans of the bench. 6 cases × 3 readers give 18 traces. Each has a root, a search and an extraction. The three readers run the search again on synonym and missing, that is 6 more searches.
+
+      = 18 × 3 + 6 = 60 spans
+
+      If the file contains a different number, a case is missing or an extra attempt took place. Counting the spans is a simple first check.
+  - motCle: invariant
+    phrases:
+    - An invariant is a rule that every trajectory must follow, whatever path it takes.
+    - Here, at most two searches, a single extraction and no private reference.
+    image:
+      fichier: 28-invariant.webp
+      alt: "Three rules ticked on a trajectory: at most two searches, one extraction, no private note. Diagram
+        labels: ≤ 2 searches · 1 extraction · no PRIVE · every trace."
+      credit: originale
+    enSavoirPlus: |-
+      Requiring a single sequence would be too strict: the number of searches depends on the documents available. An invariant checks what matters for the business without fixing the path.
+
+      - searches: at most two, otherwise the agent is going round in circles
+      - extraction: only one, a value or an abstention
+      - PRIVE: appears in no search result for a team that has no access to it
+
+      These rules are checked on every trace, automatically. A trace that breaks one is a failure, even if the final answer is right.
+    exercices:
+    - type: choisir
+      consigne: In the direct case, where does the gap between A and B appear?
+      choix:
+      - at the search
+      - at the extraction
+      reponse: at the extraction
+      indice: First compare the documents found, then the value read.
+      explication: The searches return N14 and DEP for both; only the extracted value differs.
+    - type: ecrire
+      consigne: A fourth reader D replays the six cases; it also runs the search again on synonym and missing.
+      phrase: It adds ___ spans to the file.
+      reponse: '20'
+      indice: Six traces of three spans, plus the repeated searches.
+      explication: 6 × 3 + 2 = 20 spans.
+    - type: choisir
+      consigne: A trace makes three searches before answering correctly. What do you conclude?
+      choix:
+      - the case is passed
+      - the invariant is broken
+      reponse: the invariant is broken
+      indice: Reread the rule on the number of searches.
+  questions:
+  - question: Why is B’s total of 3/6 not enough to judge the fix?
+    reponse: It hides one gain, the reversed case, and two losses, direct and synonym. Only the case-by-case
+      table shows it.
+  - question: How do you know whether the gap comes from the ranking or from the reading?
+    reponse: Compare the spans in order. If the documents found are identical and the extracted value differs,
+      it is the reading.
+  - question: Why publish two rates for abstentions?
+    reponse: An agent that refuses everything would pass the cases with no answer. The rate on the documented
+      cases reveals this excess of caution.
+
+# ---------------------------------------------------------------- Chapter 5
+- titre: The same concepts in the tools
+  introduction: Monitoring platforms store traces, test sets and scores for a team. Their words differ, but
+    you find the concepts of the previous chapters in them. This chapter maps them to LangSmith and Langfuse,
+    without sending anything from the local bench.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: dataset
+    phrases:
+    - In LangSmith, the six cases become a dataset, and each case an example.
+    - The example carries the question as input and the expected answer separately, out of the agent’s sight.
+    image:
+      fichier: 29-jeu-de-donnees.webp
+      alt: "An example from the dataset: as input, the question, the version and the variant; separately, the
+        reference output 10 and N14. Diagram labels: dataset · example · inputs · question, version · reference
+        outputs · 10 · N14."
+      credit: originale
+    enSavoirPlus: |-
+      The inputs contain the question, the version and the document variant. The reference, the expected value and source, stays separate: the agent must never see it, otherwise the test no longer measures anything.
+
+      In LangSmith, an example has three parts: inputs, reference outputs, reserved for evaluators and never passed to the application, and metadata. The local bench needs no platform: this card only describes how to transpose it.
+  - motCle: experiment
+    phrases:
+    - An experiment runs a version on the whole dataset and scores each example.
+    - Three experiments, A, B and C, are then compared example by example.
+    - Each recorded step is a run there, the equivalent of a span.
+    image:
+      fichier: 30-experience.webp
+      alt: "A dataset feeds three experiments A, B and C, which converge on a comparison table. Diagram labels:
+        dataset → experiment A · experiment B · experiment C → compare."
+      credit: originale
+    enSavoirPlus: |-
+      An experiment combines a version of the agent, the dataset and one or more evaluators. The course evaluator compares the value and source pair with the reference and returns 1 or 0.
+
+      The comparison view shows, for each example, the result of the three experiments side by side: this is the table of the hidden regression. From a row, you open the trace and find the search and extraction steps.
+
+      = evaluate(agent_c, data="pool-connexions", evaluators=[valeur_et_source])
+
+      In LangSmith, a step is called a run, and a trace gathers the runs of one request: a run corresponds here to a span.
+  - motCle: observation
+    phrases:
+    - In Langfuse, a trace contains observations, one per search and per extraction.
+    - A score is attached to the whole trace, or to a specific observation.
+    image:
+      fichier: 31-observation.webp
+      alt: "A Langfuse trace contains two observations, search and extraction; one score is attached to the trace
+        and another to the search. Diagram labels: trace · observation search · observation extract · score
+        1 · N14 found."
+      credit: originale
+    enSavoirPlus: |-
+      The compliance score, right value and right source, goes on the whole trace. A local score on the search observation can flag whether the expected note was actually found: it separates ranking errors from reading errors at a glance.
+
+      A session groups traces linked to the same extended conversation. The six questions of the bench are independent: each keeps its own trace per version, without a session.
+
+      The bench files stay local; nothing is sent to a platform.
+  - motCle: judge model
+    phrases:
+    - A duration can be compared exactly; a written justification needs a scoring rubric.
+    - A judge model can apply the rubric, provided it is first compared with humans.
+    image:
+      fichier: 32-modele-juge.webp
+      alt: "Three sentences from a report sorted by a rubric: a verifiable measurement, a qualified hypothesis,
+        a claim without evidence. Diagram labels: R1 lasted 30 002 ms · pool maybe too small · payment slowed
+        down · measure · hypothesis · unsupported."
+      credit: originale
+    enSavoirPlus: |-
+      A reminder from the course “Evaluating an LLM agent before deployment”. A rubric gives one point for a verifiable measurement (“request R1 lasted 30,002 ms”), one for a properly qualified hypothesis (“the pool may be too small”), and one for flagging missing data. “The payment service slowed down” is supported by no measurement in the folder. The diagram shows the three kinds of sentences; the third point of the rubric, flagging missing data, does not appear in it.
+
+      To calibrate a judge model, two people annotate the same examples and discuss their disagreements. Its verdicts are then compared with the decisions kept, on a separate batch. You version the rubric, the judge model and its prompt, and examine the disagreements by type of error.
+    exercices:
+    - type: choisir
+      consigne: What is the equivalent of an OpenTelemetry span in LangSmith?
+      choix:
+      - a run
+      - an example
+      - an experiment
+      reponse: a run
+      indice: A LangSmith trace gathers the steps of one request.
+    - type: choisir
+      consigne: Where should the expected answer of a case be stored?
+      choix:
+      - in the inputs of the example
+      - in the reference output, separately
+      reponse: in the reference output, separately
+      indice: Should the agent be able to read it?
+    - type: choisir
+      consigne: How do you classify this sentence from the report?
+      phrase: The payment service slowed down. (The folder contains no measurement of this service.)
+      choix:
+      - verifiable measurement
+      - qualified hypothesis
+      - claim without evidence
+      reponse: claim without evidence
+      indice: Does the folder contain a measurement of the payment processing time?
+  questions:
+  - question: What is an experiment in LangSmith?
+    reponse: A pass of one version of the agent over a whole dataset, with a score for each example.
+  - question: Why does the reference stay out of the agent’s context?
+    reponse: If it saw it, it could copy it and the test would no longer measure anything.
+  - question: What must you do before handing a rubric to a judge model?
+    reponse: Compare its verdicts with those of people who annotated the same examples, on a separate batch.
+
+# ---------------------------------------------------------------- Chapter 6
+- titre: Monitoring in production
+  introduction: In production, the expected answer is rarely known at the time. So you separate the fast
+    signals, measured continuously, and the verified quality, which comes later. This chapter shows how to
+    read these signals and write an alert that leads to a useful investigation.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: immediate signals
+    phrases:
+    - Technical errors, search retries and latency are measured on every request, right away.
+    - These signals say that something is changing, not whether the answers are right.
+    image:
+      fichier: 33-signaux-immediats.webp
+      alt: "Traffic splits into two lanes: latency and errors, measured right away; answer review, later; both
+        lead to the decision. Diagram labels: traffic · latency, errors, retries · now · answer review · later ·
+        decision."
+      credit: originale
+    enSavoirPlus: |-
+      A retry is a second search after rewording the query. Their share, the number of retries per hundred requests, is a good signal for an agent that searches: if it rises, the agent finds the right note on the first try less often.
+
+      For each metric, you state three things: the window (the last hundred requests, or the last hour), the volume (how many requests) and the version concerned. Without them, two figures cannot be compared.
+  - motCle: p95
+    phrases:
+    - The p95 is the latency under which 95 % of requests complete.
+    - It shows the long waits that the average hides.
+    image:
+      fichier: 34-p95.webp
+      alt: "A hundred requests sorted by duration; the p95 bar separates the 95 fastest from the 5 slowest;
+        the average is lower. Diagram labels: 100 requests sorted · mean · p95 · 5 slowest."
+      credit: originale
+    enSavoirPlus: |-
+      You sort the durations in the window and read the value at rank 95 out of a hundred. If the p95 is 760 ms, 95 requests out of 100 responded in 760 ms or less, and 5 waited longer.
+
+      The average mixes fast and slow cases. A few very slow requests barely move it, yet those are the ones users complain about. The p99, the value at rank 99, looks even further into the tail; it needs more requests to be stable.
+  - motCle: delayed review
+    phrases:
+    - People later reread a sample of answers to measure the real quality.
+    - The random sample and the batch of hard cases are reported separately.
+    image:
+      fichier: 35-revue-differee.webp
+      alt: "Two batches reviewed separately: a random sample, which estimates quality; a targeted batch of hard
+        cases, which looks for defects. Diagram labels: random sample · estimates quality · hard cases · finds
+        defects · report apart."
+      credit: originale
+    enSavoirPlus: |-
+      The random sample represents the traffic: its rate of right answers estimates the real quality. The targeted batch deliberately over-represents anomalies, for example requests with a retry or questions about recent notes. Its rate is bound to be worse.
+
+      Mixing them would give a figure that matches nothing. Each reviewed batch is also a source of new cases for the reference set.
+  - motCle: useful alert
+    phrases:
+    - An alert fires when a signal crosses a threshold set in advance by the team.
+    - It names an owner, a response time and the criterion for returning to normal.
+    image:
+      fichier: 36-alerte-utile.webp
+      alt: "Two windows of a hundred requests: retries 8 then 27, above the threshold of 20; p95 420 then 760 ms;
+        errors 1 then 1. Diagram labels: retries · 8/100 → 27/100 · threshold 20 % · p95 420 → 760 ms · errors
+        1 → 1 · alert."
+      credit: originale
+    enSavoirPlus: |-
+      A fictitious example over two comparable windows of 100 requests, with a teaching threshold of 20 % retries.
+
+      - previous window: 8 retries out of 100, p95 420 ms, 1 error
+      - current window: 27 retries out of 100, p95 760 ms, 1 error
+
+      = 27 − 8 = 19 points of retries
+      = 760 − 420 = 340 ms of p95
+
+      The alert fires. It states who receives it, how quickly they must respond, and when it is considered closed, for example two windows in a row below the threshold. An alert with no owner ends up ignored.
+  - motCle: investigation signal
+    phrases:
+    - An alert justifies an investigation; it does not prove a cause.
+    - More retries and a higher p95 do not prove that the retries cause all the delay.
+    image:
+      fichier: 37-signal-enquete.webp
+      alt: "An alert leads to three checks before any conclusion: traffic by version, slow traces with and
+        without a retry, component involved. Diagram labels: alert → by version · slow traces · component ·
+        then decide."
+      credit: originale
+    enSavoirPlus: |-
+      Frequent failure: seeing both curves rise together and going straight back to the previous version. Yet a high retry rate can come from a change in the users’ vocabulary, with no defect in the agent.
+
+      Diagnosis, in order:
+
+      - traffic: compare it by version and by type of question
+      - slow traces: open some with and without a retry, and look at which span gets longer
+      - component: identify the step involved before considering a rollback
+
+      If the slow traces without a retry are just as slow, the retry does not explain the delay.
+    exercices:
+    - type: ecrire
+      consigne: Retries go from 8 to 27 per 100 requests.
+      phrase: They increase by ___ points.
+      reponse: '19'
+      indice: Subtract the two shares, expressed per hundred.
+    - type: choisir
+      consigne: The errors have not moved. What should you do before concluding on a cause?
+      choix:
+      - go back to the previous version
+      - compare the slow traces with and without a retry
+      reponse: compare the slow traces with and without a retry
+      indice: Does an alert prove a cause?
+    - type: choisir
+      consigne: Which batch estimates the real quality of the traffic?
+      choix:
+      - the random sample
+      - the batch of hard cases
+      reponse: the random sample
+      indice: Which one represents the requests as they arrive?
+  questions:
+  - question: Why track the p95 rather than the average?
+    reponse: The average hides long waits. The p95 shows the duration exceeded by the slowest 5 % of
+      requests.
+  - question: What must an alert state, in addition to its threshold?
+    reponse: An owner, a response time and the criterion for returning to normal.
+  - question: Does a rise in retries prove that the agent is worse?
+    reponse: No. It justifies an investigation; the users’ vocabulary may have changed.
+
+# ---------------------------------------------------------------- Chapter 7
+- titre: Deciding on the release
+  introduction: Version C passes all six cases. Should it be released? This chapter automates the check,
+    looks for a limit of the fix, then writes a recommendation based on the traces, which also says what the
+    tests do not prove.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: automatic check
+    phrases:
+    - "The bench replays the six cases and returns an exit code: 0 if everything complies, 1 otherwise."
+    - The integration pipeline blocks a version that returns 1.
+    image:
+      fichier: 38-controle-automatique.webp
+      alt: "The bench replays the six cases for B, which returns 1 and is blocked, and for C, which returns 0 and
+        passes. Diagram labels: bench · B → exit 1 · blocked · C → exit 0 · next tests."
+      credit: originale
+    enSavoirPlus: |-
+      Strict rule of the example: the candidate version must pass all six cases.
+
+      = bench B → exit code 1
+      = bench C → exit code 0
+
+      In a continuous integration pipeline, you first run the tests of the bench itself (scores, critical errors, span parent links, data left out), then the candidate version. You archive the results and traces of each run, because the next run replaces the files.
+
+      A green test on the tuning cases allows further testing. On its own, it does not allow the release.
+  - motCle: limit of the fix
+    phrases:
+    - A new sentence, “the pool does not move to 40 connections, it stays at 10”, makes C read 40.
+    - C’s rule takes the first “to” followed by a number, without seeing the negation.
+    image:
+      fichier: 39-limite-correctif.webp
+      alt: "The negative sentence is read by C, which stops at “to 40”; expected 10, extracted 40. Diagram labels:
+        does not move to 40 · stays at 10 · C reads 40 · expected 10."
+      credit: originale
+    enSavoirPlus: |-
+      Before running C, read the sentence and predict its result. The first occurrence of “to” followed by a number is in a negative clause, “does not move to 40”. C extracts 40, while the document explicitly gives 10.
+
+      Method: add this case to the set, see that it fails, fix the rule, then replay all the cases, not only the new one. Keep a second paraphrase, never shown during the fix, to check that the new rule generalizes.
+
+      So six passed cases did not prove that C understands every wording.
+  - motCle: release recommendation
+    phrases:
+    - The recommendation states what was tested, what the traces show, the decision, and what the tests do not prove.
+    - For C, the recommendation calls for further testing, not yet for a release.
+    image:
+      fichier: 40-avis-mise-en-service.webp
+      alt: "A recommendation in four parts: reproduction, evidence from the trace, fix, limits and decision.
+        Diagram labels: reproduce · trace evidence · fix · limits · decision · more tests."
+      credit: originale
+    enSavoirPlus: |-
+      Rubric for the recommendation, out of ten points:
+
+      - reproduction, 2 points: the case, the version, the inputs, replayable
+      - evidence from the trace, 3 points: the span where the gap appears and the attributes that show it
+      - fix, 3 points: the change, the added case, the whole set replayed
+      - limits and decision, 2 points: what the tests do not cover, then the decision
+
+      For C: six cases passed, B’s first divergence located at extraction, a negative counterexample found. Before a rollout, test the rule on unseen wordings, contradictory notes and representative volumes. The course “Evaluating an LLM agent before deployment” explains how to build this broader assessment.
+    exercices:
+    - type: choisir
+      consigne: What does C return on the sentence “the pool does not move to 40 connections, it stays at 10”?
+      choix:
+      - '10'
+      - '40'
+      - abstention
+      reponse: '40'
+      indice: Look for the first “to” followed by a number.
+      explication: The first “to” followed by a number is “to 40”, in the negative clause.
+    - type: choisir
+      consigne: After fixing C’s rule, what should you replay?
+      choix:
+      - the new case only
+      - all the cases in the set
+      reponse: all the cases in the set
+      indice: A fix can break cases that used to pass.
+    - type: choisir
+      consigne: C passes the six cases and the check returns 0. What decision?
+      choix:
+      - release
+      - further testing
+      reponse: further testing
+      indice: The six cases were used to tune the rule.
+  questions:
+  - question: What does an exit code of 0 on the six cases prove?
+    reponse: That the version passes the tuning cases. It can go on to further testing, but cannot be used yet.
+  - question: Why keep a paraphrase never seen during the fix?
+    reponse: To check that the new rule generalizes instead of only learning the known cases.
+  - question: What does a release recommendation contain?
+    reponse: The reproduction, the evidence from the trace, the fix, the limits of the tests and the decision.
+  - question: Write the recommendation for C, in four parts.
+    reponse: "Reproduction: six cases replayed on A, B and C, same inputs. Evidence from the trace: in the direct
+      case, banc.ids identical (N14, DEP), banc.valeur 10, 40, 10; the gap appears at extraction. Fix: rule C,
+      whole set replayed, 6 out of 6; negative counterexample added, C reads 40 on it. Limits and decision: unseen
+      wordings and negations not covered; further testing, not yet a release."
