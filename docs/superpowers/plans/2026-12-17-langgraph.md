@@ -22,7 +22,7 @@ Recette : [docs/recettes/creer-une-lecon.md](../../recettes/creer-une-lecon.md) 
   `matiereLibelle: Science des données`, `sujets: [llm]`, `ordre: 23`, `langue: fr`, `statut: brouillon`.
 - Lecteur : un ingénieur IA qui connaît Python, les appels LLM et les API. Le cours apprend à **spécifier**
   un agent (phrases, schéma) ; ne jamais dire au lecteur que des agents écrivent le code.
-- Code : seulement dans `enSavoirPlus`, en lignes plates `= …`, au plus deux lignes par carte, et seulement
+- Code : seulement dans `enSavoirPlus`, en lignes plates `= …`, au plus deux instructions par carte (coupées en lignes de 28 caractères au plus pour le téléphone), et seulement
   des noms présents dans la fiche de faits (tâche 1). Aucun code dans `phrases`, `points` ou les questions.
 - Le fil rouge est fictif ; le dire une fois, dans l’introduction de la leçon. Ce n’est pas un TP.
 - Aucun exemple où l’agent modifie le système sans validation humaine.
@@ -62,6 +62,8 @@ Recette : [docs/recettes/creer-une-lecon.md](../../recettes/creer-une-lecon.md) 
   `revenir_en_arriere`.
 - Outils en lecture seule : `lire_logs`, `interroger_metriques`, `chercher_docs`, `lister_deploiements`.
 - Une preuve, à partir du chapitre 4 : `source`, `horodatage`, `texte`.
+- Ajoutés à l’écriture (2026-12-17) : champ `erreurs` (ch. 4) ; sous-graphe `collecte` avec son champ interne
+  `synthese` et nœud `verifier_hypothese` lancé par `Send` (ch. 5).
 
 ## Points de vigilance à la revue
 

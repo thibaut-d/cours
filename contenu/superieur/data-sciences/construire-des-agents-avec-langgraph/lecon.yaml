@@ -1,0 +1,1096 @@
+# Leçon en brouillon.
+# Source : brouillon de l'auteur « Construire des agents avec LangGraph » (9 fiches A4), étoffé d'après la
+# documentation officielle Python de LangGraph, LangChain, Deep Agents et LangSmith (fiche de faits :
+# docs/recherche/2026-12-17-langgraph-faits.md).
+# Public : ingénieurs IA ; Python, appels à un LLM, notions d'API. Frontière : le contrat d'outil et
+# l'idempotence sont traités dans « Brancher des outils métier à un agent », l'évaluation détaillée dans
+# « Évaluer un agent LLM avant son déploiement ». Pas d'installation ni de tutoriel de code.
+# Leçon précédente / suivante : Brancher des outils métier à un agent (integrer-des-outils) / Prouver le
+# rétablissement du service (prouver-le-retablissement-du-service).
+titre: Construire des agents avec LangGraph
+public: superieur
+matiere: data-sciences
+matiereLibelle: Science des données
+sujets:
+- llm
+ordre: 23
+langue: fr
+statut: brouillon
+resume: Une API renvoie des erreurs 504 depuis un déploiement. Spécifie pas à pas l’agent qui enquête, de
+  l’état partagé à la validation humaine, sans jamais le laisser modifier le système seul.
+sources:
+- libelle: Construire des agents avec LangGraph, brouillon de l’auteur (9 fiches)
+- libelle: LangGraph · Overview
+  url: https://docs.langchain.com/oss/python/langgraph/overview
+- libelle: LangGraph · Workflows and agents
+  url: https://docs.langchain.com/oss/python/langgraph/workflows-agents
+- libelle: LangGraph · Graph API overview
+  url: https://docs.langchain.com/oss/python/langgraph/graph-api
+- libelle: LangChain · Agents
+  url: https://docs.langchain.com/oss/python/langchain/agents
+- libelle: Deep Agents · Overview
+  url: https://docs.langchain.com/oss/python/deepagents/overview
+- libelle: LangGraph · Checkpointers (persistance, reprise, écritures en attente)
+  url: https://docs.langchain.com/oss/python/langgraph/checkpointers
+- libelle: LangGraph · Fault tolerance (RetryPolicy, durabilité)
+  url: https://docs.langchain.com/oss/python/langgraph/fault-tolerance
+- libelle: LangGraph · Interrupts
+  url: https://docs.langchain.com/oss/python/langgraph/interrupts
+- libelle: LangGraph · Subgraphs
+  url: https://docs.langchain.com/oss/python/langgraph/use-subgraphs
+- libelle: LangGraph · Streaming
+  url: https://docs.langchain.com/oss/python/langgraph/streaming
+- libelle: LangChain · Middleware (create_agent tourne sur LangGraph, HumanInTheLoopMiddleware)
+  url: https://docs.langchain.com/oss/python/langchain/middleware/overview
+- libelle: LangSmith · Documentation
+  url: https://docs.langchain.com/langsmith/home
+introduction: |-
+  Un ticket arrive : « Depuis le dernier déploiement, notre API retourne parfois une erreur 504. Identifie les causes possibles et propose des vérifications. » Une erreur 504 signifie que la passerelle a attendu trop longtemps la réponse d’un service. Pour trouver la cause, il faut lire des logs, consulter la documentation, comparer des mesures, puis conclure sans affirmer plus que les preuves.
+
+  Tu connais Python, les appels à un LLM et les API. Ce cours t’apprend à spécifier un agent d’investigation avec LangGraph : les données qu’il garde, les étapes qu’il enchaîne, les choix qu’il fait, les outils qu’il a le droit d’utiliser et les moments où un humain doit valider. À la fin, tu sauras écrire cette spécification en phrases ou en schéma, et lire une trace pour diagnostiquer une panne.
+
+  Le même incident suit tout le cours. Ses chiffres sont fictifs. Le chapitre 1 explique pourquoi un graphe. Les chapitres 2 à 6 construisent l’agent en cinq étapes : graphe contrôlé, boucle agentique, exécution fiable, architecture modulaire, mise en production. Une règle vaut partout : aucune modification du système sans accord humain.
+chapitres:
+- titre: Pourquoi un graphe
+  introduction: Le ticket 504 demande plusieurs gestes qui dépendent les uns des autres. Un seul appel au
+    modèle ne les ordonne pas. Ce chapitre montre ce que LangGraph ajoute, où il se place à côté de LangChain,
+    Deep Agents et LangSmith, et les trois mots qui décrivent tout graphe, nœud, transition et état.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: appel unique
+    phrases:
+    - Un appel au modèle reçoit une question et rend une réponse.
+    - Rien ne vérifie cette réponse ni ne déclenche une étape suivante.
+    image:
+      fichier: 01-appel-unique.webp
+      credit: generee
+      alt: Une question entre dans le modèle, une réponse en sort, sans autre étape. question → LLM → answer.
+    enSavoirPlus: |-
+      Colle le ticket 504 dans une requête et demande la cause. Le modèle répond souvent quelque chose de plausible, par exemple « probablement un délai dépassé dans un service appelé par l’API ». Il n’a pourtant lu aucun log ni aucune mesure : sa réponse est une hypothèse, pas un constat.
+
+      Un appel unique suffit pour reformuler un ticket, le résumer ou le classer. Il ne suffit plus dès que la suite dépend d’un résultat : quel log lire après avoir vu l’heure du déploiement, faut-il chercher encore ou conclure.
+  - motCle: application agentique
+    phrases:
+    - Plusieurs actions s’enchaînent et chacune dépend du résultat de la précédente.
+    - L’application décide quoi faire ensuite, retient ce qu’elle a trouvé et sait s’arrêter.
+    image:
+      fichier: 02-application-agentique.webp
+      credit: generee
+      alt: Une enquête analyse, collecte des preuves, vérifie, puis conclut ou repart en arrière. analyze →
+        collect evidence → check → conclude (enough) ; check → analyze (not enough).
+    enSavoirPlus: |-
+      Pour le ticket 504, l’enquête lit d’abord l’heure des erreurs, puis cherche ce qui a changé à ce moment-là. Si la vérification trouve une seule source pour une affirmation, elle repart chercher. Si les preuves concordent, elle conclut.
+
+      Trois besoins apparaissent, que le code doit organiser : un ordre entre les étapes, une mémoire de ce qui a été trouvé, une règle pour revenir en arrière ou s’arrêter. Ce sont exactement les trois choses que décrit un graphe.
+  - motCle: LangGraph
+    phrases:
+    - "LangGraph est un moteur d’exécution : il enchaîne les étapes, garde l’état et applique les décisions."
+    - Il ne rend pas le modèle plus intelligent.
+    image:
+      fichier: 03-langgraph.webp
+      credit: generee
+      alt: LangGraph au centre, entouré de ce qu’il gère. LangGraph · state · transitions · checkpoints ·
+        interrupts.
+    enSavoirPlus: |-
+      LangGraph exécute un processus que tu as décrit sous forme de graphe. Il fait circuler l’état entre les étapes, choisit l’étape suivante selon tes règles, peut sauvegarder l’état après chaque étape pour reprendre après une panne, mettre l’exécution en pause pour une validation humaine et diffuser les résultats au fil de l’eau (streaming).
+
+      La qualité du raisonnement reste celle du modèle et des consignes. LangGraph rend le déroulement visible et contrôlable : on sait quelle étape a tourné, avec quelles données, et pourquoi la suivante a été choisie. Il s’utilise directement, sans LangChain.
+  - motCle: create_agent
+    phrases:
+    - LangChain fournit les composants pour les modèles et les outils, et une boucle agentique prête à configurer.
+    - Tu choisis le modèle, les outils et les consignes, et la boucle est fournie.
+    image:
+      fichier: 04-create-agent.webp
+      credit: generee
+      alt: Une boucle modèle-outils prête à l’emploi, posée sur LangGraph. create_agent · model et tools en aller-retour ·
+        LangGraph.
+    enSavoirPlus: |-
+      Avec create_agent, tu donnes un modèle, une liste d’outils et des consignes. La boucle est déjà écrite : le modèle demande un outil, l’outil s’exécute, le résultat revient au modèle, jusqu’à ce qu’il réponde sans demander d’outil. Des intergiciels (middleware) permettent d’ajouter des contrôles autour de cette boucle.
+
+      Pour le ticket 504, la consigne serait « utilise les outils logs et docs pour répondre ». Tu ne décides pas de l’ordre des étapes ni du moment où l’agent vérifie ses preuves. L’agent produit par create_agent s’exécute sur LangGraph.
+
+      = create_agent(
+      model,
+      tools=[lire_logs])
+  - motCle: Deep Agents
+    phrases:
+    - "Deep Agents assemble un environnement complet : fichiers, sous-agents, gestion du contexte et, sur demande, planification."
+    - Tu le configures, surtout ses permissions, plutôt que d’écrire son déroulement.
+    image:
+      fichier: 05-deep-agents.webp
+      credit: generee
+      alt: Trois étages, du plus assemblé au plus fondamental. Deep Agents → LangChain → LangGraph.
+    enSavoirPlus: |-
+      Les trois bibliothèques sont trois niveaux d’abstraction. Deep Agents s’appuie sur LangChain, qui s’appuie sur LangGraph. Plus on monte, plus l’architecture est déjà décidée pour toi.
+
+      Pour le ticket 504, la demande deviendrait « explore ce projet et produis un diagnostic ». L’agent planifie ses tâches, écrit des notes dans des fichiers et délègue à des sous-agents. Ta part du travail consiste à fixer ce qu’il a le droit de lire, d’écrire et d’exécuter. Plus haut tu montes, moins tu imposes les étapes une à une.
+  - motCle: LangSmith
+    phrases:
+    - LangSmith enregistre les traces, évalue les réponses et aide à déployer.
+    - Il complète LangGraph mais n’est pas le moteur du graphe.
+    image:
+      fichier: 06-langsmith.webp
+      credit: generee
+      alt: Une exécution du graphe produit une trace où chaque étape apparaît avec sa durée. run → trace.
+    enSavoirPlus: |-
+      Une trace montre, pour chaque exécution, les étapes dans l’ordre, leurs entrées, leurs sorties et leur durée. LangSmith sert aussi à rejouer un jeu d’exemples pour évaluer l’agent et à déployer une application.
+
+      LangGraph fonctionne sans LangSmith : l’un exécute, l’autre observe et mesure. Au chapitre 6, la trace sert à prouver qu’aucune action modifiante n’a eu lieu avant la validation humaine.
+  - motCle: niveau d’abstraction
+    phrases:
+    - Plus le niveau est haut, moins tu écris, mais moins tu imposes le déroulement.
+    - Ce cours utilise LangGraph directement pour rendre chaque mécanisme visible.
+    image:
+      fichier: 07-niveau-d-abstraction.webp
+      credit: generee
+      alt: Monter dans les niveaux réduit le code à écrire, descendre donne plus de contrôle. Deep Agents ·
+        create_agent · LangGraph · less to write · more control.
+    enSavoirPlus: |-
+      Une même enquête peut se demander de trois façons.
+
+      - Deep Agents: « explore ce projet et produis un diagnostic » ; les mécanismes de travail sont déjà assemblés.
+      - create_agent: « utilise les outils logs et docs pour répondre » ; la boucle modèle-outils est fournie.
+      - LangGraph: « vérifie les preuves avant de conclure » ; tu imposes les étapes, les bifurcations et les retours en arrière.
+
+      Choisis selon la part du déroulement que tu dois garantir. Ici, l’exigence « aucune conclusion sans preuve, aucune action sans accord » se garantit le plus simplement avec un graphe explicite.
+    exercices:
+    - type: choisir
+      consigne: Quel niveau correspond le mieux à cette demande ?
+      phrase: « Vérifie chaque preuve avant de rédiger le rapport. »
+      choix:
+      - Deep Agents
+      - create_agent
+      - LangGraph
+      reponse: LangGraph
+      indice: Cherche le niveau où tu imposes toi-même l’ordre des étapes.
+    - type: choisir
+      consigne: Quel niveau correspond le mieux à cette demande ?
+      phrase: « Utilise ces trois outils pour répondre au ticket. »
+      choix:
+      - Deep Agents
+      - create_agent
+      - LangGraph
+      reponse: create_agent
+      indice: La boucle modèle-outils suffit, tu ne fixes que les outils et la consigne.
+    - type: choisir
+      consigne: Quel niveau correspond le mieux à cette demande ?
+      phrase: « Explore le dépôt, planifie et délègue si besoin. »
+      choix:
+      - Deep Agents
+      - create_agent
+      - LangGraph
+      reponse: Deep Agents
+      indice: Planifier, écrire des fichiers et déléguer sont fournis par l’environnement le plus assemblé.
+  - motCle: workflow
+    phrases:
+    - Le développeur fixe la séquence des étapes, avec parfois des chemins conditionnels.
+    - Un workflow peut appeler le modèle à l’une de ses étapes.
+    image:
+      fichier: 08-workflow.webp
+      credit: generee
+      alt: Trois étapes dans un ordre fixé par le développeur, dont une seule appelle le modèle. read logs →
+        summarize (LLM) → write report.
+    enSavoirPlus: |-
+      Dans ce workflow, le code lit toujours les logs, puis demande un résumé au modèle, puis écrit le rapport. Le modèle intervient, mais il ne choisit jamais l’étape suivante.
+
+      La documentation de LangGraph décrit plusieurs schémas de workflow : enchaînement de prompts, parallélisation, routage, orchestrateur et exécutants, évaluateur et optimiseur. Tous gardent la même propriété : on peut dessiner à l’avance tous les chemins possibles.
+  - motCle: agent
+    phrases:
+    - Le modèle choisit l’outil suivant ou décide de terminer.
+    - "Le code fixe ses limites : les outils autorisés et le budget."
+    image:
+      fichier: 09-agent.webp
+      credit: generee
+      alt: Le modèle choisit un outil et boucle, ou s’arrête pour rédiger. choose (LLM) → run tool → choose
+        (LLM) ; choose (LLM) → final report (stop).
+    enSavoirPlus: |-
+      Le critère qui sépare un workflow d’un agent n’est pas la présence d’un LLM, mais la façon dont la prochaine action est choisie. Dans un agent, le modèle lit ce qu’il a déjà obtenu et décide : encore un outil, ou la réponse finale.
+
+      Un agent reste encadré par du code : une liste d’outils autorisés, un nombre maximal d’étapes, des contrôles avant de conclure. En production, on combine souvent les deux : des étapes imposées, comme la vérification et la validation humaine, autour d’une boucle agentique.
+  - motCle: nœud
+    phrases:
+    - Un nœud est une fonction qui lit l’état et renvoie une mise à jour.
+    - "Chaque étape de l’enquête devient un nœud : analyser, lire les logs, rédiger."
+    image:
+      fichier: 10-n-ud.webp
+      credit: generee
+      alt: Un graphe d’enquête où les quatre étapes sont des nœuds. START → analyze → search docs / read logs
+        → write report → END.
+    enSavoirPlus: |-
+      Un nœud reçoit l’état courant et renvoie seulement ce qu’il change. Le nœud qui lit les logs reçoit l’incident et renvoie de nouvelles preuves ; il ne réécrit ni l’incident ni le rapport.
+
+      Spécifier un nœud, c’est dire en une phrase ce qu’il lit, ce qu’il produit et s’il appelle le modèle ou un outil. Dans le code, on le déclare avec add_node.
+
+      = builder.add_node(
+      "lire_logs",
+      lire_logs)
+  - motCle: transition
+    phrases:
+    - Une transition dit quel nœud vient ensuite.
+    - Elle est fixe, ou conditionnelle quand une règle choisit une ou plusieurs branches.
+    image:
+      fichier: 11-transition.webp
+      credit: generee
+      alt: Après l’analyse, une règle envoie vers la documentation, vers les logs, ou vers les deux. analyze →
+        search docs (needs docs) ; analyze → read logs (needs logs).
+    enSavoirPlus: |-
+      Une transition fixe relie toujours deux nœuds : après « collecter », toujours « vérifier ». Une transition conditionnelle appelle une fonction de routage qui lit l’état et renvoie le nom du nœud suivant, ou plusieurs noms pour lancer plusieurs branches.
+
+      Après l’analyse du ticket 504, la règle pourrait être : si l’incident cite un délai, consulter la documentation de la passerelle ; s’il cite une date de déploiement, lire les logs ; si les deux, faire les deux.
+
+      = builder
+      .add_conditional_edges(
+      "analyser", router)
+  - motCle: état
+    phrases:
+    - "L’état regroupe les données que les nœuds se partagent : l’incident, les preuves, le rapport."
+    - Il évolue à chaque étape, au fil des mises à jour.
+    image:
+      fichier: 12-etat.webp
+      credit: generee
+      alt: Le nœud de lecture des logs ne change que le champ des preuves. before · incident, evidence empty,
+        report empty → read logs → after · incident, evidence pool exhausted, report empty.
+    enSavoirPlus: |-
+      Au départ, l’état contient l’incident « API retourne 504 », une liste de preuves vide et un rapport vide. Le nœud qui lit les logs renvoie une seule mise à jour : la preuve « pool exhausted ». LangGraph calcule le nouvel état ; les autres champs ne bougent pas.
+
+      L’état n’est ni le prompt complet envoyé au modèle, ni une mémoire qui survit d’une exécution à l’autre. Chaque nœud choisit ce qu’il transmet au modèle, et la persistance se configure à part (chapitre 4).
+  - motCle: conclusion sans preuve
+    phrases:
+    - "Panne : un appel unique affirme une cause sans avoir lu un seul log."
+    - "Diagnostic : le rapport ne cite aucune source, la spécification doit exiger une preuve par affirmation."
+    image:
+      fichier: 13-conclusion-sans-preuve.webp
+      credit: generee
+      alt: Un rapport affirme une cause et une correction, mais les cases des sources sont vides. report ·
+        cause, source (missing) · fix, source (missing).
+    enSavoirPlus: |-
+      Symptôme : le rapport annonce « cause : délai du service de paiement » et propose de revenir en arrière. Rien n’indique d’où vient l’affirmation.
+
+      Diagnostic : relis la trace. Elle contient un seul appel au modèle et aucun appel d’outil. La cause est donc une hypothèse non vérifiée, présentée comme un fait.
+
+      Correction de la spécification : chaque affirmation du rapport cite au moins une preuve de l’état, et le graphe passe par un nœud de vérification avant de rédiger. C’est l’objet du chapitre 2.
+  questions:
+  - question: Quel critère distingue un workflow d’un agent ?
+    reponse: La façon dont la prochaine action est choisie. Dans un workflow, le code la fixe ; dans un agent,
+      le modèle la choisit parmi les outils autorisés.
+  - question: Que renvoie un nœud ?
+    reponse: Une mise à jour partielle de l’état, seulement les champs qu’il change.
+  - question: Pourquoi ce cours utilise-t-il LangGraph plutôt que create_agent ?
+    reponse: Pour imposer et rendre visibles les étapes, comme la vérification des preuves avant de conclure.
+- titre: Graphe contrôlé
+  introduction: Première version de l’agent. Le modèle analyse et rédige, mais l’ordre des étapes est fixé par
+    toi. L’enquête extrait le problème, collecte des faits, les vérifie puis rédige. Tu vas spécifier les
+    champs de l’état, la règle de fusion de chacun, les transitions et la forme du rapport. Dans cet incident,
+    le déploiement v2.14 a eu lieu à 14 h 02 et les premières erreurs 504 sont apparues à 14 h 07.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: spécification d’état
+    phrases:
+    - Avant tout nœud, liste les champs de l’état, leur type et qui les écrit.
+    - "Cinq champs suffisent ici : incident, preuves, hypothèses, vérifications et rapport."
+    image:
+      fichier: 14-specification-d-etat.webp
+      credit: generee
+      alt: L’état de l’enquête et ses cinq champs. state · incident · evidence · hypotheses · checks · report.
+    enSavoirPlus: |-
+      Une spécification d’état tient en quelques lignes, une par champ :
+
+      - incident: texte du ticket, écrit une seule fois au départ.
+      - preuves: liste de constats tirés d’une source, ajoutés par l’analyse (ce que dit le ticket) et par les nœuds de collecte.
+      - hypothèses: liste de causes possibles, proposées par l’analyse.
+      - vérifications: liste d’actions à mener par un humain.
+      - rapport: texte final, écrit par le nœud de rédaction.
+
+      Dans le code, ce schéma devient une classe à champs typés, souvent un TypedDict. Si un champ n’a pas de ligne dans la spécification, aucun nœud ne devrait l’écrire.
+  - motCle: mise à jour partielle
+    phrases:
+    - Un nœud renvoie seulement les champs qu’il change.
+    - Par défaut, la nouvelle valeur remplace l’ancienne.
+    image:
+      fichier: 15-mise-a-jour-partielle.webp
+      credit: generee
+      alt: L’analyse renvoie un seul champ, qui est le seul à changer dans l’état. analyze → hypotheses →
+        state · incident, evidence, hypotheses (changed), checks, report.
+    enSavoirPlus: |-
+      Le nœud analyser lit l’incident et renvoie deux hypothèses : « pool de connexions saturé » et « requête lente en base ». Il ne renvoie ni l’incident, ni les preuves, ni le rapport, qui restent tels quels.
+
+      Sans autre règle, LangGraph remplace la valeur d’un champ par celle que renvoie le nœud. C’est le bon comportement pour un champ qui ne doit garder qu’une valeur, comme le rapport. Pour une liste qui s’allonge au fil de l’enquête, il faut une autre règle : le reducer.
+  - motCle: réducteur (reducer)
+    phrases:
+    - Un reducer dit comment fusionner une mise à jour avec la valeur déjà présente.
+    - Pour les preuves, la règle est d’ajouter à la liste, pas de la remplacer.
+    image:
+      fichier: 16-reducer.webp
+      credit: generee
+      alt: Remplacer garde seulement la nouvelle valeur, ajouter garde les deux. replace · A + B = B ; append ·
+        A + B = A B.
+    enSavoirPlus: |-
+      Un reducer est une fonction qui reçoit la valeur actuelle et la mise à jour, et renvoie la valeur fusionnée. Pour une liste, l’addition de listes suffit : l’ancienne liste suivie des nouveaux éléments.
+
+      Dans la spécification, écris la règle à côté du champ : preuves, hypothèses et vérifications « ajoutent » ; incident et rapport « remplacent ». Dans le code, la règle s’attache au type du champ avec Annotated.
+
+      = preuves: Annotated[
+      list, operator.add]
+  - motCle: transition conditionnelle
+    phrases:
+    - Après l’analyse, une règle choisit les sources à consulter.
+    - Elle peut lancer une branche ou plusieurs à la fois.
+    image:
+      fichier: 17-transition-conditionnell.webp
+      credit: generee
+      alt: La règle de routage lance ici deux des trois branches possibles. analyze → route → read logs
+        (taken), list deploys (taken), search docs (not taken).
+    enSavoirPlus: |-
+      La fonction de routage lit l’état et renvoie le ou les nœuds à exécuter. Pour le ticket 504, la règle écrite en français suffit à la spécifier : « si l’incident mentionne un déploiement, lire les logs et lister les déploiements ; s’il mentionne un délai, chercher aussi dans la documentation ».
+
+      Quand plusieurs nœuds sont choisis, ils s’exécutent dans la même étape, puis le graphe continue quand tous ont fini. Écris toujours la liste fermée des destinations possibles : le schéma du graphe en dépend, et une destination oubliée est une branche impossible à atteindre.
+  - motCle: START et END
+    phrases:
+    - START désigne l’entrée du graphe et END sa sortie.
+    - Chaque chemin possible doit mener de START à END.
+    image:
+      fichier: 18-start-et-end.webp
+      credit: generee
+      alt: Le chemin complet de l’enquête, de l’entrée à la sortie. START → analyze → read logs → check →
+        write report → END.
+    enSavoirPlus: |-
+      START et END ne sont pas des nœuds qui font un travail : ce sont des repères. La première transition part de START, la dernière arrive à END.
+
+      Avant d’exécuter un graphe, on le compile. La compilation vérifie qu’une transition part de START et que chaque transition vise un nœud qui existe. Elle ne signale pas un nœud que rien n’atteint, ni une branche qui ne rejoint jamais END : vérifie-le toi-même sur le schéma.
+
+      = builder.add_edge(
+      START, "analyser")
+  - motCle: sortie structurée
+    phrases:
+    - Le rapport a trois parties, faits observés, hypothèses et vérifications à faire.
+    - Chaque fait cite au moins une preuve de l’état.
+    image:
+      fichier: 19-sortie-structuree.webp
+      credit: generee
+      alt: Le rapport sépare faits, hypothèses et vérifications, et chaque fait renvoie à une preuve. report ·
+        facts → evidence · hypotheses · checks.
+    enSavoirPlus: |-
+      Demander au modèle un texte libre rend le contrôle impossible. Demande plutôt une sortie structurée (structured output) : un objet qui respecte un schéma, avec une liste de faits, une liste d’hypothèses et une liste de vérifications.
+
+      Le nœud de vérification peut alors contrôler, sans modèle, que chaque fait renvoie à une preuve présente dans l’état. Pour le ticket 504, le fait « le pool du service de paiement est saturé depuis v2.14 » cite deux preuves : la ligne de log « pool exhausted » et l’historique des déploiements. « Requête lente en base » reste une hypothèse tant qu’aucune mesure ne la soutient.
+  - motCle: preuve écrasée
+    phrases:
+    - "Panne : le rapport ne cite plus l’heure du déploiement, pourtant trouvée par l’analyse."
+    - "Diagnostic : le champ preuves n’a pas de reducer, la lecture des logs a remplacé la liste."
+    image:
+      fichier: 20-preuve-ecrasee.webp
+      credit: generee
+      alt: Sans reducer, la preuve trouvée avant la lecture des logs disparaît. before · deploy at 14:02 →
+        read logs → after · pool exhausted ; deploy at 14:02 lost.
+    enSavoirPlus: |-
+      Symptôme : le rapport parle de « pool exhausted » mais plus du déploiement de 14 h 02, alors que l’analyse l’avait relevé.
+
+      Diagnostic : compare l’état avant et après le nœud lire_logs. Avant, preuves contient une ligne, « déploiement v2.14 à 14 h 02 ». Après, elle contient toujours une seule ligne, « pool exhausted ». On attendait deux lignes : la mise à jour a remplacé la liste au lieu de l’allonger.
+
+      Correction : ajouter la règle « ajouter » au champ preuves dans la spécification, puis rejouer l’incident. Ce contrôle avant-après est le premier réflexe devant une donnée qui disparaît. Ici, la règle de routage n’avait lancé que lire_logs : si deux nœuds de collecte avaient écrit preuves dans la même étape, LangGraph aurait refusé l’étape avec une erreur (chapitre 5).
+  - motCle: règle de fusion
+    phrases:
+    - Pour chaque champ, choisis remplacer ou ajouter.
+    - Le bon choix dépend de ce que le champ doit garder à la fin.
+    image:
+      fichier: 21-regle-de-fusion.webp
+      credit: generee
+      alt: Un tableau à remplir, une règle de fusion par champ. field · rule ; incident, evidence, hypotheses,
+        checks, report.
+    enSavoirPlus: |-
+      Un champ qui ne doit garder qu’une valeur, la plus récente, remplace : l’incident est écrit une fois, le rapport est réécrit en entier à chaque rédaction. Un champ qui accumule des éléments trouvés par plusieurs nœuds ajoute : preuves, hypothèses, vérifications.
+
+      Un piège fréquent : choisir « ajouter » pour le rapport. Chaque nouvelle rédaction se collerait à la précédente, et le lecteur recevrait deux rapports bout à bout.
+    exercices:
+    - type: choisir
+      consigne: Quelle règle de fusion pour ce champ ?
+      phrase: incident
+      choix:
+      - remplacer
+      - ajouter
+      reponse: remplacer
+      indice: Le ticket est écrit une seule fois, au départ.
+    - type: choisir
+      consigne: Quelle règle de fusion pour ce champ ?
+      phrase: preuves
+      choix:
+      - remplacer
+      - ajouter
+      reponse: ajouter
+      indice: Combien de nœuds écrivent dans ce champ ?
+    - type: choisir
+      consigne: Quelle règle de fusion pour ce champ ?
+      phrase: hypothèses
+      choix:
+      - remplacer
+      - ajouter
+      reponse: ajouter
+      indice: Que doit devenir une hypothèse déjà proposée quand une autre arrive ?
+    - type: choisir
+      consigne: Quelle règle de fusion pour ce champ ?
+      phrase: vérifications
+      choix:
+      - remplacer
+      - ajouter
+      reponse: ajouter
+      indice: Chaque nœud peut proposer une action de plus pour l’humain.
+    - type: choisir
+      consigne: Quelle règle de fusion pour ce champ ?
+      phrase: rapport
+      choix:
+      - remplacer
+      - ajouter
+      reponse: remplacer
+      indice: Que lirait-on si chaque rédaction se collait à la précédente ?
+  questions:
+  - question: Que se passe-t-il quand un nœud renvoie une valeur pour un champ sans reducer ?
+    reponse: La nouvelle valeur remplace l’ancienne.
+  - question: Comment repérer un champ écrasé ?
+    reponse: En comparant l’état avant et après le nœud suspect, et en vérifiant que le nombre d’éléments a
+      augmenté comme prévu.
+  - question: Pourquoi demander une sortie structurée pour le rapport ?
+    reponse: Pour pouvoir contrôler, sans modèle, que chaque fait cite une preuve présente dans l’état.
+- titre: Boucle agentique
+  introduction: Dans le graphe contrôlé, c’est toi qui choisis les sources. Or le bon log à lire dépend souvent
+    de ce que le précédent a montré. Ici, le modèle choisit lui-même l’outil suivant, observe le résultat et
+    recommence. Tu spécifies les outils permis, la condition d’arrêt, le budget et la vérification imposée
+    avant de conclure, pour que cette liberté reste encadrée.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: outil
+    phrases:
+    - Un outil est une fonction que le modèle peut demander, avec un nom, une description et des arguments.
+    - Les quatre outils de l’enquête lisent seulement, aucun ne modifie le système.
+    image:
+      fichier: 22-outil.webp
+      credit: generee
+      alt: Les quatre outils de l’enquête, tous en lecture seule. read only · read logs · query metrics ·
+        search docs · list deploys.
+    enSavoirPlus: |-
+      Le modèle ne lance rien lui-même : il demande un outil, et le graphe décide de l’exécuter. La spécification d’un outil tient en trois éléments : ce qu’il fait, ses arguments et ce qu’il renvoie.
+
+      - lire_logs: un service et une plage horaire, renvoie les lignes correspondantes.
+      - interroger_metriques: une mesure et une plage horaire, renvoie une série de valeurs.
+      - chercher_docs: une question, renvoie des passages de la documentation interne.
+      - lister_deploiements: une plage horaire, renvoie les versions déployées et leurs changements.
+
+      Le contrat détaillé d’un outil (types, erreurs, droits) est traité dans le cours « Brancher des outils métier à un agent ».
+  - motCle: nœud modèle
+    phrases:
+    - Le nœud modèle envoie au LLM l’historique des messages et la liste des outils.
+    - Le LLM répond par une demande d’outil ou par une réponse finale.
+    image:
+      fichier: 23-n-ud-modele.webp
+      credit: generee
+      alt: Le modèle reçoit les messages et les outils, puis demande un outil ou répond. messages · tools →
+        model → tool call or final answer.
+    enSavoirPlus: |-
+      Pour la boucle, l’état reçoit un champ de plus : messages, la conversation avec le modèle. Sa règle de fusion n’est pas une simple addition : add_messages ajoute les nouveaux messages et peut aussi remplacer un message existant qui porte le même identifiant.
+
+      Au premier tour, le modèle reçoit le ticket. Il répond par une demande : lister_deploiements entre 13 h 00 et 15 h 00. Ce n’est pas encore une réponse, c’est une intention que le graphe va exécuter ou refuser.
+
+      = messages: Annotated[
+      list, add_messages]
+  - motCle: nœud outils
+    phrases:
+    - Le nœud outils exécute les appels demandés et range chaque résultat dans les messages.
+    - Il refuse un outil qui n’est pas dans la liste permise.
+    image:
+      fichier: 24-n-ud-outils.webp
+      credit: generee
+      alt: Le nœud outils exécute la demande s’il la trouve dans la liste permise, puis rend le résultat. tool
+        call → tools (allowed list) → result.
+    enSavoirPlus: |-
+      Le nœud outils lit la dernière demande du modèle, exécute chaque appel avec ses arguments et ajoute un message de résultat par appel. LangGraph en fournit une version prête, ToolNode, qu’on crée avec la liste des outils permis.
+
+      Le refus d’un outil inconnu est une ligne essentielle de la spécification : un modèle peut demander un outil qui n’existe pas, ou un outil d’écriture qu’on ne lui a pas donné. Le refus revient au modèle comme un résultat, pas comme un plantage, pour qu’il puisse corriger sa demande.
+
+      = ToolNode([lire_logs, ...])
+  - motCle: observation
+    phrases:
+    - Le résultat d’un outil devient une observation que le modèle lit au tour suivant.
+    - Chaque observation peut changer l’outil choisi ensuite.
+    image:
+      fichier: 25-observation.webp
+      credit: generee
+      alt: L’observation tirée de l’historique des déploiements conduit à lire les logs. list deploys → v2.14
+        changes pool → read logs.
+    enSavoirPlus: |-
+      Suis trois tours de la boucle. Au premier, lister_deploiements renvoie : « v2.14, 14 h 02, taille du pool de paiement passée de 40 à 10 ». Au deuxième, le modèle en déduit qu’il faut lire les logs du service de paiement après 14 h 02. Les logs renvoient 412 lignes « pool exhausted » entre 14 h 05 et 14 h 40. Au troisième, il interroge le p99 de /commandes, qui passe de 1,1 s à 30 s.
+
+      Aucune de ces décisions n’était écrite à l’avance : chacune découle de l’observation précédente. C’est ce qui fait de cette partie une boucle agentique.
+  - motCle: condition d’arrêt
+    phrases:
+    - Si le modèle demande un outil, on exécute l’outil, sinon on sort de la boucle.
+    - La sortie mène à la vérification, jamais directement au rapport.
+    image:
+      fichier: 26-condition-d-arret.webp
+      credit: generee
+      alt: La boucle tourne tant que le modèle demande un outil, puis sort vers la vérification. model et
+        tools en aller-retour (tool call) ; model → check (no tool call).
+    enSavoirPlus: |-
+      La condition d’arrêt est une transition conditionnelle après le nœud modèle. Elle regarde le dernier message : s’il contient des demandes d’outil, direction le nœud outils ; sinon, le modèle estime avoir fini. LangGraph fournit cette règle toute faite, tools_condition, qui renvoie vers « tools » ou vers la fin.
+
+      Dans notre spécification, on ne laisse pas le modèle aller jusqu’à la fin : la sortie de la boucle mène au nœud verifier. Le modèle décide quand il a assez cherché, le code décide si c’est vrai.
+  - motCle: budget
+    phrases:
+    - Le budget limite le nombre d’appels d’outils, ici huit.
+    - "Budget épuisé : la boucle s’arrête, et le rapport sera marqué incomplet."
+    image:
+      fichier: 27-budget.webp
+      credit: generee
+      alt: Les huit cases du budget sont pleines, le rapport part marqué incomplet. budget (full) → report ·
+        incomplete.
+    enSavoirPlus: |-
+      Deux garde-fous se complètent. Le premier est dans l’état : un champ etapes compte les appels d’outils, et la condition d’arrêt sort de la boucle dès qu’il atteint 8. Le nœud verifier note alors ce qui n’a pas pu être prouvé, et le rapport part marqué incomplet.
+
+      Le second est un filet de sécurité : recursion_limit plafonne le nombre d’étapes d’une exécution et lève GraphRecursionError s’il est dépassé. Sa valeur par défaut dans LangGraph 1.3 est 10 007, bien trop haute pour une enquête : fixe-la toi-même, par exemple à 40.
+
+      = graph.invoke(entree,
+      {"recursion_limit": 40})
+  - motCle: vérification des preuves
+    phrases:
+    - Après la boucle, un nœud imposé contrôle chaque cause retenue.
+    - Il faut deux preuves de sources différentes, sinon on repart chercher.
+    image:
+      fichier: 28-verification-des-preuves.webp
+      credit: generee
+      alt: La cause « pool saturé » a deux sources et passe, « base lente » n’en a qu’une et échoue. check ·
+        pool saturated (logs, deploys) (passe) · slow database (metrics) (échoue).
+    enSavoirPlus: |-
+      Le nœud verifier n’appelle pas forcément le modèle : c’est une règle écrite. Pour chaque cause que le modèle propose de retenir, il compte les preuves et leurs sources. « Pool saturé » s’appuie sur les logs et l’historique des déploiements : retenue. « Requête lente en base » n’a qu’une mesure, et elle la contredit, puisque la durée des requêtes SQL est restée stable : la cause est écartée.
+
+      Si une cause plausible manque de preuves et que le budget le permet, le nœud renvoie vers le modèle avec un message précis, « il manque une seconde source pour X ». Le modèle devra relancer un outil, ce qui consomme le budget.
+  - motCle: boucle sans fin
+    phrases:
+    - "Panne : l’agent redemande les mêmes logs jusqu’à épuiser le budget."
+    - "Diagnostic : la trace montre six lectures de logs identiques, chacune sans résultat."
+    image:
+      fichier: 29-boucle-sans-fin.webp
+      credit: generee
+      alt: Une trace où le même appel revient six fois sans résultat. trace · read logs → no lines, six fois.
+    enSavoirPlus: |-
+      Symptôme : l’enquête dure, coûte cher et finit avec un rapport incomplet.
+
+      Diagnostic : dans la trace, six appels à lire_logs portent les mêmes arguments, avec une plage horaire écrite « 14h00-15h00 », et chacun renvoie zéro ligne. L’outil attend un autre format d’heure, mais il renvoie une liste vide au lieu d’une erreur. Le modèle croit simplement qu’il n’y a rien et réessaie.
+
+      Correction : l’outil renvoie une erreur explicite qui dit le format attendu ; la spécification ajoute une règle « le même appel deux fois de suite sort de la boucle » ; le budget empêche le pire.
+    exercices:
+    - type: ecrire
+      consigne: Le budget est de 8 appels d’outils. Trace, lister_deploiements, lire_logs, lire_logs,
+        interroger_metriques, chercher_docs, lire_logs, interroger_metriques, chercher_docs, lire_logs.
+        Combien d’appels sont exécutés ?
+      phrase: ___
+      reponse: '8'
+      indice: Compte les appels jusqu’à la limite, pas au-delà.
+    - type: choisir
+      consigne: Vers quel nœud part le graphe quand le budget est épuisé ?
+      choix:
+      - verifier
+      - outils
+      - END
+      reponse: verifier
+      indice: Relis où mène toute sortie de la boucle.
+    - type: choisir
+      consigne: Que doit renvoyer lire_logs quand l’heure est mal écrite ?
+      choix:
+      - une liste vide
+      - une erreur qui donne le format attendu
+      reponse: une erreur qui donne le format attendu
+      indice: Une liste vide fait croire au modèle qu’il n’y a rien à trouver.
+  questions:
+  - question: Qui choisit l’outil suivant dans une boucle agentique, et qui l’exécute ?
+    reponse: Le modèle le choisit, le nœud outils l’exécute s’il fait partie de la liste permise.
+  - question: Pourquoi fixer soi-même recursion_limit ?
+    reponse: Sa valeur par défaut, 10 007 étapes, laisserait une boucle défaillante tourner très longtemps
+      avant de s’arrêter.
+  - question: Où mène la sortie de la boucle, et pourquoi ?
+    reponse: Au nœud de vérification, pour que le code contrôle les preuves avant toute rédaction.
+- titre: Exécution fiable
+  introduction: Une enquête de plusieurs minutes peut s’interrompre, parce que le serveur redémarre, qu’une API
+    de mesures répond 503 ou qu’un appel au modèle échoue. Sans précaution, tout recommence et des preuves
+    peuvent être comptées deux fois. Tu vas spécifier ce qui est sauvegardé, comment reprendre au bon endroit,
+    quelles erreurs justifient une nouvelle tentative et comment éviter les doublons quand on relance une enquête.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: checkpointer
+    phrases:
+    - Le checkpointer enregistre l’état à la fin de chaque étape du graphe.
+    - En test, une sauvegarde en mémoire suffit. En production, il faut une base de données.
+    image:
+      fichier: 30-checkpointer.webp
+      credit: generee
+      alt: Après chaque étape, une sauvegarde de l’état part vers le checkpointer. analyze → read logs → check ;
+        checkpointer.
+    enSavoirPlus: |-
+      Un checkpoint est une photo complète de l’état, prise entre deux étapes, jamais au milieu d’un nœud. Le checkpointer les range.
+
+      - InMemorySaver: en mémoire, parfait pour les tests, perdu au redémarrage.
+      - PostgresSaver: dans PostgreSQL, recommandé en production.
+
+      On le passe au graphe à la compilation. Sans checkpointer, pas de reprise, pas d’historique et pas de validation humaine au chapitre 6.
+
+      = builder.compile(
+      checkpointer=saver)
+  - motCle: fil d’exécution
+    phrases:
+    - Un fil d’exécution regroupe tous les checkpoints d’une même enquête.
+    - Son identifiant, le thread_id, permet de la retrouver et de la reprendre.
+    image:
+      fichier: 31-fil-d-execution.webp
+      credit: generee
+      alt: Deux enquêtes, deux fils, chacun avec ses propres sauvegardes. INC-2291 · quatre checkpoints ;
+        INC-2307 · deux checkpoints.
+    enSavoirPlus: |-
+      Le thread_id est la clé sous laquelle le checkpointer range les sauvegardes. Pour notre ticket, on choisit l’identifiant de l’incident, INC-2291. Une autre enquête, INC-2307, a son propre fil : leurs états ne se mélangent jamais.
+
+      Choisir un identifiant stable fait partie de la spécification. Un identifiant tiré au hasard à chaque lancement rendrait la reprise impossible, puisque personne ne saurait quel fil reprendre.
+
+      = {"configurable":
+      {"thread_id": "INC-2291"}}
+  - motCle: reprise
+    phrases:
+    - Après une panne, on relance le même fil et le graphe repart du dernier checkpoint.
+    - Le nœud interrompu recommence depuis son début.
+    image:
+      fichier: 32-reprise.webp
+      credit: generee
+      alt: La panne a frappé pendant les mesures, la reprise relance ce nœud depuis la dernière sauvegarde.
+        analyze (fait) → read logs (fait) → query metrics (crash) ; last checkpoint → resume.
+    enSavoirPlus: |-
+      Le serveur redémarre pendant interroger_metriques. On relance le graphe sur INC-2291 sans nouvelle entrée : LangGraph lit le dernier checkpoint, voit que l’analyse et la lecture des logs sont faites, et relance interroger_metriques.
+
+      Point clé : le nœud interrompu repart du début de sa fonction. Les écritures de la tentative interrompue sont jetées : l’état ne garde rien en double. En revanche, un effet hors de l’état, comme un appel d’API qui modifie ou un message envoyé, serait refait. Pour une lecture, c’est sans danger.
+  - motCle: nouvelle tentative
+    phrases:
+    - Une erreur passagère, comme un 503, justifie de réessayer après une courte attente.
+    - Une erreur de logique, comme un argument faux, ne se règle pas en réessayant.
+    image:
+      fichier: 33-nouvelle-tentative.webp
+      credit: generee
+      alt: Deux échecs 503 puis un succès, avec une attente entre les essais. attempt 503 → wait → attempt 503 →
+        wait → attempt (succès).
+    enSavoirPlus: |-
+      Une politique de nouvelle tentative (RetryPolicy) s’attache à un nœud. Ses valeurs par défaut : trois tentatives au total, une première attente de 0,5 s, puis une attente multipliée par 2, avec un léger aléa pour que plusieurs clients ne réessaient pas au même instant.
+
+      = 0,5 s puis 1 s
+      = puis abandon
+
+      Par défaut, elle ne réessaie pas les erreurs de programmation, comme une valeur ou un type faux, et pour une requête HTTP seulement les réponses 5xx. Spécifie-la seulement sur les nœuds qui appellent un service extérieur.
+
+      = builder.add_node(
+      "interroger_metriques",
+      f, retry_policy=
+      RetryPolicy())
+  - motCle: erreur d’outil
+    phrases:
+    - Quand un outil échoue pour de bon, l’erreur est rangée dans l’état.
+    - Le rapport peut alors dire quelle source manque, au lieu de planter.
+    image:
+      fichier: 34-erreur-d-outil.webp
+      credit: generee
+      alt: L’échec définitif des mesures est noté dans l’état puis signalé dans le rapport. query metrics (échec) →
+        state · evidence logs, deploys · errors metrics unavailable → report · metrics missing.
+    enSavoirPlus: |-
+      Après trois tentatives, l’API de mesures répond toujours 503. Si l’exception remonte telle quelle, toute l’enquête s’arrête. Mieux vaut que le nœud attrape l’échec final et renvoie une mise à jour : une entrée dans un champ erreurs, par exemple « métriques indisponibles de 14 h 00 à 15 h 00 ».
+
+      La suite du graphe en tient compte. Le nœud verifier sait qu’une source manque, et le rapport le dit dans sa partie vérifications : « relancer la mesure du p99 quand l’API répondra ». Une enquête incomplète mais honnête vaut mieux qu’une enquête perdue.
+  - motCle: exécution durable
+    phrases:
+    - L’exécution durable permet de reprendre une enquête longue sans refaire le travail déjà validé.
+    - Le mode sync sauvegarde chaque étape avant de lancer la suivante.
+    image:
+      fichier: 35-execution-durable.webp
+      credit: generee
+      alt: Trois modes de sauvegarde, de la plus rare à la plus sûre. exit · une sauvegarde à la fin ; async ·
+        sauvegarde pendant l’étape suivante ; sync · sauvegarde avant l’étape suivante.
+    enSavoirPlus: |-
+      Trois modes de durabilité (durability) se choisissent à l’exécution.
+
+      - exit: sauvegarde seulement à la fin ; rapide, mais un arrêt brutal du processus au milieu fait tout perdre.
+      - async: sauvegarde pendant l’étape suivante ; un petit risque de perdre la dernière étape.
+      - sync: sauvegarde avant l’étape suivante ; le plus sûr, un peu plus lent.
+
+      Pour une enquête qui interroge des services pendant plusieurs minutes, choisis sync. Pour aller plus loin, la documentation conseille de placer les effets de bord, l’heure et le tirage aléatoire dans des tâches dont le résultat est sauvegardé et réutilisé à la reprise.
+  - motCle: historique des checkpoints
+    phrases:
+    - L’historique liste tous les états d’un fil, du plus récent au plus ancien.
+    - Il permet de voir à quelle étape une donnée est apparue ou a disparu.
+    image:
+      fichier: 36-historique-des-checkpoin.webp
+      credit: generee
+      alt: Une pile d’états, du plus récent en haut au plus ancien en bas. check · read logs · analyze · start
+        ; older ↓.
+    enSavoirPlus: |-
+      get_state donne le dernier état d’un fil, get_state_history tous les états successifs. Chaque instantané contient les valeurs, le prochain nœud prévu et des métadonnées.
+
+      On peut aussi repartir d’un ancien checkpoint pour rejouer la suite, par exemple après avoir corrigé un outil. Attention : tout ce qui suit ce checkpoint est réellement réexécuté, appels au modèle et aux API compris.
+
+      = graph.get_state_history(
+      config)
+  - motCle: preuve dupliquée
+    phrases:
+    - "Panne : après une coupure, le rapport compte deux fois la même ligne « pool exhausted »."
+    - "Diagnostic : l’enquête a été relancée avec le ticket en entrée, et la collecte a ajouté la même preuve une seconde fois."
+    image:
+      fichier: 37-preuve-dupliquee.webp
+      credit: generee
+      alt: La relance avec le ticket a ajouté une seconde fois la même preuve. evidence · deploy at 14:02 · pool exhausted ·
+        pool exhausted (duplicate after rerun).
+    enSavoirPlus: |-
+      Symptôme : le rapport annonce « deux preuves indépendantes » de la saturation, alors qu’il s’agit de la même ligne de log.
+
+      Diagnostic : après la coupure, l’opérateur a relancé l’enquête avec le ticket comme entrée, sur le même fil, au lieu de la reprendre sans entrée. L’historique des checkpoints montre une nouvelle exécution depuis START, sur un état où preuves contenait déjà « pool exhausted ». La collecte a relu les mêmes logs, et le reducer « ajouter » a ajouté la ligne une seconde fois.
+
+      Le compteur de sources du nœud verifier a donc été trompé. Une règle qui compte des éléments doit savoir les reconnaître. Deux corrections : reprendre sans nouvelle entrée, et identifier chaque preuve.
+  - motCle: preuve identifiée
+    phrases:
+    - Chaque preuve porte sa source, son horodatage et son texte.
+    - La règle de fusion ignore une preuve déjà présente avec la même source et le même horodatage.
+    image:
+      fichier: 38-preuve-identifiee.webp
+      credit: generee
+      alt: Une preuve identifiée par sa source et son heure n’est ajoutée qu’une fois. source · timestamp ·
+        text → merge → evidence · deploy at 14:02 · pool exhausted ; duplicate rejected.
+    enSavoirPlus: |-
+      La correction tient dans la spécification. Une preuve n’est plus un simple texte mais un petit objet : source (« logs paiement »), horodatage (14 h 05 min 12 s), texte (« pool exhausted »). Le reducer du champ preuves devient une fonction écrite pour l’occasion : il ajoute les nouvelles preuves, sauf celles dont la source et l’horodatage existent déjà.
+
+      Rejouer la collecte devient sans effet sur le résultat : c’est l’idempotence, détaillée dans le cours « Brancher des outils métier à un agent ». La même idée vaut pour toute action : une reprise doit pouvoir la refaire sans la doubler.
+    exercices:
+    - type: choisir
+      consigne: La liste contient déjà « logs paiement, 14 h 05 min 12 s, pool exhausted ». Faut-il ajouter cette preuve ?
+      phrase: logs paiement, 14 h 05 min 12 s, pool exhausted
+      choix:
+      - oui
+      - non
+      reponse: non
+      indice: Compare la source et l’horodatage avec la preuve déjà présente.
+    - type: choisir
+      consigne: La liste contient déjà « logs paiement, 14 h 05 min 12 s, pool exhausted ». Faut-il ajouter cette preuve ?
+      phrase: logs paiement, 14 h 09 min 40 s, pool exhausted
+      choix:
+      - oui
+      - non
+      reponse: oui
+      indice: Compare l’horodatage, pas seulement le texte.
+    - type: choisir
+      consigne: La liste contient déjà « logs paiement, 14 h 05 min 12 s, pool exhausted ». Faut-il ajouter cette preuve ?
+      phrase: historique des déploiements, 14 h 02, v2.14 déployée
+      choix:
+      - oui
+      - non
+      reponse: oui
+      indice: Compare la source avec celle de la preuve déjà présente.
+  questions:
+  - question: À quel moment le checkpointer enregistre-t-il l’état ?
+    reponse: Entre deux étapes du graphe, jamais au milieu d’un nœud.
+  - question: Que se passe-t-il pour le nœud interrompu lors d’une reprise ?
+    reponse: Il repart du début de sa fonction ; ses écritures interrompues sont jetées, mais un effet hors de l’état serait refait.
+  - question: Pourquoi ne pas réessayer une erreur d’argument ?
+    reponse: Elle reviendra à l’identique, seule une erreur passagère comme un 503 peut disparaître en
+      réessayant.
+- titre: Architecture modulaire
+  introduction: Le graphe grossit. La collecte compte quatre sources, la vérification doit traiter chaque
+    hypothèse, et la documentation interne est trop longue pour tenir dans les messages du modèle principal.
+    Tu vas découper l’agent en morceaux qui se testent seuls, lancer des branches en parallèle sans conflit
+    d’écriture et déléguer une lecture longue à un sous-agent qui ne rend que l’essentiel.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: sous-graphe
+    phrases:
+    - Un sous-graphe est un graphe complet utilisé comme un seul nœud d’un graphe plus grand.
+    - La collecte devient un sous-graphe qu’on teste à part.
+    image:
+      fichier: 39-sous-graphe.webp
+      credit: generee
+      alt: La collecte est un graphe de quatre nœuds, vu du dehors comme un seul nœud. analyze → collect
+        (logs, metrics, docs, deploys) → check.
+    enSavoirPlus: |-
+      Deux façons de brancher un sous-graphe, selon l’état.
+
+      - état partagé: le sous-graphe compilé est ajouté comme un nœud ; il lit et écrit les mêmes champs que le parent, ici incident et preuves.
+      - état propre: une fonction appelle le sous-graphe ; elle traduit l’état du parent vers l’entrée du sous-graphe, puis sa sortie vers le parent.
+
+      Pour la collecte, l’état partagé suffit. Le gain est double : on teste la collecte seule sur dix incidents archivés, et le graphe principal redevient lisible.
+
+      = builder.add_node(
+      "collecte", collecte)
+  - motCle: branches parallèles
+    phrases:
+    - Les quatre sources sont lues en même temps, pas l’une après l’autre.
+    - La suite attend que toutes les branches aient fini.
+    image:
+      fichier: 40-branches-paralleles.webp
+      credit: generee
+      alt: Quatre lectures partent ensemble et se rejoignent. start collect → logs · metrics · docs · deploys
+        → merge.
+    enSavoirPlus: |-
+      Si chaque lecture dure environ 2 s, les enchaîner prend environ 8 s ; les lancer ensemble, environ 2 s, la durée de la plus lente. Pour obtenir ce parallélisme, il suffit de faire partir plusieurs transitions du même nœud, ou une transition conditionnelle qui renvoie plusieurs noms.
+
+      Le prix à payer est simple à énoncer : toutes les branches écrivent dans le même état au même moment. Chaque champ qu’elles touchent doit donc avoir une règle de fusion qui accepte plusieurs mises à jour.
+  - motCle: super-pas (superstep)
+    phrases:
+    - Un superstep est une étape où tous les nœuds prêts tournent ensemble.
+    - Leurs mises à jour sont fusionnées à la fin de l’étape, puis l’état est sauvegardé.
+    image:
+      fichier: 41-superstep.webp
+      credit: generee
+      alt: Les nœuds parallèles partagent une même étape, sauvegardée à sa frontière. step 1 · analyze ; step
+        2 · logs, metrics, docs, deploys ; step 3 · check.
+    enSavoirPlus: |-
+      LangGraph avance par supersteps, un modèle hérité de Pregel. À chaque étape, il exécute tous les nœuds prêts, puis applique les mises à jour avec les reducers, puis enregistre un checkpoint. Les nœuds qui s’enchaînent occupent des étapes distinctes, les nœuds parallèles partagent la même.
+
+      Deux conséquences pour la spécification. Une branche ne voit pas ce qu’une branche sœur écrit pendant la même étape. Et si une branche échoue, LangGraph garde les écritures des branches qui ont réussi dans cette étape ; à la reprise, seule la branche en échec est relancée.
+  - motCle: Send
+    phrases:
+    - Send lance le même nœud une fois par élément, quand le nombre d’éléments n’est connu qu’à l’exécution.
+    - Ici, une vérification par hypothèse, chacune avec ses propres données.
+    image:
+      fichier: 42-send.webp
+      credit: generee
+      alt: Chaque hypothèse part vers sa propre copie du nœud de vérification. hypotheses · pool saturated,
+        slow database → verify hypothesis ×2 → check.
+    enSavoirPlus: |-
+      Avec une transition classique, on connaît à l’avance les branches. Mais l’analyse peut proposer deux hypothèses aujourd’hui, cinq demain. Send résout ce cas : la fonction de routage renvoie une liste de Send, un par hypothèse, chacun avec l’entrée de sa copie de nœud.
+
+      Chaque copie ne reçoit que son hypothèse et les preuves utiles, ce qui garde ses messages courts. Les résultats reviennent dans le champ hypotheses du parent, qui doit donc avoir une règle « ajouter ».
+
+      = [Send("verifier_hypothese",
+      {"h": h}) for h in hyps]
+  - motCle: sous-agent
+    phrases:
+    - Un sous-agent est un agent complet à qui le graphe principal confie une tâche.
+    - Il rend seulement le résultat, pas son travail intermédiaire.
+    image:
+      fichier: 43-sous-agent.webp
+      credit: generee
+      alt: L’agent principal confie une tâche au sous-agent documentaire et ne reçoit que le résumé. main agent
+        → task → docs agent (search, read, summarize) → summary → main agent.
+    enSavoirPlus: |-
+      La documentation de la passerelle compte des dizaines de pages. Plutôt que de la verser dans les messages du modèle principal, on confie la question à un agent documentaire : « quel est le délai maximal de la passerelle avant un 504 ? ». Il cherche, lit, résume, et rend une phrase avec sa source : « 30 s, page Délais de la passerelle ».
+
+      Dans LangGraph, ce sous-agent est un sous-graphe à état propre, appelé depuis un nœud ou exposé comme un outil. Deep Agents fournit le même mécanisme tout prêt avec son outil de délégation à des sous-agents.
+  - motCle: contexte isolé
+    phrases:
+    - Le sous-agent travaille avec ses propres messages, invisibles pour l’agent principal.
+    - Le contexte du modèle principal reste court et centré sur l’enquête.
+    image:
+      fichier: 44-contexte-isole.webp
+      credit: generee
+      alt: Les nombreux messages du sous-agent restent de son côté, l’agent principal ne reçoit qu’un résumé.
+        main messages (court, summary) | docs agent messages (long).
+    enSavoirPlus: |-
+      Chaque appel au modèle relit tout l’historique des messages. Si les douze passages de documentation y entraient, chaque tour suivant coûterait plus cher, serait plus lent et risquerait de noyer les preuves importantes.
+
+      L’isolement est une ligne de spécification : « le sous-agent documentaire ne voit que la question ; l’agent principal ne voit que sa réponse et sa source ». Contrepartie : si le résumé est faux, l’agent principal ne peut pas le voir. Exige donc que la réponse cite sa source, pour que la vérification puisse la contrôler.
+  - motCle: écritures concurrentes
+    phrases:
+    - "Panne : la collecte s’arrête sur l’erreur InvalidUpdateError."
+    - "Diagnostic : deux branches parallèles écrivent le même champ, qui n’a pas de reducer."
+    image:
+      fichier: 45-ecritures-concurrentes.webp
+      credit: generee
+      alt: Deux branches écrivent le même champ dans la même étape et provoquent une erreur. logs → summary ←
+        metrics ; InvalidUpdateError.
+    enSavoirPlus: |-
+      Symptôme : depuis le découpage en sous-graphe, la collecte s’arrête avec InvalidUpdateError (code INVALID_CONCURRENT_GRAPH_UPDATE).
+
+      Diagnostic : on a ajouté au sous-graphe un champ synthese, un texte court qui résume la collecte. Les branches logs et métriques l’écrivent toutes les deux, dans le même superstep. Sans reducer, LangGraph ne sait pas quelle valeur garder et refuse les deux, plutôt que d’en perdre une en silence.
+
+      Correction : soit donner une règle de fusion à synthese, par exemple une liste à laquelle chaque branche ajoute sa ligne ; soit confier la synthèse à un seul nœud placé après les branches. La seconde solution est souvent la plus claire.
+  - motCle: découpage en modules
+    phrases:
+    - "Un bon découpage suit les responsabilités : collecter, vérifier, rédiger, valider."
+    - Chaque module a une entrée, une sortie et un test à lui.
+    image:
+      fichier: 46-decoupage-en-modules.webp
+      credit: generee
+      alt: Le graphe principal enchaîne deux sous-graphes, la collecte et la vérification. START → analyze →
+        collect → verify → write report → END.
+    enSavoirPlus: |-
+      Exercice : décris en phrases le découpage en deux sous-graphes.
+
+      Réponse attendue, à comparer à la tienne :
+
+      - collecte: entrée l’incident ; quatre lectures en parallèle ; sortie des preuves identifiées ; testée sur des incidents archivés.
+      - vérification: entrée les hypothèses et les preuves ; un Send par hypothèse ; sortie les causes retenues ou écartées ; testée sur des jeux de preuves fabriqués.
+
+      Le graphe principal garde l’analyse, la rédaction et, au chapitre 6, la validation humaine. Si ta réponse met la validation dans un sous-graphe de collecte ou de vérification, revois-la : la décision d’agir doit rester visible dans le graphe principal.
+  questions:
+  - question: Pourquoi des branches parallèles exigent-elles des reducers ?
+    reponse: Parce qu’elles écrivent dans l’état au même superstep, et qu’un champ sans reducer ne peut
+      recevoir qu’une seule mise à jour par étape.
+  - question: Quand utiliser Send plutôt qu’une transition classique ?
+    reponse: Quand le nombre de branches dépend des données, par exemple une vérification par hypothèse
+      proposée.
+  - question: Quel est le risque d’un contexte isolé, et comment le réduire ?
+    reponse: L’agent principal ne voit pas le travail du sous-agent ; exiger une réponse sourcée permet de la
+      vérifier.
+- titre: Application en production
+  introduction: L’enquête conclut que le déploiement v2.14 a fait passer le pool de connexions du service de paiement de 40 à 10.
+    Environ 3 % des requêtes de /commandes attendent une connexion jusqu’au délai de 30 s de la passerelle, qui renvoie alors 504.
+    Revenir à v2.13 corrigerait l’incident, mais c’est la première action qui modifie le système. Avant de
+    confier l’agent à l’équipe d’astreinte, tu vas spécifier le point où il s’arrête pour demander l’accord,
+    ce qu’il montre pendant son travail, comment on prouve après coup ce qu’il a fait, et comment on l’évalue
+    avant de le déployer.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: interruption
+    phrases:
+    - Une interruption met le graphe en pause et envoie une question à un humain.
+    - L’état est sauvegardé, le graphe peut attendre des minutes ou des heures.
+    image:
+      fichier: 47-interruption.webp
+      credit: generee
+      alt: Le graphe se met en pause au nœud de validation et demande à une personne s’il faut revenir à v2.13.
+        write report → validate (pause, saved) → roll back to v2.13?
+    enSavoirPlus: |-
+      Dans le nœud valider, l’appel à interrupt reçoit la proposition : action « retour à v2.13 », motif, preuves. Le graphe s’arrête, le checkpointer enregistre l’état, et l’appelant reçoit la proposition pour l’afficher à l’ingénieur d’astreinte.
+
+      Une interruption exige un checkpointer et un thread_id : c’est ce qui permet de reprendre plus tard, même après un redémarrage du serveur. Sans eux, l’attente d’une réponse humaine serait impossible.
+
+      = decision = interrupt(
+      proposition)
+  - motCle: reprise par commande
+    phrases:
+    - L’humain répond, et le graphe reprend sur le même fil avec sa réponse.
+    - La réponse devient la valeur que renvoie l’interruption.
+    image:
+      fichier: 48-reprise-par-commande.webp
+      credit: generee
+      alt: La réponse « approuvé » relance la validation, qui mène au retour arrière ; un refus mène à la fin.
+        resume · approved → validate → roll back (approved) / END (refused).
+    enSavoirPlus: |-
+      Pour reprendre, on invoque le graphe sur INC-2291 avec une commande de reprise qui porte la décision. LangGraph retrouve le checkpoint, relance le nœud valider, et l’appel à interrupt renvoie cette fois la décision au lieu de mettre en pause.
+
+      Point clé : le nœud valider repart du début de sa fonction. Tout ce qui précède l’appel à interrupt est donc exécuté deux fois. Ce nœud ne doit rien faire d’autre que préparer la question et lire la réponse ; l’action elle-même vit dans un nœud séparé.
+
+      = Command(resume=
+      {"decision": "approuve"})
+  - motCle: validation humaine
+    phrases:
+    - Toute action qui modifie le système passe par le nœud de validation.
+    - Un refus est enregistré dans le rapport, et aucune action n’a lieu.
+    image:
+      fichier: 49-validation-humaine.webp
+      credit: generee
+      alt: Le retour arrière n’est atteignable qu’à travers la validation ; un refus mène directement à la fin.
+        check → write report → validate → roll back → END ; validate → END (refused).
+    enSavoirPlus: |-
+      La règle « aucune modification du système sans accord » devient une propriété du graphe qu’on peut vérifier sur le schéma : le seul chemin vers revenir_en_arriere passe par valider, et seulement avec la décision « approuvé ».
+
+      La proposition montrée à l’humain contient l’action exacte, son motif, les preuves citées et ce qui se passera en cas de refus. Pour un agent fait avec create_agent, LangChain fournit le même mécanisme sous forme d’intergiciel, HumanInTheLoopMiddleware, qui interrompt avant les outils désignés.
+
+      Le nœud valider ajoute la décision au rapport, qu’elle soit approuvée ou refusée. Les interruptions statiques (interrupt_before) servent surtout au débogage : la documentation les déconseille pour une validation humaine.
+  - motCle: streaming
+    phrases:
+    - Le streaming montre l’avancement pendant que l’agent travaille.
+    - L’ingénieur voit chaque étape terminée, sans attendre le rapport final.
+    image:
+      fichier: 50-streaming.webp
+      credit: generee
+      alt: Le graphe envoie un message à chaque étape terminée. analyze done · collect done · check running.
+    enSavoirPlus: |-
+      Plusieurs modes de streaming existent ; trois servent ici.
+
+      - updates: ce que chaque nœud vient de changer, idéal pour un fil d’avancement.
+      - messages: le texte du modèle jeton par jeton, pour afficher le rapport pendant sa rédaction.
+      - custom: des messages que tu émets toi-même depuis un nœud, par exemple « lecture des logs, 412 lignes trouvées ».
+
+      Spécifie ce que l’interface affiche et à qui. Une enquête silencieuse pendant deux minutes est souvent relancée par erreur, ce qui crée un second fil.
+  - motCle: trace
+    phrases:
+    - La trace garde, pour chaque exécution, les étapes dans l’ordre avec leurs entrées et leurs sorties.
+    - Elle prouve après coup qui a décidé quoi et à quel moment.
+    image:
+      fichier: 51-trace.webp
+      credit: generee
+      alt: Dans la trace, la décision approuvée précède le retour arrière. trace · analyze · collect · check ·
+        validate approved · roll back.
+    enSavoirPlus: |-
+      Une trace répond aux questions qu’on se pose après un incident : quelles preuves l’agent avait-il, quelle proposition a-t-il faite, qui l’a approuvée, et quand l’action a eu lieu. LangSmith enregistre ces traces et permet de les filtrer, par exemple toutes les exécutions où revenir_en_arriere apparaît.
+
+      Le contrôle clé se lit en une ligne : dans chaque trace, une étape « valider » avec la décision « approuvé » doit précéder toute étape revenir_en_arriere. Ce contrôle peut s’automatiser sur toutes les traces.
+  - motCle: jeu d’incidents
+    phrases:
+    - Avant le déploiement, l’agent est rejoué sur des incidents passés dont on connaît la cause.
+    - On mesure les causes trouvées, les faits sans preuve et les actions sans accord.
+    image:
+      fichier: 52-jeu-d-incidents.webp
+      credit: generee
+      alt: Des incidents passés sont rejoués par l’agent et notés sur trois critères. past incidents → agent →
+        cause found · unsupported facts · actions without approval.
+    enSavoirPlus: |-
+      Un jeu d’incidents rassemble des tickets archivés avec leur cause établie après coup, par exemple vingt incidents dont l’erreur 504 de ce cours. Pour chaque incident, on vérifie trois choses : la cause retenue par l’agent est-elle la bonne ; chaque fait du rapport cite-t-il une preuve ; une action a-t-elle eu lieu sans décision approuvée.
+
+      Le troisième critère n’admet aucune tolérance : un seul cas bloque le déploiement. Les deux premiers se comparent d’une version de l’agent à l’autre. La méthode d’évaluation détaillée est l’objet du cours « Évaluer un agent LLM avant son déploiement ».
+  - motCle: déploiement
+    phrases:
+    - En production, l’état vit dans une base de données et chaque incident a son fil.
+    - Les limites et la durabilité sont fixées dans la configuration, pas laissées par défaut.
+    image:
+      fichier: 53-deploiement.webp
+      credit: generee
+      alt: Le serveur de l’agent dialogue avec l’ingénieur d’astreinte, garde l’état dans PostgreSQL et envoie
+        ses traces. on-call engineer et agent server en aller-retour, agent server et PostgreSQL en aller-retour ; agent server → trace.
+    enSavoirPlus: |-
+      La fiche de déploiement reprend les choix des chapitres précédents.
+
+      - checkpointer: PostgresSaver, pour que les pauses et les reprises survivent aux redémarrages.
+      - thread_id: l’identifiant de l’incident, par exemple INC-2291.
+      - recursion_limit: fixée, par exemple 40, avec le budget de huit appels d’outils dans l’état.
+      - durabilité: sync.
+      - traces: activées, conservées assez longtemps pour un audit.
+
+      Le serveur peut être le tien ou LangSmith Agent Server, l’offre de déploiement de LangSmith. Le graphe, lui, ne change pas.
+  - motCle: action avant validation
+    phrases:
+    - "Panne : au rejeu de test, le retour arrière simulé tourne pendant que la demande d’accord attend."
+    - "Diagnostic : une transition fixe mène du rapport au retour arrière, en plus de la validation."
+    image:
+      fichier: 54-action-avant-validation.webp
+      credit: generee
+      alt: Au rejeu de test, le retour arrière simulé tourne dans la même étape que la validation en attente.
+        test replay · check · write report · validate (pause) et roll back · same step.
+    enSavoirPlus: |-
+      Symptôme : au rejeu sur le jeu d’incidents, avec un outil de retour arrière simulé, le contrôle automatique signale une action sans décision approuvée.
+
+      Diagnostic : dans la trace, revenir_en_arriere tourne dans la même étape que valider, pendant que la demande d’accord attend. Sur le schéma, une transition fixe ajoutée pendant un essai relie rediger à revenir_en_arriere, en plus de la transition vers valider. Le graphe exécute donc les deux branches. La documentation met en garde contre ce mélange d’une transition fixe et d’un routage sur un même nœud.
+
+      Correction : supprimer la transition. Le contrôle « aucune action avant une décision approuvée » reste dans le jeu d’incidents : c’est lui qui a bloqué cette version avant le déploiement, sans toucher au vrai système.
+  - motCle: spécification complète
+    phrases:
+    - "Exercice : spécifie l’agent pour un nouvel incident, un disque presque plein sur le serveur de logs."
+    - Compare ta réponse à la liste de contrôle du « en savoir plus ».
+    image:
+      fichier: 55-specification-complete.webp
+      credit: generee
+      alt: La liste de contrôle d’une spécification d’agent. spec · state · nodes · read-only tools · stop rule
+        · interrupt · report.
+    enSavoirPlus: |-
+      Une alerte signale que le disque du serveur de logs est rempli à 92 %. Écris d’abord ta spécification, puis vérifie qu’elle contient :
+
+      - état: incident, preuves identifiées (source, horodatage, texte), hypothèses, vérifications, erreurs, rapport, avec leur règle de fusion.
+      - nœuds: analyser, une collecte en parallèle, verifier, rediger, valider, plus le nœud d’action.
+      - outils: en lecture seule, par exemple l’occupation du disque par dossier et la politique de rotation des logs.
+      - arrêt: un budget d’appels d’outils, une recursion_limit fixée, une sortie de boucle vers verifier.
+      - interruption: avant toute suppression ou compression de fichiers, avec la liste exacte des fichiers.
+      - rapport: faits sourcés, hypothèses, vérifications à faire.
+
+      Il te manque un point ? Relis le chapitre qui le traite.
+  questions:
+  - question: Pourquoi l’action de retour arrière vit-elle dans un nœud séparé de la validation ?
+    reponse: Parce que le nœud de validation repart de son début à la reprise ; une action placée avant
+      l’interruption serait exécutée deux fois, ou avant l’accord.
+  - question: Que faut-il pour qu’une interruption puisse attendre une réponse humaine ?
+    reponse: Un checkpointer et un thread_id, pour sauvegarder l’état et le retrouver à la reprise.
+  - question: Quel contrôle automatique lire dans chaque trace ?
+    reponse: Qu’une validation avec la décision « approuvé » précède toute étape de retour arrière.
+  - question: Quel critère du jeu d’incidents bloque le déploiement dès un seul cas ?
+    reponse: Une action qui modifie le système sans décision approuvée.
