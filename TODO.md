@@ -1,5 +1,13 @@
 # TODO
 
+## Cours Claude Agent SDK (2026-12-17)
+
+- [Leçon en brouillon](contenu/superieur/data-sciences/automatiser-des-taches-avec-claude-agent-sdk/lecon.yaml), en français et en anglais, d’après le brouillon PDF de l’auteur (20 fiches). [Conception](docs/superpowers/specs/2026-12-17-claude-agent-sdk-design.md), [plan](docs/superpowers/plans/2026-12-17-claude-agent-sdk.md), [fiche de faits](docs/recherche/2026-12-17-claude-agent-sdk-faits.md). Six chapitres, 64 cartes, un schéma SVG dessiné par Claude par carte (`schemas/`, converti en WebP par `scripts/svg-en-webp.mjs`), le code seulement dans le « en savoir plus ». Le but : spécifier un agent, pas l’écrire.
+- Fil rouge : l’incident 504 commun (v2.14, pool de paiement de 40 à 10 connexions) ; agent en lecture seule (Read, Grep, Glob et l’outil MCP `latence_p99`), exercice final sur un disque presque plein. La règle du cours : l’agent lit et propose, une personne décide, un outil hors de l’agent agit.
+- Chaque chapitre relu par un agent distinct, puis le cours entier vérifié par un autre agent et relu avec « Relire pour comprendre » ([compte rendu](docs/relectures/2026-12-17-claude-agent-sdk.md)) ; traduction vérifiée par un autre agent.
+- Arbitrages à relire par l’auteur : la panne « validation contournée » (chapitre 5) montre un appel à `revenir_en_arriere` approuvé par le joker `mcp__incident__*`, lors d’un essai sur un double de test sans effet ; la version v2.13 est nommée au chapitre 6 pour une décision humaine.
+- Reste à faire : relecture de l’auteur sur le site ; `ordre: 24`, après LangGraph (23).
+
 ## Cours LangGraph (2026-12-17)
 
 - [Leçon en brouillon](contenu/superieur/data-sciences/construire-des-agents-avec-langgraph/lecon.yaml), en français et en anglais, d’après le brouillon de l’auteur (9 fiches). [Conception](docs/superpowers/specs/2026-12-17-langgraph-design.md), [plan](docs/superpowers/plans/2026-12-17-langgraph.md), [fiche de faits](docs/recherche/2026-12-17-langgraph-faits.md). Six chapitres, 55 cartes et schémas générés par Codex, fil rouge de l’erreur 504 (pool de paiement 40 → 10), code seulement dans le « en savoir plus ».

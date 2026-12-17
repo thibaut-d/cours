@@ -104,11 +104,11 @@ traduction » ; l’étape 5 des images Codex ne s’applique pas ici).
 la date de consultation. Les tâches 3 à 11 n’emploient que ces noms. Un point du brouillon introuvable ou
 contredit est noté « à ne pas employer » avec la raison.
 
-- [ ] Consulter les pages officielles (Context7 d’abord ; s’il échoue, l’agent web-fetch sur
+- [x] Consulter les pages officielles (Context7 d’abord ; s’il échoue, l’agent web-fetch sur
   docs.claude.com / platform.claude.com) : Agent SDK overview, quickstart, Python reference, agent loop,
   permissions, custom tools, MCP, sessions, subagents, hooks, structured outputs, cost tracking, secure
   deployment ; le dépôt `anthropics/claude-agent-sdk-python` (README, version actuelle).
-- [ ] Noter au moins : version de Python requise et binaire Claude Code embarqué ; `query()` et
+- [x] Noter au moins : version de Python requise et binaire Claude Code embarqué ; `query()` et
   `ClaudeSDKClient` (différence, `receive_response`) ; `ClaudeAgentOptions` : `tools`, `allowed_tools`,
   `disallowed_tools`, `permission_mode` (toutes les valeurs, dont l’existence de `dontAsk`), `cwd`,
   `setting_sources` (valeur par défaut), `strict_mcp_config`, `max_turns`, `max_budget_usd`,
@@ -119,7 +119,7 @@ contredit est noté « à ne pas employer » avec la raison.
   `mcp__<serveur>__<outil>` ; `AgentDefinition` et nom de l’outil de délégation ; `HookMatcher`,
   `PreToolUse` et la forme d’un refus ; ordre d’évaluation des permissions (hooks, règles deny/allow, mode,
   `can_use_tool`).
-- [ ] Commit : « Rassembler les faits vérifiés sur Claude Agent SDK pour le cours ».
+- [x] Commit : « Rassembler les faits vérifiés sur Claude Agent SDK pour le cours ».
 
 ### Tâche 2 : script de conversion des schémas
 
@@ -134,32 +134,32 @@ contredit est noté « à ne pas employer » avec la raison.
 - CLI : `node scripts/svg-en-webp.mjs <dossier-lecon>` convertit chaque `schemas/*.svg`, affiche les
   défauts et sort en code 1 s’il y en a un (aucun fichier écrit pour un SVG fautif).
 
-- [ ] Tests (vitest) : `controlerSvg` renvoie `[]` pour un SVG conforme minimal ; signale un viewBox
+- [x] Tests (vitest) : `controlerSvg` renvoie `[]` pour un SVG conforme minimal ; signale un viewBox
   `0 0 400 300`, un `font-size="20"`, onze `<text>`, l’absence de rect blanc initial ; `nomWebp` sur un
   chemin Windows et POSIX ; `convertirSvg` d’un SVG conforme donne un buffer dont `sharp(buf).metadata()`
   vaut `{format: 'webp', width: 1600, height: 1200}`.
-- [ ] `pnpm test scripts/svg-en-webp.test.mjs` : échec attendu, puis écrire le script, puis succès.
-- [ ] Contrôles complets ; commit « Convertir en WebP les schémas SVG dessinés pour les cours ».
+- [x] `pnpm test scripts/svg-en-webp.test.mjs` : échec attendu, puis écrire le script, puis succès.
+- [x] Contrôles complets ; commit « Convertir en WebP les schémas SVG dessinés pour les cours ».
 
 ### Tâche 3 : squelette, introduction et chapitre 1 « Pourquoi un SDK d’agent »
 
 **Fichiers :** créer `L/lecon.yaml`, `L/schemas/*.svg`, `L/*.webp` ; renumérotation selon la tâche 9.
 
-- [ ] En-tête commenté de la recette (source : brouillon, 20 fiches ; frontières : renvois vers « Brancher
+- [x] En-tête commenté de la recette (source : brouillon, 20 fiches ; frontières : renvois vers « Brancher
   des outils métier à un agent », « Évaluer un agent LLM avant son déploiement » et « Construire des agents
   avec LangGraph »), champs fixés, `resume`, `sources` (brouillon sans URL, puis les pages de la fiche de
   faits) et `introduction` (ticket, prérequis, ce que le lecteur saura spécifier, données fictives, même
   incident que le cours LangGraph).
-- [ ] Chapitre 1, d’après les fiches 1 à 5. Cartes : **appel au modèle**, **runtime d’agent**, **boucle
+- [x] Chapitre 1, d’après les fiches 1 à 5. Cartes : **appel au modèle**, **runtime d’agent**, **boucle
   agentique**, **client API**, **Claude Code**, **Claude Agent SDK**, **Managed Agents**, **qui décide**
   (graphe ou agent), **architecture hybride**. Panne : un appel unique qui conclut « c’est la base » sans
   preuve. Exercice : pour trois demandes, choisir appel unique, graphe LangGraph ou agent SDK.
-- [ ] Un schéma SVG par carte et par question illustrée ; `node scripts/svg-en-webp.mjs L` : 0 défaut ;
+- [x] Un schéma SVG par carte et par question illustrée ; `node scripts/svg-en-webp.mjs L` : 0 défaut ;
   regarder chaque WebP.
-- [ ] `pnpm valider` : 0 erreur. Aucun code dans `phrases` :
+- [x] `pnpm valider` : 0 erreur. Aucun code dans `phrases` :
   `Select-String -Path L/lecon.yaml -Pattern "^\s+- .*[(=]"` ne trouve que des lignes d’`enSavoirPlus`.
-- [ ] Contrôles complets ; captures de la leçon à 390 et 1280 px regardées.
-- [ ] Commit (leçon, `schemas/`, WebP, fichiers renumérotés le cas échéant) : « Ouvrir le cours Claude
+- [x] Contrôles complets ; captures de la leçon à 390 et 1280 px regardées.
+- [x] Commit (leçon, `schemas/`, WebP, fichiers renumérotés le cas échéant) : « Ouvrir le cours Claude
   Agent SDK : pourquoi un SDK d’agent ».
 
 ### Tâches 4 à 8 : un chapitre chacune
@@ -193,7 +193,7 @@ d’un sous-agent**, **contexte isolé**, **coût de la délégation**, **hook a
 permission**, **refus**, **validation humaine**, **lecture, proposition, mutation**. Panne :
 `revenir_en_arriere` ajouté aux outils préautorisés, donc jamais soumis à `can_use_tool` ; diagnostic par
 l’ordre d’évaluation ; correction : refus par un hook `PreToolUse` et validation humaine hors de l’agent.
-- [ ] Contrôle propre : `Select-String -Path L/lecon.yaml -Pattern "revenir_en_arriere"` ne trouve que des
+- [x] Contrôle propre : `Select-String -Path L/lecon.yaml -Pattern "revenir_en_arriere"` ne trouve que des
   lignes du chapitre 5, chacune dans une carte qui dit le refus ou l’attente de validation.
 
 **Tâche 8, chapitre 6 « Évaluer et déployer »** (fiches 17 à 19). Cartes : **faits attendus**, **hypothèse
@@ -209,41 +209,41 @@ preuves, outils en lecture seule, permissions, limites, point de validation, for
 À faire dès que la leçon LangGraph est commitée (vérifier `git log -- contenu/superieur/data-sciences/construire-des-agents-avec-langgraph`),
 sinon au plus tard avant la tâche 10.
 
-- [ ] Si LangGraph est en place à `ordre: 23` : prendre `ordre: 24` ; passer 24→25, 25→26, 26→27, 27→28
+- [x] Si LangGraph est en place à `ordre: 23` : prendre `ordre: 24` ; passer 24→25, 25→26, 26→27, 27→28
   dans `lecon.yaml` et `lecon.en.yaml` des leçons suivantes (lire les `ordre` réels avant). Si LangGraph
   n’est pas en place : `ordre: 23`, décaler 23 à 26 et noter dans `TODO.md` que LangGraph se placera après.
-- [ ] Reprendre les chiffres définitifs de la leçon LangGraph s’ils diffèrent des valeurs fixées.
-- [ ] Une fois `AGENTS.md` commité par l’autre session : ajouter à AGENTS.md § 7 « Exception (2026-12-17) :
+- [x] Reprendre les chiffres définitifs de la leçon LangGraph s’ils diffèrent des valeurs fixées.
+- [x] Une fois `AGENTS.md` commité par l’autre session : ajouter à AGENTS.md § 7 « Exception (2026-12-17) :
   un schéma peut être dessiné par Claude en SVG ; la source reste dans `schemas/` de la leçon, convertie en
   WebP par `scripts/svg-en-webp.mjs`, `credit: originale`. » et une ligne pointant vers ce script dans
   CLAUDE.md « Faire générer les images par Codex ».
-- [ ] `pnpm valider` ; la page `/cours/parcours/llm/` montre la leçon à sa place (capture regardée).
-- [ ] Contrôles complets ; commit « Placer le cours Claude Agent SDK dans le parcours LLM ».
+- [x] `pnpm valider` ; la page `/cours/parcours/llm/` montre la leçon à sa place (capture regardée).
+- [x] Contrôles complets ; commit « Placer le cours Claude Agent SDK dans le parcours LLM ».
 
 ### Tâche 10 : vérification par un agent distinct
 
-- [ ] Donner à un agent qui n’a rien écrit la consigne `docs/recettes/consigne-verificateur.md` remplie
+- [x] Donner à un agent qui n’a rien écrit la consigne `docs/recettes/consigne-verificateur.md` remplie
   (leçon, rapport dans le scratchpad), plus trois contrôles : chaque nom d’API figure dans la fiche de
   faits ; chaque chiffre et nom du fil rouge respecte les valeurs fixées ; chaque WebP regardé correspond à
   son `alt`.
-- [ ] Appliquer le skill [Relire pour comprendre](../../../.agents/skills/relire-pour-comprendre/SKILL.md) ;
+- [x] Appliquer le skill [Relire pour comprendre](../../../.agents/skills/relire-pour-comprendre/SKILL.md) ;
   compte rendu dans `docs/relectures/2026-12-17-claude-agent-sdk.md`.
-- [ ] Corriger ; redessiner tout schéma refusé.
-- [ ] Contrôles complets ; captures ; commit « Corriger le cours Claude Agent SDK après vérification » ;
+- [x] Corriger ; redessiner tout schéma refusé.
+- [x] Contrôles complets ; captures ; commit « Corriger le cours Claude Agent SDK après vérification » ;
   `node scripts/verifier-prive.mjs --commits origin/main..HEAD` ; push ; `gh run list --limit 1` en succès.
 
 ### Tâche 11 : traduction anglaise
 
 **Fichiers :** créer `L/lecon.en.yaml` (titre « Automating tasks with Claude Agent SDK »).
 
-- [ ] Suivre « Ajouter une traduction » de la recette : traduction complète, mêmes schémas, `alt` traduits.
-- [ ] `pnpm valider` : 0 erreur, alignement compris.
-- [ ] Vérification par un agent distinct (sens, exactitude technique, termes) ; corriger.
-- [ ] Contrôles complets ; captures des pages fr et en ; commit « Traduire le cours Claude Agent SDK en
+- [x] Suivre « Ajouter une traduction » de la recette : traduction complète, mêmes schémas, `alt` traduits.
+- [x] `pnpm valider` : 0 erreur, alignement compris.
+- [x] Vérification par un agent distinct (sens, exactitude technique, termes) ; corriger.
+- [x] Contrôles complets ; captures des pages fr et en ; commit « Traduire le cours Claude Agent SDK en
   anglais » ; push ; publication en succès.
 
 ### Tâche 12 : état du travail
 
-- [ ] Ajouter en tête de `TODO.md` une section « Cours Claude Agent SDK (2026-12-17) » : leçon en
+- [x] Ajouter en tête de `TODO.md` une section « Cours Claude Agent SDK (2026-12-17) » : leçon en
   brouillon, liens vers la conception et ce plan, ce qui attend la relecture de l’auteur.
-- [ ] Cocher ce plan ; commit « Noter l’état du cours Claude Agent SDK » ; push.
+- [x] Cocher ce plan ; commit « Noter l’état du cours Claude Agent SDK » ; push.
