@@ -300,8 +300,8 @@ D['34-consigne-comme-donnee'] = [
 ];
 D['35-image-de-conteneur'] = [
   B(150, 20, 500, 100, 'build image', 'dark'), A(400, 120, 400, 160),
-  B(150, 160, 500, 100, 'run tests', 'teal'), OK(700, 210, 24), A(400, 260, 400, 300),
-  B(150, 300, 500, 110, ['user 10001', 'not root'], 'grey'), A(400, 410, 400, 450),
+  B(150, 160, 500, 110, ['user 10001', 'not root'], 'grey'), A(400, 270, 400, 310),
+  B(150, 310, 500, 100, 'run tests', 'teal'), OK(700, 360, 24), A(400, 410, 400, 450),
   B(150, 450, 500, 100, 'run demo', 'teal'),
 ];
 D['36-bac-a-sable'] = [
@@ -323,7 +323,7 @@ D['37-empreinte-d-image'] = [
 // ---------- Chapitre 7 : tenir la charge
 D['38-sonde-de-demarrage'] = [
   ...axe(20, 780, 330, []),
-  R(40, 200, 400, 100, '#edf2f4', LINE, 12), T(240, 250, 'loading index', { fs: 32, bold: true }),
+  R(40, 200, 400, 100, '#edf2f4', LINE, 12), T(240, 250, 'loading data', { fs: 32, bold: true }),
   B(40, 380, 300, 100, 'startup', 'dark'), T(440, 430, 'done?', { fs: 34, bold: true, color: TEAL }), OK(530, 430, 24),
   T(620, 120, 'then', { fs: 30 }),
   B(470, 160, 300, 70, 'readiness', 'teal', 30), B(470, 240, 300, 70, 'liveness', 'teal', 30),
@@ -390,7 +390,7 @@ D['46-objectif-de-service'] = [
   ...Array.from({ length: 100 }, (_, i) => R(40 + (i % 10) * 34, 60 + Math.floor(i / 10) * 34, 28, 28, i === 99 ? ORANGE : TEAL, 'none', 4)),
   T(600, 110, 'SLO 99 %', { fs: 40, bold: true, color: TEAL }),
   T(600, 190, 'in 30 s', { fs: 34, bold: true }),
-  T(600, 290, '10,000 requests', { fs: 32, bold: true }),
+  T(600, 290, '10,000 cases', { fs: 32, bold: true }),
   T(600, 370, ['100 allowed', 'failures'], { fs: 32, bold: true, color: ORANGE }),
 ];
 D['47-marge-d-erreur'] = [
@@ -476,7 +476,7 @@ D['57-epreuve-finale'] = [
 D['58-avis-de-mise-en-service'] = [
   B(20, 30, 360, 100, 'proven', 'teal'), B(420, 30, 360, 100, 'to validate', 'orange'),
   TL(90, 330, ['duplicates', 'lease', 'budget'], { fs: 34, lh: 2.6 }),
-  TL(460, 330, ['authentication', 'load test', 'real deployment'], { fs: 34, lh: 2.6 }),
+  TL(460, 290, ['authentication', 'load test', 'real deployment', 'external effects'], { fs: 34, lh: 2.3 }),
   ...[0, 1, 2].map((i) => OK(55, 330 - 88 + i * 88 - 12, 18)),
   L(400, 20, 400, 580, LINE, 4),
 ];
