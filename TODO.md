@@ -5,21 +5,29 @@
 - [Leçon en brouillon](contenu/superieur/data-sciences/construire-des-agents-avec-langgraph/lecon.yaml), en français et en anglais, d’après le brouillon de l’auteur (9 fiches). [Conception](docs/superpowers/specs/2026-12-17-langgraph-design.md), [plan](docs/superpowers/plans/2026-12-17-langgraph.md), [fiche de faits](docs/recherche/2026-12-17-langgraph-faits.md). Six chapitres, 55 cartes et schémas générés par Codex, fil rouge de l’erreur 504 (pool de paiement 40 → 10), code seulement dans le « en savoir plus ».
 - Vérifié par un agent distinct (19 points corrigés), traduction vérifiée par un autre agent.
 - Arbitrages à relire par l’auteur : la panne « action avant validation » se produit au rejeu de test avec un retour arrière simulé (anti-objectif : aucune action sans accord dans un exemple) ; la panne « preuve dupliquée » vient d’une relance avec le ticket en entrée sur le même fil.
-- Reste à faire : relecture de l’auteur sur le site ; rapport « Relire pour comprendre » (docs/relectures/) non écrit ; `ordre: 23`, à recaler avec les cours MCP (25) et multi-agents (26) écrits le même jour.
+- Reste à faire : relecture de l’auteur sur le site ; rapport « Relire pour comprendre » (docs/relectures/) non écrit ; `ordre: 23`, suivi de Claude Agent SDK (24), MCP (25) et multi-agents (26).
 
 ## Évaluer et superviser des agents IA (2026-12-17)
 
 - [Leçon en brouillon](contenu/superieur/data-sciences/evaluer-et-superviser-des-agents-ia/lecon.yaml), en français et en anglais, d’après le brouillon de l’auteur (23 fiches). [Conception](docs/superpowers/specs/2026-12-17-superviser-des-agents-design.md), [fiche de faits](docs/recherche/2026-12-17-superviser-des-agents-faits.md). Sept chapitres, 40 cartes, un schéma SVG dessiné par Claude par carte (`schemas/`), le code seulement dans le « en savoir plus ».
 - Décision de l’auteur du 17 décembre : garder à côté le cours [Évaluer un agent LLM avant son déploiement](contenu/superieur/data-sciences/evaluer-un-agent-avant-deploiement/lecon.yaml) ; le nouveau cours porte sur la supervision et ne rappelle que l’évaluation dont il a besoin. Fil rouge : l’incident du pool de paiement (40 → 10 connexions) des cours voisins, trois lecteurs A, B et C sur six cas. Pas de TP.
 - Relu par un agent distinct (français), traduction vérifiée par un autre agent.
-- Reste à faire : relecture de l’auteur sur le site ; `ordre: 28`, juste après les agents de connaissance (27), à recaler avec les autres sessions du jour ; projet séparé possible : enrichir « Évaluer un agent LLM avant son déploiement » avec les fiches 2, 6, 14, 16 et 21 du brouillon (critère vérifiable, jeu réservé, abstentions, grille et juge calibré, seuil dans l’intégration continue).
+- Reste à faire : relecture de l’auteur sur le site ; `ordre: 32`, juste après les agents de connaissance (31) ; projet séparé possible : enrichir « Évaluer un agent LLM avant son déploiement » avec les fiches 2, 6, 14, 16 et 21 du brouillon (critère vérifiable, jeu réservé, abstentions, grille et juge calibré, seuil dans l’intégration continue).
+
+## Concevoir et intégrer des outils avec MCP (2026-12-17)
+
+- [Leçon en brouillon](contenu/superieur/data-sciences/concevoir-des-outils-mcp/lecon.yaml), en français et en anglais, d’après le brouillon de l’auteur (21 pages). [Conception](docs/superpowers/specs/2026-12-17-mcp-design.md), [plan](docs/superpowers/plans/2026-12-17-mcp.md), [fiche de faits](docs/recherche/2026-12-17-mcp-faits.md). Sept chapitres, 50 cartes, un schéma SVG dessiné par Claude par carte, généré par `scripts/schemas/concevoir-des-outils-mcp.mjs`. Le code n’apparaît que dans le « en savoir plus ».
+- Fil rouge : l’incident 504 commun aux cours LangGraph, Agent SDK et multi-agents, avec les requêtes R-1042, R-1043 et R-1044. Le cours enseigne la révision du 2026-07-28 de la spécification, la v2 du SDK Python et `MCPAdapter` de LangChain.
+- Relu par un agent distinct, traduction vérifiée par un autre agent.
+- Ordre du parcours LLM, sans doublon depuis le 17 décembre : LangGraph 23, Agent SDK 24, MCP 25, multi-agents 26, puis les leçons de 27 à 33 ; la piste MLOps est décalée de 4, de 34 à 48.
+- Reste à faire : relecture de l’auteur sur le site.
 
 ## Concevoir des systèmes multi-agents (2026-12-17)
 
 - [Leçon en brouillon](contenu/superieur/data-sciences/concevoir-des-systemes-multi-agents/lecon.yaml), en français et en anglais, d’après le brouillon de l’auteur (21 fiches). [Conception](docs/superpowers/specs/2026-12-17-systemes-multi-agents-design.md), [fiche de faits](docs/recherche/2026-12-17-systemes-multi-agents-faits.md). Sept chapitres, 48 cartes, un schéma SVG dessiné par Claude par carte (`schemas/`), le code seulement dans le « en savoir plus ».
 - Fil rouge : l’incident 504 commun aux cours LangGraph, Agent SDK et MCP (décision de l’auteur du 17 décembre), avec les requêtes R-1042, R-1043 et R-1044 du cours MCP. L’atelier `enquete.py` du brouillon n’est pas repris comme TP.
 - Relu par un agent distinct : quatre erreurs corrigées (dont l’écart au délai, qui dépend de la durée et du délai, pas de la taille du pool).
-- Reste à faire : relecture de l’auteur sur le site ; `ordre: 26` convenu avec les sessions MCP, LangGraph et Agent SDK, la dernière des quatre à commiter décale les leçons suivantes ; deux cartes renvoient au cours Claude Agent SDK, à publier avant ou avec celui-ci.
+- Reste à faire : relecture de l’auteur sur le site ; `ordre: 26`, après LangGraph (23), Agent SDK (24) et MCP (25) ; deux cartes renvoient au cours Claude Agent SDK, à publier avant ou avec celui-ci.
 
 ## Relecture des cours du supérieur avec « Relire pour comprendre » (2026-12-15)
 
