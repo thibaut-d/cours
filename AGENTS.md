@@ -188,6 +188,11 @@ Décisions de l'auteur (2026-12-03). Conception :
 - **Toute image générée par IA est produite par Codex** (outil de génération d'images intégré, fonction
   `image_generation`, comprise dans l'abonnement de l'auteur). Claude ne génère pas d'image lui-même : il
   écrit la commande, lance Codex (voir [CLAUDE.md](CLAUDE.md)) et vérifie le résultat.
+- **Exception (décision de l’auteur du 2026-12-17)** : dans les cours de conception du supérieur (LangGraph,
+  Claude Agent SDK, MCP, systèmes multi-agents et suivants), le schéma de chaque carte est un **SVG dessiné par
+  Claude**. Le SVG est la source, versionnée dans `schemas/NN-mot.svg` du dossier de la leçon ;
+  `node scripts/svg-en-webp.mjs <leçon>` contrôle ses règles (viewBox 800 × 600, fond blanc, police d’au moins
+  28, dix textes au plus) et écrit `NN-mot.webp`, que `lecon.yaml` cite avec `credit: originale`.
 - **Commande** : dans `lecon.yaml`, une image à faire est décrite par `aGenerer` (prompt complet et autonome :
   ce que l'image montre exactement, format, ce qui ne doit pas y figurer) et `alt`.
 - **Tout type de visuel** : photo, reconstitution, infographie, schéma. **Le HTML reste préféré** quand il

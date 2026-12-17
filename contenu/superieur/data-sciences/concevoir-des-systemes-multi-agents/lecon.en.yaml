@@ -1,0 +1,918 @@
+titre: Designing multi-agent systems
+public: superieur
+matiere: data-sciences
+matiereLibelle: Data Sciences
+sujets:
+- llm
+ordre: 26
+langue: en
+statut: brouillon
+resume: Should you hand an investigation to several agents? Learn to draw the dependencies, write the
+  contracts, combine and check the results, measure the cost, then defend the simplest architecture that
+  does the job.
+sources:
+- libelle: Concevoir des systèmes multi-agents, author’s draft (21 sheets)
+- libelle: LangChain · Multi-agent
+  url: https://docs.langchain.com/oss/python/langchain/multi-agent
+- libelle: LangChain · Handoffs
+  url: https://docs.langchain.com/oss/python/langchain/multi-agent/handoffs
+- libelle: Anthropic · How we built our multi-agent research system
+  url: https://www.anthropic.com/engineering/multi-agent-research-system
+- libelle: Google ADK · Workflow agents
+  url: https://adk.dev/agents/workflow-agents/
+- libelle: Google ADK · Parallel agents
+  url: https://adk.dev/agents/workflow-agents/parallel-agents/
+- libelle: CrewAI · Processes
+  url: https://docs.crewai.com/en/concepts/processes
+- libelle: A2A · Specification
+  url: https://a2a-protocol.org/latest/specification/
+- libelle: A2A · A2A and MCP
+  url: https://a2a-protocol.org/latest/topics/a2a-and-mcp/
+- libelle: MCP · Architecture
+  url: https://modelcontextprotocol.io/docs/learn/architecture
+- libelle: Python · asyncio, coroutines and tasks
+  url: https://docs.python.org/3/library/asyncio-task.html
+introduction: |-
+  A ticket comes in: “Since the last deployment, our API sometimes returns a 504 error. Identify the possible causes and suggest checks.” A 504 error means that the gateway waited too long for a service to respond, here 30 seconds. The case file contains logs, latency measurements, the deployment history and the gateway documentation.
+
+  You know Python, LLM calls, tools and MCP. The MCP course gave the agents shared access to this case file. This course asks the following question: should you split the analysis between several agents, and if so, how? By the end, you will be able to draw the dependencies of a task, choose between routing, delegation and handoff, write what each agent must return, check and combine the results, estimate time and cost, then defend an architecture with evidence.
+
+  The same incident runs through the LangGraph, Claude Agent SDK and MCP courses. Its figures are fictitious. Deployment v2.14 at 14:02 reduced the connection pool of the payment service from 40 to 10. About 3% of requests wait for a connection until the gateway timeout. No agent modifies the system: every action requires human approval.
+chapitres:
+
+# ---------------------------------------------------------------- Chapter 1
+- titre: Should you delegate?
+  introduction: Before you split work between several agents, you need to know what that work really
+    requires. Part of it can be computed, part of it needs judgment. This chapter separates the two, defines
+    what an agent is and shows that adding agents can cost more without adding anything.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: case file
+    phrases:
+    - "The case file gathers everything known about the incident: logs, measurements, deployments and documentation."
+    - "The question of this course: should you give it to a single agent, or split it between several?"
+    image:
+      fichier: 01-dossier.webp
+      alt: The incident goes to two readings, the logs on one side, the deployments and documentation on the
+        other, then to a report. split the work? · incident 504 → logs, deploys + docs → report.
+      credit: originale
+    enSavoirPlus: |-
+      The case file for the 504 incident fits in four sources. The payment service logs contain 412 “pool exhausted” lines between 14:05 and 14:40. The measurements show the p99 of /commandes rising from 1.1 s to 30 s. The deployment history records v2.14 at 14:02. The documentation sets the gateway timeout at 30 s.
+
+      A single agent that receives everything can answer. You could also give the logs to one agent and the deployments to another. The rest of the course shows how to decide, and why the answer depends on the case file, not on fashion.
+  - motCle: deterministic computation
+    phrases:
+    - A program groups the lines by request and computes the gap to the 30 s timeout.
+    - For the same input, it always returns the same result, which you can check.
+    image:
+      fichier: 02-calcul.webp
+      alt: The trace of each request goes through a subtraction and gives a gap per request. same input,
+        same result · trace per request → duration − 30 000 ms → gap per request.
+      credit: originale
+    enSavoirPlus: |-
+      Three sample requests serve as an example, the same as in the MCP course. R-1042 lasts 30,004 ms and receives 504. R-1043 responds in 180 ms with 200. R-1044 lasts 30,001 ms and receives 504. The gap to the timeout is the duration minus 30,000 ms.
+
+      = gap = duration − 30,000 ms
+
+      The gaps are +4 ms for R-1042, −29,820 ms for R-1043 and +1 ms for R-1044.
+
+      This computation needs no model. An LLM could do it, but it could also get a digit or a unit wrong, and every call costs money. Anything with an exact rule can be programmed and tested.
+  - motCle: judgment
+    phrases:
+    - Interpreting the facts, forming a hypothesis and choosing the next measurement require judgment.
+    - This is where a model adds something.
+    image:
+      fichier: 03-jugement.webp
+      alt: Facts lead to a hypothesis, then to the choice of the next measurement. needs judgment · facts →
+        hypothesis → next measure · pool too small?
+      credit: originale
+    enSavoirPlus: |-
+      Both failures land within a few milliseconds of the 30 s timeout. What should you conclude? A cautious hypothesis says that the requests wait for a free connection until they time out. Another says that the payment service is slow to process them. Choosing between the two requires knowing which measurement would tell them apart: the pool wait time, or the processing time.
+
+      No fixed rule does this work reliably. A model can propose the interpretation and the next measurement. The rule of this course: give the model what needs judgment, and the program what can be computed.
+  - motCle: agent
+    phrases:
+    - An agent is a program that lets the model choose the next action, then read its result.
+    - The host, the application that runs the agent, sets the available tools and the maximum number of steps.
+    image:
+      fichier: 04-agent.webp
+      alt: A loop of observing, choosing an action, reading the result, then observing again. the model
+        decides the next step · observe → choose an action → read the result → observe · tools · step limit
+        set by the host.
+      credit: originale
+    enSavoirPlus: |-
+      The degree of autonomy depends on the decisions the program leaves to the model. An autonomous investigator can read a trace, notice that a duration is missing, then ask for another source. The model chooses that step, not the program.
+
+      The host, that is, the application that runs the agent, keeps control of the limits: which tools exist, how many steps at most, when to stop. The Claude Agent SDK course covers this loop and its settings in detail.
+  - motCle: role-based workflow
+    phrases:
+    - The program sets the order of the steps, and each role makes one call to the model.
+    - It is not an autonomous agent, and it is often enough.
+    image:
+      fichier: 05-workflow.webp
+      alt: Three steps chained in an order set by the program. order fixed by the program · read
+        logs → read deploys → write report · 1 call per role.
+      credit: originale
+    enSavoirPlus: |-
+      In the split pipeline of this course, one reader receives the logs, another the deployment history, and a writer receives both their results. Each makes a single call. None of them chooses what comes next: the program has written it.
+
+      This is called a workflow with specialized roles. Many systems called “multi-agent” are actually of this kind. The name matters little; what matters is knowing who decides what comes next, the program or the model.
+  - motCle: stopping condition
+    phrases:
+    - An autonomous agent stops when the evidence is sufficient, or when its budget runs out.
+    - Without a written stopping condition, it can run for a long time for nothing.
+    image:
+      fichier: 06-arret.webp
+      alt: The loop stops through two exits, enough evidence or budget spent. loop → enough evidence ·
+        budget 10 steps → stop.
+      credit: originale
+    enSavoirPlus: |-
+      To get an autonomous agent, specify two things: the decisions it can make and its stopping condition. For the 504 investigation, the condition can be “each cause retained cites at least two sources”; the budget, “ten steps at most”.
+
+      When the budget is reached, the agent does not conclude: it returns what it has established and what is missing. A stop on budget is a result to read, not a success.
+  - motCle: too many agents
+    phrases:
+    - "Failure: a manager splits three requests between three agents, then combines their answers, five model calls in all."
+    - A script and a summary find the same gaps with a single call.
+    image:
+      fichier: 07-trop-d-agents.webp
+      alt: On the left, a manager gives requests 1042, 1043 and 1044 to three agents, five calls. On the right, a
+        script then a report, one call. 3 agents · manager → 1042, 1043, 1044 · 5 calls · 1 script · script → report · 1 call.
+      credit: originale
+    enSavoirPlus: |-
+      Symptom: the investigation costs five calls, one to split, three to read, one to combine. The report is correct, but it could have been correct for much less.
+
+      Diagnosis: each agent does only a subtraction. Nothing in this work requires judgment, and nothing is too large for a single context. Delegation adds calls, messages to check and opportunities for error.
+
+      Fix: a deterministic computation produces the table of gaps, then a single call writes the summary. For this small, structured case file, this is the baseline to beat.
+  questions:
+  - question: What distinguishes an autonomous agent from a role-based workflow?
+    reponse: In an autonomous agent, the model chooses the next action. In a workflow, the program sets the
+      order of the steps and each role makes one call.
+  - question: Why compute the gaps to the timeout with a program rather than with a model?
+    reponse: The computation has an exact rule. A program always returns the same result, checkable and free.
+      A model can make mistakes and every call costs money.
+  - question: What must the specification of an autonomous agent state?
+    reponse: The decisions it can make, its tools, and its stopping condition with a budget.
+
+# ---------------------------------------------------------------- Chapter 2
+- titre: Splitting the work
+  introduction: If you split the work, you need to know where to cut. A cut is only useful if the pieces
+    move forward without waiting for each other. This chapter teaches you to draw the dependencies, then to
+    choose who receives a request, who combines the results and who talks to the user.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: dependency graph
+    phrases:
+    - Before choosing the number of agents, draw which step needs which result.
+    - The arrows in the drawing tell you what can run at the same time.
+    image:
+      fichier: 08-dependances.webp
+      alt: The case file goes to two readings, the logs and the deployments, which meet to be compared.
+        draw dependencies first · case file → read logs, read deploys → compare.
+      credit: originale
+    enSavoirPlus: |-
+      For the 504 incident, three steps appear. Reading the logs gives the statuses, durations and waits. Reading the deployment history and the documentation gives the pool size before and after v2.14, and the gateway timeout. Comparing needs both results: the gap needs the duration and the timeout, the explanation needs the waits and the pool size.
+
+      The drawing shows two branches with no link between them, then a join. That is the only justified cut here. Cutting finer, for example one request per agent, creates no new branch: only more calls.
+  - motCle: independent branches
+    phrases:
+    - Two branches are independent when neither needs the result of the other.
+    - They can then run at the same time.
+    image:
+      fichier: 09-independance.webp
+      alt: Two readings side by side, with no link, each with its own result. read logs ≠ read deploys · status,
+        wait · pool size, timeout · no link · run at the same time.
+      credit: originale
+    enSavoirPlus: |-
+      The log reader extracts the status, duration and wait of each request. The second reader reads the deployment history and the gateway documentation: it returns the new pool size and the 30 s timeout. Neither needs the other to start or to finish.
+
+      You check independence on the inputs: each branch already has everything it must read. If one branch has to wait for information from the other, they are no longer two branches, they are a sequence.
+  - motCle: dependency
+    phrases:
+    - "The gap to the timeout needs the duration, read in the logs, and the timeout, read in the documentation: it depends on both readings."
+    - The coordinator, the part of the program that launches the branches and combines their results, waits for both before this step.
+    image:
+      fichier: 10-dependance.webp
+      alt: The result from the logs and the result from the deployments meet before the gap is computed. logs
+        result, deploys result → gap to 30 s · waits for both.
+      credit: originale
+    enSavoirPlus: |-
+      The coordinator only starts the computation after receiving and checking both outputs.
+
+      If one is missing, it does not fill in the missing value with a guess: it stops and says so. Chapter 4 deals with this case. A forgotten dependency produces the hardest error to spot, a computation done with a default value instead of the real one.
+  - motCle: router
+    phrases:
+    - A router picks a single recipient based on the request, then steps aside.
+    - For “what is the pool size?”, the log branch stays idle.
+    image:
+      fichier: 11-routeur.webp
+      alt: A question goes through a router that sends it to the deployments; the log branch stays
+        idle. "pool size now?" · question → router → deploys · logs idle.
+      credit: originale
+    enSavoirPlus: |-
+      Routing is useful when each request needs only one specialist. The LangChain documentation describes it as a single classification step, with no ongoing conversation.
+
+      An explicit rule can be enough: if the question is about a version or a configuration, go to the deployments. A model is only useful for routing if the requests are too varied for rules. The router combines nothing: the specialist answers.
+  - motCle: supervised delegation
+    phrases:
+    - A supervisor gives parts of the work to several specialists and combines their contributions.
+    - It remains responsible for the answer and can ask for a targeted clarification.
+    image:
+      fichier: 12-superviseur.webp
+      alt: The supervisor sends a request to the logs and to the deployments, which send their results back.
+        supervisor → logs, deploys → supervisor · supervisor writes the answer.
+      credit: originale
+    enSavoirPlus: |-
+      To explain the 504 errors, a single source is not enough. The supervisor asks the logs for the waits and the deployments for the pool size, then writes. If the exact time of a first failure is missing, it asks again for that piece of information only.
+
+      Routing chooses who handles the request. Delegation also specifies who combines the results. In the LangChain documentation, this pattern is called subagents: the main agent, often called the supervisor, calls the others as tools. Supervised delegation is therefore often implemented with subagents called as tools, the next card.
+  - motCle: conversation handoff
+    phrases:
+    - With a handoff, another agent becomes the one the user talks to.
+    - It receives the open question, the established facts and the reason for the handoff.
+    image:
+      fichier: 13-transfert.webp
+      alt: The user was talking to intake; after the handoff, the payment expert answers directly.
+        user · intake → payment expert (handoff) · now answers.
+      credit: originale
+    enSavoirPlus: |-
+      A handoff is useful when a specialist has to continue the dialogue itself, for example to ask the on-call engineer questions about the payment configuration.
+
+      Pass on the open question, the requests involved (R-1042 and R-1044), the observations already established and the reason for the handoff. Keep anything unrelated out of the message. The expert hands control back when the pool size is confirmed, or when an inaccessible measurement blocks the analysis. In LangChain, a tool updates the active agent.
+  - motCle: subagent as a tool
+    phrases:
+    - A subagent called as a tool receives a task and returns a result to its caller.
+    - The caller keeps control; the user never talks to the subagent.
+    image:
+      fichier: 14-sous-agent.webp
+      alt: The main agent sends a task to the subagent, which returns a result to it. main agent → subagent
+        (task) → main agent (result) · control returns to the caller.
+      credit: originale
+    enSavoirPlus: |-
+      A handoff changes who the user is talking to. A subagent called as a tool hands control back to its caller. That is the difference to remember between the two.
+
+      According to the LangChain documentation, a subagent is stateless by default: each call starts from a blank context, and only its final message comes back to the main agent. That message is therefore all you can check. The next chapter teaches you to define its shape.
+  - motCle: endless handoffs
+    phrases:
+    - "Failure: two agents hand the conversation back and forth and nobody answers."
+    - "Fix: a maximum number of handoffs, and a log of each one."
+    image:
+      fichier: 15-renvois.webp
+      alt: Two agents pass control back and forth in a loop; a limit of two handoffs stops the loop. agent
+        A ⇄ agent B · 1, 3, 5… · 2, 4, 6… · max 2 handoffs.
+      credit: originale
+    enSavoirPlus: |-
+      Symptom: intake hands off to the payment expert, who decides the question is about the gateway and hands off to intake, which hands off again. After twenty exchanges, the user has received nothing.
+
+      Diagnosis: the handoff log shows the same pair in a loop. Neither agent has a rule for keeping a question it cannot fully handle.
+
+      Fix: record each handoff with its reason, set a maximum (for example two per request), and plan an exit when it is reached: return what is known and say what is missing.
+  exercices:
+  - type: choisir
+    consigne: Which pattern fits?
+    phrase: The user only asks “which version was deployed at 14:02?”.
+    choix:
+    - routing
+    - supervised delegation
+    - handoff
+    reponse: routing
+    indice: How many specialists are needed to answer, and do several results need to be combined?
+    explication: A single source is enough, the deployment history. The router sends the request there and steps aside.
+  - type: choisir
+    consigne: Which pattern fits?
+    phrase: You must explain the 504 errors, which needs the logs and the deployments, then a summary.
+    choix:
+    - routing
+    - supervised delegation
+    - handoff
+    reponse: supervised delegation
+    indice: Who combines the two contributions and remains responsible for the answer?
+  - type: choisir
+    consigne: Which pattern fits?
+    phrase: The payment expert must ask the on-call engineer questions itself.
+    choix:
+    - routing
+    - subagent as a tool
+    - handoff
+    reponse: handoff
+    indice: Does the person’s point of contact change?
+  questions:
+  - question: When can two branches run at the same time?
+    reponse: When each already has its inputs and neither needs the result of the other.
+  - question: What is the difference between a handoff and a subagent called as a tool?
+    reponse: A handoff changes who the user is talking to. The subagent returns its result to the caller, which
+      keeps control.
+  - question: How do you stop two agents from passing a request back and forth forever?
+    reponse: Record each handoff, set a maximum and plan an exit that returns what is known.
+
+# ---------------------------------------------------------------- Chapter 3
+- titre: Contracts and contexts
+  introduction: A specialist returns text. To use it, you need to know in advance what shape it will have,
+    then check that it is true. This chapter teaches you to write that contract, to separate checking the
+    shape from checking the facts, and to decide who reads which data.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: task contract
+    phrases:
+    - “Analyze the logs” leaves the specialist free to choose the evidence and the format.
+    - A contract describes the expected output, field by field, and what to return when a value is unknown.
+    image:
+      fichier: 16-contrat.webp
+      alt: A vague instruction becomes a contract with its fields. "analyze the logs" (vague) → contract ·
+        request · status · duree_ms · source line · unknown → null.
+      credit: originale
+    enSavoirPlus: |-
+      For the log reader, the contract can say: one result per request, with the reference, the HTTP status, the duration as an integer in milliseconds and the log line each value comes from. A request can appear on several complementary lines, one from the gateway and one from the payment service. If a value is missing, the field is null, never an estimate.
+
+      = {"R-1042": {"statut": 504, "duree_ms": 30004},
+      = "R-1043": {"statut": 200, "duree_ms": 180},
+      = "R-1044": {"statut": 504, "duree_ms": 30001}}
+
+      The field names are those of the trace_requete tool from the MCP course.
+  - motCle: structure validation
+    phrases:
+    - A schema checks that the fields are present, with the right type and the right unit.
+    - A well-formed output is not necessarily a true output.
+    image:
+      fichier: 17-structure.webp
+      alt: An output passes the schema check and gets a tick. fields · types · units · R-1042 504
+        30 004 → schema ✓ · shape is valid.
+      credit: originale
+    enSavoirPlus: |-
+      Structure validation answers one question: does the output have the promised shape? Does each expected request have an integer status and an integer duration? Is any duration in seconds instead of milliseconds?
+
+      This check is fast and automatic. It catches missing fields, text in place of numbers, mixed units. It says nothing about whether the values are true: an invented 500 has exactly the same shape as a 504 read in the logs.
+  - motCle: fact checking
+    phrases:
+    - Each value is compared with the line of the source it cites.
+    - A value that cannot be found in the source is rejected.
+    image:
+      fichier: 18-faits.webp
+      alt: R-1042 504 is found in the logs and passes, R-1043 500 is not found there and is rejected. ✓
+        R-1042 → 504 · ✗ R-1043 → 500 · logs · check against the source · R-1043 is 200 in the logs.
+      credit: originale
+    enSavoirPlus: |-
+      The coordinator takes each cited request and rereads the indicated line. The status and the duration must appear there exactly. A request missing from the logs, or two contradictory lines for the same request, make the measurement ambiguous: it is rejected and flagged, not rounded off.
+
+      This check is deterministic when the source is structured, as here. It costs a little code and prevents a reader’s error from becoming a fact in the report. Always keep these two checks apart: the shape, then the facts.
+  - motCle: invented status
+    phrases:
+    - "Failure: the reader returns “R-1043, status 500”, in the right format, while the logs say 200."
+    - The schema check passes, fact checking fails.
+    image:
+      fichier: 19-statut-invente.webp
+      alt: The output R-1043 500 passes the schema but fails against the logs. R-1043 → 500 · schema ✓ · logs ✗ · logs say
+        200.
+      credit: originale
+    enSavoirPlus: |-
+      Symptom: the report announces three failures instead of two and concludes that even a fast request, R-1043, fails.
+
+      Diagnosis: the reader’s output was well formed. Only the shape check had been wired in. Rereading the logs shows that R-1043 received 200 in 180 ms.
+
+      Fix: add fact checking before the summary and reject any value without a source line. If a model writes the summary, it receives only checked values.
+  - motCle: context isolation
+    phrases:
+    - Each reader receives only the data for its task.
+    - "The log reader does not know the pool size: so it cannot bend its readings toward a conclusion."
+    image:
+      fichier: 20-isolation.webp
+      alt: The split sends the logs to reader A and the deployments to reader B, then combines checked
+        results. split → A · logs, B · deploys → checked results.
+      credit: originale
+    enSavoirPlus: |-
+      A specialist’s premature conclusion can influence the other. If the log reader knew that the pool had dropped to 10 connections, it might look for what confirms that lead and neglect the rest.
+
+      So decide who reads what. A receives the logs and does not see the deployments. B receives the history and the documentation and does not see the HTTP statuses. Their results only meet after checking. Isolation also keeps each context short, which helps the model stay precise.
+  - motCle: limit of isolation
+    phrases:
+    - Two calls to the same model can share the same reasoning errors.
+    - Limiting what you send to the model does not limit what the process is allowed to read.
+    image:
+      fichier: 21-limite-isolation.webp
+      alt: A and B rely on the same model and share its blind spots. A, B → same model · same blind
+        spots · less context ≠ fewer rights.
+      credit: originale
+    enSavoirPlus: |-
+      Different inputs guarantee no statistical independence. If the model often confuses two date formats, A and B will both confuse them. Two agreeing opinions are therefore not two pieces of evidence.
+
+      Context isolation does not protect the data either. If reader A’s process can read the whole case file, an instruction hidden in a log could make it read something else. To truly isolate, give each process its own permissions: the Claude Agent SDK course shows how.
+  exercices:
+  - type: choisir
+    consigne: Which check catches this defect?
+    phrase: The reader returns “duree_ms” in seconds, 30.002 instead of 30002.
+    choix:
+    - structure validation
+    - fact checking
+    reponse: structure validation
+    indice: Can you see the defect without rereading the logs?
+  - type: choisir
+    consigne: Which check catches this defect?
+    phrase: The reader returns R-1044 with status 502, in the right format, but the logs show 504.
+    choix:
+    - structure validation
+    - fact checking
+    reponse: fact checking
+    indice: The shape is correct; you have to compare with the source.
+  questions:
+  - question: What must a task contract contain?
+    reponse: The expected fields, their type and unit, the source of each value, and what to return when a
+      value is missing.
+  - question: Why is valid JSON not enough?
+    reponse: It proves the shape, not the truth. An invented value can have exactly the right shape.
+  - question: Two isolated readers agree. Is that double evidence?
+    reponse: No. The same model can make the same error twice; only the source counts.
+
+# ---------------------------------------------------------------- Chapter 4
+- titre: Combining results and settling conflicts
+  introduction: The branches have returned their results. You now have to combine them without losing any,
+    react when a branch fails, settle the matter when two results contradict each other, and know when to
+    retry or stop.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: one key per branch
+    phrases:
+    - Each branch writes its result under its own name in the shared state, the coordinator’s common memory.
+    - Neither can erase the other’s work.
+    image:
+      fichier: 22-cle.webp
+      alt: >-
+        The logs write under the key logs, the deployments under the key deploys, in the same state. logs,
+        deploys → state · logs: … · deploys: … · one key per branch.
+      credit: originale
+    enSavoirPlus: |-
+      The shared state is the common memory where the coordinator stores the results. If both branches write to a single field, result, the second write replaces the first.
+
+      Assign one key per branch: logs for the waits, deploys for the pool size. The summary reads both keys once the branches have finished. The LangGraph course deals with the same problem using reducers, which say how to merge two writes to the same field.
+  - motCle: overwrite
+    phrases:
+    - "Failure: both branches write to the same field, and the report no longer mentions the logs."
+    - The last write won.
+    image:
+      fichier: 23-ecrasement.webp
+      alt: Both branches write to the same field, which keeps only the deployments. logs, deploys →
+        result · deploys only · last write wins.
+      credit: originale
+    enSavoirPlus: |-
+      Symptom: the report cites the pool dropping from 40 to 10, but no failed request. Yet the log reader did run.
+
+      Diagnosis: the trace shows two writes to the result field, the one from the logs then the one from the deployments, which arrived one second later. The second replaced the first.
+
+      Fix: one key per branch, and a check before the summary that verifies each expected key is filled. That check would have stopped the report instead of letting it go out incomplete.
+  - motCle: order of results
+    phrases:
+    - Branches finish in any order.
+    - The program must match each result to its branch, never to its order of arrival.
+    image:
+      fichier: 24-ordre.webp
+      alt: The deployments finish first, but the results are stored in the order of the call.
+        finish · deploys 1st · logs 2nd · results · [0] logs · [1] deploys · order of the call, not of the
+        finish.
+      credit: originale
+    enSavoirPlus: |-
+      In Python, asyncio.gather runs several tasks at the same time and returns their results in the order of the arguments. If reading the deployments finishes first, its value still stays in second place.
+
+      = logs, deploys = await asyncio.gather(
+      = lire_logs(), lire_deploiements())
+      = etat = {"logs": logs, "deploys": deploys}
+
+      The program can therefore match each result to its branch without looking at which finished first. With other tools, check this behavior: in Google ADK, for example, parallel branches store their results in the state, under keys.
+  - motCle: branch failure
+    phrases:
+    - If a branch fails, the summary is refused, never written with half the data.
+    - The other branches do not always stop on their own; you must stop them if they consume resources.
+    image:
+      fichier: 25-echec-branche.webp
+      alt: The deployment branch fails, the report is refused and the other branch must stop. stop
+        the other branch · logs · deploys ✗ · report refused.
+      credit: originale
+    enSavoirPlus: |-
+      By default, asyncio.gather passes the first exception to the caller, but does not cancel the other tasks: they keep running. If they call a model, they also keep costing money.
+
+      Since Python 3.11, asyncio.TaskGroup cancels the remaining tasks as soon as one task fails, then groups the errors. That is often the behavior you want.
+
+      = async with asyncio.TaskGroup() as g:
+
+      In all cases, the coordinator refuses the summary when a required result is missing or inconsistent, and the report says why.
+  - motCle: contradiction
+    phrases:
+    - One reader reports a pool of 40 connections, another result assumes 10.
+    - Both values exist, one from before the deployment, the other from after.
+    image:
+      fichier: 26-contradiction.webp
+      alt: The pool goes from 40 connections before v2.14 to 10 after; the reader kept the value from before.
+        reader says · before 40 conn. → v2.14 14:02 → after 10 conn. · still in use?
+      credit: originale
+    enSavoirPlus: |-
+      Going back to the document settles most contradictions. The history states that v2.14 takes the pool from 40 to 10. The reader did read a figure that is there, but it kept the value from before the deployment under study.
+
+      The fix is not to ask a third agent who is right. It is to reread the source with its date, then to make the contract more precise: “the pool size after deployment v2.14”.
+  - motCle: back to the source
+    phrases:
+    - A dated source and a targeted measurement are worth more than a vote between readers.
+    - The history announces a configuration; only a measurement tells you which one is really running.
+    image:
+      fichier: 27-source.webp
+      alt: >-
+        A vote between readers is rejected; the active configuration on the instance gives the answer. vote:
+        40 ✗ · active config on instance → pool = 10 · a dated source beats a vote.
+      credit: originale
+    enSavoirPlus: |-
+      The deployment history says what was announced. It does not prove that the instance that handled R-1042 was really running with 10 connections. A partial rollback or a forgotten instance would be enough to make the record wrong for that request.
+
+      To establish the configuration actually applied, ask for the active value on the instance concerned, at the time of R-1042. That is a targeted measurement: a single question whose answer settles the matter. Three readers voting on the same record cannot replace it.
+  - motCle: bounded retry
+    phrases:
+    - If the output cannot be parsed, send back the schema with the precise error and allow a single correction.
+    - Count this retry in the total cost.
+    image:
+      fichier: 28-reprise.webp
+      alt: Unreadable JSON goes back with the schema and the error for a single new attempt. format error
+        · bad JSON → schema + error → 1 retry · counted in the cost.
+      credit: originale
+    enSavoirPlus: |-
+      A format error can often be repaired: the model forgot a brace or wrote a duration as text. The retry message quotes the exact error, for example “duree_ms for R-1044 must be an integer”.
+
+      Bound the retry: a single correction, then a declared failure. Without a limit, an output that cannot be repaired consumes calls without end. Record each retry in the trace: it is part of the real cost of the architecture.
+  - motCle: stop on missing data
+    phrases:
+    - If the gateway documentation is missing, no new call will prove the timeout.
+    - Suspend the computation of the gaps and ask for the missing data.
+    image:
+      fichier: 29-arret-manque.webp
+      alt: Without the gateway documentation, you stop and ask for the data. missing data · no gateway
+        doc → stop → ask for it · a rerun will not help.
+      credit: originale
+    enSavoirPlus: |-
+      A format error and missing information call for different decisions. The first can be repaired by a retry. The second cannot: rerunning the same reader on the same files will return the same absence, or worse, a value invented to fill the blank, for example a “usual” timeout of 30 s.
+
+      The coordinator therefore suspends the computation of the gaps and returns a partial report that names what is missing: “gateway documentation absent, timeout not established”. That is an honest result, not a system failure.
+  questions:
+  - question: Why give each branch its own key?
+    reponse: So that no write erases another. A single field keeps only the last write.
+  - question: A branch fails. What happens to the summary and to the other branches?
+    reponse: The summary is refused. The other branches may keep running; you must stop them if they
+      consume resources.
+  - question: Two readers contradict each other on the pool size. What should you do?
+    reponse: Reread the source with its date, then, if needed, ask for the active value on the instance concerned.
+      No vote.
+  - question: When should you retry, and when should you stop?
+    reponse: Retry once for a format error. Stop and ask when data is missing.
+
+# ---------------------------------------------------------------- Chapter 5
+- titre: Measuring time and cost
+  introduction: Splitting the work promises to go faster. This chapter computes that gain, shows that it does
+    not reduce the total work, and reminds you that several agents consume many more tokens than a single
+    call. The durations in the example are illustrative.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: critical path
+    phrases:
+    - The critical path is the longest sequence of steps; it sets the total duration.
+    - "Example: reading the logs (A) 4 s, reading the deployments (B) 3 s, summary (C) 2 s. In parallel, C waits for the slowest."
+    image:
+      fichier: 30-chemin-critique.webp
+      alt: In series, A 4 s, B 3 s and C 2 s take 9 s; in parallel, A and B together then C take 6 s. serial ·
+        9 s · A 4 s, B 3 s, C 2 s · parallel · 6 s · max(4, 3) + 2 = 6.
+      credit: originale
+    enSavoirPlus: |-
+      A theoretical example: reading the logs takes 4 s, reading the deployments 3 s, the summary 2 s.
+
+      = serial: 4 + 3 + 2 = 9 s
+      = parallel: max(4, 3) + 2 = 6 s
+      = gain: 3 s out of 9, one third
+
+      The gain depends on the slowest branch. Speeding up the deployment reading from 3 to 1 s changes nothing: the summary still waits for the logs.
+  - motCle: total work
+    phrases:
+    - Parallelism shortens the wait, not the work.
+    - The three steps still add up to 9 seconds of computation, and the same number of calls.
+    image:
+      fichier: 31-travail-total.webp
+      alt: The actual duration is 6 s, but the total work remains 4 + 3 + 2 = 9 s. wall time 6 s · total
+        work 4, 3, 2 = 9 s · calls and tokens do not shrink.
+      credit: originale
+    enSavoirPlus: |-
+      Measure three things separately: the actual duration seen by the user, the number of model calls and the number of tokens. Parallelism improves the first, never the other two.
+
+      If you pay per token, the parallel version costs as much, and often more: each branch receives its own instructions, and the summary rereads what the branches produced.
+  - motCle: queue
+    phrases:
+    - A local model that handles one request at a time puts the branches in a queue.
+    - The program’s parallelism then disappears, and so does the time gain.
+    image:
+      fichier: 32-file.webp
+      alt: Two branches send their request to a local model with a single slot; the second one waits. A, B →
+        local model 1 slot · waits · parallel on paper, serial in fact.
+      credit: originale
+    enSavoirPlus: |-
+      The critical path computation assumes two available resources. If both readers call the same local server that serves only one request at a time, B waits for A to finish. The actual duration goes back to 9 s.
+
+      Before promising a gain, look at the capacity of whatever executes the calls: number of concurrent requests, API rate limits, quotas. Then measure the actual duration, instead of deducing it from the diagram.
+  - motCle: token cost
+    phrases:
+    - According to Anthropic, on its research system, an agent uses about 4 times more tokens than a simple chat.
+    - A multi-agent system uses about 15 times more.
+    image:
+      fichier: 33-jetons.webp
+      alt: Three bars of token usage, chat ×1, agent ×4, multi-agent ×15. chat ×1 ·
+        agent ×4 · multi-agent ×15 · tokens, Anthropic measure.
+      credit: originale
+    enSavoirPlus: |-
+      These orders of magnitude come from Anthropic’s write-up on its research system. The same article reports that the multi-agent version, with Claude Opus 4 as the lead agent and Claude Sonnet 4 subagents, outperforms Claude Opus 4 alone by 90.2% on their internal research evaluation, for broad questions where several leads are explored in parallel.
+
+      It also states what fits poorly: tasks where all agents must share the same context, or that involve many dependencies between agents. The value of the task must justify the extra cost. For three requests and two files, it does not.
+  questions:
+  - question: Two readings of 4 s and 3 s in parallel, then 2 s of summary. Ideal duration?
+    reponse: max(4, 3) + 2 = 6 s.
+  - question: Why does parallelism not reduce the cost?
+    reponse: It shortens the wait, but the number of calls and tokens stays the same, or increases.
+  - question: In which case does the time gain disappear?
+    reponse: When the branches share a resource that handles one request at a time, such as a local model
+      without parallelism.
+
+# ---------------------------------------------------------------- Chapter 6
+- titre: The patterns in the tools
+  introduction: The same patterns, sequence, parallel branches, delegation, tool call, appear in libraries
+    and protocols. This chapter shows four of them, so that you recognize the choices of this course in their
+    documentation. The aim is not to learn them by heart.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: workflow agents
+    phrases:
+    - Google ADK composes agents into a sequence or a parallel group, without consulting a model.
+    - The outer sequence sets the order, the inner group makes the readings concurrent.
+    image:
+      fichier: 34-adk.webp
+      alt: A sequence contains a parallel group of two readers, then the report. SequentialAgent ·
+        ParallelAgent · reader A, reader B → report.
+      credit: originale
+    enSavoirPlus: |-
+      Google ADK offers three workflow agents: SequentialAgent runs its subagents one after another, ParallelAgent launches them together, LoopAgent repeats until a condition is met. They orchestrate deterministically, without calling a model.
+
+      = ParallelAgent(name="lecture",
+      = sub_agents=[lecteur_logs, lecteur_deploiements])
+      = SequentialAgent(name="enquete",
+      = sub_agents=[lecture, synthese])
+
+      Note: the current documentation marks these agents as deprecated, in favor of graph-based workflows. Remember the pattern, not the API.
+  - motCle: output key
+    phrases:
+    - In ADK, each reader stores its output under a key of the session state (output_key).
+    - Parallel branches do not share their history, but they do share this state.
+    image:
+      fichier: 35-output-key.webp
+      alt: Reader A writes under the key waits, reader B under pool_size, in the session state. reader
+        A, reader B → session state · waits · pool_size · output_key.
+      credit: originale
+    enSavoirPlus: |-
+      With output_key, an agent’s output is stored in the session state under the chosen name. The summary then reads these keys in its instruction, written between braces.
+
+      = LlmAgent(name="lecteur_logs", output_key="waits")
+      = LlmAgent(name="synthese", instruction="Waits: {waits}. Pool: {pool_size}.")
+
+      This is the “one key per branch” rule from chapter 4. Because the state is shared, a branch must not read a key that another branch is writing. Add a data check before the summary.
+  - motCle: sequential process
+    phrases:
+    - CrewAI assigns agents to tasks whose expected result you describe.
+    - In a sequential process, the order of the tasks is fixed at design time.
+    image:
+      fichier: 36-crew-sequentiel.webp
+      alt: Three tasks in sequence, read, check, summarize. sequential process · read → check →
+        summarize · order set at design time.
+      credit: originale
+    enSavoirPlus: |-
+      A CrewAI task has two required fields: a description and the expected result (expected_output). This is the task contract from chapter 3, written in the tool.
+
+      = Task(description="Read the payment logs",
+      = expected_output="status and duration per request")
+      = Crew(agents=agents, tasks=taches,
+      = process=Process.sequential)
+
+      This option makes a stable procedure easier to review. The two readings of the case file would then run one after the other, not in parallel.
+  - motCle: hierarchical process
+    phrases:
+    - In a hierarchical process, a manager assigns the tasks and reviews the results.
+    - "It requires a model or a manager agent, and costs extra calls: record its decisions to explain that extra cost."
+    image:
+      fichier: 37-crew-hierarchique.webp
+      alt: A manager delegates three tasks, read, check, summarize. manager → read, check, summarize
+        · delegates and reviews.
+      credit: originale
+    enSavoirPlus: |-
+      CrewAI’s hierarchical process requires either a model for the manager (manager_llm) or an already defined manager agent (manager_agent). This is the supervised delegation from chapter 2.
+
+      = Crew(agents=agents, tasks=taches,
+      = process=Process.hierarchical, manager_llm=modele)
+
+      To compare the two processes, keep the same sources, the same tasks and the same criteria. Only the organization should change, otherwise you will not know what explains the difference.
+  - motCle: MCP
+    phrases:
+    - With MCP, the coordinator calls a tool, which returns data.
+    - The tool decides nothing; the caller chooses what to do with it.
+    image:
+      fichier: 38-mcp.webp
+      alt: The coordinator calls the trace_requete tool, which returns the status and the duration. MCP · call a tool ·
+        coordinator → trace_requete → status, duree_ms · the caller decides what to do.
+      credit: originale
+    enSavoirPlus: |-
+      This is the contract from the previous course. The “incident” MCP server exposes chercher_logs, latence_p99, lister_deploiements and trace_requete as read-only tools, along with the gateway documentation as a resource.
+
+      trace_requete takes a request reference and returns its status, its duration and its pool wait. It interprets nothing. For a coordinator, a tool like trace_requete is therefore an ideal branch: deterministic, checkable, with no judgment to verify.
+  - motCle: A2A
+    phrases:
+    - With A2A, the coordinator hands a whole mission to a remote agent.
+    - The mission is tracked as a task, with a state, and produces a deliverable called an artifact.
+    image:
+      fichier: 39-a2a.webp
+      alt: The coordinator reads the agent’s card, creates a task, which goes to working then completes and returns
+        an artifact. coordinator → agent card · task → working → completed → artifact · A2A · hand over a
+        mission.
+      credit: originale
+    enSavoirPlus: |-
+      The Agent2Agent protocol (A2A) lets independent agents communicate. A remote agent publishes a card (Agent Card), a JSON document at the address /.well-known/agent-card.json, which describes its capabilities.
+
+      A long investigation becomes a task (Task). Its possible states: submitted, working, input required, auth required, completed, failed, canceled, rejected. Exchanges are messages made of parts (Parts), and the result is an artifact, for example the payment team’s report.
+  - motCle: MCP and A2A together
+    phrases:
+    - A remote agent reached through A2A can itself use MCP tools.
+    - The two protocols complement each other; they do not replace each other.
+    image:
+      fichier: 40-mcp-a2a.webp
+      alt: The coordinator reaches the remote agent through A2A; that agent reads the logs and the deployments through MCP.
+        coordinator → remote agent (A2A) → logs, deploys (MCP).
+      credit: originale
+    enSavoirPlus: |-
+      The A2A documentation sums up the difference this way: MCP is vertical, it connects an agent to its tools and data; A2A is horizontal, it connects agents to each other, often without seeing how they work inside.
+
+      For the incident, the coordinator could hand the payment analysis to the payment team’s agent through A2A. That agent would read its logs and deployments through MCP, then return a report. The coordinator would check that report like any other branch output.
+  questions:
+  - question: In ADK, how do you make two readings concurrent and then run the summary?
+    reponse: Place the readers in a ParallelAgent, then that group and the summary in a SequentialAgent.
+  - question: What must you provide for a hierarchical process in CrewAI?
+    reponse: A model for the manager (manager_llm) or a manager agent (manager_agent).
+  - question: What is the difference between MCP and A2A?
+    reponse: MCP connects an agent to its tools and data. A2A connects agents to each other and tracks a mission
+      as a task.
+
+# ---------------------------------------------------------------- Chapter 7
+- titre: Comparing and deciding
+  introduction: The deliverable of this course is not a multi-agent system, it is a reasoned decision. This
+    chapter compares two pipelines on the same case file, checks the gaps, stress-tests the system and writes
+    a recommendation for the team that maintains the API.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: test bench
+    phrases:
+    - Two pipelines process the same case file, a single agent and a split pipeline.
+    - You compare errors, duration and number of calls before recommending.
+    image:
+      fichier: 41-banc.webp
+      alt: The same case file goes through a single pipeline and a split pipeline, then the two are compared.
+        errors · time · calls · same case → solo, split → compare.
+      credit: originale
+    enSavoirPlus: |-
+      The single pipeline sends the whole case file to one call. The split pipeline queries two readers, checks their outputs, then calls a writer. The coordinator can prevent that last call if it rejects an output.
+
+      Each run leaves a trace: the roles, the inputs, the intermediate outputs, the rejections. Without a trace, the comparison boils down to “the second report seems better”, which proves nothing.
+  - motCle: equal conditions
+    phrases:
+    - Fix the model, the data and the budget, then repeat the runs.
+    - Alternate the order of the pipelines to limit cache effects.
+    image:
+      fichier: 42-conditions.webp
+      alt: Five comparison rules, same model, same data, same budget, repeated runs, alternating order.
+        same model · same data · same budget · repeat runs · swap the order · avoid cache effects.
+      credit: originale
+    enSavoirPlus: |-
+      A model answers slightly differently from one run to the next: a single run per pipeline is not enough. Repeat, for example ten times each.
+
+      The pipeline run second may benefit from a cache, on the server side or on the file side, and look faster. Alternate: single then split, split then single. Finally, record the exact version of the model and of the instructions: a comparison that cannot be rerun will convince no one.
+  - motCle: gap to the threshold
+    phrases:
+    - For each request, subtract the 30,000 ms timeout from the observed duration.
+    - Both failures land within a few milliseconds of the timeout.
+    image:
+      fichier: 43-ecarts.webp
+      alt: Table of gaps to the 30 s timeout, R-1042 +4 ms and 504, R-1043 −29,820 ms and 200, R-1044 +1 ms and
+        504. gap to the 30 s timeout · R-1042 · +4 ms · 504 · R-1043 · −29 820 ms · 200 · R-1044 · +1 ms · 504 ·
+        failures sit on the timeout.
+      credit: originale
+    enSavoirPlus: |-
+      = R-1042: 30,004 − 30,000 = +4
+      = R-1043: 180 − 30,000 = −29,820
+      = R-1044: 30,001 − 30,000 = +1
+
+      The gaps are in milliseconds. R-1042 and R-1044 received 504, R-1043 received 200.
+
+      A sound conclusion: both failures occur at the timeout, and trace_requete reports a pool wait of 29,960 and 29,985 ms for them. A pool reduced from 40 to 10 connections is a plausible explanation. The word plausible matters: it is a supported hypothesis, not a proof.
+  - motCle: missing measurement
+    phrases:
+    - You know that the requests wait for a connection; you do not know why the 10 connections stay busy.
+    - One more agent cannot reconstruct a measurement that is absent from the case file.
+    image:
+      fichier: 44-mesure-manquante.webp
+      alt: The pool wait is known, the time each connection stays busy is not.
+        why is the pool full? · pool wait 29 960 ms → ? → connection hold time · ask for correlated traces.
+      credit: originale
+    enSavoirPlus: |-
+      The pool wait is measured: 29,960 ms for R-1042. What is missing is the cause of that wait. Is each connection held for a long time by slow payment processing, or does the traffic simply exceed what 10 connections can serve? Only correlated traces, which follow the same request from one service to another, and the connection hold time give that detail.
+
+      Another limit: R-1043 provides no history before the update, so you do not know how it behaved with 40 connections. The report must name what is missing and propose the measurement to request.
+  - motCle: degraded data
+    phrases:
+    - Before judging the quality of the texts, test how the system reacts to damaged data.
+    - Missing document, duplicated log, modified timeout, each case has an expected reaction.
+    image:
+      fichier: 45-degradees.webp
+      alt: >-
+        Three pieces of damaged data and the expected reaction. no gateway doc → stop · log twice → flag doubt ·
+        timeout 31 s → R-1042: −996 ms.
+      credit: originale
+    enSavoirPlus: |-
+      Without the gateway documentation, the timeout is unknown: the computation stops. A duplicated log line must be flagged as ambiguous, not counted twice. If you artificially raise the timeout to 31 s, R-1042 becomes −996 ms: this test checks that the computation really reads the timeout from the documentation, instead of a hard-coded 30,000.
+
+      = 30,004 − 31,000 = −996 ms
+
+      Exercise: write the timeout as “thirty seconds” in words. The deterministic computation no longer finds a number and fails. Design a validation that accepts this variant without letting a confusion between seconds and milliseconds through.
+  - motCle: rejected runs
+    phrases:
+    - A run rejected by the coordinator is still a result of the system.
+    - Excluding it would favor the most selective system.
+    image:
+      fichier: 46-rejets.webp
+      alt: Two systems make ten runs each; the second rejects four, which must be counted. system A 10
+        runs 0 rejected · system B 10 runs 4 rejected · count rejected runs too.
+      credit: originale
+    enSavoirPlus: |-
+      Imagine that the split pipeline rejects 4 runs out of 10 because of an invalid output, and gets the other 6 perfectly right. If you count only the successes, it shows 100% accurate reports. Yet out of the 10 runs, it produced only 6.
+
+      Present both figures: the rate of accepted runs, then the accuracy among them. A rejection is better than a wrong report, but it has a cost for the team waiting for an answer.
+  - motCle: scoring grid
+    phrases:
+    - The report is scored out of ten points, set before the runs.
+    - The decision is worth only one point; the evidence is worth nine.
+    image:
+      fichier: 47-grille.webp
+      alt: A bar of ten points split into 3, 2, 2, 2 and 1. score out of 10 · 3 · exact gaps · 2 · careful
+        hypothesis · 2 · missing data named · 2 · reproducible runs · 1 · decision.
+      credit: originale
+    enSavoirPlus: |-
+      - exact gaps: three points, one per request.
+      - cautious hypothesis: two points, if the report says plausible and cites its evidence.
+      - missing measurements: two points, if the correlated traces and the history of R-1043 are named.
+      - reproducible comparison: two points, if someone else can repeat the runs.
+      - decision: one point.
+
+      Setting the grid before the runs avoids adjusting it to the system you prefer.
+  - motCle: recommendation
+    phrases:
+    - For this case file, start with a deterministic computation followed by a single summary.
+    - Reconsider delegation if the sources become numerous, large or subject to separate access rights.
+    image:
+      fichier: 48-recommandation.webp
+      alt: A script, one summary, then the decision; delegate only when the sources are numerous,
+        large or subject to separate access rights. start simple · script → 1 synthesis → decision ·
+        delegate when sources are · many · large · with separate rights.
+      credit: originale
+    enSavoirPlus: |-
+      Write the recommendation for the team that maintains the API, with the evidence for each result you put forward: the table of gaps, the traces of the runs, the number of calls and tokens for each pipeline.
+
+      This choice remains a design hypothesis. Runs with simulated outputs test the coordination, not the quality of a model. Delegation becomes worthwhile again when a single context can no longer hold everything, when slow branches really gain from running together, or when separate teams have separate rights over their data.
+  exercices:
+  - type: ecrire
+    consigne: Compute the gap to the 30,000 ms timeout.
+    phrase: A request R-1046 lasted 29,940 ms. Its gap is ___ ms.
+    reponse:
+    - "-60"
+    - −60
+    indice: Subtract 30,000 from the observed duration; the result can be negative.
+  - type: choisir
+    consigne: Which reaction should you expect?
+    phrase: The gateway documentation is missing from the case file.
+    choix:
+    - stop the computation and ask for the document
+    - run the reader a second time
+    - assume 30 s by default
+    reponse: stop the computation and ask for the document
+    indice: Can a new reading of the same files make the timeout appear?
+  questions:
+  - question: Why count the rejected runs?
+    reponse: Excluding them would favor the most selective system, which would look accurate by answering only
+      the easy cases.
+  - question: What do you recommend for the 504 incident, and under what condition should you revisit that choice?
+    reponse: A deterministic computation and a single summary. Revisit it if the sources become numerous,
+      large or subject to separate access rights.
+  - question: Final exercise. An alert reports a disk 92% full on the log server. Do you need several
+      agents?
+    reponse: Draw the dependencies first. The fill rate, the growth per hour and the largest folders can be
+      computed. Only the choice of the action to propose requires judgment, and that action waits for human
+      approval. A computation and a summary are enough, unless several teams hold data with separate access
+      rights.

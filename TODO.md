@@ -1,5 +1,12 @@
 # TODO
 
+## Concevoir des systèmes multi-agents (2026-12-17)
+
+- [Leçon en brouillon](contenu/superieur/data-sciences/concevoir-des-systemes-multi-agents/lecon.yaml), en français et en anglais, d’après le brouillon de l’auteur (21 fiches). [Conception](docs/superpowers/specs/2026-12-17-systemes-multi-agents-design.md), [fiche de faits](docs/recherche/2026-12-17-systemes-multi-agents-faits.md). Sept chapitres, 48 cartes, un schéma SVG dessiné par Claude par carte (`schemas/`), le code seulement dans le « en savoir plus ».
+- Fil rouge : l’incident 504 commun aux cours LangGraph, Agent SDK et MCP (décision de l’auteur du 17 décembre), avec les requêtes R-1042, R-1043 et R-1044 du cours MCP. L’atelier `enquete.py` du brouillon n’est pas repris comme TP.
+- Relu par un agent distinct : quatre erreurs corrigées (dont l’écart au délai, qui dépend de la durée et du délai, pas de la taille du pool).
+- Reste à faire : relecture de l’auteur sur le site ; `ordre: 26` convenu avec les sessions MCP, LangGraph et Agent SDK, la dernière des quatre à commiter décale les leçons suivantes ; deux cartes renvoient au cours Claude Agent SDK, à publier avant ou avec celui-ci.
+
 ## Relecture des cours du supérieur avec « Relire pour comprendre » (2026-12-15)
 
 - Pilote : [Détecter et comprendre les dérives](contenu/superieur/data-sciences/detecter-comprendre-derives/lecon.yaml), corrigé en français et en anglais d’après le [compte rendu](docs/relectures/2026-12-14-detecter-comprendre-derives.md). L’étalon de 90 % et l’exigence de 85 % sont posés dès l’ouverture. La question de départ est tranchée et l’éclairage de nuit est annoncé au chapitre 2. La carte sur le délai de retour passe au chapitre 3.

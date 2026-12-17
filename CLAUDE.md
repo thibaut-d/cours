@@ -16,6 +16,8 @@ Pour la relecture des cours, des TP et des articles prévue au § 6 du contrat c
 
 ## Faire générer les images par Codex
 
+Exception : les schémas SVG des cours de conception du supérieur, que Claude dessine lui-même (AGENTS.md § 7).
+
 Claude ne génère jamais d'image : il lance Codex en ligne de commande (`codex`, installé sur le poste ; la
 fonction `image_generation` est active). Essai concluant le 2026-11-11 : environ une minute par image.
 

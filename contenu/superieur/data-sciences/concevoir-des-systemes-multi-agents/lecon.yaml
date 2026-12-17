@@ -1,0 +1,926 @@
+# Leçon en brouillon.
+# Source : brouillon de l'auteur « Concevoir des systèmes multi-agents » (21 fiches A4), transposé sur
+# l'incident commun des cours LangGraph, Agent SDK et MCP. Faits techniques :
+# docs/recherche/2026-12-17-systemes-multi-agents-faits.md. Conception :
+# docs/superpowers/specs/2026-12-17-systemes-multi-agents-design.md.
+# Schémas : SVG dessinés par Claude dans schemas/, convertis par scripts/svg-en-webp.mjs.
+# Frontière : sous-graphes et branches LangGraph, sous-agents et hooks du SDK, contrat d'outil MCP sont
+# traités dans les cours voisins ; ce cours apprend à décider de la répartition et à la spécifier.
+titre: Concevoir des systèmes multi-agents
+public: superieur
+matiere: data-sciences
+matiereLibelle: Science des données
+sujets:
+- llm
+ordre: 26
+langue: fr
+statut: brouillon
+resume: Faut-il confier une enquête à plusieurs agents ? Apprends à dessiner les dépendances, écrire les
+  contrats, réunir et vérifier les résultats, mesurer le coût, puis défendre l’architecture la plus simple
+  qui suffit.
+sources:
+- libelle: Concevoir des systèmes multi-agents, brouillon de l’auteur (21 fiches)
+- libelle: LangChain · Multi-agent
+  url: https://docs.langchain.com/oss/python/langchain/multi-agent
+- libelle: LangChain · Handoffs
+  url: https://docs.langchain.com/oss/python/langchain/multi-agent/handoffs
+- libelle: Anthropic · How we built our multi-agent research system
+  url: https://www.anthropic.com/engineering/multi-agent-research-system
+- libelle: Google ADK · Workflow agents
+  url: https://adk.dev/agents/workflow-agents/
+- libelle: Google ADK · Parallel agents
+  url: https://adk.dev/agents/workflow-agents/parallel-agents/
+- libelle: CrewAI · Processes
+  url: https://docs.crewai.com/en/concepts/processes
+- libelle: A2A · Specification
+  url: https://a2a-protocol.org/latest/specification/
+- libelle: A2A · A2A and MCP
+  url: https://a2a-protocol.org/latest/topics/a2a-and-mcp/
+- libelle: MCP · Architecture
+  url: https://modelcontextprotocol.io/docs/learn/architecture
+- libelle: Python · asyncio, coroutines and tasks
+  url: https://docs.python.org/3/library/asyncio-task.html
+introduction: |-
+  Un ticket arrive : « Depuis le dernier déploiement, notre API retourne parfois une erreur 504. Identifie les causes possibles et propose des vérifications. » Une erreur 504 signifie que la passerelle a attendu trop longtemps la réponse d’un service, ici 30 secondes. Le dossier contient des logs, des mesures de latence, l’historique des déploiements et la documentation de la passerelle.
+
+  Tu connais Python, les appels à un LLM, les outils et MCP. Le cours MCP a donné aux agents un accès commun à ce dossier. Ce cours pose la question suivante : faut-il répartir l’analyse entre plusieurs agents, et si oui, comment ? À la fin, tu sauras dessiner les dépendances d’une tâche, choisir entre routage, délégation et transfert, écrire ce que chaque agent doit rendre, vérifier et réunir les résultats, estimer le temps et le coût, puis défendre une architecture avec des preuves.
+
+  Le même incident suit les cours LangGraph, Claude Agent SDK et MCP. Ses chiffres sont fictifs. Le déploiement v2.14 de 14 h 02 a réduit le pool de connexions du service de paiement de 40 à 10. Environ 3 % des requêtes attendent une connexion jusqu’au délai de la passerelle. Aucun agent ne modifie le système : toute action passe par une validation humaine.
+chapitres:
+
+# ---------------------------------------------------------------- Chapitre 1
+- titre: Faut-il déléguer ?
+  introduction: Avant de répartir un travail entre plusieurs agents, il faut savoir ce que ce travail demande
+    vraiment. Une partie se calcule, une partie demande du jugement. Ce chapitre sépare les deux, définit ce
+    qu’on appelle un agent et montre qu’ajouter des agents peut coûter sans rien apporter.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: dossier d’enquête
+    phrases:
+    - "Le dossier réunit tout ce qu’on sait de l’incident : logs, mesures, déploiements et documentation."
+    - "La question du cours : faut-il le confier à un seul agent, ou le répartir entre plusieurs ?"
+    image:
+      fichier: 01-dossier.webp
+      alt: L’incident part vers deux lectures, les logs d’un côté, les déploiements et la documentation de
+        l’autre, puis vers un rapport. split the work? · incident 504 → logs, deploys + docs → report.
+      credit: originale
+    enSavoirPlus: |-
+      Le dossier de l’incident 504 tient en quatre sources. Les logs du service de paiement contiennent 412 lignes « pool exhausted » entre 14 h 05 et 14 h 40. Les mesures montrent un p99 de /commandes passé de 1,1 s à 30 s. L’historique des déploiements indique la v2.14 à 14 h 02. La documentation fixe le délai de la passerelle à 30 s.
+
+      Un seul agent qui reçoit tout peut répondre. On pourrait aussi confier les logs à un agent et les déploiements à un autre. La suite du cours montre comment décider, et pourquoi la réponse dépend du dossier, pas de la mode.
+  - motCle: calcul déterministe
+    phrases:
+    - Un programme regroupe les lignes par requête et calcule l’écart au délai de 30 s.
+    - Pour la même entrée, il rend toujours le même résultat, qu’on peut vérifier.
+    image:
+      fichier: 02-calcul.webp
+      alt: La trace de chaque requête passe par une soustraction et donne un écart par requête. same input,
+        same result · trace per request → duration − 30 000 ms → gap per request.
+      credit: originale
+    enSavoirPlus: |-
+      Trois requêtes témoins servent d’exemple, les mêmes que dans le cours MCP. R-1042 dure 30 004 ms et reçoit 504. R-1043 répond en 180 ms avec 200. R-1044 dure 30 001 ms et reçoit 504. L’écart au délai vaut la durée moins 30 000 ms.
+
+      = écart = durée − 30 000 ms
+
+      Les écarts valent +4 ms pour R-1042, −29 820 ms pour R-1043 et +1 ms pour R-1044.
+
+      Ce calcul n’a besoin d’aucun modèle. Un LLM pourrait le faire, mais il pourrait aussi se tromper d’un chiffre ou d’une unité, et chaque appel coûte. Tout ce qui a une règle exacte se programme et se teste.
+  - motCle: jugement
+    phrases:
+    - Interpréter les faits, formuler une hypothèse et choisir la mesure suivante demandent du jugement.
+    - C’est là qu’un modèle apporte quelque chose.
+    image:
+      fichier: 03-jugement.webp
+      alt: Des faits mènent à une hypothèse, puis au choix de la mesure suivante. needs judgment · facts →
+        hypothesis → next measure · pool too small?
+      credit: originale
+    enSavoirPlus: |-
+      Les deux échecs tombent à quelques millisecondes du délai de 30 s. Que faut-il en conclure ? Une hypothèse prudente dit que les requêtes attendent une connexion libre jusqu’à l’expiration. Une autre dit que le service de paiement traite lentement. Choisir entre les deux demande de savoir quelle mesure les départagerait : le temps d’attente du pool, ou le temps de traitement.
+
+      Aucune règle fixe ne fait ce travail à coup sûr. Un modèle peut proposer l’interprétation et la mesure suivante. La règle de ce cours : donne au modèle ce qui demande du jugement, et au programme ce qui se calcule.
+  - motCle: agent
+    phrases:
+    - Un agent est un programme qui laisse le modèle choisir l’action suivante, puis lire son résultat.
+    - L’hôte, l’application qui fait tourner l’agent, fixe les outils disponibles et le nombre maximal d’étapes.
+    image:
+      fichier: 04-agent.webp
+      alt: Une boucle observer, choisir une action, lire le résultat, puis observer à nouveau. the model
+        decides the next step · observe → choose an action → read the result → observe · tools · step limit
+        set by the host.
+      credit: originale
+    enSavoirPlus: |-
+      Le degré d’autonomie dépend des décisions que le programme laisse au modèle. Un enquêteur autonome peut lire une trace, constater qu’une durée manque, puis demander une autre source. C’est le modèle qui choisit cette étape, pas le programme.
+
+      L’hôte, c’est-à-dire l’application qui fait tourner l’agent, garde le contrôle des limites : quels outils existent, combien d’étapes au plus, quand s’arrêter. Le cours Claude Agent SDK détaille cette boucle et ses réglages.
+  - motCle: workflow à rôles
+    phrases:
+    - Le programme fixe l’ordre des étapes, chaque rôle fait un appel au modèle.
+    - Ce n’est pas un agent autonome, et c’est souvent suffisant.
+    image:
+      fichier: 05-workflow.webp
+      alt: Trois étapes enchaînées dans un ordre fixé par le programme. order fixed by the program · read
+        logs → read deploys → write report · 1 call per role.
+      credit: originale
+    enSavoirPlus: |-
+      Dans le parcours réparti de ce cours, un lecteur reçoit les logs, un autre l’historique des déploiements, un rédacteur reçoit leurs deux résultats. Chacun fait un seul appel. Aucun ne choisit la suite : le programme l’a écrite.
+
+      On parle alors de workflow à rôles spécialisés. Beaucoup de systèmes appelés « multi-agents » sont en fait de ce type. Le nom importe peu ; ce qui compte, c’est de savoir qui décide de la suite, le programme ou le modèle.
+  - motCle: condition d’arrêt
+    phrases:
+    - Un agent autonome s’arrête quand les preuves suffisent, ou quand son budget est épuisé.
+    - Sans condition d’arrêt écrite, il peut tourner longtemps pour rien.
+    image:
+      fichier: 06-arret.webp
+      alt: La boucle s’arrête par deux sorties, assez de preuves ou budget épuisé. loop → enough evidence ·
+        budget 10 steps → stop.
+      credit: originale
+    enSavoirPlus: |-
+      Pour obtenir un agent autonome, précise deux choses : les décisions qu’il peut prendre et sa condition d’arrêt. Pour l’enquête 504, la condition peut être « chaque cause retenue cite au moins deux sources » ; le budget, « dix étapes au plus ».
+
+      Quand le budget est atteint, l’agent ne conclut pas : il rend ce qu’il a établi et ce qui manque. Un arrêt par budget est un résultat à lire, pas une réussite.
+  - motCle: trop d’agents
+    phrases:
+    - "Panne : un responsable répartit trois requêtes entre trois agents, puis réunit leurs réponses, soit cinq appels au modèle."
+    - Un script et une synthèse trouvent les mêmes écarts avec un seul appel.
+    image:
+      fichier: 07-trop-d-agents.webp
+      alt: À gauche, un responsable confie les requêtes 1042, 1043 et 1044 à trois agents, cinq appels. À droite, un
+        script puis un rapport, un appel. 3 agents · manager → 1042, 1043, 1044 · 5 calls · 1 script · script → report · 1 call.
+      credit: originale
+    enSavoirPlus: |-
+      Symptôme : l’enquête coûte cinq appels, un pour répartir, trois pour lire, un pour réunir. Le rapport est juste, mais il aurait pu l’être pour bien moins.
+
+      Diagnostic : chaque agent ne fait qu’une soustraction. Rien dans ce travail ne demande de jugement, et rien n’est trop gros pour un seul contexte. La délégation ajoute des appels, des messages à vérifier et des occasions d’erreur.
+
+      Correction : un calcul déterministe produit le tableau des écarts, puis un seul appel rédige la synthèse. Pour ce petit dossier structuré, c’est la référence à battre.
+  questions:
+  - question: Qu’est-ce qui distingue un agent autonome d’un workflow à rôles ?
+    reponse: Dans un agent autonome, le modèle choisit l’action suivante. Dans un workflow, le programme fixe
+      l’ordre des étapes et chaque rôle fait un appel.
+  - question: Pourquoi calculer les écarts au délai avec un programme plutôt qu’avec un modèle ?
+    reponse: Le calcul a une règle exacte. Un programme rend toujours le même résultat, vérifiable et gratuit.
+      Un modèle peut se tromper et chaque appel coûte.
+  - question: Que doit préciser la spécification d’un agent autonome ?
+    reponse: Les décisions qu’il peut prendre, ses outils, et sa condition d’arrêt avec un budget.
+
+# ---------------------------------------------------------------- Chapitre 2
+- titre: Découper le travail
+  introduction: Si l’on répartit le travail, il faut savoir où couper. Une coupure n’est utile que si les
+    morceaux avancent sans s’attendre. Ce chapitre apprend à dessiner les dépendances, puis à choisir qui
+    reçoit une demande, qui réunit les résultats et qui parle à l’utilisateur.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: graphe de dépendances
+    phrases:
+    - Avant de choisir le nombre d’agents, dessine quelle étape a besoin de quel résultat.
+    - Les flèches du dessin disent ce qui peut se faire en même temps.
+    image:
+      fichier: 08-dependances.webp
+      alt: Le dossier part vers deux lectures, les logs et les déploiements, qui se rejoignent pour comparer.
+        draw dependencies first · case file → read logs, read deploys → compare.
+      credit: originale
+    enSavoirPlus: |-
+      Pour l’incident 504, trois étapes apparaissent. Lire les logs donne les statuts, les durées et les attentes. Lire l’historique des déploiements et la documentation donne la taille du pool avant et après la v2.14, et le délai de la passerelle. Comparer demande les deux résultats : l’écart a besoin de la durée et du délai, l’explication a besoin des attentes et de la taille du pool.
+
+      Le dessin montre deux branches sans lien entre elles, puis une jonction. C’est la seule coupure justifiée ici. Couper plus fin, par exemple une requête par agent, ne crée aucune branche nouvelle : seulement plus d’appels.
+  - motCle: branches indépendantes
+    phrases:
+    - Deux branches sont indépendantes quand aucune n’a besoin du résultat de l’autre.
+    - Elles peuvent alors s’exécuter en même temps.
+    image:
+      fichier: 09-independance.webp
+      alt: Deux lectures côte à côte, sans lien, chacune avec son résultat. read logs ≠ read deploys · status,
+        wait · pool size, timeout · no link · run at the same time.
+      credit: originale
+    enSavoirPlus: |-
+      Le lecteur des logs extrait le statut, la durée et l’attente de chaque requête. Le second lecteur lit l’historique des déploiements et la documentation de la passerelle : il rend la nouvelle taille du pool et le délai de 30 s. Aucun des deux n’a besoin de l’autre pour commencer ni pour finir.
+
+      L’indépendance se vérifie sur les entrées : chaque branche dispose déjà de tout ce qu’elle doit lire. Si une branche doit attendre une information de l’autre, ce ne sont plus deux branches, c’est une séquence.
+  - motCle: dépendance
+    phrases:
+    - "L’écart au délai demande la durée, lue dans les logs, et le délai, lu dans la documentation : il dépend des deux lectures."
+    - Le coordinateur, la partie du programme qui lance les branches et réunit leurs résultats, attend les deux avant cette étape.
+    image:
+      fichier: 10-dependance.webp
+      alt: Le résultat des logs et celui des déploiements se rejoignent avant le calcul de l’écart. logs
+        result, deploys result → gap to 30 s · waits for both.
+      credit: originale
+    enSavoirPlus: |-
+      Le coordinateur ne lance le calcul qu’après avoir reçu et contrôlé les deux sorties.
+
+      Si l’une manque, il ne complète pas avec une supposition : il s’arrête et le dit. Le chapitre 4 traite ce cas. Une dépendance oubliée produit l’erreur la plus difficile à voir, un calcul fait avec une valeur par défaut au lieu de la vraie.
+  - motCle: routeur
+    phrases:
+    - Un routeur choisit un seul destinataire selon la demande, puis s’efface.
+    - Pour « quelle est la taille du pool ? », la branche des logs reste inactive.
+    image:
+      fichier: 11-routeur.webp
+      alt: Une question passe par un routeur qui l’envoie aux déploiements ; la branche des logs reste
+        inactive. "pool size now?" · question → router → deploys · logs idle.
+      credit: originale
+    enSavoirPlus: |-
+      Le routage sert quand chaque demande n’a besoin que d’un spécialiste. La documentation de LangChain le décrit comme une étape de classification unique, sans conversation qui continue.
+
+      Une règle explicite peut suffire : si la question porte sur une version ou une configuration, va aux déploiements. Un modèle n’est utile au routage que si les demandes sont trop variées pour des règles. Le routeur ne réunit rien : c’est le spécialiste qui répond.
+  - motCle: délégation supervisée
+    phrases:
+    - Un superviseur confie des parties à plusieurs spécialistes et réunit leurs contributions.
+    - Il reste responsable de la réponse et peut demander une précision ciblée.
+    image:
+      fichier: 12-superviseur.webp
+      alt: Le superviseur envoie une demande aux logs et aux déploiements, qui lui renvoient leurs résultats.
+        supervisor → logs, deploys → supervisor · supervisor writes the answer.
+      credit: originale
+    enSavoirPlus: |-
+      Pour expliquer les erreurs 504, une seule source ne suffit pas. Le superviseur demande les attentes aux logs, la taille du pool aux déploiements, puis rédige. S’il manque l’heure exacte d’un premier échec, il redemande cette seule information.
+
+      Le routage choisit qui traite la demande. La délégation précise aussi qui réunit les résultats. Dans la documentation de LangChain, ce motif s’appelle subagents : l’agent principal, souvent appelé superviseur, appelle les autres comme des outils. La délégation supervisée s’implémente donc souvent avec des sous-agents (subagents) appelés comme outils, la carte suivante.
+  - motCle: transfert de la conversation
+    phrases:
+    - Avec un transfert (handoff), un autre agent devient l’interlocuteur de l’utilisateur.
+    - Il reçoit la question ouverte, les faits établis et la raison du transfert.
+    image:
+      fichier: 13-transfert.webp
+      alt: L’utilisateur parlait à l’accueil ; après le transfert, l’expert du paiement lui répond directement.
+        user · intake → payment expert (handoff) · now answers.
+      credit: originale
+    enSavoirPlus: |-
+      Le transfert est utile quand un spécialiste doit poursuivre le dialogue lui-même, par exemple poser des questions à l’ingénieur d’astreinte sur la configuration du paiement.
+
+      Transmets la question ouverte, les requêtes concernées (R-1042 et R-1044), les observations déjà établies et la raison du transfert. Garde hors du message ce qui n’a pas de rapport. L’expert rend la main quand la taille du pool est confirmée, ou quand une mesure inaccessible bloque l’analyse. Dans LangChain, un outil met à jour l’agent actif.
+  - motCle: sous-agent comme outil
+    phrases:
+    - Un sous-agent appelé comme outil reçoit une tâche et rend un résultat à son appelant.
+    - L’appelant garde la main, l’utilisateur ne parle jamais au sous-agent.
+    image:
+      fichier: 14-sous-agent.webp
+      alt: L’agent principal envoie une tâche au sous-agent, qui lui rend un résultat. main agent → subagent
+        (task) → main agent (result) · control returns to the caller.
+      credit: originale
+    enSavoirPlus: |-
+      Un transfert change l’interlocuteur actif. Un sous-agent appelé comme outil rend la main à son appelant. C’est la différence à retenir entre les deux.
+
+      D’après la documentation de LangChain, un sous-agent est sans état par défaut : chaque appel part d’un contexte vierge, et seul son message final revient à l’agent principal. Ce message est donc tout ce qu’on peut vérifier. Le chapitre suivant apprend à en fixer la forme.
+  - motCle: renvois sans fin
+    phrases:
+    - "Panne : deux agents se transfèrent la conversation sans que personne ne réponde."
+    - "Correction : un maximum de transferts, et un journal de chacun."
+    image:
+      fichier: 15-renvois.webp
+      alt: Deux agents se renvoient la main en boucle ; une limite de deux transferts arrête la boucle. agent
+        A ⇄ agent B · 1, 3, 5… · 2, 4, 6… · max 2 handoffs.
+      credit: originale
+    enSavoirPlus: |-
+      Symptôme : l’accueil transfère à l’expert du paiement, qui estime la question liée à la passerelle et transfère à l’accueil, qui retransfère. Après vingt échanges, l’utilisateur n’a rien reçu.
+
+      Diagnostic : le journal des transferts montre la même paire en boucle. Aucun des deux agents n’a de règle pour garder une question qu’il ne sait pas entièrement traiter.
+
+      Correction : enregistre chaque transfert avec sa raison, fixe un maximum (par exemple deux par demande), et prévois une sortie quand il est atteint : rendre ce qu’on sait et dire ce qui manque.
+  exercices:
+  - type: choisir
+    consigne: Quel motif convient ?
+    phrase: L’utilisateur demande seulement « quelle version a été déployée à 14 h 02 ? ».
+    choix:
+    - routage
+    - délégation supervisée
+    - transfert
+    reponse: routage
+    indice: Combien de spécialistes faut-il pour répondre, et faut-il réunir plusieurs résultats ?
+    explication: Une seule source suffit, l’historique des déploiements. Le routeur l’y envoie et s’efface.
+  - type: choisir
+    consigne: Quel motif convient ?
+    phrase: Il faut expliquer les 504, ce qui demande les logs et les déploiements, puis une synthèse.
+    choix:
+    - routage
+    - délégation supervisée
+    - transfert
+    reponse: délégation supervisée
+    indice: Qui réunit les deux contributions et reste responsable de la réponse ?
+  - type: choisir
+    consigne: Quel motif convient ?
+    phrase: L’expert du paiement doit poser lui-même des questions à l’ingénieur d’astreinte.
+    choix:
+    - routage
+    - sous-agent comme outil
+    - transfert
+    reponse: transfert
+    indice: L’interlocuteur de la personne change-t-il ?
+  questions:
+  - question: Quand deux branches peuvent-elles s’exécuter en même temps ?
+    reponse: Quand chacune dispose déjà de ses entrées et qu’aucune n’a besoin du résultat de l’autre.
+  - question: Quelle différence entre un transfert et un sous-agent appelé comme outil ?
+    reponse: Le transfert change l’interlocuteur actif. Le sous-agent rend son résultat à l’appelant, qui
+      garde la main.
+  - question: Comment éviter que deux agents se renvoient une demande sans fin ?
+    reponse: Enregistrer chaque transfert, fixer un maximum et prévoir une sortie qui rend ce qu’on sait.
+
+# ---------------------------------------------------------------- Chapitre 3
+- titre: Contrats et contextes
+  introduction: Un spécialiste rend un texte. Pour s’en servir, il faut savoir à l’avance quelle forme il
+    aura, puis vérifier qu’il dit vrai. Ce chapitre apprend à écrire ce contrat, à séparer le contrôle de la
+    forme de celui des faits, et à décider qui lit quelles données.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: contrat de tâche
+    phrases:
+    - « Analyse les logs » laisse le spécialiste choisir les preuves et le format.
+    - Un contrat décrit la sortie attendue, champ par champ, et ce qu’on rend quand on ne sait pas.
+    image:
+      fichier: 16-contrat.webp
+      alt: Une consigne vague devient un contrat avec ses champs. "analyze the logs" (vague) → contract ·
+        request · status · duree_ms · source line · unknown → null.
+      credit: originale
+    enSavoirPlus: |-
+      Pour le lecteur des logs, le contrat peut dire : un résultat par requête, avec la référence, le statut HTTP, la durée entière en millisecondes et la ligne de log d’où vient chaque valeur. Une requête peut apparaître sur plusieurs lignes complémentaires, une de la passerelle et une du paiement. Si une valeur manque, le champ vaut null, jamais une estimation.
+
+      = {"R-1042": {"statut": 504, "duree_ms": 30004},
+      = "R-1043": {"statut": 200, "duree_ms": 180},
+      = "R-1044": {"statut": 504, "duree_ms": 30001}}
+
+      Les noms de champs reprennent ceux de l’outil trace_requete du cours MCP.
+  - motCle: validation de la structure
+    phrases:
+    - Un schéma vérifie que les champs sont là, avec le bon type et la bonne unité.
+    - Une sortie bien formée n’est pas pour autant une sortie vraie.
+    image:
+      fichier: 17-structure.webp
+      alt: Une sortie passe le contrôle du schéma et reçoit une coche. fields · types · units · R-1042 504
+        30 004 → schema ✓ · shape is valid.
+      credit: originale
+    enSavoirPlus: |-
+      La validation de la structure répond à une question : la sortie a-t-elle la forme promise ? Chaque requête attendue a-t-elle un statut entier et une durée entière ? Aucune durée n’est-elle en secondes au lieu de millisecondes ?
+
+      Ce contrôle est rapide et automatique. Il attrape les oublis de champ, les textes à la place des nombres, les unités mélangées. Il ne dit rien de la vérité des valeurs : un 500 inventé a exactement la même forme qu’un 504 lu dans les logs.
+  - motCle: vérification des faits
+    phrases:
+    - Chaque valeur est comparée à la ligne de la source qu’elle cite.
+    - Une valeur qu’on ne retrouve pas dans la source est refusée.
+    image:
+      fichier: 18-faits.webp
+      alt: R-1042 504 se retrouve dans les logs et passe, R-1043 500 ne s’y retrouve pas et est refusé. ✓
+        R-1042 → 504 · ✗ R-1043 → 500 · logs · check against the source · R-1043 is 200 in the logs.
+      credit: originale
+    enSavoirPlus: |-
+      Le coordinateur reprend chaque requête citée et relit la ligne indiquée. Le statut et la durée doivent y figurer tels quels. Une requête absente des logs, ou deux lignes contradictoires pour la même requête, rendent la mesure ambiguë : elle est refusée et signalée, pas arrondie.
+
+      Cette vérification est déterministe quand la source est structurée, comme ici. Elle coûte un peu de code et évite qu’une erreur du lecteur devienne un fait dans le rapport. Distingue toujours ces deux contrôles : la forme, puis les faits.
+  - motCle: statut inventé
+    phrases:
+    - "Panne : le lecteur rend « R-1043, statut 500 », au bon format, alors que les logs disent 200."
+    - Le schéma passe, la vérification des faits échoue.
+    image:
+      fichier: 19-statut-invente.webp
+      alt: La sortie R-1043 500 passe le schéma mais échoue face aux logs. R-1043 → 500 · schema ✓ · logs ✗ · logs say
+        200.
+      credit: originale
+    enSavoirPlus: |-
+      Symptôme : le rapport annonce trois échecs au lieu de deux et conclut que même une requête rapide, R-1043, échoue.
+
+      Diagnostic : la sortie du lecteur était bien formée. Seul le contrôle de forme avait été branché. En relisant les logs, R-1043 a reçu 200 en 180 ms.
+
+      Correction : ajoute la vérification des faits avant la synthèse et refuse toute valeur sans ligne source. Si un modèle rédige la synthèse, il ne reçoit que des valeurs vérifiées.
+  - motCle: isolation des contextes
+    phrases:
+    - Chaque lecteur ne reçoit que les données de sa tâche.
+    - "Le lecteur des logs ne connaît pas la taille du pool : il ne peut donc pas ajuster ses lectures à une conclusion."
+    image:
+      fichier: 20-isolation.webp
+      alt: La répartition envoie les logs au lecteur A et les déploiements au lecteur B, puis réunit des
+        résultats vérifiés. split → A · logs, B · deploys → checked results.
+      credit: originale
+    enSavoirPlus: |-
+      Une conclusion prématurée d’un spécialiste peut influencer l’autre. Si le lecteur des logs savait que le pool est passé à 10 connexions, il pourrait chercher ce qui confirme cette piste et négliger le reste.
+
+      Décide donc qui lit quoi. A reçoit les logs et ignore les déploiements. B reçoit l’historique et la documentation et ignore les statuts HTTP. Leurs résultats ne se rencontrent qu’après vérification. L’isolation sert aussi à garder chaque contexte court, ce qui aide le modèle à rester précis.
+  - motCle: limite de l’isolation
+    phrases:
+    - Deux appels au même modèle peuvent partager les mêmes erreurs de raisonnement.
+    - Limiter ce qu’on envoie au modèle ne limite pas ce que le processus a le droit de lire.
+    image:
+      fichier: 21-limite-isolation.webp
+      alt: A et B s’appuient sur le même modèle et partagent ses angles morts. A, B → same model · same blind
+        spots · less context ≠ fewer rights.
+      credit: originale
+    enSavoirPlus: |-
+      Des entrées différentes ne garantissent aucune indépendance statistique. Si le modèle confond souvent deux formats de date, A et B les confondront tous les deux. Deux avis concordants ne valent donc pas deux preuves.
+
+      L’isolation des contextes ne protège pas non plus les données. Si le processus du lecteur A peut lire tout le dossier, une instruction cachée dans un log pourrait lui faire lire autre chose. Pour isoler réellement, donne à chaque processus ses propres permissions : le cours Claude Agent SDK montre comment.
+  exercices:
+  - type: choisir
+    consigne: Quel contrôle attrape ce défaut ?
+    phrase: Le lecteur rend « duree_ms » en secondes, 30.002 au lieu de 30002.
+    choix:
+    - validation de la structure
+    - vérification des faits
+    reponse: validation de la structure
+    indice: Le défaut se voit-il sans relire les logs ?
+  - type: choisir
+    consigne: Quel contrôle attrape ce défaut ?
+    phrase: Le lecteur rend R-1044 avec un statut 502, au bon format, mais les logs indiquent 504.
+    choix:
+    - validation de la structure
+    - vérification des faits
+    reponse: vérification des faits
+    indice: La forme est correcte ; il faut comparer à la source.
+  questions:
+  - question: Que doit contenir un contrat de tâche ?
+    reponse: Les champs attendus, leur type et leur unité, la source de chaque valeur, et ce qu’on rend quand
+      une valeur manque.
+  - question: Pourquoi un JSON valide ne suffit-il pas ?
+    reponse: Il prouve la forme, pas la vérité. Une valeur inventée peut avoir exactement la bonne forme.
+  - question: Deux lecteurs isolés concordent. Est-ce une double preuve ?
+    reponse: Non. Le même modèle peut faire la même erreur deux fois ; seule la source fait foi.
+
+# ---------------------------------------------------------------- Chapitre 4
+- titre: Réunir et trancher
+  introduction: Les branches ont rendu leurs résultats. Il faut maintenant les réunir sans en perdre, réagir
+    quand une branche échoue, trancher quand deux résultats se contredisent, et savoir quand réessayer ou
+    s’arrêter.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: une clé par branche
+    phrases:
+    - Chaque branche écrit son résultat sous son propre nom dans l’état partagé, la mémoire commune du coordinateur.
+    - Aucune ne peut effacer le travail de l’autre.
+    image:
+      fichier: 22-cle.webp
+      alt: >-
+        Les logs écrivent sous la clé logs, les déploiements sous la clé deploys, dans le même état. logs,
+        deploys → state · logs: … · deploys: … · one key per branch.
+      credit: originale
+    enSavoirPlus: |-
+      L’état partagé est la mémoire commune où le coordinateur range les résultats. Si les deux branches écrivent dans un champ unique, résultat, la seconde écriture remplace la première.
+
+      Attribue une clé par branche : logs pour les attentes, deploys pour la taille du pool. La synthèse lit les deux clés une fois les branches finies. Le cours LangGraph traite le même problème avec les reducers, qui disent comment fusionner deux écritures dans un même champ.
+  - motCle: écrasement
+    phrases:
+    - "Panne : les deux branches écrivent dans le même champ, et le rapport ne parle plus des logs."
+    - La dernière écriture a gagné.
+    image:
+      fichier: 23-ecrasement.webp
+      alt: Les deux branches écrivent dans le même champ, qui ne garde que les déploiements. logs, deploys →
+        result · deploys only · last write wins.
+      credit: originale
+    enSavoirPlus: |-
+      Symptôme : le rapport cite la baisse du pool de 40 à 10, mais aucune requête en échec. Pourtant le lecteur des logs a bien tourné.
+
+      Diagnostic : la trace montre deux écritures dans le champ résultat, celle des logs puis celle des déploiements, arrivée une seconde plus tard. La seconde a remplacé la première.
+
+      Correction : une clé par branche, et un contrôle avant la synthèse qui vérifie que chaque clé attendue est remplie. Ce contrôle aurait arrêté le rapport au lieu de le laisser incomplet.
+  - motCle: ordre des résultats
+    phrases:
+    - Les branches finissent dans n’importe quel ordre.
+    - Le programme doit associer chaque résultat à sa branche, jamais à son ordre d’arrivée.
+    image:
+      fichier: 24-ordre.webp
+      alt: Les déploiements finissent en premier, mais les résultats sont rangés dans l’ordre de l’appel.
+        finish · deploys 1st · logs 2nd · results · [0] logs · [1] deploys · order of the call, not of the
+        finish.
+      credit: originale
+    enSavoirPlus: |-
+      En Python, asyncio.gather lance plusieurs tâches en même temps et rend leurs résultats dans l’ordre des arguments. Si la lecture des déploiements finit en premier, sa valeur reste quand même à la deuxième place.
+
+      = logs, deploys = await asyncio.gather(
+      = lire_logs(), lire_deploiements())
+      = etat = {"logs": logs, "deploys": deploys}
+
+      Le programme peut donc associer chaque résultat à sa branche sans regarder qui a fini en premier. Avec d’autres outils, vérifie ce comportement : dans Google ADK, par exemple, les branches parallèles rangent leurs résultats dans l’état, sous des clés.
+  - motCle: échec d’une branche
+    phrases:
+    - Si une branche échoue, la synthèse est refusée, jamais faite avec la moitié des données.
+    - Les autres branches ne s’arrêtent pas toujours seules, il faut les arrêter si elles consomment des ressources.
+    image:
+      fichier: 25-echec-branche.webp
+      alt: La branche des déploiements échoue, le rapport est refusé et l’autre branche doit s’arrêter. stop
+        the other branch · logs · deploys ✗ · report refused.
+      credit: originale
+    enSavoirPlus: |-
+      Par défaut, asyncio.gather transmet la première exception à l’appelant, mais n’annule pas les autres tâches : elles continuent. Si elles appellent un modèle, elles continuent aussi à coûter.
+
+      Depuis Python 3.11, asyncio.TaskGroup annule les tâches restantes dès qu’une tâche échoue, puis regroupe les erreurs. C’est souvent le comportement voulu.
+
+      = async with asyncio.TaskGroup() as g:
+
+      Dans tous les cas, le coordinateur refuse la synthèse quand un résultat requis est absent ou incohérent, et le rapport dit pourquoi.
+  - motCle: contradiction
+    phrases:
+    - Un lecteur annonce un pool de 40 connexions, un autre résultat suppose 10.
+    - Les deux valeurs existent, l’une d’avant le déploiement, l’autre d’après.
+    image:
+      fichier: 26-contradiction.webp
+      alt: Le pool passe de 40 connexions avant la v2.14 à 10 après ; le lecteur a retenu la valeur d’avant.
+        reader says · before 40 conn. → v2.14 14:02 → after 10 conn. · still in use?
+      credit: originale
+    enSavoirPlus: |-
+      Revenir au document règle la plupart des contradictions. L’historique indique que la v2.14 fait passer le pool de 40 à 10. Le lecteur a bien lu un chiffre présent, mais il a retenu la valeur antérieure au déploiement étudié.
+
+      La correction n’est pas de demander à un troisième agent qui a raison. C’est de relire la source avec sa date, puis de préciser le contrat : « la taille du pool après le déploiement v2.14 ».
+  - motCle: retour à la source
+    phrases:
+    - Une source datée et une mesure ciblée valent plus qu’un vote entre lecteurs.
+    - L’historique annonce une configuration, seule une mesure dit laquelle tourne vraiment.
+    image:
+      fichier: 27-source.webp
+      alt: >-
+        Un vote entre lecteurs est refusé ; la configuration active sur l’instance donne la réponse. vote:
+        40 ✗ · active config on instance → pool = 10 · a dated source beats a vote.
+      credit: originale
+    enSavoirPlus: |-
+      L’historique des déploiements dit ce qui a été annoncé. Il ne prouve pas que l’instance qui a traité R-1042 tournait bien avec 10 connexions. Un retour arrière partiel ou une instance oubliée suffiraient à rendre la note fausse pour cette requête.
+
+      Pour établir la configuration réellement appliquée, demande la valeur active sur l’instance concernée, à l’heure de R-1042. C’est une mesure ciblée : une seule question, dont la réponse tranche. Trois lecteurs qui votent sur la même note ne peuvent pas la remplacer.
+  - motCle: reprise bornée
+    phrases:
+    - Si la sortie est illisible, renvoie le schéma avec l’erreur précise et accorde une seule correction.
+    - Compte cette reprise dans le coût total.
+    image:
+      fichier: 28-reprise.webp
+      alt: Un JSON illisible repart avec le schéma et l’erreur pour une seule nouvelle tentative. format error
+        · bad JSON → schema + error → 1 retry · counted in the cost.
+      credit: originale
+    enSavoirPlus: |-
+      Une erreur de format se répare souvent : le modèle a oublié une accolade ou écrit une durée en texte. Le message de reprise cite l’erreur exacte, par exemple « duree_ms de R-1044 doit être un entier ».
+
+      Borne la reprise : une seule correction, puis échec déclaré. Sans limite, une sortie qui ne se répare pas consomme des appels sans fin. Note chaque reprise dans la trace : elle fait partie du coût réel de l’architecture.
+  - motCle: arrêt sur donnée manquante
+    phrases:
+    - Si la documentation de la passerelle manque, aucun nouvel appel ne prouvera le délai.
+    - Suspends le calcul des écarts et demande la donnée manquante.
+    image:
+      fichier: 29-arret-manque.webp
+      alt: Sans documentation de la passerelle, on s’arrête et on demande la donnée. missing data · no gateway
+        doc → stop → ask for it · a rerun will not help.
+      credit: originale
+    enSavoirPlus: |-
+      Une erreur de format et une information absente demandent des décisions différentes. La première se répare par une reprise. La seconde ne se répare pas : relancer le même lecteur sur les mêmes fichiers rendra la même absence, ou pire, une valeur inventée pour combler le vide, par exemple un délai « habituel » de 30 s.
+
+      Le coordinateur suspend donc le calcul des écarts et rend un rapport partiel qui nomme ce qui manque : « documentation de la passerelle absente, délai non établi ». C’est un résultat honnête, pas un échec du système.
+  questions:
+  - question: Pourquoi donner une clé à chaque branche ?
+    reponse: Pour qu’aucune écriture n’efface l’autre. Un champ unique ne garde que la dernière écriture.
+  - question: Une branche échoue. Que deviennent la synthèse et les autres branches ?
+    reponse: La synthèse est refusée. Les autres branches peuvent continuer ; il faut les arrêter si elles
+      consomment des ressources.
+  - question: Deux lecteurs se contredisent sur la taille du pool. Que faire ?
+    reponse: Relire la source avec sa date, puis, si besoin, demander la valeur active sur l’instance concernée.
+      Pas de vote.
+  - question: Quand faut-il réessayer, quand faut-il s’arrêter ?
+    reponse: Réessayer une fois pour une erreur de format. S’arrêter et demander quand une donnée manque.
+
+# ---------------------------------------------------------------- Chapitre 5
+- titre: Mesurer le temps et le coût
+  introduction: Répartir le travail promet d’aller plus vite. Ce chapitre calcule ce gain, montre qu’il ne
+    réduit pas le travail total, et rappelle que plusieurs agents consomment beaucoup plus de jetons (tokens)
+    qu’un seul appel. Les durées de l’exemple sont illustratives.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: chemin critique
+    phrases:
+    - Le chemin critique est la suite d’étapes la plus longue, c’est elle qui fixe la durée totale.
+    - "Exemple : lire les logs (A) 4 s, lire les déploiements (B) 3 s, synthèse (C) 2 s. En parallèle, C attend la plus lente."
+    image:
+      fichier: 30-chemin-critique.webp
+      alt: En série, A 4 s, B 3 s et C 2 s font 9 s ; en parallèle, A et B ensemble puis C font 6 s. serial ·
+        9 s · A 4 s, B 3 s, C 2 s · parallel · 6 s · max(4, 3) + 2 = 6.
+      credit: originale
+    enSavoirPlus: |-
+      Exemple théorique : la lecture des logs dure 4 s, celle des déploiements 3 s, la synthèse 2 s.
+
+      = série : 4 + 3 + 2 = 9 s
+      = parallèle : max(4, 3) + 2 = 6 s
+      = gain : 3 s sur 9, un tiers
+
+      Le gain dépend de la branche la plus lente. Accélérer la lecture des déploiements de 3 à 1 s ne change rien : la synthèse attend toujours les logs.
+  - motCle: travail total
+    phrases:
+    - Le parallélisme raccourcit l’attente, pas le travail.
+    - Les trois traitements font toujours 9 secondes de calcul, et le même nombre d’appels.
+    image:
+      fichier: 31-travail-total.webp
+      alt: La durée réelle est de 6 s, mais le travail total reste de 4 + 3 + 2 = 9 s. wall time 6 s · total
+        work 4, 3, 2 = 9 s · calls and tokens do not shrink.
+      credit: originale
+    enSavoirPlus: |-
+      Mesure séparément trois choses : la durée réelle vue par l’utilisateur, le nombre d’appels au modèle et le nombre de jetons. Le parallélisme améliore la première, jamais les deux autres.
+
+      Si tu paies au jeton, la version parallèle coûte autant, et souvent plus : chaque branche reçoit ses propres consignes, et la synthèse relit ce que les branches ont produit.
+  - motCle: file d’attente
+    phrases:
+    - Un modèle local qui traite une demande à la fois met les branches en file.
+    - Le parallélisme du programme disparaît alors, et le gain de temps aussi.
+    image:
+      fichier: 32-file.webp
+      alt: Deux branches envoient leur demande à un modèle local à une seule place ; la seconde attend. A, B →
+        local model 1 slot · waits · parallel on paper, serial in fact.
+      credit: originale
+    enSavoirPlus: |-
+      Le calcul du chemin critique suppose deux ressources disponibles. Si les deux lecteurs appellent le même serveur local qui ne sert qu’une requête à la fois, B attend la fin de A. La durée réelle redevient 9 s.
+
+      Avant de promettre un gain, regarde la capacité de ce qui exécute les appels : nombre de requêtes simultanées, limites de débit de l’API, quotas. Puis mesure la durée réelle, au lieu de la déduire du schéma.
+  - motCle: coût en jetons
+    phrases:
+    - Selon Anthropic, sur son système de recherche, un agent consomme environ 4 fois plus de jetons qu’une conversation simple.
+    - Un système multi-agents en consomme environ 15 fois plus.
+    image:
+      fichier: 33-jetons.webp
+      alt: Trois barres de consommation de jetons, conversation ×1, agent ×4, multi-agents ×15. chat ×1 ·
+        agent ×4 · multi-agent ×15 · tokens, Anthropic measure.
+      credit: originale
+    enSavoirPlus: |-
+      Ces ordres de grandeur viennent du retour d’expérience d’Anthropic sur son système de recherche. Le même article rapporte que la version multi-agents, Claude Opus 4 en chef avec des sous-agents Claude Sonnet 4, dépasse Claude Opus 4 seul de 90,2 % sur leur évaluation interne de recherche, pour des questions larges où plusieurs pistes s’explorent en parallèle.
+
+      Il précise aussi ce qui convient mal : les tâches où tous les agents doivent partager le même contexte, ou qui comportent beaucoup de dépendances entre agents. La valeur de la tâche doit justifier le surcoût. Pour trois requêtes et deux fichiers, elle ne le justifie pas.
+  questions:
+  - question: Deux lectures de 4 s et 3 s en parallèle, puis 2 s de synthèse. Durée idéale ?
+    reponse: max(4, 3) + 2 = 6 s.
+  - question: Pourquoi le parallélisme ne réduit-il pas le coût ?
+    reponse: Il raccourcit l’attente, mais le nombre d’appels et de jetons reste le même, ou augmente.
+  - question: Dans quel cas le gain de temps disparaît-il ?
+    reponse: Quand les branches partagent une ressource qui traite une demande à la fois, comme un modèle local
+      sans parallélisme.
+
+# ---------------------------------------------------------------- Chapitre 6
+- titre: Les motifs dans les outils
+  introduction: Les mêmes motifs, séquence, branches parallèles, délégation, appel d’outil, se retrouvent dans
+    les bibliothèques et les protocoles. Ce chapitre en montre quatre, pour que tu reconnaisses les choix de ce
+    cours dans leur documentation. Il ne s’agit pas de les apprendre par cœur.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: agents de workflow
+    phrases:
+    - Google ADK compose des agents dans une séquence ou un groupe parallèle, sans consulter de modèle.
+    - La séquence extérieure fixe l’ordre, le groupe intérieur rend les lectures concurrentes.
+    image:
+      fichier: 34-adk.webp
+      alt: Une séquence contient un groupe parallèle de deux lecteurs, puis le rapport. SequentialAgent ·
+        ParallelAgent · reader A, reader B → report.
+      credit: originale
+    enSavoirPlus: |-
+      Google ADK propose trois agents de workflow : SequentialAgent exécute ses sous-agents l’un après l’autre, ParallelAgent les lance ensemble, LoopAgent répète jusqu’à une condition. Ils orchestrent de façon déterministe, sans appeler de modèle.
+
+      = ParallelAgent(name="lecture",
+      = sub_agents=[lecteur_logs, lecteur_deploiements])
+      = SequentialAgent(name="enquete",
+      = sub_agents=[lecture, synthese])
+
+      Attention : la documentation actuelle marque ces agents comme dépréciés, au profit de workflows à base de graphe. Retiens le motif, pas l’API.
+  - motCle: clé de sortie
+    phrases:
+    - Dans ADK, chaque lecteur range sa sortie sous une clé de l’état de session (output_key).
+    - Les branches parallèles ne partagent pas leur historique, mais elles partagent cet état.
+    image:
+      fichier: 35-output-key.webp
+      alt: Le lecteur A écrit sous la clé waits, le lecteur B sous pool_size, dans l’état de session. reader
+        A, reader B → session state · waits · pool_size · output_key.
+      credit: originale
+    enSavoirPlus: |-
+      Avec output_key, la sortie d’un agent est rangée dans l’état de session sous le nom choisi. La synthèse lit ensuite ces clés dans sa consigne, écrites entre accolades.
+
+      = LlmAgent(name="lecteur_logs", output_key="waits")
+      = LlmAgent(name="synthese", instruction="Attentes : {waits}. Pool : {pool_size}.")
+
+      C’est la règle « une clé par branche » du chapitre 4. Comme l’état est partagé, une branche ne doit pas lire une clé qu’une autre branche est en train d’écrire. Ajoute un contrôle des données avant la synthèse.
+  - motCle: processus séquentiel
+    phrases:
+    - CrewAI associe des agents à des tâches dont on décrit le résultat attendu.
+    - En processus séquentiel, l’ordre des tâches est fixé dès la conception.
+    image:
+      fichier: 36-crew-sequentiel.webp
+      alt: Trois tâches en séquence, lire, vérifier, synthétiser. sequential process · read → check →
+        summarize · order set at design time.
+      credit: originale
+    enSavoirPlus: |-
+      Une tâche CrewAI a deux champs obligatoires : une description et le résultat attendu (expected_output). C’est le contrat de tâche du chapitre 3, écrit dans l’outil.
+
+      = Task(description="Lire les logs du paiement",
+      = expected_output="statut et durée par requête")
+      = Crew(agents=agents, tasks=taches,
+      = process=Process.sequential)
+
+      Cette solution facilite la relecture d’une procédure stable. Les deux lectures du dossier seraient alors successives, et non parallèles.
+  - motCle: processus hiérarchique
+    phrases:
+    - En processus hiérarchique, un responsable répartit les tâches et examine les résultats.
+    - "Il demande un modèle ou un agent responsable, et coûte des appels en plus : enregistre ses décisions pour expliquer ce surcoût."
+    image:
+      fichier: 37-crew-hierarchique.webp
+      alt: Un responsable délègue trois tâches, lire, vérifier, synthétiser. manager → read, check, summarize
+        · delegates and reviews.
+      credit: originale
+    enSavoirPlus: |-
+      Le processus hiérarchique de CrewAI demande soit un modèle pour le responsable (manager_llm), soit un agent responsable déjà défini (manager_agent). C’est la délégation supervisée du chapitre 2.
+
+      = Crew(agents=agents, tasks=taches,
+      = process=Process.hierarchical, manager_llm=modele)
+
+      Pour comparer les deux processus, garde les mêmes sources, les mêmes tâches et les mêmes critères. Seule l’organisation doit changer, sinon tu ne sauras pas ce qui explique la différence.
+  - motCle: MCP
+    phrases:
+    - Avec MCP, le coordinateur appelle un outil, qui rend des données.
+    - L’outil ne décide rien, c’est l’appelant qui choisit quoi en faire.
+    image:
+      fichier: 38-mcp.webp
+      alt: Le coordinateur appelle l’outil trace_requete, qui rend le statut et la durée. MCP · call a tool ·
+        coordinator → trace_requete → status, duree_ms · the caller decides what to do.
+      credit: originale
+    enSavoirPlus: |-
+      C’est le contrat du cours précédent. Le serveur MCP « incident » expose en lecture seule chercher_logs, latence_p99, lister_deploiements et trace_requete, ainsi que la documentation de la passerelle comme ressource.
+
+      trace_requete accepte une référence de requête et rend son statut, sa durée et son attente du pool. Il n’interprète rien. Pour un coordinateur, un outil comme trace_requete est donc une branche idéale : déterministe, vérifiable, sans jugement à contrôler.
+  - motCle: A2A
+    phrases:
+    - Avec A2A, le coordinateur confie une mission entière à un agent distant.
+    - La mission est suivie comme une tâche, avec un état, et produit un livrable appelé artifact.
+    image:
+      fichier: 39-a2a.webp
+      alt: Le coordinateur lit la carte de l’agent, crée une tâche, qui passe en cours puis se termine et rend
+        un artifact. coordinator → agent card · task → working → completed → artifact · A2A · hand over a
+        mission.
+      credit: originale
+    enSavoirPlus: |-
+      Le protocole Agent2Agent (A2A) fait communiquer des agents indépendants. Un agent distant publie une carte (Agent Card), un document JSON à l’adresse /.well-known/agent-card.json, qui décrit ses capacités.
+
+      Une enquête longue devient une tâche (Task). Ses états possibles : soumise, en cours, entrée requise, authentification requise, terminée, échouée, annulée, rejetée. Les échanges sont des messages faits de parties (Parts), et le résultat est un artifact, par exemple le rapport de l’équipe paiement.
+  - motCle: MCP et A2A ensemble
+    phrases:
+    - Un agent distant joint par A2A peut lui-même utiliser des outils MCP.
+    - Les deux protocoles se complètent, ils ne se remplacent pas.
+    image:
+      fichier: 40-mcp-a2a.webp
+      alt: Le coordinateur joint l’agent distant par A2A ; celui-ci lit les logs et les déploiements par MCP.
+        coordinator → remote agent (A2A) → logs, deploys (MCP).
+      credit: originale
+    enSavoirPlus: |-
+      La documentation d’A2A résume la différence ainsi : MCP est vertical, il relie un agent à ses outils et à ses données ; A2A est horizontal, il relie des agents entre eux, souvent sans voir leur fonctionnement interne.
+
+      Pour l’incident, le coordinateur pourrait confier par A2A l’analyse du paiement à l’agent de l’équipe paiement. Cet agent lirait ses logs et ses déploiements par MCP, puis rendrait un rapport. Le coordinateur vérifierait ce rapport comme n’importe quelle sortie de branche.
+  questions:
+  - question: Dans ADK, comment rendre deux lectures concurrentes puis lancer la synthèse ?
+    reponse: Placer les lecteurs dans un ParallelAgent, puis ce groupe et la synthèse dans un SequentialAgent.
+  - question: Que faut-il fournir pour un processus hiérarchique dans CrewAI ?
+    reponse: Un modèle pour le responsable (manager_llm) ou un agent responsable (manager_agent).
+  - question: Quelle différence entre MCP et A2A ?
+    reponse: MCP relie un agent à ses outils et ses données. A2A relie des agents entre eux et suit une mission
+      comme une tâche.
+
+# ---------------------------------------------------------------- Chapitre 7
+- titre: Comparer et décider
+  introduction: Le livrable du cours n’est pas un système multi-agents, c’est une décision argumentée. Ce
+    chapitre compare deux parcours sur le même dossier, vérifie les écarts, met le système à l’épreuve et
+    rédige une recommandation pour l’équipe qui maintient l’API.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: banc d’essai
+    phrases:
+    - Deux parcours traitent le même dossier, un agent seul et un parcours réparti.
+    - On compare les erreurs, la durée et le nombre d’appels avant de recommander.
+    image:
+      fichier: 41-banc.webp
+      alt: Le même dossier passe par un parcours seul et un parcours réparti, puis les deux sont comparés.
+        errors · time · calls · same case → solo, split → compare.
+      credit: originale
+    enSavoirPlus: |-
+      Le parcours seul transmet tout le dossier à un seul appel. Le parcours réparti interroge deux lecteurs, vérifie leurs sorties, puis appelle un rédacteur. Le coordinateur peut empêcher ce dernier appel s’il refuse une sortie.
+
+      Chaque exécution laisse une trace : les rôles, les entrées, les sorties intermédiaires, les refus. Sans trace, la comparaison se résume à « le second rapport semble meilleur », qui ne prouve rien.
+  - motCle: conditions égales
+    phrases:
+    - Fixe le modèle, les données et le budget, puis répète les essais.
+    - Alterne l’ordre des parcours pour limiter les effets du cache.
+    image:
+      fichier: 42-conditions.webp
+      alt: Cinq règles de comparaison, même modèle, mêmes données, même budget, essais répétés, ordre alterné.
+        same model · same data · same budget · repeat runs · swap the order · avoid cache effects.
+      credit: originale
+    enSavoirPlus: |-
+      Un modèle répond un peu différemment d’une fois à l’autre : un seul essai par parcours ne suffit pas. Répète, par exemple dix fois chacun.
+
+      Le parcours lancé en second peut profiter d’un cache, côté serveur ou côté fichiers, et paraître plus rapide. Alterne : seul puis réparti, réparti puis seul. Enfin, note la version exacte du modèle et des consignes : une comparaison qu’on ne peut pas refaire ne convaincra personne.
+  - motCle: écart au seuil
+    phrases:
+    - Pour chaque requête, retranche le délai de 30 000 ms à la durée constatée.
+    - Les deux échecs tombent à quelques millisecondes du délai.
+    image:
+      fichier: 43-ecarts.webp
+      alt: Tableau des écarts au délai de 30 s, R-1042 +4 ms et 504, R-1043 −29 820 ms et 200, R-1044 +1 ms et
+        504. gap to the 30 s timeout · R-1042 · +4 ms · 504 · R-1043 · −29 820 ms · 200 · R-1044 · +1 ms · 504 ·
+        failures sit on the timeout.
+      credit: originale
+    enSavoirPlus: |-
+      = R-1042 : 30 004 − 30 000 = +4
+      = R-1043 : 180 − 30 000 = −29 820
+      = R-1044 : 30 001 − 30 000 = +1
+
+      Les écarts sont en millisecondes. R-1042 et R-1044 ont reçu 504, R-1043 a reçu 200.
+
+      Conclusion recevable : les deux échecs surviennent au délai, et trace_requete indique pour eux une attente du pool de 29 960 et 29 985 ms. Un pool réduit de 40 à 10 connexions est une explication plausible. Le mot plausible compte : c’est une hypothèse soutenue, pas une preuve.
+  - motCle: mesure manquante
+    phrases:
+    - On sait que les requêtes attendent une connexion, on ne sait pas pourquoi les 10 connexions restent occupées.
+    - Un agent de plus ne peut pas reconstituer une mesure absente du dossier.
+    image:
+      fichier: 44-mesure-manquante.webp
+      alt: L’attente du pool est connue, le temps pendant lequel chaque connexion reste occupée ne l’est pas.
+        why is the pool full? · pool wait 29 960 ms → ? → connection hold time · ask for correlated traces.
+      credit: originale
+    enSavoirPlus: |-
+      L’attente du pool est mesurée : 29 960 ms pour R-1042. Ce qui manque, c’est la cause de cette attente. Chaque connexion est-elle gardée longtemps par un traitement lent du paiement, ou le trafic dépasse-t-il simplement ce que 10 connexions peuvent servir ? Seules des traces corrélées, qui suivent une même requête d’un service à l’autre, et la durée de détention des connexions donnent ce détail.
+
+      Autre limite : R-1043 ne fournit aucun historique avant la mise à jour, on ne sait pas comment elle se comportait avec 40 connexions. Le rapport doit nommer ces manques et proposer la mesure à demander.
+  - motCle: données dégradées
+    phrases:
+    - Avant de juger la qualité des textes, teste les réactions du système à des données abîmées.
+    - Document absent, log en double, délai modifié, chaque cas a une réaction attendue.
+    image:
+      fichier: 45-degradees.webp
+      alt: >-
+        Trois données abîmées et la réaction attendue. no gateway doc → stop · log twice → flag doubt ·
+        timeout 31 s → R-1042: −996 ms.
+      credit: originale
+    enSavoirPlus: |-
+      Sans documentation de la passerelle, le délai est inconnu : le calcul s’arrête. Une ligne de log dupliquée doit être signalée comme ambiguë, pas comptée deux fois. Si l’on porte artificiellement le délai à 31 s, R-1042 passe à −996 ms : ce test vérifie que le calcul lit bien le délai dans la documentation, au lieu d’un 30 000 écrit en dur.
+
+      = 30 004 − 31 000 = −996 ms
+
+      Exercice : écris le délai « trente secondes » en toutes lettres. Le calcul déterministe ne trouve plus de nombre et échoue. Conçois une validation qui accepte cette variante sans laisser passer une confusion entre secondes et millisecondes.
+  - motCle: essais rejetés
+    phrases:
+    - Un essai refusé par le coordinateur reste un résultat du système.
+    - L’exclure favoriserait le système le plus sélectif.
+    image:
+      fichier: 46-rejets.webp
+      alt: Deux systèmes font dix essais chacun ; le second en rejette quatre, qu’il faut compter. system A 10
+        runs 0 rejected · system B 10 runs 4 rejected · count rejected runs too.
+      credit: originale
+    enSavoirPlus: |-
+      Imagine que le parcours réparti refuse 4 essais sur 10 à cause d’une sortie invalide, et réussit parfaitement les 6 autres. Si tu ne comptes que les réussites, il affiche 100 % de rapports exacts. Sur les 10 essais, il n’en a pourtant produit que 6.
+
+      Présente les deux chiffres : le taux d’essais acceptés, puis l’exactitude parmi eux. Un refus vaut mieux qu’un rapport faux, mais il a un coût pour l’équipe qui attend une réponse.
+  - motCle: grille d’évaluation
+    phrases:
+    - Le rapport est noté sur dix points, fixés avant les essais.
+    - La décision ne vaut qu’un point, les preuves en valent neuf.
+    image:
+      fichier: 47-grille.webp
+      alt: Une barre de dix points découpée en 3, 2, 2, 2 et 1. score out of 10 · 3 · exact gaps · 2 · careful
+        hypothesis · 2 · missing data named · 2 · reproducible runs · 1 · decision.
+      credit: originale
+    enSavoirPlus: |-
+      - écarts exacts: trois points, un par requête.
+      - hypothèse prudente: deux points, si le rapport dit plausible et cite ses preuves.
+      - mesures manquantes: deux points, si les traces corrélées et l’historique de R-1043 sont nommés.
+      - comparaison reproductible: deux points, si un autre peut refaire les essais.
+      - décision: un point.
+
+      Fixer la grille avant les essais évite de l’ajuster au système qu’on préfère.
+  - motCle: recommandation
+    phrases:
+    - Pour ce dossier, commence par un calcul déterministe suivi d’une seule synthèse.
+    - Réexamine la délégation si les sources deviennent nombreuses, volumineuses ou soumises à des droits distincts.
+    image:
+      fichier: 48-recommandation.webp
+      alt: Un script, une synthèse, puis la décision ; déléguer seulement quand les sources sont nombreuses,
+        volumineuses ou soumises à des droits distincts. start simple · script → 1 synthesis → decision ·
+        delegate when sources are · many · large · with separate rights.
+      credit: originale
+    enSavoirPlus: |-
+      Rédige la recommandation pour l’équipe qui maintient l’API, avec la preuve de chaque résultat avancé : le tableau des écarts, les traces des essais, le nombre d’appels et de jetons de chaque parcours.
+
+      Ce choix reste une hypothèse de conception. Des essais avec des sorties simulées vérifient la coordination, pas la qualité d’un modèle. La délégation redevient intéressante quand un seul contexte ne peut plus tout contenir, quand des branches lentes gagnent vraiment à tourner ensemble, ou quand des équipes distinctes ont des droits distincts sur leurs données.
+  exercices:
+  - type: ecrire
+    consigne: Calcule l’écart au délai de 30 000 ms.
+    phrase: Une requête R-1046 a duré 29 940 ms. Son écart vaut ___ ms.
+    reponse:
+    - "-60"
+    - −60
+    indice: Retranche 30 000 à la durée constatée ; le résultat peut être négatif.
+  - type: choisir
+    consigne: Quelle réaction attendre ?
+    phrase: La documentation de la passerelle est absente du dossier.
+    choix:
+    - arrêter le calcul et demander le document
+    - relancer le lecteur une seconde fois
+    - prendre 30 s par défaut
+    reponse: arrêter le calcul et demander le document
+    indice: Une nouvelle lecture des mêmes fichiers peut-elle faire apparaître le délai ?
+  questions:
+  - question: Pourquoi compter les essais rejetés ?
+    reponse: Les exclure favoriserait le système le plus sélectif, qui paraîtrait exact en ne répondant qu’aux
+      cas faciles.
+  - question: Que recommander pour l’incident 504, et à quelle condition revoir ce choix ?
+    reponse: Un calcul déterministe et une seule synthèse. Revoir si les sources deviennent nombreuses,
+      volumineuses ou soumises à des droits distincts.
+  - question: Exercice final. Une alerte signale un disque rempli à 92 % sur le serveur de logs. Faut-il plusieurs
+      agents ?
+    reponse: Dessine d’abord les dépendances. Le taux de remplissage, la croissance par heure et les plus gros
+      dossiers se calculent. Seul le choix de l’action à proposer demande du jugement, et cette action attend une
+      validation humaine. Un calcul et une synthèse suffisent, sauf si plusieurs équipes détiennent des données
+      aux droits distincts.
