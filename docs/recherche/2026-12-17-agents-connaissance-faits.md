@@ -123,7 +123,7 @@ URL : https://arxiv.org/abs/1806.03822
 
 ## Chiffres du fil rouge
 
-Calculés le 2026-12-17 par un script jetable (normalisation : minuscules, sans accents, mots vides retirés, numéros de version gardés entiers ; idf lissé ; cosinus ; RRF k = 60 sur les listes « termes communs » et « cosinus TF-IDF » ; reclassement : note de version en tête ; une reformulation « taille du pool de connexions du paiement »). Textes des documents : carte « dossier d’nquête » de la leçon. Sortie brute :
+Calculés le 2026-12-17 par un script jetable (normalisation : minuscules, sans accents, mots vides retirés, numéros de version gardés entiers ; idf lissé ; cosinus ; RRF k = 60 sur les listes « termes communs » et « cosinus TF-IDF » ; reclassement : note de version en tête ; une reformulation « taille du pool de connexions du paiement »). Textes des documents : carte « dossier d’enquête » de la leçon. Sortie brute :
 
 ```text
 filtre ['DEP', 'N14', 'PAS', 'R1', 'R2', 'R3'] | v2.13 ['N13', 'PAS'] | equipe ['DEP', 'N14', 'PAS', 'R1', 'R2', 'R3', 'PRIVE']
@@ -148,12 +148,12 @@ AGENT Combien de connexions le pool de paiement autorisait-il au moment des 504 
    ('A', 'Combien de connexions le pool de paiement autorisait-il au moment des 504 ?', ['N14', 'R1', 'R3', 'PAS'])
   -> 10 N14
 
-AGENT Combien de liaisons ouvertes vers le module de r�glement ?
-   ('A', 'Combien de liaisons ouvertes vers le module de r�glement ?', [])
-   ('B', 'Combien de liaisons ouvertes vers le module de r�glement ? taille du pool de connexions du paiement', ['N14', 'R1', 'R3', 'PAS'])
+AGENT Combien de liaisons ouvertes vers le module de règlement ?
+   ('A', 'Combien de liaisons ouvertes vers le module de règlement ?', [])
+   ('B', 'Combien de liaisons ouvertes vers le module de règlement ? taille du pool de connexions du paiement', ['N14', 'R1', 'R3', 'PAS'])
   -> 10 N14
 
-N14 retir�e: {'valeur': None, 'source': None, 'trace': [('A', 'Combien de connexions le pool de paiement autorisait-il au moment des 504 ?', ['R1', 'R3', 'PAS']), ('B', 'Combien de connexions le pool de paiement autorisait-il au moment des 504 ? taille du pool de connexions du paiement', ['R1', 'R3', 'PAS'])]}
+N14 retirée: {'valeur': None, 'source': None, 'trace': [('A', 'Combien de connexions le pool de paiement autorisait-il au moment des 504 ?', ['R1', 'R3', 'PAS']), ('B', 'Combien de connexions le pool de paiement autorisait-il au moment des 504 ? taille du pool de connexions du paiement', ['R1', 'R3', 'PAS'])]}
 
 v2.13: {'valeur': 40, 'source': 'N13', 'trace': [('A', 'Combien de connexions le pool de paiement autorisait-il ?', ['N13', 'PAS'])]}
   termes  N14  rang=1 liste=['N14', 'R1', 'R3', 'PAS']
