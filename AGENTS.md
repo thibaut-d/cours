@@ -249,7 +249,12 @@ Décisions de l'auteur (2026-12-03). Conception :
 
 ## 9. Contrôles
 
-Avant tout commit, ces commandes doivent passer :
+Pour une modification limitée aux billets et illustrations de `contenu/blog/` (et au suivi dans `TODO.md`),
+lancer `pnpm blog` et vérifier les captures du rendu avant le commit. Présenter le texte final à l’auteur
+avant le push. Les contrôles de vie privée restent obligatoires. La CI réutilise les cours vérifiés si leur
+empreinte correspond, sinon elle exécute le circuit complet. Décision du 17 décembre 2026.
+
+Pour tout autre commit, ces commandes doivent passer :
 
 ```
 pnpm check && pnpm test && pnpm valider && pnpm build && pnpm e2e

@@ -22,19 +22,63 @@ jobs:
       HAS_DEPLOY_KEY: ${{ secrets.SEEDWY_DEPLOY_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Identifier les sources des cours et les changements éditoriaux
+        id: sources
+        env:
+          AVANT: ${{ github.event.before }}
+          LECTEUR: ${{ vars.PUBLIC_LECTEUR_AZURE }}
+        run: |
+          set -eo pipefail
+          # La clé couvre aussi les changements antérieurs dont le déploiement a été sauté.
+          cle=$( { git ls-files -s -z -- . ':(exclude)contenu/blog/**' ':(exclude)TODO.md'; printf '%s' "$LECTEUR"; } | sha256sum | cut -d' ' -f1)
+          echo "cle=cours-$cle" >> "$GITHUB_OUTPUT"
+          if [[ -n "$AVANT" ]] && git cat-file -e "$AVANT^{commit}" 2>/dev/null &&
+             git diff --quiet "$AVANT" HEAD -- . ':(exclude)contenu/blog/**' ':(exclude)TODO.md' &&
+             ! git diff --quiet "$AVANT" HEAD -- contenu/blog; then
+            echo "blog=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/cache/restore@v4
+        id: cours
+        if: steps.sources.outputs.blog == 'true'
+        with:
+          path: cache-cours
+          key: ${{ steps.sources.outputs.cle }}
+      - name: Choisir le circuit de publication
+        run: |
+          if [[ "${{ steps.cours.outputs.cache-hit }}" == true && -s cache-cours/cours/index.html && -d cache-cours/_astro ]]; then
+            echo "RAPIDE=1" >> "$GITHUB_ENV"
+          else
+            echo "RAPIDE=0" >> "$GITHUB_ENV"
+          fi
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Vérifier les billets et assembler la version rapide
+        if: env.RAPIDE == '1'
+        env:
+          PUBLIC_LECTEUR_AZURE: ${{ vars.PUBLIC_LECTEUR_AZURE }}
+        run: |
+          pnpm blog
+          mv cache-cours dist
+          rsync -a --exclude=/cours/ dist-blog/ dist/
       - run: pnpm check
+        if: env.RAPIDE != '1'
       - run: pnpm exec playwright install --with-deps chromium
+        if: env.RAPIDE != '1'
       - run: pnpm test
+        if: env.RAPIDE != '1'
       - run: python3 -B -m unittest discover -s deploy/contact
+        if: env.RAPIDE != '1'
       - run: pnpm valider
+        if: env.RAPIDE != '1'
       # Les tests e2e construisent eux-mêmes le site de test (build:essai) via le webServer.
       - run: pnpm e2e
+        if: env.RAPIDE != '1'
       - name: Rapport Playwright
         if: failure()
         uses: actions/upload-artifact@v4
@@ -46,12 +90,22 @@ jobs:
       # Phase de relecture : les brouillons sont publiés pour être relus en direct sur le site.
       # Retirer APERCU quand le site aura d'autres lecteurs.
       - run: pnpm build
+        if: env.RAPIDE != '1'
         env:
           PUBLIC_LECTEUR_AZURE: ${{ vars.PUBLIC_LECTEUR_AZURE }}
           APERCU: '1'
       # Contrôle des diaporamas construits (Chromium déjà installé plus haut) : mise en page d'impression
       # fausse = échec ; débordement = avertissement du journal. N'écrit aucun fichier dans dist/.
       - run: pnpm verifier-diaporamas
+        if: env.RAPIDE != '1'
+      - name: Préparer les cours vérifiés
+        if: env.RAPIDE != '1' && github.ref == 'refs/heads/main'
+        run: node scripts/cache-cours.mjs
+      - uses: actions/cache/save@v4
+        if: env.RAPIDE != '1' && github.ref == 'refs/heads/main'
+        with:
+          path: cache-cours
+          key: ${{ steps.sources.outputs.cle }}
       # Envoi sur le VPS OVH (tout seedwy.com, dossier /srv/seedwy/site) : même montage que Brindilo
       # (scripts/deployer-vps.sh). Tant que le secret SEEDWY_DEPLOY_KEY n'existe pas, ces étapes sont sautées
       # et le job reste vert. Hôte, clé et empreinte du serveur : secrets, jamais dans le dépôt.
