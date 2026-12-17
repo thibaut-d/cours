@@ -91,13 +91,11 @@ Le professeur peut proposer une situation nouvelle, sans que l’IA suggère de 
 
 ## Pourquoi tenir une SLN à jour en entreprise ?
 
-Imaginons que l’école achète une deuxième caméra. Faut-il encore faire attendre les deux groupes jusqu’au vendredi midi pour confirmer leur réservation ?
-
 En entreprise, je vois ce qui arrive quand on laisse l’IA improviser sur une méthode scientifique ou sur les règles d’un service. Le jour où il faut modifier une règle, on peine à retrouver comment elle s’applique et pourquoi on l’a choisie. Même avec l’aide de l’IA, une évolution en apparence simple peut devenir très compliquée. On risque aussi d’utiliser le service à contresens.
 
-J’ai lu sur LinkedIn une expression qui décrit bien ce risque : la **dette d’intention**.
+Je vois passer sur LinkedIn l’expression « **dette d’intention** ». Je la trouve pertinente. En relisant le code, on peut retrouver ce que fait le service. Mais comment savoir ce que l’équipe cherchait à obtenir en choisissant cette règle ?
 
-Pour éviter de l’accumuler, on peut prendre dès ses études le réflexe de tenir une SLN à jour. La personne qui reprendra le projet de Léa y retrouvera la raison de l’attente : laisser aux groupes qui ont un cours obligatoire le temps de se manifester. Avec deux caméras, elle pourra alors poser une question plus précise. Peut-on confirmer un premier prêt tout de suite et garder la seconde caméra disponible jusqu’au vendredi midi ?
+C’est pour éviter d’accumuler cette dette que je propose de prendre dès les études le réflexe de tenir une SLN à jour. Quand une équipe reprend le service, elle peut alors retrouver les raisons d’un choix et les essais qui l’ont justifié. Elle sait aussi quoi vérifier avant de le remettre en cause.
 
 ## Pour aller plus loin
 
