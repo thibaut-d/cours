@@ -5,7 +5,8 @@
 - [Leçon en brouillon](contenu/superieur/data-sciences/construire-des-agents-avec-langgraph/lecon.yaml), en français et en anglais, d’après le brouillon de l’auteur (9 fiches). [Conception](docs/superpowers/specs/2026-12-17-langgraph-design.md), [plan](docs/superpowers/plans/2026-12-17-langgraph.md), [fiche de faits](docs/recherche/2026-12-17-langgraph-faits.md). Six chapitres, 55 cartes et schémas générés par Codex, fil rouge de l’erreur 504 (pool de paiement 40 → 10), code seulement dans le « en savoir plus ».
 - Vérifié par un agent distinct (19 points corrigés), traduction vérifiée par un autre agent.
 - Arbitrages à relire par l’auteur : la panne « action avant validation » se produit au rejeu de test avec un retour arrière simulé (anti-objectif : aucune action sans accord dans un exemple) ; la panne « preuve dupliquée » vient d’une relance avec le ticket en entrée sur le même fil.
-- Reste à faire : relecture de l’auteur sur le site ; rapport « Relire pour comprendre » (docs/relectures/) non écrit ; `ordre: 23`, suivi de Claude Agent SDK (24), MCP (25) et multi-agents (26).
+- [Relecture « Relire pour comprendre »](docs/relectures/2026-12-17-langgraph.md) faite et appliquée dans les deux langues. Décision de l’auteur : l’agent final fait une collecte en parallèle puis une boucle ciblée ; le graphe complet est montré au chapitre 6 avant l’exercice final.
+- Reste à faire : relecture de l’auteur sur le site ; `ordre: 23`, suivi de Claude Agent SDK (24), MCP (25) et multi-agents (26).
 
 ## Évaluer et superviser des agents IA (2026-12-17)
 

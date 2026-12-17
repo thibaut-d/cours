@@ -123,6 +123,10 @@ de cartes suit le raisonnement, sans plafond ; l’estimation ci-dessous (enviro
 5. **Architecture modulaire** — Cartes : sous-graphe, branches parallèles, étape synchronisée (superstep),
    `Send` pour répartir des tâches, délégation à un sous-agent, contexte isolé. Panne : deux branches qui
    écrivent le même champ sans reducer ; diagnostic par l’erreur de mise à jour concurrente.
+   Décision de l’auteur (2026-12-17, après la relecture « Relire pour comprendre ») : l’agent final fait
+   d’abord une collecte en parallèle (sous-graphe des quatre lectures), puis une boucle modèle-outils ciblée
+   sur les preuves qui manquent. Chaque chapitre annonce la version de l’agent qu’il construit, et le
+   chapitre 6 montre le graphe complet comme modèle avant l’exercice final.
 6. **Application en production** — Cartes : interruption (`interrupt`) et reprise par une commande,
    validation humaine de toute action modifiante, streaming, trace, jeu d’incidents d’évaluation, déploiement.
    Panne : une action modifiante placée avant le point de validation. Exercice final : spécifier l’agent pour
