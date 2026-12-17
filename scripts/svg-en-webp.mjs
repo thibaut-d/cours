@@ -63,9 +63,14 @@ export function controlerSvg(svg) {
   return defauts;
 }
 
-/** `…/L/schemas/03-runtime.svg` → `…/L/03-runtime.webp` (séparateurs POSIX ou Windows conservés). */
+/**
+ * `…/L/schemas/03-runtime.svg` → `…/L/03-runtime.webp` (séparateurs POSIX ou Windows conservés ; `schemas/x.svg`
+ * relatif donne `x.webp`). Erreur si le chemin n'a pas la forme attendue : on n'écrit jamais sur le SVG.
+ */
 export function nomWebp(cheminSvg) {
-  return cheminSvg.replace(/[\\/]schemas([\\/])([^\\/]+)\.svg$/i, '$1$2.webp');
+  const webp = cheminSvg.replace(/(^|[\\/])schemas[\\/]([^\\/]+)\.svg$/i, '$1$2.webp');
+  if (webp === cheminSvg) throw new Error(`chemin inattendu (attendu : …/schemas/NN-mot.svg) : ${cheminSvg}`);
+  return webp;
 }
 
 /** WebP 1600 × 1200 du SVG (rastérisé à 2 × la taille du viewBox), qualité 90. */
@@ -74,11 +79,21 @@ export async function convertirSvg(svg) {
 }
 
 async function convertirDossier(dossierLecon) {
+  dossierLecon = path.resolve(dossierLecon);
   const dossierSchemas = path.join(dossierLecon, 'schemas');
   const fichiers = fs.existsSync(dossierSchemas) ? fs.readdirSync(dossierSchemas).filter((f) => /\.svg$/i.test(f)).sort() : [];
   if (fichiers.length === 0) {
     console.error(`aucun schéma dans ${dossierSchemas}`);
     return 1;
+  }
+  // Refuser avant d'écrire quoi que ce soit : une sortie égale à une entrée écraserait un SVG source.
+  const entrees = fichiers.map((f) => path.join(dossierSchemas, f));
+  for (const chemin of entrees) {
+    const sortie = nomWebp(chemin);
+    if (entrees.some((e) => path.resolve(e) === path.resolve(sortie))) {
+      console.error(`refusé : la sortie ${sortie} est un fichier d'entrée`);
+      return 1;
+    }
   }
   let fautifs = 0;
   for (const f of fichiers) {

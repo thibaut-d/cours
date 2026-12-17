@@ -65,6 +65,21 @@ describe('nomWebp', () => {
   });
 });
 
+describe('nomWebp, chemins relatifs', () => {
+  it('traite schemas/x.svg et ./schemas/x.svg', () => {
+    expect(nomWebp('schemas/03-runtime.svg')).toBe('03-runtime.webp');
+    expect(nomWebp('./schemas/x.svg')).toBe('./x.webp');
+    expect(nomWebp('schemas\\x.svg')).toBe('x.webp');
+  });
+
+  it('ne renvoie jamais le chemin du SVG et refuse un chemin inattendu', () => {
+    for (const c of ['schemas/a.svg', './schemas/a.svg', 'L/schemas/a.svg', 'C:\\L\\schemas\\a.svg'])
+      expect(nomWebp(c)).not.toBe(c);
+    expect(() => nomWebp('a.svg')).toThrow();
+    expect(() => nomWebp('L/autre/a.svg')).toThrow();
+  });
+});
+
 describe('convertirSvg', () => {
   it('produit un WebP de 1600 × 1200', async () => {
     const tampon = await convertirSvg(svgConforme());
