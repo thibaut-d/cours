@@ -93,7 +93,7 @@ Le professeur peut proposer une situation nouvelle, sans que l’IA suggère de 
 
 En entreprise, je vois ce qui arrive quand on laisse l’IA improviser sur une méthode scientifique ou sur les règles d’un service. Le jour où il faut modifier une règle, on peine à retrouver comment elle s’applique et pourquoi on l’a choisie. Même avec l’aide de l’IA, une évolution en apparence simple peut devenir très compliquée. On risque aussi d’utiliser le service à contresens.
 
-Je vois passer l’expression « **dette d’intention** ». Je la trouve pertinente. En relisant le code, on peut retrouver ce que fait le service. Mais comment savoir ce que l’équipe cherchait à obtenir en choisissant cette règle ?
+J’ai vu passer l’expression « **dette d’intention** ». Je ne sais pas si ce sera le prochain terme à la mode, mais je trouve qu’il décrit assez bien les choses. En relisant le code, on peut retrouver ce que fait le service. Mais comment savoir ce que l’équipe cherchait à obtenir en choisissant cette règle ?
 
 C’est pour éviter d’accumuler cette dette que je propose de prendre dès les études le réflexe de tenir une SLN à jour. Quand une équipe reprend le service, elle peut alors retrouver les raisons d’un choix et les essais qui l’ont justifié. Elle sait aussi quoi vérifier avant de le remettre en cause.
 
