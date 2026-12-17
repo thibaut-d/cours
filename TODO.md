@@ -7,6 +7,13 @@
 - Arbitrages à relire par l’auteur : la panne « action avant validation » se produit au rejeu de test avec un retour arrière simulé (anti-objectif : aucune action sans accord dans un exemple) ; la panne « preuve dupliquée » vient d’une relance avec le ticket en entrée sur le même fil.
 - Reste à faire : relecture de l’auteur sur le site ; rapport « Relire pour comprendre » (docs/relectures/) non écrit ; `ordre: 23`, à recaler avec les cours MCP (25) et multi-agents (26) écrits le même jour.
 
+## Industrialiser des systèmes agentiques (2026-12-17)
+
+- [Leçon en brouillon](contenu/superieur/data-sciences/industrialiser-des-systemes-agentiques/lecon.yaml), en français et en anglais, d’après le brouillon de l’auteur (24 fiches). [Conception](docs/superpowers/specs/2026-12-17-industrialiser-des-systemes-agentiques-design.md), [plan](docs/superpowers/plans/2026-12-17-industrialiser-des-systemes-agentiques.md), [fiche de faits](docs/recherche/2026-12-17-industrialisation-faits.md). Neuf chapitres, 58 cartes, un schéma SVG dessiné par Claude par carte (`schemas/`, générateur `scripts/schemas/industrialiser-des-systemes-agentiques.mjs`), le code seulement dans le « en savoir plus ».
+- Fil rouge : l’incident 504 commun (v2.14, pool de paiement de 40 à 10 connexions) ; le service industrialisé est l’agent qui diagnostique le ticket. L’atelier du brouillon n’est pas repris comme TP : ses étapes deviennent la maquette (SQLite, horloge simulée) dont le chapitre 9 lit les résultats.
+- Relu par un agent distinct (attente en file, dénominateur de l’objectif de service corrigés) ; traduction vérifiée par un second agent.
+- Reste à faire : relecture de l’auteur sur le site ; rapport « Relire pour comprendre » (docs/relectures/) non écrit ; `ordre: 29`, après « Évaluer et superviser des agents IA » (28).
+
 ## Évaluer et superviser des agents IA (2026-12-17)
 
 - [Leçon en brouillon](contenu/superieur/data-sciences/evaluer-et-superviser-des-agents-ia/lecon.yaml), en français et en anglais, d’après le brouillon de l’auteur (23 fiches). [Conception](docs/superpowers/specs/2026-12-17-superviser-des-agents-design.md), [fiche de faits](docs/recherche/2026-12-17-superviser-des-agents-faits.md). Sept chapitres, 40 cartes, un schéma SVG dessiné par Claude par carte (`schemas/`), le code seulement dans le « en savoir plus ».

@@ -3,7 +3,7 @@
 # versionné : sources/cours/claude-agent-sdk/brouillon-A4.pdf), corrigé et étoffé d'après la documentation
 # officielle du SDK Python (fiche de faits : docs/recherche/2026-12-17-claude-agent-sdk-faits.md, seule
 # source admise pour un nom ou un comportement du SDK). Chapitre 1 : fiches 1 à 5 ; chapitre 2 : fiche 6 ;
-# chapitre 3 : fiches 7, 8 et 14.
+# chapitre 3 : fiches 7, 8 et 14 ; chapitre 4 : fiches 9 à 13 ; chapitre 5 : fiches 15 et 16.
 # Public : ingénieurs IA ; Python, asynchronisme, appels à un LLM, API. Frontière : le contrat d'outil et les
 # droits sont traités dans « Brancher des outils métier à un agent », l'évaluation détaillée dans « Évaluer
 # un agent LLM avant son déploiement », le graphe dans « Construire des agents avec LangGraph » (même
@@ -1281,3 +1281,301 @@ chapitres:
       sans relire les logs ?
     reponse: Reprendre la session par son identifiant, lu dans le message de résultat, avec une limite de tours
       plus haute. L’agent retrouve les fichiers déjà lus.
+- titre: Déléguer et encadrer
+  introduction: |-
+    L’agent d’incident lit trois sources : le log du paiement, l’historique des déploiements et la documentation de la passerelle. Chaque lecture remplit son contexte, c’est-à-dire tout ce que le modèle relit à chaque tour : prompt, appels, résultats. Sur un gros incident, ce contexte grossit vite. Et l’enquête finit par désigner une action qui change le système : ici, revenir à la version v2.13.
+
+    Ce chapitre répond à ces deux questions. D’abord, répartir le travail entre des sous-agents spécialisés, et savoir ce que cela coûte. Ensuite, encadrer les actions : un contrôle avant chaque appel d’outil, une fonction de validation, un refus clair et une validation humaine hors de l’agent. La règle du cours s’applique ici à la lettre : l’agent lit et propose, un humain décide, un outil hors de l’agent agit.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: sous-agent
+    phrases:
+    - Un sous-agent (subagent) est un agent distinct que l’agent principal lance pour une sous-tâche précise. On dit que l’agent principal délègue.
+    - Pour le ticket 504, analyste-logs lit paiement.log et analyste-deploiements lit deploiements.md.
+    - Chacun renvoie un rapport court. L’agent principal, appelé le parent, rapproche les deux rapports et rédige la synthèse.
+    image:
+      fichier: 42-sous-agent.webp
+      alt: L’agent principal délègue à deux sous-agents. analyste-logs lit paiement.log, analyste-deploiements lit
+        deploiements.md. Leurs rapports reviennent à l’agent principal, qui fait la synthèse, v2.14 fait passer le
+        pool de 40 à 10. one parent, two subagents · main agent · delegates · analyste-logs, reads paiement.log ·
+        analyste-deploiements, reads deploiements.md · reports · main agent, synthesis, v2.14, pool 40 → 10.
+      credit: originale
+    enSavoirPlus: |-
+      Le parent délègue par un outil intégré, l’outil Agent. Il choisit le sous-agent d’après sa description, ou parce que le prompt le nomme : « Utilise analyste-logs pour lire paiement.log ».
+
+      Par défaut, un sous-agent lancé par l’agent principal tourne en arrière-plan. L’appel à Agent rend aussitôt la main, et le rapport arrive à un tour suivant. Claude attend ce rapport quand son action suivante en a besoin, comme ici pour la synthèse.
+
+      Les deux analyses sont indépendantes. Elles peuvent tourner en même temps : l’enquête dure alors le temps de la plus lente, pas la somme des deux.
+
+      Dans le flux, une délégation est une demande d’appel d’outil nommée Agent. Le message init liste cet outil sous son ancien nom, Task.
+  - motCle: définition d’un sous-agent
+    phrases:
+    - Un sous-agent se définit par quatre éléments, un nom, une description, un prompt et une liste d’outils.
+    - La description dit au parent quand déléguer. Le prompt est le prompt système du sous-agent, sa mission propre.
+    - La liste d’outils borne ce qu’il peut demander. Pour analyste-logs, ce sont Read, Grep et Glob. Sans liste, il hérite des outils disponibles.
+    - Lister un outil ne le préautorise pas. Ses appels passent par les mêmes étapes de contrôle que ceux du parent.
+    image:
+      fichier: 43-definition-sous-agent.webp
+      alt: La définition d’analyste-logs. Le nom, analyste-logs. La description, quand déléguer. Le prompt, son propre
+        prompt système. Les outils, Read, Grep et Glob. Un outil listé n’est pas préautorisé ; sans liste, le
+        sous-agent hérite des outils. a subagent definition · name, analyste-logs · description, when to delegate ·
+        prompt, its own system prompt · tools, Read, Grep, Glob · a listed tool is not pre-approved · no tools list,
+        inherits the tools.
+      credit: originale
+    enSavoirPlus: |-
+      Dans le SDK, c’est un AgentDefinition, placé dans l’option agents. La clé du dictionnaire est le nom du sous-agent. Les champs description et prompt sont obligatoires ; tools est facultatif.
+
+      Les autres champs gardent l’écriture camelCase, comme disallowedTools, maxTurns ou model. Écrire disallowed_tools lève une erreur TypeError.
+
+      Écris une description précise : « Analyse paiement.log et rapporte les erreurs datées, avec les lignes citées ». Si Claude ne délègue pas, précise la description ou nomme le sous-agent dans le prompt.
+
+      Si tu fixes la liste des outils disponibles du parent, comme au chapitre 3, ajoute-y Agent : un outil absent de cette liste ne peut pas être demandé. Ci-dessous, d est la définition d’analyste-logs.
+
+      = agents={"analyste-logs": d}
+  - motCle: contexte isolé
+    phrases:
+    - Chaque sous-agent démarre avec un contexte neuf. Il ne voit ni l’historique du parent, ni son prompt système.
+    - Il reçoit son propre prompt et le texte de la demande de délégation. Le parent doit donc y écrire tout ce qu’il faut, le ticket, la version v2.14 et le fichier à lire.
+    - Les lectures du sous-agent restent chez lui. Seul son message final revient au parent.
+    - C’est le gain principal de la délégation, le contexte du parent reste court.
+    image:
+      fichier: 44-contexte-isole.webp
+      alt: L’agent principal garde son historique et son prompt. Il envoie seulement le texte de la demande à
+        analyste-logs, qui a son propre prompt. Les résultats de Grep et Read restent chez le sous-agent ; seul le
+        message final revient. L’historique n’est pas partagé ; la bifurcation est l’exception, elle le copie. each
+        subagent starts with a fresh context · main agent, its history, its prompt · call text · analyste-logs, own
+        prompt, Grep, Read results kept inside · final message · history not shared · fork, the exception, copies it.
+      credit: originale
+    enSavoirPlus: |-
+      Un contexte isolé protège le parent du volume. analyste-logs peut lire des milliers de lignes de paiement.log ; le parent ne reçoit que quelques constats datés.
+
+      Le revers : ce qui n’est pas dans la demande n’existe pas pour le sous-agent. Si le parent écrit seulement « analyse les logs », le sous-agent ignore que l’incident commence avec v2.14. Demande-lui un rapport qui cite ses preuves, sinon le parent ne recevra que des affirmations.
+
+      L’exception est la bifurcation (fork), vue au chapitre 4 pour les sessions. Un sous-agent bifurqué copie la conversation en cours au lieu de partir de zéro.
+
+      Un sous-agent reçoit aussi le CLAUDE.md du projet, si la source de réglages project est chargée. Avec la liste vide du chapitre 4, elle ne l’est pas.
+  - motCle: coût de la délégation
+    phrases:
+    - Déléguer n’est pas gratuit. Chaque sous-agent fait ses propres appels au modèle, avec son prompt et ses lectures.
+    - Ces appels comptent dans le coût estimé et dans le budget de l’exécution.
+    - Le parent ne reçoit qu’un résumé. Une preuve absente du rapport est perdue pour la synthèse.
+    - Délègue quand une source est volumineuse ou quand deux analyses sont indépendantes. Pour trois petits fichiers, un seul agent suffit.
+    image:
+      fichier: 45-cout-delegation.webp
+      alt: Gains de la délégation, un contexte du parent plus petit et un travail en parallèle qui dure le temps du
+        plus lent. Coûts, plus d’appels à l’API, comptés dans le budget, et un parent qui ne voit qu’un résumé.
+        Déléguer les sources volumineuses ou indépendantes. delegation has a price · gains · costs · smaller parent
+        context, parallel, time of the slowest · more API calls, counted in budget, parent sees a summary only ·
+        delegate big or independent sources.
+      credit: originale
+    enSavoirPlus: |-
+      Un sous-agent peut lui-même lancer des sous-agents. Une demande peut donc grossir en arbre d’agents, et Claude décide seul combien il en lance. Par défaut, trois niveaux sont permis sous l’agent principal.
+
+      Trois garde-fous existent. La variable d’environnement CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH fixe la profondeur ; avec 1, les sous-agents ne peuvent plus en lancer d’autres. CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS borne le nombre de sous-agents qui tournent en même temps. Enfin, le budget atteint refuse tout nouveau sous-agent et arrête ceux qui tournent encore.
+
+      Pour l’agent d’incident, une profondeur de 1 suffit : les deux analystes n’ont pas à déléguer à leur tour. L’option env de la configuration passe cette variable au runtime.
+  - motCle: hook avant outil
+    phrases:
+    - Un hook est une fonction de ton programme que le runtime appelle à un moment précis. Le hook avant outil (PreToolUse) s’exécute avant chaque appel d’outil.
+    - Il voit le nom de l’outil et ses entrées. Il peut refuser l’appel, ou ne rien décider et laisser les étapes suivantes trancher.
+    - C’est la première des six étapes du chapitre 3. Il voit donc aussi les appels préautorisés, et ceux des sous-agents.
+    - Le serveur incident propose aussi un outil modifiant, revenir_en_arriere, qui relancerait v2.13. Le hook de l’agent d’incident le refuse à chaque appel.
+    image:
+      fichier: 46-hook-avant-outil.webp
+      alt: Claude demande un outil. Le hook PreToolUse passe en premier. Pour revenir_en_arriere, il refuse avec une
+        raison. Pour Read, Grep et les autres, il ne décide rien et l’appel continue aux étapes 2 à 6. Le hook voit
+        aussi les appels préautorisés. a hook runs before every tool call · Claude asks for a tool · PreToolUse hook ·
+        revenir_en_arriere, deny + reason · Read, Grep, …, {} no decision · steps 2 to 6 · sees pre-approved calls
+        too.
+      credit: originale
+    enSavoirPlus: |-
+      Dans le SDK, l’option hooks associe un événement à une liste de HookMatcher. Le filtre matcher choisit les outils par leur nom. La fonction reçoit input_data, avec tool_name et tool_input, puis l’identifiant de l’appel et un contexte.
+
+      Pour refuser, elle renvoie la décision deny et une raison dans hookSpecificOutput. Pour ne rien décider, elle renvoie un dictionnaire vide.
+
+      Un refus de hook tient même dans le mode qui contourne les permissions. Si plusieurs hooks répondent, le plus restrictif l’emporte. Avec on_failure="block", un hook qui plante bloque l’appel au lieu de le laisser passer. Ci-dessous, nom est le nom complet mcp__incident__revenir_en_arriere et garde la fonction qui refuse. La première ligne crée le filtre m, la seconde l’enregistre.
+
+      = HookMatcher(nom, [garde])
+
+      = hooks={"PreToolUse": [m]}
+  - motCle: rappel de permission
+    phrases:
+    - Le rappel de permission (permission callback) est une fonction de ton programme, consultée en dernier, à la sixième étape.
+    - Il ne reçoit que les appels qu’aucune étape n’a approuvés ni refusés. Un appel préautorisé ne l’atteint jamais.
+    - Il reçoit le nom de l’outil et ses entrées. Il répond en autorisant, avec des entrées éventuellement modifiées, ou en refusant avec un message.
+    - En mode « ne pas demander », cette étape est sautée et l’appel refusé. Le rappel sert donc quand une personne peut répondre pendant l’exécution.
+    image:
+      fichier: 47-rappel-permission.webp
+      alt: Après les étapes 1 à 5, un appel déjà tranché ne passe pas par le rappel. Un appel non tranché va à
+        can_use_tool, qui autorise ou refuse. En mode dontAsk, l’appel non tranché est refusé. Le rappel attend la
+        réponse, sans limite de temps. the permission callback, last step only · steps 1 to 5 · decided earlier,
+        callback skipped · undecided, can_use_tool · allow · deny · dontAsk mode, undecided → refused · it waits for
+        the answer, no time limit.
+      credit: originale
+    enSavoirPlus: |-
+      Dans le SDK, c’est l’option can_use_tool. La fonction est asynchrone et reçoit trois arguments : tool_name, input_data et un ToolPermissionContext. Elle renvoie PermissionResultAllow ou PermissionResultDeny.
+
+      Tant qu’elle n’a pas répondu, l’exécution reste suspendue, sans limite de temps. Le rappel peut donc montrer l’appel à une personne et attendre sa réponse.
+
+      Le piège est dans le nom : on le croit consulté pour tout appel. Il ne voit que les appels restés sans décision. Pour examiner tous les appels, place le contrôle dans un hook avant outil.
+
+      En Python, l’exemple officiel passe le prompt sous forme de flux et ajoute un hook avant outil vide, pour garder le flux ouvert. Ci-dessous, valider est ta fonction.
+
+      = can_use_tool=valider
+  - motCle: refus
+    phrases:
+    - Un refus n’arrête pas l’agent. Il revient à Claude comme résultat de l’outil, avec la raison donnée.
+    - Claude lit cette raison au tour suivant. En général, il change d’approche ou signale qu’il ne peut pas continuer.
+    - Écris donc une raison qui oriente. Pour revenir_en_arriere, le hook répond « Action modifiante interdite. Propose-la dans le rapport, avec ses preuves. »
+    - Dans la trace, Claude écrit alors la proposition au lieu d’agir.
+    image:
+      fichier: 48-refus.webp
+      alt: Claude demande revenir_en_arriere. Le hook refuse avec une raison. Le résultat de l’outil dit refusé,
+        propose-le dans le rapport. Au tour suivant, le rapport propose v2.13. a refusal is a result Claude reads ·
+        Claude asks revenir_en_arriere · hook, deny + reason · tool result, refused, "propose it in the report" ·
+        next turn, the report proposes v2.13.
+      credit: originale
+    enSavoirPlus: |-
+      Un refus peut venir de deux endroits. Un hook renvoie la décision deny, avec sa raison dans permissionDecisionReason. Le rappel de permission renvoie PermissionResultDeny avec un message ; un message vide donne une phrase par défaut qui nomme l’outil.
+
+      PermissionResultDeny accepte aussi interrupt=True : le tour s’arrête en plus du refus. Garde-le pour un cas grave, comme une demande refusée qui revient sans cesse.
+
+      Journalise chaque refus, avec l’outil, les entrées et la raison. Un agent qui bute souvent sur la même barrière a sans doute une mission mal spécifiée : relis-la avant d’assouplir la barrière.
+
+      = PermissionResultDeny(message=raison)
+  - motCle: validation contournée
+    phrases:
+    - "Panne : l’équipe veut qu’un humain valide le retour à v2.13. Elle ajoute revenir_en_arriere au serveur incident, passe en mode par défaut et écrit un rappel de permission qui attend l’accord de l’ingénieur d’astreinte, celui qui est de garde pour les incidents."
+    - En préproduction, un environnement d’essai, l’outil est un faux qui ne touche à rien. La trace montre l’appel approuvé. Aucune demande de validation n’est apparue.
+    - "Diagnostic : les outils préautorisés incluent le joker du serveur incident. Il couvre tous ses outils, le nouveau compris. L’appel est approuvé à la cinquième étape ; le rappel, sixième, n’est jamais consulté."
+    - "Correction : préautoriser latence_p99 par son nom complet, refuser revenir_en_arriere par un hook avant outil, et faire valider le retour hors de l’agent."
+    image:
+      fichier: 49-validation-contournee.webp
+      alt: L’appel à revenir_en_arriere, un faux outil de test sans effet, rencontre la liste des outils préautorisés
+        mcp__incident__*. L’étape 5 des règles d’autorisation l’approuve. L’étape 6, can_use_tool, n’est jamais
+        atteinte. Correction, un hook le refuse et un humain décide hors de l’agent. a wildcard skipped the human
+        check · call, revenir_en_arriere, test fake, no effect · allowed_tools, mcp__incident__* · 5 allow rules,
+        match → approved · 6 can_use_tool, never reached · fix, a hook denies it, a human decides outside.
+      credit: originale
+    enSavoirPlus: |-
+      Le mode par défaut était nécessaire au projet : en mode « ne pas demander », le rappel n’est jamais consulté. Mais il ne suffisait pas.
+
+      ## Ce que montre la trace
+
+      - message init: revenir_en_arriere figure parmi les outils, par le serveur incident
+      - appel: revenir_en_arriere vers v2.13, sur le faux outil
+      - permission: approuvée à l’étape des autorisations, par le joker mcp__incident__*
+      - rappel de permission: aucun appel reçu
+
+      L’erreur vient d’une confiance mal placée dans le rappel : il ne voit que ce que les étapes précédentes laissent passer. Le faux outil a tout révélé sans dégât. Règle à retenir : un contrôle qui doit tout voir se place au début, dans un hook, et une action modifiante ne se décide pas dans l’agent.
+  - motCle: validation humaine
+    phrases:
+    - La validation humaine est l’accord d’une personne responsable avant une action qui change le système.
+    - Pour l’incident, elle se fait hors de l’agent. L’agent propose le retour à v2.13 avec ses preuves. L’ingénieur d’astreinte lit le rapport et décide.
+    - S’il accepte, il lance le retour avec l’outil de déploiement habituel. L’agent n’a ni cet outil ni ses identifiants.
+    - Une exécution réussie n’est pas une autorisation. Elle produit un rapport à juger.
+    image:
+      fichier: 50-validation-humaine.webp
+      alt: L’agent propose v2.13 avec ses preuves. L’humain d’astreinte lit et décide. S’il approuve, l’outil de
+        déploiement fait le retour. L’agent n’a ni l’outil ni les identifiants. Une exécution réussie n’est pas une
+        autorisation. the human approves outside the agent · agent proposes v2.13 + evidence · on-call human reads,
+        decides · approves · deploy tool rolls back · agent, no tool, no credentials · a successful run is not an
+        approval.
+      credit: originale
+    enSavoirPlus: |-
+      Pourquoi hors de l’agent, et pas dans le rappel de permission ? Parce que le droit d’agir resterait alors dans le processus de l’agent. Une erreur de configuration, comme le joker de la carte précédente, suffirait à le libérer.
+
+      Hors de l’agent, la barrière ne dépend plus des permissions du SDK. Le processus de l’agent n’a ni l’outil ni les identifiants du déploiement : c’est l’isolation réelle du chapitre 3.
+
+      Pour que l’humain juge vite, demande une proposition structurée : l’action, la version visée, les preuves citées, le risque et la vérification à faire ensuite. Une sortie structurée, vue au chapitre 4, impose ce format.
+
+      Trace aussi la décision : qui a accepté, quand, et sur quelle proposition.
+  - motCle: lecture, proposition, mutation
+    phrases:
+    - Sépare trois sortes de gestes, qui n’ont pas les mêmes droits.
+    - La lecture consulte les logs, les mesures et la documentation. Rien ne change.
+    - La proposition écrit une action possible et ses preuves dans le rapport. Rien ne change non plus.
+    - La mutation change le système. Elle passe par un humain et par un outil hors de l’agent.
+    - Classe chaque geste avant d’écrire la configuration. Seules la lecture et la proposition entrent dans l’agent.
+    image:
+      fichier: 51-lecture-proposition-mutation.webp
+      alt: Trois sortes de gestes. Lire, par l’agent, avec des outils préautorisés, ne change rien. Proposer, par
+        l’agent, avec du texte dans le rapport, ne change rien. Muter, par un humain et l’outil de déploiement, se
+        fait hors de l’agent. three kinds of steps, three rights · read · agent, pre-approved, changes nothing ·
+        propose · agent, text in report, changes nothing · mutate · human + deploy tool, outside the agent.
+      credit: originale
+    enSavoirPlus: |-
+      Chaque sorte de geste a sa barrière. Les lectures sont préautorisées : Read, Grep, Glob et latence_p99. La proposition n’a besoin d’aucun outil, c’est du texte dans le rapport. La mutation n’existe pas dans l’agent ; si un outil modifiant apparaît quand même, le hook avant outil le refuse.
+
+      Un outil peut cacher une mutation. Un outil métier nommé relancer_service ou vider_cache change le système, même si son nom paraît anodin. Classe les outils par leur effet, pas par leur nom. Les annotations MCP comme readOnlyHint ne sont que des indications, pas des contrôles.
+
+      Le prompt système peut le dire aussi : « Tu proposes, tu n’agis jamais. » Mais le chapitre 2 l’a montré, une instruction n’est pas une garantie. Les barrières ci-dessus en sont une.
+    exercices:
+    - type: choisir
+      consigne: Classe chaque geste de l’incident.
+      phrase: Compter les lignes « pool exhausted » de la dernière heure dans paiement.log.
+      choix:
+      - Lecture
+      - Proposition
+      - Mutation
+      reponse: Lecture
+      indice: Ce geste change-t-il quelque chose, et écrit-il dans le rapport ?
+      explication: Il consulte un log sans rien changer. C’est une lecture.
+    - type: choisir
+      phrase: Écrire dans le rapport « Revenir à v2.13 », avec les lignes « pool exhausted » citées.
+      choix:
+      - Lecture
+      - Proposition
+      - Mutation
+      reponse: Proposition
+      indice: Où ce geste s’arrête-t-il ?
+      explication: L’action est seulement écrite dans le rapport. Le système ne change pas.
+    - type: choisir
+      phrase: Remettre le pool de connexions à 40 dans la configuration du service de paiement.
+      choix:
+      - Lecture
+      - Proposition
+      - Mutation
+      reponse: Mutation
+      indice: Ce geste change-t-il le système ?
+      explication: Modifier une configuration en service change le système. Cela passe par un humain, hors de
+        l’agent.
+    - type: choisir
+      phrase: Lancer le retour à v2.13 après l’accord de l’ingénieur d’astreinte.
+      choix:
+      - Lecture
+      - Proposition
+      - Mutation
+      reponse: Mutation
+      indice: L’accord change-t-il la nature du geste ?
+      explication: L’accord autorise le geste, mais le geste reste une mutation. Il se fait avec l’outil de
+        déploiement, hors de l’agent.
+    - type: choisir
+      phrase: Rédiger dans le rapport la vérification à faire après un retour, comparer le p99 avant et après.
+      choix:
+      - Lecture
+      - Proposition
+      - Mutation
+      reponse: Proposition
+      indice: Ce geste agit-il, ou décrit-il une action à faire plus tard ?
+      explication: C’est du texte dans le rapport. Personne n’a encore rien vérifié ni changé.
+  formule: L’agent lit et propose. Un humain décide. Un outil hors de l’agent agit.
+  questions:
+  - question: Que reçoit un sous-agent quand le parent lui délègue une tâche ?
+    reponse: Son propre prompt et le texte de la demande de délégation. Il ne voit ni l’historique ni le prompt
+      système du parent. Le parent doit donc écrire dans la demande le ticket, la version en cause et le fichier à
+      lire.
+  - question: Pourquoi déléguer peut-il coûter plus cher qu’un seul agent ?
+    reponse: Chaque sous-agent fait ses propres appels au modèle, comptés dans le coût estimé et dans le budget.
+      La délégation protège le contexte du parent, pas forcément la dépense.
+  - question: Un outil est préautorisé et un rappel de permission est en place. Le rappel voit-il ses appels ?
+    reponse: Non. L’appel est approuvé à l’étape des autorisations, avant le rappel. Pour examiner cet appel, il
+      faut un hook avant outil.
+  - question: Que reçoit Claude quand un hook refuse un appel d’outil ?
+    reponse: Un résultat d’outil qui porte le refus et sa raison. Claude la lit au tour suivant et, en général,
+      change d’approche ou signale qu’il ne peut pas continuer.
+  - question: Pourquoi faire valider une action modifiante hors de l’agent plutôt que dans le rappel de
+      permission ?
+    reponse: Hors de l’agent, aucune erreur de configuration du SDK ne peut libérer l’action. Le processus de
+      l’agent n’a ni l’outil ni les identifiants ; un humain décide et un autre outil agit.
