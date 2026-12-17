@@ -281,3 +281,13 @@ Brouillon : `sources/cours/claude-agent-sdk/brouillon-A4.pdf` (non versionné).
 
 Aucune affirmation SDK du brouillon n’est introuvable ; deux sont corrigées (`AgentDefinition`, gestion
 des erreurs de `query()`).
+
+## Ajouts vérifiés en revue (chapitre 3)
+
+Vérifiés le 2026-12-17 par la revue du chapitre 3, contre la documentation officielle.
+
+| Fait | Source |
+| :- | :- |
+| Sans `tools` (défaut `None`), l’agent garde les outils intégrés de Claude Code, Bash compris ; `allowed_tools` seul ne le retire pas. | <https://code.claude.com/docs/en/agent-sdk/permissions> |
+| Un outil MCP non préautorisé demande une validation ; en `dontAsk`, il est donc refusé. Le préautoriser par son nom complet (`mcp__incident__latence_p99`) ou par le joker `mcp__incident__*`. | <https://code.claude.com/docs/en/agent-sdk/mcp#allow-mcp-tools> |
+| Une commande Bash en lecture seule (par exemple `tail` sur un fichier) est approuvée d’office à l’étape des règles allow, seulement pour un fichier du répertoire de travail. | <https://code.claude.com/docs/en/agent-sdk/permissions#read-only-commands> |
