@@ -945,3 +945,338 @@ chapitres:
     reponse: Elles sont une barrière logique, dans le runtime. Seul le système d’exploitation borne ce que le
       processus peut lire, écrire ou joindre, avec un conteneur, des montages en lecture seule et un réseau
       filtré.
+- titre: Exécuter et observer
+  introduction: |-
+    L’agent d’incident a sa mission, ses outils et ses permissions. Il reste à le lancer et à savoir ce qui s’est passé. Une exécution ne renvoie pas une réponse unique : elle produit une suite de messages, un par étape de la boucle. Le dernier dit si la tâche a réussi, échoué ou buté sur une limite.
+
+    Ce chapitre t’apprend à lire cette suite, à reconnaître un échec, à fixer une limite de tours et un budget, à rendre une exécution reproductible et à reprendre une session. Une règle le traverse : un flux terminé n’est pas une réussite métier. Même quand l’exécution réussit, le rapport doit encore remplir les critères d’acceptation du chapitre 2.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: flux de messages
+    phrases:
+    - Quand tu lances l’agent, tu ne reçois pas une réponse unique. Tu reçois un flux de messages (message stream),
+      un message par étape de la boucle.
+    - Ton programme lit ces messages un par un, dans l’ordre où ils arrivent, jusqu’au dernier.
+    - Les premiers montrent comment l’agent travaille. Le dernier dit comment l’exécution s’est terminée.
+    image:
+      fichier: 31-flux-de-messages.webp
+      alt: Une exécution produit sept messages, lus dans l’ordre. Le message init ouvre la session, Claude demande
+        Grep, le résultat de l’outil revient, Claude demande Read, le résultat revient, Claude écrit le rapport,
+        puis le message de résultat dit comment l’exécution s’est terminée. one run, a stream of messages ·
+        1 init, session starts · 2 Claude asks, Grep · 3 tool result · 4 Claude asks, Read · 5 tool result ·
+        6 Claude, report text · 7 result, how it ended · read one by one, in order.
+      credit: originale
+    enSavoirPlus: |-
+      Le SDK s’installe avec pip, sous le nom claude-agent-sdk, et demande Python 3.10 ou plus. Il offre deux façons de lancer l’agent. La fonction query sert une tâche ponctuelle dont toutes les entrées sont connues, comme le ticket 504. Le client ClaudeSDKClient sert un échange suivi, avec des questions de relance ; la carte session y revient.
+
+      Dans les deux cas, ton programme parcourt le flux avec une boucle async for. Tu n’écris aucune boucle d’appels d’outils : le runtime décide des appels à Read, Grep et Glob et les exécute.
+
+      Lis le flux jusqu’au bout. Quelques messages système peuvent encore arriver après le message de résultat. Dans la ligne ci-dessous, p est le texte du ticket et o la configuration des chapitres 2 et 3.
+
+      = query(prompt=p, options=o)
+  - motCle: types de messages
+    phrases:
+    - Le message système ouvre le flux. Son sous-type init liste les outils disponibles et donne l’identifiant de
+      la session.
+    - Le message de l’assistant porte une sortie du modèle, un texte ou une demande d’appel d’outil.
+    - Le message utilisateur porte le résultat d’un outil, renvoyé au modèle. Il porte ce nom parce que, pour le
+      modèle, ce résultat arrive du côté utilisateur de la conversation.
+    - Le message de résultat ferme le flux.
+    image:
+      fichier: 32-types-de-messages.webp
+      alt: Quatre types de messages. SystemMessage, init avec les outils et l’identifiant de session.
+        AssistantMessage, un texte ou un appel d’outil. UserMessage, le résultat d’un outil renvoyé à Claude.
+        ResultMessage, le statut, le coût et la session. four message types · SystemMessage → init, tools,
+        session id · AssistantMessage → text or tool call · UserMessage → tool result for Claude ·
+        ResultMessage → status, cost, session.
+      credit: originale
+    enSavoirPlus: |-
+      Dans le SDK, ces types s’appellent SystemMessage, AssistantMessage, UserMessage et ResultMessage. Le contenu d’un message de l’assistant ou d’un message utilisateur est une liste de blocs.
+
+      - TextBlock: un texte du modèle
+      - ToolUseBlock: une demande d’appel d’outil, avec son identifiant, le nom de l’outil et ses entrées
+      - ToolResultBlock: le résultat d’un appel, relié à la demande par cet identifiant, avec un indicateur d’erreur
+
+      Chaque message de l’assistant porte un seul bloc. Quand le modèle demande deux outils dans la même réponse, le flux contient deux messages de l’assistant. Ils partagent alors le même identifiant de message. Pour suivre un appel, relie la demande et son résultat par l’identifiant de l’appel.
+  - motCle: message de résultat
+    phrases:
+    - Le message de résultat est le dernier message du flux. Il résume toute l’exécution.
+    - Il donne le statut, appelé sous-type (subtype), le nombre de tours, le coût estimé, la durée et
+      l’identifiant de la session.
+    - Le texte du rapport n’y figure que si le sous-type vaut succès.
+    image:
+      fichier: 33-message-de-resultat.webp
+      alt: Le message de résultat ferme le flux. Il donne le sous-type success, 4 tours, un coût estimé de 0,05 $
+        et l’identifiant de session. Le texte du rapport n’est présent que si le sous-type vaut success. the result
+        message closes the stream · subtype, success · num_turns, 4 · total_cost_usd, 0.05, estimate ·
+        session_id, 5b3f2c1a… · result, the report text · present only when subtype is success.
+      credit: originale
+    enSavoirPlus: |-
+      Dans le SDK, c’est un ResultMessage. Ses champs utiles :
+
+      - subtype: le statut de fin, succès ou l’un des quatre échecs
+      - is_error: un indicateur d’erreur, à tester en plus du sous-type
+      - num_turns: le nombre de tours de la boucle
+      - total_cost_usd: le coût en dollars, estimé par le SDK, pas une facture
+      - duration_ms: la durée en millisecondes
+      - session_id: l’identifiant de la session, utile pour la reprendre
+      - result: le texte final, présent seulement en cas de succès
+
+      Tous les sous-types portent le coût, le nombre de tours et l’identifiant de session. Un échec reste donc mesurable et reprenable. Journalise ces champs à chaque exécution : ce sont eux qui permettent de comparer deux exécutions du même ticket.
+  - motCle: statut d’échec
+    phrases:
+    - Le sous-type dit pourquoi l’exécution s’est arrêtée. Une seule valeur signifie le succès ; quatre
+      signifient un échec.
+    - Les quatre échecs sont la limite de tours atteinte, le budget atteint, une erreur pendant l’exécution et
+      une sortie structurée invalide après plusieurs essais. Une sortie structurée est une réponse au format JSON
+      imposé.
+    - Un succès a son propre piège. Son indicateur d’erreur peut être vrai, si le dernier appel à l’API a échoué.
+    - Teste donc le sous-type et l’indicateur d’erreur avant de lire le rapport.
+    image:
+      fichier: 34-statut-d-echec.webp
+      alt: Le sous-type a une valeur de succès, avec un rapport présent, et quatre valeurs d’échec, sans rapport,
+        error_max_turns, error_max_budget_usd, error_during_execution et error_max_structured_output_retries.
+        Un succès peut quand même porter is_error vrai. subtype, one success, four failures · success → report
+        present · error_max_turns · error_max_budget_usd · error_during_execution ·
+        error_max_structured_output_retries · → no report · success can still carry is_error, true.
+      credit: originale
+    enSavoirPlus: |-
+      Les valeurs du SDK sont success, error_max_turns, error_max_budget_usd, error_during_execution et error_max_structured_output_retries. Une erreur pendant l’exécution vient par exemple d’une requête annulée ou d’un plantage.
+
+      Avec la fonction query, un échec a une conséquence de plus. Le SDK émet d’abord le message de résultat, puis lève l’exception ResultError. Le code placé après la boucle async for ne s’exécute donc pas.
+
+      Un piège fréquent consiste à garder le message de résultat, puis à tester l’échec après la boucle. Ce test n’est jamais atteint. Il faut tester le sous-type dans la boucle, dès que le message de résultat arrive, et capturer ResultError autour de la boucle. Si l’indicateur d’erreur est vrai avec un succès, le champ api_error_status donne le code HTTP de l’appel qui a échoué.
+  - motCle: limite de tours
+    phrases:
+    - Un tour (turn) est un passage dans la boucle. Le modèle répond, puis le runtime exécute les appels d’outils
+      de cette réponse.
+    - Deux appels demandés dans la même réponse comptent pour un seul tour.
+    - La limite de tours arrête l’agent après ce nombre. Compte un tour par réponse qui appelle des outils, plus
+      un pour la réponse finale.
+    - Sans ce tour de plus, l’agent s’arrête sans rapport.
+    image:
+      fichier: 35-limite-de-tours.webp
+      alt: Un tour est une réponse du modèle et ses appels d’outils. Tour 1, un appel ; tour 2, deux appels ; tour
+        3, un appel ; le tour 4, celui du rapport, n’a pas lieu. La limite de 3 tours arrête l’agent sur
+        error_max_turns, sans rapport. La limite doit compter les tours avec appels d’outils, plus un pour la
+        réponse finale. a turn = one response + its tool calls · turn 1, 1 call · turn 2, 2 calls · turn 3, 1
+        call · turn 4, report · max_turns = 3 · stops, error_max_turns, no report · limit = turns with tool
+        calls + 1 for the final answer.
+      credit: originale
+    enSavoirPlus: |-
+      Dans le SDK, c’est l’option max_turns. Sans elle, la boucle tourne jusqu’à ce que Claude finisse de lui-même. Sur une demande vague, cela peut durer longtemps.
+
+      Pour le ticket 504, l’enquête lit le log du paiement, l’historique des déploiements et la documentation de la passerelle, puis interroge latence_p99. Il faut souvent plusieurs recherches par source. Une limite de 12 tours laisse de la place pour ces gestes et pour la réponse finale.
+
+      Une limite trop basse coupe l’enquête avant le rapport. Une limite trop haute laisse un agent égaré tourner longtemps. Fixe-la d’après les gestes de la spécification, puis ajuste-la en lisant le nombre de tours dans les messages de résultat.
+
+      = max_turns=12
+  - motCle: budget
+    phrases:
+    - Le budget arrête l’agent quand son coût estimé atteint un montant en dollars.
+    - Le SDK estime ce coût d’après les jetons (tokens) consommés, les morceaux de texte que le modèle lit et
+      écrit. Ce n’est pas la facture.
+    - Le contrôle a lieu après chaque réponse du modèle. La réponse qui franchit le seuil va jusqu’au bout, donc
+      le coût final peut le dépasser un peu.
+    - Fixe le budget avec une marge sous le montant à ne pas dépasser.
+    image:
+      fichier: 36-budget.webp
+      alt: Le coût estimé monte après chaque réponse, 0,30 $, 0,55 $, 0,85 $, puis 1,08 $. Le budget est de
+        1,00 $. La dernière réponse va jusqu’au bout et dépasse le seuil. the budget is checked after each
+        response · 0.30 · 0.55 · 0.85 · 1.08 · max_budget_usd, 1.00 · estimated cost after each response, $ ·
+        the last response still completes → 1.08.
+      credit: originale
+    enSavoirPlus: |-
+      Dans le SDK, c’est l’option max_budget_usd. Atteinte, elle termine l’exécution sur le sous-type error_max_budget_usd. Le coût des sous-agents compte aussi dans ce total.
+
+      Le dépassement reste limité. Il vaut au plus le coût de la réponse qui franchit le seuil, plus ce que dépensent encore les sous-agents en cours. Dans le schéma, la quatrième réponse coûte 0,23 $ et porte le total à 1,08 $ pour un budget de 1,00 $.
+
+      Limite de tours et budget se complètent. La première arrête une boucle trop longue. Le second arrête une boucle trop chère, par exemple quand l’agent lit des fichiers très longs en peu de tours.
+
+      = max_budget_usd=1.0
+  - motCle: rapport vide
+    phrases:
+    - "Panne : le programme affiche un rapport vide. Aucune erreur n’apparaît dans les journaux."
+    - "Diagnostic : le message de résultat a le sous-type limite de tours atteinte, avec 12 tours sur 12. Comme
+      pour tout échec, il ne contient aucun texte de rapport."
+    - Le programme lisait ce texte sans tester le sous-type. Il attrapait aussi l’erreur levée en fin de flux,
+      sans la journaliser.
+    - "Correction : tester le sous-type avant le texte et journaliser chaque échec. Ici, relever la limite, puis
+      reprendre la session."
+    image:
+      fichier: 37-rapport-vide.webp
+      alt: Le message de résultat indique error_max_turns, 12 tours, aucun résultat. Le programme attrape l’erreur
+        sans rien journaliser et affiche un rapport vide. Diagnostic, lire d’abord le sous-type. Correction,
+        tester le sous-type, le journaliser et relever la limite. an empty report is not a success ·
+        ResultMessage, subtype, error_max_turns, num_turns, 12, result, none · error caught, nothing logged ·
+        report, "" · diagnosis, read the subtype first · fix, test subtype, log it, raise limit.
+      credit: originale
+    enSavoirPlus: |-
+      Un rapport vide est pire qu’une erreur. L’équipe d’astreinte peut le lire comme « aucune cause trouvée » et chercher ailleurs, alors que l’enquête n’a jamais fini.
+
+      ## Ce que montre la trace
+
+      - message de résultat: sous-type error_max_turns, 12 tours, pas de champ result
+      - messages précédents: douze tours d’appels à Grep, Read et latence_p99, aucun texte final
+      - programme: une capture d’exception sans journal, qui masque ResultError
+
+      Le dernier message de l’assistant est une demande d’outil, pas un rapport : l’agent enquêtait encore. Relever la limite à 20 tours suffit ici. Reprendre la session évite de relire les logs, comme le montre la carte reprise. Règle à retenir : un programme qui ne journalise pas le sous-type ne sait pas distinguer un échec d’un rapport vide.
+  - motCle: trace d’exécution
+    phrases:
+    - Une trace d’exécution est le flux de messages enregistré d’une exécution. Elle se relit message par
+      message.
+    - Méthode. Compte les demandes d’appel d’outil. Regroupe celles d’une même réponse en un tour. Lis enfin le
+      message de résultat et compare-le aux limites.
+    - Pour un essai rapide, l’agent d’incident est lancé avec une limite de 2 tours et un budget de 1 $. Les
+      messages d’une même réponse du modèle portent la même lettre. Voici sa trace.
+    points:
+    - "1. Système, init : outils Read, Grep, Glob et latence_p99."
+    - "2. Assistant, réponse A : appel de Grep, « pool exhausted » dans paiement.log."
+    - "3. Utilisateur : résultat, 214 lignes trouvées."
+    - "4. Assistant, réponse B : appel de Read sur deploiements.md."
+    - "5. Assistant, réponse B : appel de Read sur passerelle.md."
+    - "6. Utilisateur : résultat, contenu de deploiements.md."
+    - "7. Utilisateur : résultat, contenu de passerelle.md."
+    - "8. Résultat : échec, coût estimé 0,04 $, aucun texte de résultat."
+    image:
+      fichier: 38-trace-d-execution.webp
+      alt: Lire une trace en trois passes. 1, compter les appels d’outils, un par message de demande d’outil. 2,
+        regrouper les appels par réponse, une réponse égale un tour. 3, lire le message de résultat et le
+        comparer aux limites. read a trace in three passes · 1 count the tool calls, one per tool-call message ·
+        2 group calls by response, one response = one turn · 3 read the result message, compare it with the
+        limits.
+      credit: originale
+    enSavoirPlus: |-
+      Dans une vraie trace, chaque ligne est un objet du SDK. Le message 1 est un SystemMessage de sous-type init. Les messages 2, 4 et 5 sont des AssistantMessage qui portent chacun un ToolUseBlock. Les messages 3, 6 et 7 sont des UserMessage qui portent un ToolResultBlock. Le message 8 est le ResultMessage.
+
+      Pour enregistrer une trace utile, garde pour chaque message son type, le nom de l’outil, l’identifiant de l’appel, le statut et la durée. Évite d’y copier les secrets et les données sensibles : un résultat d’outil peut contenir une ligne de log entière.
+
+      Une trace bien tenue répond vite à trois questions : qu’a fait l’agent, combien cela a coûté, et pourquoi il s’est arrêté.
+    exercices:
+    - type: ecrire
+      consigne: Lis la trace de la carte, puis réponds.
+      phrase: "Nombre d’appels d’outils : ___"
+      reponse: '3'
+      indice: Compte les messages de l’assistant qui demandent un outil.
+      explication: Grep, puis deux fois Read. Trois demandes d’appel d’outil.
+    - type: ecrire
+      phrase: "Nombre de tours : ___"
+      reponse: '2'
+      indice: Deux appels demandés dans la même réponse forment un seul tour.
+      explication: La réponse A fait un tour. La réponse B, avec ses deux Read, en fait un second.
+    - type: choisir
+      phrase: Pourquoi l’exécution s’arrête-t-elle ?
+      choix:
+      - La tâche est terminée
+      - La limite de tours est atteinte
+      - Le budget est atteint
+      reponse: La limite de tours est atteinte
+      indice: Compare le nombre de tours et le coût aux limites fixées.
+      explication: Deux tours pour une limite de deux, et 0,04 $ pour un budget de 1 $. Le message de résultat
+        signale un échec sans rapport. C’est la limite de tours.
+    - type: ecrire
+      phrase: "Si Claude n’avait besoin d’aucun autre outil, limite minimale pour obtenir le rapport : ___ tours"
+      reponse: '3'
+      indice: Ajoute le tour de la réponse finale aux tours qui appellent des outils.
+      explication: Deux tours avec appels d’outils, plus un tour pour la réponse finale.
+  - motCle: réglages chargés
+    phrases:
+    - Au lancement, le runtime peut lire des fichiers de réglages, comme Claude Code. Il en connaît trois
+      sources, celle de l’utilisateur, celle du projet et la source locale.
+    - Ces fichiers apportent des instructions, comme CLAUDE.md, des règles de permission et des hooks. Ils
+      changent le comportement de l’agent sans que ton code change.
+    - Par défaut, les trois sources sont chargées. Le même programme peut donc agir autrement sur une autre
+      machine.
+    - Pour l’agent d’incident, n’en charge aucune. Tout ce qui compte est écrit dans sa configuration.
+    image:
+      fichier: 39-reglages-charges.webp
+      alt: Trois sources de réglages lues au lancement, l’utilisateur dans ~/.claude/, le projet dans .claude/
+        avec CLAUDE.md, et la source locale settings.local.json. Elles apportent des règles, des hooks et des
+        instructions. Par défaut, les trois sont chargées et le résultat varie selon la machine. Avec une liste
+        vide, aucune n’est chargée et la configuration est la même partout. settings loaded at start · user,
+        ~/.claude/ · project, .claude/, CLAUDE.md · local, settings.local.json · rules, hooks, instructions ·
+        default, all three, varies by machine · [], none, same on every machine.
+      credit: originale
+    enSavoirPlus: |-
+      Dans le SDK, c’est l’option setting_sources. Sans valeur, elle charge les sources user, project et local. Une liste vide n’en charge aucune. La source project est nécessaire pour lire CLAUDE.md.
+
+      Le danger est concret. Une règle d’autorisation dans les réglages d’un poste peut laisser passer un appel que ta configuration ne prévoyait pas. Une liste vide rend l’exécution reproductible : la configuration est la même partout. Les réponses du modèle, elles, peuvent encore varier d’une exécution à l’autre.
+
+      L’option strict_mcp_config fait de même pour MCP : seuls les serveurs déclarés dans mcp_servers sont chargés. Quelques entrées restent lues quoi qu’il arrive, comme les politiques gérées de la machine. Pour isoler complètement, exécute l’agent dans un conteneur dédié.
+
+      = setting_sources=[]
+
+      = strict_mcp_config=True
+  - motCle: session
+    phrases:
+    - Une session est l’historique de conversation d’une exécution. Elle contient le prompt, chaque appel
+      d’outil, chaque résultat et chaque réponse.
+    - Le SDK l’enregistre sur le disque de la machine. Son identifiant figure dans le message de résultat, même
+      après un échec.
+    - Une session garde la conversation, pas l’état du système. La reprendre n’annule aucun appel d’outil déjà
+      exécuté.
+    image:
+      fichier: 40-session.webp
+      alt: Une session garde la conversation, le prompt, les appels d’outils, leurs résultats et les réponses.
+        Elle est enregistrée sur cette machine. Les fichiers et les services restent en dehors, et reprendre la
+        session n’annule rien. a session keeps the conversation · session 5b3f2c1a… · prompt, tool calls, tool
+        results, replies · saved on this machine · outside, files, services, resuming undoes nothing ·
+        conversation, not system state.
+      credit: originale
+    enSavoirPlus: |-
+      Avec la fonction query, chaque appel ouvre une nouvelle session, sauf si tu en reprends une. Le client ClaudeSDKClient garde au contraire la même session entre ses demandes successives. Tu peux ainsi demander « Analyse les erreurs 504 », puis « Quelles preuves manquent ? », sans que l’agent relise tout.
+
+      Après chaque demande, la méthode receive_response du client parcourt les messages jusqu’au message de résultat inclus, puis s’arrête.
+
+      Une session n’est ni une transaction ni un point de reprise du système. Si un outil avait écrit un fichier, reprendre la session ne l’effacerait pas. Le fichier de session contient aussi les résultats d’outils, donc des extraits de logs : range-le selon la confidentialité de ces données.
+
+      = ClaudeSDKClient(options=o)
+
+      = client.receive_response()
+  - motCle: reprise
+    phrases:
+    - Reprendre une session, c’est relancer l’agent avec son identifiant. L’agent retrouve tout le contexte, les
+      fichiers lus et l’analyse déjà faite.
+    - Cas typique, l’exécution s’est arrêtée sur la limite de tours. Tu la reprends avec une limite plus haute,
+      sans relire les logs.
+    - Bifurquer (fork) part du même historique dans une nouvelle session. La session d’origine ne change pas.
+    - La reprise se fait sur la même machine, là où le fichier de session est enregistré.
+    image:
+      fichier: 41-reprise.webp
+      alt: La session A s’est arrêtée sur la limite de tours. Reprise, la session A continue avec le même
+        identifiant et une limite plus haute, jusqu’au rapport. Bifurcation, une session B avec un nouvel
+        identifiant, la session A reste inchangée. La reprise se fait sur la même machine. resume or fork a
+        session · session A, stopped, max turns · resume · session A, same id, higher limit → report · fork ·
+        session B, new id, A unchanged · same machine, the session file is there.
+      credit: originale
+    enSavoirPlus: |-
+      Dans le SDK, l’option resume reçoit l’identifiant de session lu dans le message de résultat. Ajoute fork_session pour bifurquer : la nouvelle session a son propre identifiant. L’option continue_conversation reprend la session la plus récente du répertoire, sans identifiant.
+
+      Bifurquer sert à essayer une autre piste sans perdre la première. Par exemple, tu demandes à une branche d’examiner une hypothèse écartée, sans mêler ses conclusions au fil principal.
+
+      Sur une autre machine, il faut copier le fichier de session, ou passer les résultats utiles dans le prompt d’une nouvelle session. La seconde solution est souvent plus robuste.
+
+      = resume=session_id
+
+      = fork_session=True
+  formule: Lis le sous-type avant le rapport. Un flux terminé n’est pas une réussite métier ; le rapport doit
+    encore citer ses preuves.
+  questions:
+  - question: Quel message dit si l’exécution a réussi, et quel champ faut-il lire en premier ?
+    reponse: Le message de résultat, le dernier du flux. Il faut lire son sous-type, puis son indicateur
+      d’erreur, avant le texte du rapport.
+  - question: Un agent a besoin de 4 tours avec appels d’outils avant de répondre. La limite est de 4 tours. Que
+      se passe-t-il ?
+    reponse: Il s’arrête sur la limite de tours, sans rapport. Il fallait au moins 5 tours, un de plus pour la
+      réponse finale.
+  - question: Pourquoi un budget de 1 $ peut-il finir à 1,08 $ ?
+    reponse: Le SDK compare le coût estimé au budget après chaque réponse du modèle. La réponse qui franchit le
+      seuil va jusqu’au bout et compte dans le total.
+  - question: Pourquoi régler le programme pour ne charger aucun fichier de réglages ?
+    reponse: Par défaut, il charge les réglages de l’utilisateur, du projet et locaux. Une règle ou un hook d’un
+      poste changerait alors le comportement de l’agent. Sans source, la configuration est la même partout.
+  - question: L’exécution s’est arrêtée sur la limite de tours après avoir tout lu. Comment obtenir le rapport
+      sans relire les logs ?
+    reponse: Reprendre la session par son identifiant, lu dans le message de résultat, avec une limite de tours
+      plus haute. L’agent retrouve les fichiers déjà lus.
