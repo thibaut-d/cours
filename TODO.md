@@ -1,5 +1,9 @@
 # TODO
 
+## Billet sur la SLN (2026-12-17)
+
+- La couverture ouvre aussi le billet. Quatre figures accompagnent les exemples et la conclusion. Le dernier exercice demande de spécifier une règle générale et de repérer les arbitrages manquants.
+
 ## Partage des billets (2026-12-17)
 
 - Chaque billet illustré expose une vignette JPEG Open Graph, même si son image est masquée en tête. Le contrôle du blog vérifie le fichier généré.
