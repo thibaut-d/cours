@@ -71,4 +71,16 @@ describe('convertirSvg', () => {
     const meta = await sharp(tampon).metadata();
     expect({ format: meta.format, width: meta.width, height: meta.height }).toEqual({ format: 'webp', width: 1600, height: 1200 });
   });
+
+  it('rend le texte : des pixels sombres apparaissent par rapport au même SVG sans texte', async () => {
+    const pixelsSombres = async (svg) => {
+      const { data } = await sharp(await convertirSvg(svg)).grayscale().raw().toBuffer({ resolveWithObject: true });
+      return data.filter((v) => v < 128).length;
+    };
+    const texte = '<text x="40" y="320" font-size="160" font-weight="bold" fill="#1b2b36">SDK MCP</text>';
+    const avec = await pixelsSombres(svgConforme(texte));
+    const sans = await pixelsSombres(svgConforme(''));
+    expect(sans).toBe(0);
+    expect(avec).toBeGreaterThan(5000);
+  });
 });
