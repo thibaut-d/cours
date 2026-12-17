@@ -21,7 +21,13 @@ for (const fichier of billets) {
   }
   const source = readFileSync(join('contenu/blog', fichier), 'utf8');
   const entete = parse(source.split(/^---\s*$/m)[1]);
-  if (entete.image) statSync(join('contenu/blog', entete.image));
+  if (entete.image) {
+    statSync(join('contenu/blog', entete.image));
+    const partage = page.match(/<meta property="og:image" content="https:\/\/seedwy\.com(\/[^"]+\.jpe?g)"/);
+    if (!partage || !statSync(join(sortie, decodeURIComponent(partage[1]))).isFile()) {
+      throw new Error('Image de partage absente : ' + slug);
+    }
+  }
   for (const [, chemin] of page.matchAll(/<img\b[^>]*?\ssrc="(\/[^"]+)"/g)) {
     const local = decodeURIComponent(new URL(chemin, 'https://seedwy.com').pathname);
     if (!statSync(join(sortie, local)).isFile()) throw new Error('Image invalide : ' + local);

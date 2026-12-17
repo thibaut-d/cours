@@ -1,5 +1,9 @@
 # TODO
 
+## Partage des billets (2026-12-17)
+
+- Chaque billet illustré expose une vignette JPEG Open Graph, même si son image est masquée en tête. Le contrôle du blog vérifie le fichier généré.
+
 ## En-tête commun (2026-12-17)
 
 - Le portail, le blog et les cours partagent le même alignement du logo et du menu, le même fond et la même taille de base sur grand écran. La rubrique courante reste signalée dans ses sous-pages.
