@@ -89,6 +89,16 @@ Le professeur peut proposer une situation nouvelle, sans que l’IA suggère de 
 
 À mes yeux, la note d’un projet devrait aussi tenir compte de cette capacité à reconnaître les limites de sa propre solution et à la faire évoluer.
 
+## Pourquoi tenir une SLN à jour en entreprise ?
+
+Imaginons que l’école achète une deuxième caméra. Faut-il encore faire attendre les deux groupes jusqu’au vendredi midi pour confirmer leur réservation ?
+
+En entreprise, je vois ce qui arrive quand on laisse l’IA improviser sur une méthode scientifique ou sur les règles d’un service. Le jour où il faut modifier une règle, on peine à retrouver comment elle s’applique et pourquoi on l’a choisie. Même avec l’aide de l’IA, une évolution en apparence simple peut devenir très compliquée. On risque aussi d’utiliser le service à contresens.
+
+J’ai lu sur LinkedIn une expression qui décrit bien ce risque : la **dette d’intention**.
+
+Pour éviter de l’accumuler, on peut prendre dès ses études le réflexe de tenir une SLN à jour. La personne qui reprendra le projet de Léa y retrouvera la raison de l’attente : laisser aux groupes qui ont un cours obligatoire le temps de se manifester. Avec deux caméras, elle pourra alors poser une question plus précise. Peut-on confirmer un premier prêt tout de suite et garder la seconde caméra disponible jusqu’au vendredi midi ?
+
 ## Pour aller plus loin
 
 - [Ouvrir la présentation PowerPoint](https://docs.google.com/presentation/d/1RYpPKjytrFN3rHOvs6_PaeOnozB18Zn4/edit)

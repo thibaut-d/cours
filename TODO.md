@@ -95,6 +95,8 @@
 
 - L’auteur a validé le 17 décembre 2026 le billet [Quand l’IA écrit le code, qu’évalue-t-on dans un projet étudiant ?](contenu/blog/evaluer-un-projet-etudiant-avec-l-ia.md) et sa vignette. Les contrôles et les captures en clair et en sombre ont été vérifiés avant publication.
 
+- Une ouverture sur la dette d’intention relie l’apprentissage de la SLN à la maintenance d’un service en entreprise. La conclusion reprend le cas de Léa avec une deuxième caméra et précise que l’auteur a lu cette expression sur LinkedIn.
+
 ## Blog Seedwy (2026-12-13)
 
 - Les billets sur la vision par ordinateur, le tri de rondelles et les contrôles qualité dans NetLogo prennent les trois premières places du blog, dans cet ordre.
