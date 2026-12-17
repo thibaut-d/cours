@@ -21,6 +21,54 @@ test('page du portail : en-tête, menu et thème sombre', async ({ page }) => {
   await axeSansViolation(page);
 });
 
+for (const largeur of [390, 1024, 1280]) {
+  test(`en-tête du portail aux leçons à ${largeur} px : mêmes repères et même fond`, async ({ page }) => {
+    await page.setViewportSize({ width: largeur, height: 844 });
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+    const reperes = async () => {
+      await page.evaluate(() => document.fonts.ready);
+      return page.locator('#header').evaluate((entete) => {
+        const cible = entete.querySelector<HTMLElement>('[data-aw-menu]')!;
+        const logo = entete.querySelector<HTMLElement>('a[href="/"]')!;
+        const menu = cible.offsetWidth ? cible : entete.querySelector<HTMLElement>('[data-aw-toggle-menu]')!;
+        return {
+          logo: logo.getBoundingClientRect().x,
+          menu: menu.getBoundingClientRect().x,
+          hauteur: entete.getBoundingClientRect().height,
+          fond: getComputedStyle(entete).backgroundColor,
+        };
+      });
+    };
+
+    await page.goto('/');
+    const reference = await reperes();
+    for (const [adresse, rubrique] of [
+      ['/blog/', 'Blog'],
+      ['/cours/', 'Cours'],
+      ['/cours/en/superieur/essai/essai-bilingue/', 'Cours'],
+    ] as const) {
+      await page.goto(adresse);
+      expect(await reperes()).toEqual(reference);
+      const nav = page.locator('#header [data-aw-menu]');
+      await expect(nav.getByText(rubrique, { exact: true })).toHaveAttribute('aria-current', /^(page|location)$/);
+      if (largeur >= 1024 && adresse.startsWith('/cours/')) {
+        const menu = (await nav.boundingBox())!;
+        const lecture = (await page.locator('.entete-lecture').boundingBox())!;
+        expect(menu.x + menu.width).toBeLessThan(lecture.x);
+      }
+    }
+
+    if (largeur === 390) {
+      const bouton = page.locator('[data-aw-toggle-menu]');
+      await bouton.click();
+      await expect(page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link').first()).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(bouton).toBeFocused();
+      await expect(bouton).toHaveAttribute('aria-expanded', 'false');
+    }
+  });
+}
+
 test('portail : bascule clair / sombre, retenue et accessible', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');

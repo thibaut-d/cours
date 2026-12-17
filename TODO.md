@@ -1,5 +1,10 @@
 # TODO
 
+## En-tête commun (2026-12-17)
+
+- Le portail, le blog et les cours partagent le même alignement du logo et du menu, le même fond et la même taille de base sur grand écran. La rubrique courante reste signalée dans ses sous-pages.
+- Dans les cours, la langue et les réglages de lecture restent accessibles dans le bandeau. Sur les écrans étroits où ils passent sous le logo, le menu ouvert s’ajuste à leur hauteur.
+
 ## Cours Claude Agent SDK (2026-12-17)
 
 - [Leçon en brouillon](contenu/superieur/data-sciences/automatiser-des-taches-avec-claude-agent-sdk/lecon.yaml), en français et en anglais, d’après le brouillon PDF de l’auteur (20 fiches). [Conception](docs/superpowers/specs/2026-12-17-claude-agent-sdk-design.md), [plan](docs/superpowers/plans/2026-12-17-claude-agent-sdk.md), [fiche de faits](docs/recherche/2026-12-17-claude-agent-sdk-faits.md). Six chapitres, 64 cartes, un schéma SVG dessiné par Claude par carte (`schemas/`, converti en WebP par `scripts/svg-en-webp.mjs`), le code seulement dans le « en savoir plus ». Le but : spécifier un agent, pas l’écrire.
