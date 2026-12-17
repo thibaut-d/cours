@@ -336,3 +336,13 @@ Vérifiés le 2026-12-17 pour le chapitre 6, contre la documentation officielle.
 | Les transcriptions de session (`~/.claude/projects/`) ne survivent ni au redémarrage du conteneur ni à son déplacement. Un adaptateur `SessionStore`, passé par l’option `session_store` de `ClaudeAgentOptions`, les recopie vers un stockage durable (objet, clé-valeur, base de données) ; il ne copie que les transcriptions. | <https://code.claude.com/docs/en/agent-sdk/hosting#session-and-state-persistence> |
 | Le SDK hérite la configuration OpenTelemetry de l’environnement (`CLAUDE_CODE_ENABLE_TELEMETRY=1` et variables `OTEL_…` ; `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` en plus pour les traces). Le texte des prompts et les entrées des outils ne sont pas exportés par défaut. | <https://code.claude.com/docs/en/agent-sdk/hosting#observability> |
 | Aucun délai global de session : borner par `max_turns`. Aucun délai par sous-agent : borner chacun par `maxTurns` dans son `AgentDefinition`. | <https://code.claude.com/docs/en/agent-sdk/hosting#known-limitations> |
+
+## Ajouts vérifiés (correction après vérification)
+
+Vérifiés le 2026-12-17 lors de la correction de la leçon, contre la documentation officielle.
+
+| Fait | Source |
+| :- | :- |
+| `disallowed_tools=["Bash(rm *)"]` : `Bash` reste disponible ; les appels qui correspondent à `rm *` tel qu’écrit sont refusés dans tous les modes, `bypassPermissions` compris ; les autres appels `Bash`, `/bin/rm` compris, passent au mode de permission. | <https://code.claude.com/docs/en/agent-sdk/permissions#allow-and-deny-rules> |
+| Une entrée nue comme `Read` dans `allowed_tools` approuve tout appel à cet outil, sauf les actions qu’aucun mode n’approuve et les lectures sur un chemin réseau : elle n’est pas limitée au répertoire de travail. Des règles à chemin (`Read(//chemin)`, `Read(/chemin)`) restreignent la portée. | <https://code.claude.com/docs/en/agent-sdk/permissions#allow-and-deny-rules> |
+| `UserMessage.content` est de type `str \| list[ContentBlock]` (texte simple ou liste de blocs) ; `AssistantMessage.content` est toujours `list[ContentBlock]`. | <https://code.claude.com/docs/en/agent-sdk/python> |
