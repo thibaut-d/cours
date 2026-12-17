@@ -98,7 +98,7 @@ seule :
 | Primitive | Nom | Rôle |
 | --- | --- | --- |
 | outil | `chercher_logs(service, motif)` | lignes horodatées |
-| outil | `latence(route)` | `p50_ms`, `p95_ms`, `p99_ms` avant et après le déploiement |
+| outil | `latence_p99(route)` | `p99_ms` avant et après le déploiement (le p99 seul : 3 % des requêtes attendent, la médiane ne bouge pas) |
 | outil | `lister_deploiements(service)` | versions, heures, changements |
 | outil | `trace_requete(requete)` | `requete`, `statut`, `duree_ms`, `attente_pool_ms` : réunit la ligne de la passerelle et celle du paiement |
 | ressource | `incident://doc/passerelle` | note : délai de la passerelle à 30 s |
@@ -177,3 +177,13 @@ Reprend le cadre du cours Agent SDK :
 
 Le découpage exact des cartes, les mots-clés, les exercices interactifs, le texte des questions, le dessin de
 chaque schéma dans le cadre ci-dessus, les chiffres précis des trois traces (cohérents avec le fil rouge).
+
+## Décisions prises pendant l’écriture (17 décembre 2026)
+
+- La fiche de faits (`docs/recherche/2026-12-17-mcp-faits.md`) a montré que la révision courante de la
+  spécification est 2026-07-28 (sans poignée de main ni session HTTP) et que le SDK Python est en v2
+  (`MCPServer`, `Client`). Le cours enseigne cette révision et ce SDK ; la révision 2025-11-25 est présentée
+  comme l’ancienne, encore répandue.
+- `langchain-mcp-adapters` n’étant plus maintenu, la carte LangGraph utilise `langchain.mcp.MCPAdapter`.
+- Les schémas SVG sont produits par `scripts/schemas/concevoir-des-outils-mcp.mjs`. Ils écrivent les
+  identifiants du contrat tels quels (`trace_requete`, `duree_ms`…), car ce sont des noms propres.
