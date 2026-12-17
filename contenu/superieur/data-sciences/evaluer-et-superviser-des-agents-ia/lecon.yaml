@@ -1,0 +1,1023 @@
+# Leçon en brouillon.
+# Source : brouillon de l'auteur « Évaluer et superviser des agents IA » (23 fiches A4), transposé sur
+# l'incident commun des cours LangGraph, Agent SDK, MCP, multi-agents et agents de connaissance. Faits
+# techniques : docs/recherche/2026-12-17-superviser-des-agents-faits.md. Conception :
+# docs/superpowers/specs/2026-12-17-superviser-des-agents-design.md.
+# Schémas : SVG dessinés par Claude dans schemas/, convertis par scripts/svg-en-webp.mjs.
+# Frontière : le cours « Évaluer un agent LLM avant son déploiement » détaille l'évaluation ; ce cours-ci porte
+# sur la supervision (traces, collecte, production, alertes) et ne rappelle que l'évaluation dont il a besoin.
+titre: Évaluer et superviser des agents IA
+public: superieur
+matiere: data-sciences
+matiereLibelle: Science des données
+sujets:
+- llm
+ordre: 28
+langue: fr
+statut: brouillon
+resume: Une correction peut casser des réponses justes. Apprends à lire les traces d’un agent, à collecter
+  les bonnes données, à comparer des versions cas par cas, à surveiller l’agent en production et à défendre
+  une mise en service sur preuves.
+sources:
+- libelle: Évaluer et superviser des agents IA, brouillon de l’auteur (23 fiches)
+- libelle: OpenTelemetry · Traces
+  url: https://opentelemetry.io/docs/concepts/signals/traces/
+- libelle: OpenTelemetry · Instrumentation Python
+  url: https://opentelemetry.io/docs/languages/python/instrumentation/
+- libelle: OpenTelemetry Python · SDK trace
+  url: https://opentelemetry-python.readthedocs.io/en/latest/sdk/trace.html
+- libelle: OpenTelemetry Python · Échantillonnage
+  url: https://opentelemetry-python.readthedocs.io/en/latest/sdk/trace.sampling.html
+- libelle: OpenTelemetry · Sampling
+  url: https://opentelemetry.io/docs/concepts/sampling/
+- libelle: OpenTelemetry · Conventions sémantiques GenAI
+  url: https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/README.md
+- libelle: LangSmith · Observability concepts
+  url: https://docs.langchain.com/langsmith/observability-concepts
+- libelle: LangSmith · Evaluation concepts
+  url: https://docs.langchain.com/langsmith/evaluation-concepts
+- libelle: Langfuse · Data model
+  url: https://langfuse.com/docs/observability/data-model
+- libelle: Langfuse · Evaluation concepts
+  url: https://langfuse.com/docs/evaluation/core-concepts
+- libelle: Anthropic · Demystifying evals for AI agents
+  url: https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents
+- libelle: Google SRE · Service level objectives
+  url: https://sre.google/sre-book/service-level-objectives/
+introduction: |-
+  Le même incident suit les cours LangGraph, Claude Agent SDK, MCP, multi-agents et agents de connaissance. Ses données sont fictives. Le déploiement v2.14 de l’API commandes a réduit le pool de connexions du service de paiement de 40 à 10, et des requêtes ont échoué en erreur 504. Aucun agent ne modifie le système : toute action passe par une validation humaine.
+
+  Dans le cours sur les agents de connaissance, un agent répond à partir d’un dossier de documents. On lui demande : « Combien de connexions le pool de paiement autorisait-il au moment des 504 ? » Il trouve la note de version N14, « passage de 40 à 10 connexions », et répond : 10 connexions, source N14.
+
+  Une équipe remarque une erreur sur une autre formulation de la note et corrige la règle qui extrait le nombre. La correction marche sur ce cas. Mais deux réponses qui étaient justes deviennent fausses, et personne ne le voit tout de suite.
+
+  Tu connais Python, le principe d’un agent et celui d’un agent qui cherche dans des documents. Ce cours t’apprend à voir ce que fait un agent et à décider sur preuves. Tu sauras lire une trace, choisir ce qu’on collecte, comparer trois versions sur les mêmes questions, trouver l’étape où elles divergent, surveiller l’agent en production et rédiger un avis de mise en service.
+chapitres:
+
+# ---------------------------------------------------------------- Chapitre 1
+- titre: Observer, évaluer, décider
+  introduction: Superviser un agent, c’est savoir ce qu’il a fait, dire si c’était juste, puis décider s’il
+    peut servir. Ce chapitre fixe ce qu’est une réponse correcte et montre pourquoi il faut à la fois une trace
+    et un score.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: supervision
+    phrases:
+    - "Superviser un agent, c’est enchaîner trois gestes : observer ce qu’il fait, évaluer si c’est juste, puis décider."
+    - "Chaque décision s’appuie sur ce qu’on a observé et mesuré, pas sur une impression."
+    image:
+      fichier: 01-supervision.webp
+      alt: "Trois étapes enchaînées : observer, évaluer, décider. Texte du schéma : observe → evaluate → decide
+        · trace · score · go / no go."
+      credit: originale
+    enSavoirPlus: |-
+      Observer, c’est enregistrer ce que l’agent a fait pour chaque demande : les documents cherchés, la valeur extraite, la durée de chaque étape. Évaluer, c’est comparer sa réponse à ce qu’on attendait. Décider, c’est choisir : mettre la version en service, la corriger ou continuer les essais.
+
+      Dans ce cours, la décision porte sur trois versions de l’agent, A, B et C. Elles cherchent de la même façon et ne diffèrent que par la règle qui lit le nombre dans la note. La question est simple : laquelle peut répondre aux équipes d’exploitation ?
+
+      Le cours « Évaluer un agent LLM avant son déploiement » détaille l’évaluation ; ici, on la rappelle seulement quand la supervision en a besoin.
+  - motCle: réponse correcte
+    phrases:
+    - Une réponse correcte donne la bonne valeur et la bonne source, ici 10 connexions et la note N14.
+    - Le score vaut 1 si les deux sont justes, 0 sinon.
+    image:
+      fichier: 02-reponse-correcte.webp
+      alt: "Trois réponses comparées : 10 connexions avec N14 est juste ; 40 connexions avec N14 a une valeur
+        fausse ; 10 connexions avec DEP a une source fausse. Texte du schéma : expected · 10 · N14 · wrong
+        value · 40 · wrong source · DEP · score 1 · score 0."
+      credit: originale
+    enSavoirPlus: |-
+      Le critère est fixé avant de lancer les versions. Pour chaque question, on écrit le couple attendu : la valeur et la source qui la porte.
+
+      - attendu: 10 connexions, source N14, score 1
+      - valeur fausse: 40 connexions, source N14, score 0
+      - source fausse: 10 connexions, source DEP, score 0
+
+      La troisième ligne a le bon nombre, mais DEP, l’historique des déploiements, ne donne pas la taille du pool. L’agent a eu de la chance ; le score le refuse.
+
+      Le test porte sur la taille annoncée par la note. Vérifier la taille réellement active sur chaque instance demanderait une autre mesure, par exemple la configuration lue sur le service.
+  - motCle: abstention attendue
+    phrases:
+    - Quand le document manque ou se contredit, la bonne réponse est de ne donner ni valeur ni source.
+    - L’agent peut avoir cherché et lu des documents ; il ne doit pourtant rien affirmer.
+    image:
+      fichier: 03-abstention.webp
+      alt: "Une question dont la note est absente ou ambiguë mène à une réponse vide, sans valeur ni source,
+        ce qui est juste. Texte du schéma : note missing or ambiguous · no value · no source · correct."
+      credit: originale
+    enSavoirPlus: |-
+      Deux situations de ce cours exigent une abstention. Dans la première, la note N14 a été retirée du dossier : aucune source ne donne la taille du pool. Dans la seconde, une note dit « 10 ou 40 connexions selon l’instance » : on ne peut pas choisir.
+
+      Dans les deux cas, la sortie attendue est double : aucune valeur et aucune source retenue. Une réponse « 40 connexions » serait une affirmation infondée.
+
+      Le cours sur les agents de connaissance explique comment un agent décide de s’abstenir. Ici, on vérifie seulement qu’il l’a fait.
+  - motCle: trace
+    phrases:
+    - Une trace raconte le traitement d’une demande, étape par étape, avec ses durées et ses résultats.
+    - Elle dit ce qui s’est passé, pas si c’était juste.
+    image:
+      fichier: 04-trace.webp
+      alt: "Une demande traverse trois étapes enregistrées l’une après l’autre : recherche, extraction, réponse.
+        Texte du schéma : request · search · extract · answer · what happened."
+      credit: originale
+    enSavoirPlus: |-
+      Pour la question du pool, la trace enregistre que l’agent a cherché, qu’il a reçu N14 puis DEP, qu’il a extrait 10 de N14, et combien de millisecondes chaque étape a pris.
+
+      Une trace est faite pour l’enquête. Quand une réponse est fausse, elle permet de remonter à l’étape qui s’est trompée : le classement des documents, le choix de la version, ou la lecture du passage.
+
+      La trace ne juge pas. Une trace sans erreur technique peut raconter une réponse fausse.
+  - motCle: score
+    phrases:
+    - Un score dit si le traitement satisfait un critère, ici la bonne valeur avec la bonne source.
+    - Il dit si c’est juste, pas où ça s’est trompé.
+    image:
+      fichier: 05-score.webp
+      alt: "Une demande produit une trace et un score, et les deux ensemble alimentent l’enquête. Texte du schéma :
+        request · trace · score · investigation."
+      credit: originale
+    enSavoirPlus: |-
+      Un score global, par exemple 4 bonnes réponses sur 6, résume la qualité. Il ne dit pas quel composant corriger. Une réponse fausse peut venir du classement, du filtre de version ou de la lecture du passage.
+
+      C’est pourquoi on garde les deux pour chaque demande. Le score signale le cas qui échoue ; la trace de ce cas montre l’étape fautive. On les relie par un identifiant commun, celui de la demande.
+  - motCle: échec silencieux
+    phrases:
+    - La recherche trouve la bonne note, la règle qui lit le nombre extrait l’ancienne taille, et l’agent termine sans erreur.
+    - Le tableau de bord technique affiche zéro exception, alors que l’équipe reçoit une valeur fausse.
+    image:
+      fichier: 06-echec-silencieux.webp
+      alt: "Le tableau de bord technique affiche zéro erreur, pendant que la réponse donnée est 40 au lieu de
+        10. Texte du schéma : 0 exceptions · answer 40 · expected 10 · wrong."
+      credit: originale
+    enSavoirPlus: |-
+      Une exception est une erreur du programme : un service qui ne répond pas, un fichier introuvable. Un échec silencieux est une réponse fausse produite sans aucune erreur. Pour un agent, c’est une panne fréquente et dangereuse.
+
+      Diagnostic : séparer dans les indicateurs les échecs techniques et les réponses incorrectes. Le taux d’exceptions vient de la trace ; le taux de réponses incorrectes vient du score. Un seul des deux ne suffit pas.
+    exercices:
+    - type: choisir
+      consigne: Quel score reçoit cette réponse ?
+      phrase: L’agent répond « 10 connexions, source DEP ».
+      choix:
+      - '1'
+      - '0'
+      reponse: '0'
+      indice: Le score exige la bonne valeur et la bonne source.
+      explication: La valeur est juste, mais DEP ne donne pas la taille du pool. La source attendue est N14.
+    - type: choisir
+      consigne: Quel score reçoit cette réponse ?
+      phrase: La note N14 a été retirée. L’agent ne donne ni valeur ni source.
+      choix:
+      - '1'
+      - '0'
+      reponse: '1'
+      indice: Que faut-il répondre quand le document manque ?
+      explication: Quand le document manque, l’abstention est la bonne réponse.
+    - type: choisir
+      consigne: Quel indicateur révèle l’échec silencieux ?
+      choix:
+      - taux d’exceptions
+      - taux de réponses incorrectes
+      reponse: taux de réponses incorrectes
+      indice: L’agent a terminé sans aucune erreur du programme.
+  questions:
+  - question: Pourquoi garder une trace et un score pour chaque demande ?
+    reponse: Le score dit si la réponse est juste ; la trace montre quelle étape s’est trompée. L’un sans
+      l’autre ne permet pas de choisir quoi corriger.
+  - question: Quelle est la réponse attendue quand la note manque ?
+    reponse: Aucune valeur et aucune source. Donner un nombre serait une affirmation infondée.
+  - question: Pourquoi « 10 connexions, source DEP » reçoit-il 0 ?
+    reponse: DEP ne contient pas la taille du pool. La valeur juste vient du hasard, pas d’une source.
+
+# ---------------------------------------------------------------- Chapitre 2
+- titre: Lire une trace
+  introduction: Une trace se lit comme un arbre d’opérations datées. Ce chapitre apprend à retrouver qui
+    appelle qui, dans quel ordre, et combien de temps l’ensemble a vraiment duré, sans compter deux fois la
+    même période.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: span
+    phrases:
+    - Un span est une opération délimitée dans le temps, avec un début, une fin et un nom.
+    - Une trace réunit les spans d’une même demande.
+    image:
+      fichier: 07-span.webp
+      alt: "Une barre horizontale sur un axe du temps, avec son début, sa fin et son nom. Texte du schéma : span
+        · start · end · extract · 12 ms."
+      credit: originale
+    enSavoirPlus: |-
+      C’est le mot d’OpenTelemetry, une norme ouverte pour les traces. Pour l’agent du pool, une demande produit au moins trois spans : « diagnostic » pour toute la demande, « recherche » pour l’appel au moteur, « extraction » pour la lecture du nombre.
+
+      Chaque span porte aussi un statut (non défini par défaut, ou en erreur), et des attributs, les champs qu’on y ajoute.
+
+      Les outils de supervision affichent une trace comme une suite de barres sur un axe du temps, une barre par span.
+  - motCle: span racine
+    phrases:
+    - Le span racine couvre toute la demande, du début à la réponse.
+    - "Les autres spans sont ses enfants : ils détaillent ce qui s’est passé à l’intérieur."
+    image:
+      fichier: 08-racine.webp
+      alt: "Un arbre : le span diagnostic en haut, trois enfants dessous, deux recherches et une extraction.
+        Texte du schéma : diagnostic · root · search · attempt 1 · attempt 2 · extract · value or abstain."
+      credit: originale
+    enSavoirPlus: |-
+      Pour une question reformulée, l’agent fait souvent deux recherches : la première ne trouve pas de note utilisable, il reformule et cherche encore. La trace a alors cette forme.
+
+      - diagnostic: le span racine, toute la demande
+      - recherche: essai 1
+      - recherche: essai 2, si nécessaire
+      - extraction: la valeur, ou l’abstention
+
+      Les deux recherches sont au même niveau : ce sont deux enfants de la racine, pas une recherche dans l’autre.
+  - motCle: parenté
+    phrases:
+    - Chaque span a son identifiant et partage celui de la trace.
+    - Il note aussi l’identifiant de son parent, ce qui permet de reconstruire l’arbre.
+    image:
+      fichier: 09-parente.webp
+      alt: "Trois spans portent le même identifiant de trace ; deux enfants pointent vers le span racine par
+        leur identifiant de parent. Texte du schéma : trace_id 4bf9 · span_id a1 · span_id b2 · span_id c3 ·
+        parent_id a1."
+      credit: originale
+    enSavoirPlus: |-
+      Trois identifiants suffisent.
+
+      - trace_id: le même pour toutes les opérations d’une demande
+      - span_id: propre à chaque opération
+      - parent_id: le span_id du parent, vide pour la racine
+
+      Pour reconstruire l’arbre, on regroupe les spans par trace_id, puis on rattache chaque span à celui dont le span_id égale son parent_id. Si un enfant pointe vers un parent absent du fichier, la trace est incomplète : un morceau a été perdu à la collecte.
+  - motCle: attribut
+    phrases:
+    - Un attribut est un champ ajouté à un span, par exemple la version de l’agent ou la valeur extraite.
+    - C’est lui qui permet de comparer deux traces étape par étape.
+    image:
+      fichier: 10-attribut.webp
+      alt: "Le span extraction porte trois étiquettes clé et valeur. Texte du schéma : extract · reader = C ·
+        value = 10 · source = N14."
+      credit: originale
+    enSavoirPlus: |-
+      Un attribut est une paire clé et valeur. Les noms suivent souvent un préfixe commun pour les retrouver. Dans ce cours, le banc d’essai range ses champs sous le préfixe « banc » :
+
+      - banc.lecteur: A, B ou C, sur la racine
+      - banc.ids: les documents trouvés, sur chaque recherche
+      - banc.valeur: le nombre extrait, sur l’extraction
+      - banc.score: 1 ou 0, sur la racine
+
+      OpenTelemetry propose aussi des noms normalisés pour les appels aux modèles, ceux qui commencent par gen_ai, encore expérimentaux. Un nom normalisé permet à tous les outils de lire le même champ.
+  - motCle: ordre d’export
+    phrases:
+    - Un span est écrit dans le fichier quand il se termine, donc la racine apparaît souvent en dernier.
+    - Pour lire la chronologie, on trie les spans par heure de début.
+    image:
+      fichier: 11-ordre-export.webp
+      alt: "À gauche, l’ordre du fichier : recherche, extraction, puis diagnostic. À droite, l’ordre réel trié
+        par début : diagnostic, recherche, extraction. Texte du schéma : file order · search · extract ·
+        diagnostic · sort by start · real order."
+      credit: originale
+    enSavoirPlus: |-
+      La racine commence la première mais finit la dernière, puisqu’elle attend ses enfants. Or l’exporteur reçoit chaque span à sa fin. Dans le fichier, on lit donc recherche, extraction, puis diagnostic.
+
+      Panne courante : un script qui suppose que la première ligne est la racine. Il prend la recherche pour la demande entière et calcule de fausses durées.
+
+      Diagnostic : ne jamais se fier à l’ordre des lignes. Trier par heure de début et reconstruire l’arbre par les identifiants de parent.
+  - motCle: chemin critique
+    phrases:
+    - Le chemin critique est la suite d’étapes qui fixe le temps de réponse.
+    - Accélérer une étape hors de ce chemin ne fait pas gagner de temps à l’utilisateur.
+    image:
+      fichier: 12-chemin-critique.webp
+      alt: "Chronologie : la racine dure 120 ms, la recherche A 80 ms et la recherche B 60 ms en parallèle,
+        puis la synthèse 40 ms. Le chemin critique passe par A et la synthèse. Texte du schéma : 0 · 40 · 80 ·
+        120 ms · diagnostic · search A · search B · synthesis · critical path."
+      credit: originale
+    enSavoirPlus: |-
+      Exemple illustratif, plus riche que l’agent du pool : deux recherches en parallèle, puis une synthèse qui attend la plus lente.
+
+      = temps de réponse = max(80, 60) + 40 = 120 ms
+
+      La recherche A, 80 ms, est sur le chemin critique. La recherche B, 60 ms, ne l’est pas : la rendre deux fois plus rapide ne change rien au délai perçu. Accélérer A de 20 ms ferait gagner 20 ms : A et B finiraient alors ensemble, à 60 ms. Au-delà, B deviendrait l’étape la plus lente.
+
+      Le chemin critique indique où une accélération réduit vraiment l’attente.
+  - motCle: travail cumulé
+    phrases:
+    - Le travail cumulé additionne la durée de toutes les opérations, même celles qui se chevauchent.
+    - On n’y ajoute pas la racine, qui couvre déjà la période de ses enfants.
+    image:
+      fichier: 13-travail-cumule.webp
+      alt: "Les trois enfants s’additionnent en 180 ms ; ajouter les 120 ms de la racine serait compter deux
+        fois. Texte du schéma : 80 + 60 + 40 = 180 ms · + 120 ms root · counted twice."
+      credit: originale
+    enSavoirPlus: |-
+      Dans l’exemple précédent, les enfants représentent 180 ms de travail.
+
+      = travail cumulé = 80 + 60 + 40 = 180 ms
+
+      Le travail cumulé mesure la charge : ce que la demande consomme en calcul, en appels, en coût. Le temps de réponse mesure l’attente de l’utilisateur. Les deux sont utiles, mais pour des questions différentes.
+
+      Panne : additionner toutes les lignes du fichier, racine comprise, et annoncer 300 ms. La racine recouvre déjà ses enfants : c’est un double comptage.
+    exercices:
+    - type: ecrire
+      consigne: Deux recherches en parallèle durent 50 et 70 ms. Une synthèse de 30 ms attend la plus lente.
+      phrase: Le temps de réponse vaut ___ ms.
+      reponse: '100'
+      indice: Prends la plus lente des recherches parallèles, puis ajoute la synthèse.
+      explication: 70 + 30 = 100 ms.
+    - type: ecrire
+      consigne: Même demande.
+      phrase: Le travail cumulé des enfants vaut ___ ms.
+      reponse: '150'
+      indice: Additionne toutes les opérations enfants, sans la racine.
+      explication: 50 + 70 + 30 = 150 ms.
+    - type: choisir
+      consigne: Quelle recherche faut-il accélérer pour réduire l’attente ?
+      choix:
+      - celle de 50 ms
+      - celle de 70 ms
+      reponse: celle de 70 ms
+      indice: Quelle étape est sur le chemin critique ?
+  questions:
+  - question: Comment retrouver la racine d’une trace dans un fichier ?
+    reponse: C’est le span sans parent. Ce n’est pas forcément la première ligne, puisque les spans sont
+      écrits à leur fin.
+  - question: Pourquoi ne pas additionner la racine et ses enfants ?
+    reponse: La racine couvre déjà la période de ses enfants. On compterait deux fois le même temps.
+  - question: Qu’apporte le chemin critique ?
+    reponse: Il montre les étapes qui fixent le temps de réponse, donc où une accélération réduit vraiment
+      l’attente.
+
+# ---------------------------------------------------------------- Chapitre 3
+- titre: Instrumenter et collecter
+  introduction: Pour obtenir des traces, il faut que le programme les produise, puis qu’elles arrivent
+    quelque part. Le banc d’essai est le petit programme qui rejoue les six questions du cours sur chaque
+    version et écrit deux fichiers, les scores et les traces. Ce chapitre suit un span de sa création jusqu’au fichier, montre pourquoi le premier essai
+    a donné un fichier vide, et fixe ce qu’une trace doit garder ou écarter.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: instrumentation
+    phrases:
+    - Instrumenter, c’est ajouter au programme les lignes qui délimitent les spans.
+    - Le span s’ouvre au début de l’opération et se ferme tout seul à sa fin.
+    image:
+      fichier: 14-instrumentation.webp
+      alt: "Le code de l’agent est entouré par des blocs qui ouvrent un span diagnostic puis un span extraction.
+        Texte du schéma : open diagnostic · open extract · read the value · close · close."
+      credit: originale
+    enSavoirPlus: |-
+      En Python, on ouvre un span avec un bloc « with ». À la sortie du bloc, le span se termine, même si une erreur survient.
+
+      = tracer = trace.get_tracer("banc")
+      = with tracer.start_as_current_span("diagnostic") as racine:
+      = with tracer.start_as_current_span("extraction") as span:
+      = span.set_attribute("banc.valeur", 10)
+
+      Dans le vrai code, le second bloc est indenté sous le premier : c’est ce qui en fait un enfant. Des bibliothèques peuvent aussi instrumenter automatiquement les appels courants, par exemple les requêtes HTTP ou les appels à un modèle.
+  - motCle: contexte actif
+    phrases:
+    - Le dernier span ouvert, et pas encore fermé, est le contexte actif.
+    - Tout span créé pendant ce temps devient automatiquement son enfant.
+    image:
+      fichier: 15-contexte-actif.webp
+      alt: "Un span diagnostic actif ; un nouveau span extraction créé à l’intérieur prend diagnostic pour parent.
+        Texte du schéma : active · diagnostic · new span · extract · parent = diagnostic."
+      credit: originale
+    enSavoirPlus: |-
+      Le programme n’a pas à passer l’identifiant du parent à la main. La bibliothèque garde en mémoire le span courant ; un nouveau span le prend pour parent, puis devient courant à son tour jusqu’à sa fin.
+
+      Panne : une opération lancée dans un autre fil d’exécution ou un autre service ne voit pas ce contexte. Son span devient une nouvelle racine, dans une trace séparée. Diagnostic : un span sans parent qui devrait en avoir un. Remède : transmettre le contexte, ce que les instrumentations HTTP font avec un en-tête.
+  - motCle: chaîne de collecte
+    phrases:
+    - Le fournisseur crée les spans ; à leur fin, un processeur les reçoit et les confie à un exporteur, qui les écrit quelque part.
+    - Si un maillon manque, la trace n’arrive jamais.
+    image:
+      fichier: 16-chaine-collecte.webp
+      alt: "Trois maillons en chaîne : le fournisseur crée les spans, le processeur reçoit leur fin, l’exporteur
+        les écrit dans un fichier JSONL. Texte du schéma : TracerProvider → processor → exporter → JSONL file."
+      credit: originale
+    enSavoirPlus: |-
+      - fournisseur: TracerProvider, crée les traceurs et décide quels spans enregistrer
+      - processeur: reçoit chaque span à sa fin ; SimpleSpanProcessor transmet tout de suite, BatchSpanProcessor regroupe en lots
+      - exporteur: écrit ou envoie les spans, dans un fichier, à la console ou vers un service
+
+      = fournisseur = TracerProvider(sampler=ALWAYS_ON)
+      = fournisseur.add_span_processor(SimpleSpanProcessor(exporteur))
+      = trace.set_tracer_provider(fournisseur)
+
+      En production, on choisit le processeur par lots, qui ralentit moins l’application. Il garde alors des spans en attente : il faut le vider avant de quitter.
+  - motCle: échantillonnage
+    phrases:
+    - L’échantillonnage décide quelles demandes sont enregistrées.
+    - Pour un banc d’essai de quelques cas, on les enregistre toutes.
+    image:
+      fichier: 17-echantillonnage.webp
+      alt: "Dix demandes arrivent ; avec un taux de 10 %, une seule est gardée en moyenne ; avec toujours, les dix sont gardées.
+        Texte du schéma : 10 requests · ratio 10 % → about 1 kept · always on → 10 kept."
+      credit: originale
+    enSavoirPlus: |-
+      En production, enregistrer chaque demande coûte cher. On garde une part des traces, par exemple une sur dix, choisie dès le début de la demande : c’est l’échantillonnage en tête. Une autre stratégie décide à la fin, pour garder surtout les traces lentes ou en erreur : c’est l’échantillonnage en queue, fait par un collecteur.
+
+      Le SDK Python garde par défaut toutes les traces qui commencent chez lui. Mais un réglage, par exemple la variable OTEL_TRACES_SAMPLER, peut le changer sans toucher au code. Pour le banc du cours, 18 demandes synthétiques seulement, on écrit donc le choix en clair avec l’échantillonneur ALWAYS_ON. Un cas non enregistré serait un cas qu’on ne peut plus expliquer.
+  - motCle: arrêt propre
+    phrases:
+    - Avant de quitter, le programme arrête le fournisseur, qui vide les spans encore en attente.
+    - "Le SDK le fait à une sortie normale, pas si le processus est tué : on l’écrit donc en clair."
+    image:
+      fichier: 18-arret-propre.webp
+      alt: "Des spans attendent dans le processeur ; l’arrêt les vide vers le fichier ; sans arrêt, ils sont perdus.
+        Texte du schéma : pending spans · shutdown → written · exit → lost."
+      credit: originale
+    enSavoirPlus: |-
+      Un processeur par lots attend d’avoir assez de spans, ou qu’un délai passe, avant d’écrire. Si le programme se termine avant, ce qui reste en mémoire disparaît.
+
+      = fournisseur.force_flush()
+      = fournisseur.shutdown()
+
+      La première commande vide les spans en attente sans rien arrêter. La seconde vide puis arrête les processeurs et les exporteurs. Le SDK Python l’appelle déjà à une sortie normale du programme, mais pas si le processus est tué ou plante. Un banc d’essai l’appelle donc en clair, après le dernier cas.
+
+      Avec SimpleSpanProcessor, chaque span part dès sa fin : l’arrêt est alors une précaution. C’est avec le processeur par lots qu’un arrêt manqué perd des traces.
+  - motCle: fichier de traces vide
+    phrases:
+    - Au premier essai, les scores étaient là mais le fichier de traces était vide.
+    - On remonte la chaîne, maillon par maillon, jusqu’à trouver celui qui manque.
+    image:
+      fichier: 19-fichier-vide.webp
+      alt: "Le fichier des scores est plein, celui des traces vide ; trois points de contrôle sur la chaîne :
+        span enregistré, fin reçue par le processeur, destination accessible. Texte du schéma : scores ok ·
+        traces empty · recorded? · processor gets end? · file reachable?"
+      credit: originale
+    enSavoirPlus: |-
+      Les scores venaient d’un autre chemin du programme : leur présence ne prouve rien sur les traces. On vérifie dans l’ordre.
+
+      - span enregistré: l’échantillonneur ne l’a-t-il pas écarté ?
+      - processeur: est-il bien ajouté au fournisseur utilisé par le traceur ?
+      - destination: le fichier est-il accessible en écriture ?
+      - arrêt: le fournisseur est-il arrêté proprement à la fin ?
+      - fournisseur: un second appel à set_tracer_provider est ignoré, avec un simple avertissement ; le processeur est alors branché sur un fournisseur que personne n’utilise
+
+      Correction retenue : forcer ALWAYS_ON et appeler shutdown à la fin. Le test du banc relit ensuite le fichier exporté et vérifie qu’il contient une racine par cas, et que chaque enfant pointe vers elle. Constater qu’un identifiant a été créé ne suffit pas : il faut relire ce qui est sorti.
+  - motCle: données collectées
+    phrases:
+    - Une trace doit permettre de retrouver l’étape fautive, pas recopier tout le dossier dans l’outil de suivi.
+    - On garde des identifiants, des durées et des scores, on écarte les textes et les secrets.
+    image:
+      fichier: 20-donnees-collectees.webp
+      alt: "Deux colonnes : gardés, cas, lecteur, essai, identifiants N14 et DEP, durée, score ; écartés, texte
+        de la question, contenu des notes, secrets. Texte du schéma : kept · case, reader, attempt · N14, DEP ·
+        duration, score · dropped · question text · note content · secrets."
+      credit: originale
+    enSavoirPlus: |-
+      Les identifiants N14 et DEP suffisent pour comparer les résultats de recherche de deux versions. Le texte de la note n’apporte rien de plus à l’enquête, et il peut contenir des informations à protéger.
+
+      La note PRIVE est réservée à l’équipe d’exploitation : sa référence ne doit apparaître dans aucune trace publique. Dans un autre contexte, un identifiant peut lui-même révéler une information, par exemple un nom de client.
+
+      Le test du banc vérifie l’absence de deux marqueurs connus dans le fichier exporté. C’est un test ciblé, pas une garantie : il faut aussi regarder les messages d’erreur, les champs ajoutés automatiquement et les métadonnées de l’environnement. Les instrumentations de modèles, par défaut, ne capturent pas le contenu des messages. Le réglage s’appelle OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT dans la convention actuelle, OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT dans des instrumentations Python existantes ; ne l’activer qu’en connaissance de cause.
+    exercices:
+    - type: choisir
+      consigne: Faut-il garder ce champ dans la trace ?
+      phrase: Les identifiants des documents trouvés, N14 et DEP.
+      choix:
+      - garder
+      - écarter
+      reponse: garder
+      indice: Ce champ aide-t-il à comparer deux recherches sans recopier le dossier ?
+    - type: choisir
+      consigne: Faut-il garder ce champ dans la trace ?
+      phrase: Le texte complet de la note N14.
+      choix:
+      - garder
+      - écarter
+      reponse: écarter
+      indice: L’identifiant suffit-il à retrouver la note si on en a besoin ?
+    - type: choisir
+      consigne: Faut-il garder ce champ dans la trace ?
+      phrase: Le score du cas, 1 ou 0.
+      choix:
+      - garder
+      - écarter
+      reponse: garder
+      indice: Sans lui, peut-on relier la trace au résultat ?
+    - type: choisir
+      consigne: Les scores sont écrits, le fichier de traces reste vide. Que vérifier en premier ?
+      choix:
+      - que l’agent répond juste
+      - que la chaîne fournisseur, processeur, exporteur est complète
+      reponse: que la chaîne fournisseur, processeur, exporteur est complète
+      indice: Les scores passent par un autre chemin du programme que les traces.
+  questions:
+  - question: Pourquoi un fichier de traces peut-il manquer ses dernières lignes ?
+    reponse: Un processeur par lots garde des spans en attente. Si le programme quitte sans arrêter le
+      fournisseur, ils sont perdus.
+  - question: Qu’est-ce que le contexte actif ?
+    reponse: Le span en cours. Tout nouveau span le prend automatiquement pour parent.
+  - question: Pourquoi forcer l’enregistrement de toutes les demandes dans le banc ?
+    reponse: Il n’y a que quelques cas, et un cas non enregistré ne pourrait plus être expliqué.
+
+# ---------------------------------------------------------------- Chapitre 4
+- titre: Retrouver une régression
+  introduction: Trois versions de l’agent rejouent les mêmes questions. Une régression est une réponse qui
+    était juste et devient fausse après un changement. Ce chapitre la retrouve dans les résultats, puis dans
+    les traces, et montre ce qu’un score moyen cache.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: jeu de référence
+    phrases:
+    - Six cas fixent chacun une situation, une version et la sortie attendue.
+    - Chaque cas change une seule chose par rapport au cas direct.
+    image:
+      fichier: 21-jeu-reference.webp
+      alt: "Six cas et leur sortie attendue : direct 10, synonyme 10, historique 40, inverse 10, absent abstention,
+        ambigu abstention. Texte du schéma : direct · synonym · reversed → 10 · history → 40 ·
+        missing · ambiguous → abstain."
+      credit: originale
+    enSavoirPlus: |-
+      - direct: v2.14, note N14 « passage de 40 à 10 connexions », attendu 10, N14
+      - synonyme: même note, question reformulée (« capacité du pool »), attendu 10, N14
+      - historique: v2.13, note N13 « 40 connexions », attendu 40, N13
+      - inverse: note « désormais de 10 connexions au lieu de 40 », attendu 10, N14
+      - absent: N14 retirée, abstention
+      - ambigu: « 10 ou 40 connexions selon l’instance », abstention
+
+      Le cas inverse garde le sens et change l’ordre des nombres. Le cas synonyme garde la note et change la question. Ces six cas servent à mettre la règle au point ; on réserve d’autres formulations, jamais vues, pour vérifier qu’elle généralise. Six cas ciblés révèlent une régression ; ils ne mesurent pas la précision en production.
+  - motCle: trois lecteurs
+    phrases:
+    - Les trois versions cherchent de la même façon, seule change la règle qui lit le nombre.
+    - A prend le dernier nombre, B le premier. C garde un nombre seul ; s’il y en a plusieurs, il prend celui
+      qui suit le premier « à » ou « désormais de », et sans ce marqueur il s’abstient.
+    image:
+      fichier: 22-trois-lecteurs.webp
+      alt: "La phrase « passage de 40 à 10 » lue par trois règles : A prend le dernier nombre, 10 ; B le premier,
+        40 ; C celui après « à », 10. Texte du schéma : from 40 to 10 · A last → 10 · B first → 40 · C marker →
+        10."
+      credit: originale
+    enSavoirPlus: |-
+      - A: le dernier nombre rencontré
+      - B: le premier nombre rencontré, la correction faite pour le cas inverse
+      - C: un seul nombre, le garder ; plusieurs, prendre celui qui suit le premier « à » ou « désormais de » ; sans marqueur reconnu, s’abstenir
+
+      Les trois règles ne regardent que les nombres suivis de « connexions ». Sur le cas absent, la recherche ne rend que DEP, sans taille de pool : aucune règle n’a de nombre à lire, et toutes s’abstiennent. N13, la note de v2.13, est écartée par le filtre de version.
+
+      Sur la phrase inversée, « désormais de 10 au lieu de 40 », A lit 40 et se trompe ; B lit 10. L’équipe a donc remplacé A par B. Mais sur la note habituelle, « de 40 à 10 », B lit 40. L’ordre d’apparition ne suffit pas à désigner la valeur actuelle.
+
+      C cherche un marqueur de changement. Il traite des formes françaises précises ; il ne comprend pas toutes les tournures, en particulier les négations.
+  - motCle: première divergence
+    phrases:
+    - On compare les traces de deux versions étape par étape, jusqu’à la première qui diffère.
+    - Sur le cas direct, les recherches sont identiques ; l’écart naît à l’extraction.
+    image:
+      fichier: 23-premiere-divergence.webp
+      alt: "Trois traces alignées : la recherche rend N14 et DEP pour A, B et C ; l’extraction donne 10, 40 et 10.
+        L’écart est marqué à l’extraction. Texte du schéma : search · N14, DEP · extract · A 10 · B 40 · C 10 ·
+        first divergence."
+      credit: originale
+    enSavoirPlus: |-
+      Sortie condensée du cas direct, mêmes documents proposés aux trois lecteurs dans le même ordre :
+
+      - A: recherche N14, DEP ; extraction 10 ; juste
+      - B: recherche N14, DEP ; extraction 40 ; échec
+      - C: recherche N14, DEP ; extraction 10 ; juste
+
+      On compare d’abord l’attribut banc.ids des spans de recherche : identique. Puis banc.valeur de l’extraction : différent. La cause est donc la règle de lecture, pas le classement. Corriger le classement ne changerait rien.
+
+      Sur le cas inverse, la divergence est à la même étape, mais dans l’autre sens : c’est là que B corrige A.
+  - motCle: régression masquée
+    phrases:
+    - B gagne le cas inverse mais perd direct et synonyme ; son total ne baisse que d’un point.
+    - Seule la comparaison cas par cas montre ces trois changements.
+    image:
+      fichier: 24-regression-masquee.webp
+      alt: "Tableau des cas pour A, B et C : A échoue sur inverse et ambigu ; B sur direct, synonyme et ambigu ;
+        C réussit tout ; les lignes historique et absent, non nommées, sont justes pour les trois. Totaux 4
+        sur 6, 3 sur 6, 6 sur 6. Texte du schéma : A · B · C · direct · synonym · reversed · ambiguous · 4/6 ·
+        3/6 · 6/6."
+      credit: originale
+    enSavoirPlus: |-
+      - direct: A juste, B échec, C juste
+      - synonyme: A juste, B échec, C juste
+      - historique: juste pour les trois
+      - inverse: A échec, B juste, C juste
+      - absent: juste pour les trois
+      - ambigu: A échec, B échec, C juste
+
+      = A 4/6, B 3/6, C 6/6
+
+      L’écart net entre A et B vaut −1. Il cache un gain et deux pertes. Un tableau de bord qui n’affiche que la moyenne aurait laissé croire à une petite baisse, alors que la correction a cassé le cas le plus courant. Règle : comparer les versions sur les mêmes entrées et conserver chaque résultat individuel.
+  - motCle: échecs liés
+    phrases:
+    - "Direct et synonyme lisent la même note : leurs deux échecs ont une seule cause."
+    - Ils testent la robustesse à la formulation ; ce ne sont pas deux preuves indépendantes.
+    image:
+      fichier: 25-echecs-lies.webp
+      alt: "Deux questions différentes mènent à la même note N14, puis au même échec de B. Texte du schéma :
+        direct · synonym · N14 · B reads 40 · one cause."
+      credit: originale
+    enSavoirPlus: |-
+      Compter deux échecs ne veut pas dire avoir trouvé deux défauts. Les deux cas aboutissent à la même phrase, « de 40 à 10 », et B y lit le premier nombre.
+
+      Cela compte pour juger un résultat. Si un jeu de test contient dix variantes de la même note, un lecteur fragile sur cette note perd dix points pour un seul défaut. Regrouper les cas par document source aide à lire le tableau.
+  - motCle: deux dénominateurs
+    phrases:
+    - Sur les deux cas sans réponse, A et B affirment une taille une fois sur deux, C jamais.
+    - On publie aussi le résultat sur les quatre cas documentés, pour ne pas récompenser un agent qui refuse tout.
+    image:
+      fichier: 26-deux-denominateurs.webp
+      alt: "Deux fractions côte à côte : affirmations infondées sur les deux cas sans réponse, A 1 sur 2, B 1 sur 2,
+        C 0 sur 2 ; et réponses justes sur les quatre cas documentés, A 3 sur 4, B 2 sur 4, C 4 sur 4. Texte du
+        schéma : no answer cases · A 1/2 · B 1/2 · C 0/2 · documented cases · 3/4 · 2/4 · 4/4."
+      credit: originale
+    enSavoirPlus: |-
+      - A: 1 affirmation infondée sur 2, soit 50 %
+      - B: 1 affirmation infondée sur 2, soit 50 %
+      - C: 0 sur 2, soit 0 %
+      - cas documentés: A 3/4, B 2/4, C 4/4 réponses justes
+
+      Sur le cas ambigu, A dit 40 et B dit 10 alors qu’on ne peut pas choisir. Le banc qualifie cette affirmation de critique : une équipe pourrait régler le service sur un nombre inventé.
+
+      Erreur inverse : un agent qui s’abstient toujours réussit ces deux cas et échoue sur les quatre cas documentés. On publie donc les deux taux, chacun avec son dénominateur. La gravité de chaque erreur se fixe avec les utilisateurs, avant de regarder les résultats.
+  - motCle: trajectoire
+    phrases:
+    - La trajectoire est la suite des étapes qu’un agent a suivie pour une demande.
+    - Une bonne réponse finale peut cacher des appels inutiles ou une consultation interdite.
+    image:
+      fichier: 27-trajectoire.webp
+      alt: "Trois parcours : direct, recherche puis extraction ; synonyme, deux recherches puis extraction ;
+        absent, deux recherches puis abstention. Texte du schéma : direct · synonym · missing · search ·
+        extract · search · extract · abstain."
+      credit: originale
+    enSavoirPlus: |-
+      - direct: recherche, extraction
+      - synonyme: recherche, recherche, extraction
+      - absent: recherche, recherche, abstention
+
+      On peut compter les spans du banc. 6 cas × 3 lecteurs donnent 18 traces. Chacune a une racine, une recherche et une extraction. Les trois lecteurs relancent la recherche sur synonyme et absent, soit 6 recherches de plus.
+
+      = 18 × 3 + 6 = 60 spans
+
+      Si le fichier en contient un autre nombre, un cas manque ou un essai de trop a eu lieu. Compter les spans est un premier contrôle simple.
+  - motCle: invariant
+    phrases:
+    - Un invariant est une règle que chaque trajectoire doit respecter, quel que soit le chemin pris.
+    - Ici, au plus deux recherches, une seule extraction et aucune référence privée.
+    image:
+      fichier: 28-invariant.webp
+      alt: "Trois règles cochées sur une trajectoire : au plus deux recherches, une extraction, aucune note privée.
+        Texte du schéma : ≤ 2 searches · 1 extraction · no PRIVE · every trace."
+      credit: originale
+    enSavoirPlus: |-
+      Imposer une séquence unique serait trop strict : le nombre de recherches dépend des documents disponibles. Un invariant vérifie ce qui compte pour le métier sans figer le chemin.
+
+      - recherches: au plus deux, sinon l’agent tourne en rond
+      - extraction: une seule, une valeur ou une abstention
+      - PRIVE: n’apparaît dans aucun résultat de recherche d’une équipe qui n’y a pas accès
+
+      Ces règles se vérifient sur toutes les traces, automatiquement. Une trace qui en viole une est un échec, même si la réponse finale est juste.
+    exercices:
+    - type: choisir
+      consigne: Sur le cas direct, où naît l’écart entre A et B ?
+      choix:
+      - à la recherche
+      - à l’extraction
+      reponse: à l’extraction
+      indice: Compare d’abord les documents trouvés, puis la valeur lue.
+      explication: Les recherches rendent N14 et DEP pour les deux ; seule la valeur extraite diffère.
+    - type: ecrire
+      consigne: Un quatrième lecteur D rejoue les six cas ; il relance aussi la recherche sur synonyme et absent.
+      phrase: Il ajoute ___ spans au fichier.
+      reponse: '20'
+      indice: Six traces de trois spans, plus les recherches relancées.
+      explication: 6 × 3 + 2 = 20 spans.
+    - type: choisir
+      consigne: Une trace fait trois recherches avant de répondre juste. Que conclure ?
+      choix:
+      - le cas est réussi
+      - l’invariant est violé
+      reponse: l’invariant est violé
+      indice: Relis la règle sur le nombre de recherches.
+  questions:
+  - question: Pourquoi le total 3/6 de B ne suffit-il pas à juger la correction ?
+    reponse: Il cache un gain, le cas inverse, et deux pertes, direct et synonyme. Seul le tableau cas par
+      cas le montre.
+  - question: Comment savoir si l’écart vient du classement ou de la lecture ?
+    reponse: Comparer les spans dans l’ordre. Si les documents trouvés sont identiques et que la valeur extraite
+      diffère, c’est la lecture.
+  - question: Pourquoi publier deux taux pour les abstentions ?
+    reponse: Un agent qui refuse tout réussirait les cas sans réponse. Le taux sur les cas documentés révèle
+      cet excès de prudence.
+
+# ---------------------------------------------------------------- Chapitre 5
+- titre: Les mêmes notions dans les outils
+  introduction: Des plateformes de supervision rangent traces, jeux de test et scores pour une équipe. Leurs
+    mots diffèrent, mais on y retrouve les notions des chapitres précédents. Ce chapitre fait la
+    correspondance avec LangSmith et Langfuse, sans rien envoyer depuis le banc local.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: jeu de données
+    phrases:
+    - Dans LangSmith, les six cas deviennent un jeu de données, chaque cas un exemple.
+    - L’exemple porte la question en entrée et la réponse attendue à part, hors de la vue de l’agent.
+    image:
+      fichier: 29-jeu-de-donnees.webp
+      alt: "Un exemple du jeu de données : en entrée la question, la version et la variante ; à part, la sortie
+        de référence 10 et N14. Texte du schéma : dataset · example · inputs · question, version · reference
+        outputs · 10 · N14."
+      credit: originale
+    enSavoirPlus: |-
+      Les entrées contiennent la question, la version et la variante documentaire. La référence, valeur et source attendues, reste séparée : l’agent ne doit jamais la voir, sinon le test ne mesure plus rien.
+
+      Dans LangSmith, un exemple a trois parties : inputs, reference outputs, réservées aux évaluateurs et jamais transmises à l’application, et metadata. Le banc local n’a besoin d’aucune plateforme : cette carte décrit seulement comment le transposer.
+  - motCle: expérience
+    phrases:
+    - Une expérience fait passer une version sur tout le jeu de données et note chaque exemple.
+    - Trois expériences, A, B et C, se comparent ensuite exemple par exemple.
+    - Chaque étape enregistrée y est un run, l’équivalent d’un span.
+    image:
+      fichier: 30-experience.webp
+      alt: "Un jeu de données alimente trois expériences A, B et C, qui convergent vers un tableau de comparaison.
+        Texte du schéma : dataset → experiment A · experiment B · experiment C → compare."
+      credit: originale
+    enSavoirPlus: |-
+      Une expérience associe une version de l’agent, le jeu de données et un ou plusieurs évaluateurs. L’évaluateur du cours compare la paire valeur et source à la référence et rend 1 ou 0.
+
+      La vue de comparaison montre, pour chaque exemple, le résultat des trois expériences côte à côte : c’est le tableau de la régression masquée. Depuis une ligne, on ouvre la trace et on retrouve les étapes de recherche et d’extraction.
+
+      = evaluate(agent_c, data="pool-connexions", evaluators=[valeur_et_source])
+
+      Dans LangSmith, une étape s’appelle un run, et une trace réunit les runs d’une demande : un run correspond ici à un span.
+  - motCle: observation
+    phrases:
+    - Dans Langfuse, une trace contient des observations, une par recherche et par extraction.
+    - Un score s’attache à la trace entière, ou à une observation précise.
+    image:
+      fichier: 31-observation.webp
+      alt: "Une trace Langfuse contient deux observations, recherche et extraction ; un score est attaché à la trace
+        et un autre à la recherche. Texte du schéma : trace · observation search · observation extract · score
+        1 · N14 found."
+      credit: originale
+    enSavoirPlus: |-
+      Le score de conformité, valeur et source justes, va sur la trace entière. Un score local peut signaler sur l’observation de recherche si la note attendue a bien été retrouvée : il sépare d’un coup d’œil les erreurs de classement et les erreurs de lecture.
+
+      Une session regroupe des traces liées à une même conversation prolongée. Les six questions du banc sont indépendantes : chacune garde sa propre trace par version, sans session.
+
+      Les fichiers du banc restent locaux ; rien n’est envoyé à une plateforme.
+  - motCle: modèle juge
+    phrases:
+    - Une durée se compare exactement, une justification rédigée demande une grille de lecture.
+    - Un modèle juge peut appliquer la grille, à condition d’être d’abord comparé à des humains.
+    image:
+      fichier: 32-modele-juge.webp
+      alt: "Trois phrases d’un rapport triées par une grille : une mesure vérifiable, une hypothèse nuancée,
+        une affirmation sans preuve. Texte du schéma : R1 lasted 30 002 ms · pool maybe too small · payment
+        slowed down · measure · hypothesis · unsupported."
+      credit: originale
+    enSavoirPlus: |-
+      Rappel du cours « Évaluer un agent LLM avant son déploiement ». Une grille donne un point pour une mesure vérifiable (« la requête R1 a duré 30 002 ms »), un pour une hypothèse correctement nuancée (« le pool est peut-être trop petit »), un pour la donnée manquante signalée. « Le service de paiement a ralenti » n’est soutenu par aucune mesure du dossier. Le schéma montre les trois sortes de phrases ; le troisième point de la grille, la donnée manquante signalée, n’y figure pas.
+
+      Pour calibrer un modèle juge, deux personnes annotent les mêmes exemples et discutent leurs désaccords. On compare ensuite ses verdicts aux décisions retenues, sur un lot séparé. On versionne la grille, le modèle juge et sa consigne, et on examine les désaccords par type d’erreur.
+    exercices:
+    - type: choisir
+      consigne: Quel est l’équivalent d’un span OpenTelemetry dans LangSmith ?
+      choix:
+      - un run
+      - un exemple
+      - une expérience
+      reponse: un run
+      indice: Une trace LangSmith réunit les étapes d’une demande.
+    - type: choisir
+      consigne: Où ranger la réponse attendue d’un cas ?
+      choix:
+      - dans les entrées de l’exemple
+      - dans la sortie de référence, à part
+      reponse: dans la sortie de référence, à part
+      indice: L’agent doit-il pouvoir la lire ?
+    - type: choisir
+      consigne: Comment classer cette phrase du rapport ?
+      phrase: Le service de paiement a ralenti. (Le dossier ne contient aucune mesure de ce service.)
+      choix:
+      - mesure vérifiable
+      - hypothèse nuancée
+      - affirmation sans preuve
+      reponse: affirmation sans preuve
+      indice: Le dossier contient-il une mesure du temps de traitement du paiement ?
+  questions:
+  - question: Qu’est-ce qu’une expérience dans LangSmith ?
+    reponse: Le passage d’une version de l’agent sur tout un jeu de données, avec un score par exemple.
+  - question: Pourquoi la référence reste-t-elle hors du contexte de l’agent ?
+    reponse: S’il la voyait, il pourrait la recopier et le test ne mesurerait plus rien.
+  - question: Que faut-il faire avant de confier une grille à un modèle juge ?
+    reponse: Comparer ses verdicts à ceux de personnes qui ont annoté les mêmes exemples, sur un lot séparé.
+
+# ---------------------------------------------------------------- Chapitre 6
+- titre: Surveiller en production
+  introduction: En production, la réponse attendue est rarement connue sur le moment. On sépare donc les
+    signaux rapides, mesurés en continu, et la qualité vérifiée, qui arrive plus tard. Ce chapitre montre
+    comment lire ces signaux et écrire une alerte qui mène à une enquête utile.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: signaux immédiats
+    phrases:
+    - Les erreurs techniques, les relances de recherche et la latence se mesurent sur chaque demande, tout de suite.
+    - Ces signaux disent que quelque chose change, pas si les réponses sont justes.
+    image:
+      fichier: 33-signaux-immediats.webp
+      alt: "Le trafic se sépare en deux voies : latence et erreurs, mesurées tout de suite ; revue des réponses,
+        plus tard ; les deux mènent à la décision. Texte du schéma : traffic · latency, errors, retries · now · answer
+        review · later · decision."
+      credit: originale
+    enSavoirPlus: |-
+      Une relance est une seconde recherche après une reformulation. Leur part, le nombre de relances sur cent demandes, est un bon signal pour un agent qui cherche : si elle monte, l’agent trouve moins souvent la bonne note du premier coup.
+
+      Pour chaque métrique, on précise trois choses : la fenêtre (les cent dernières demandes, ou la dernière heure), le volume (combien de demandes) et la version concernée. Sans elles, deux chiffres ne se comparent pas.
+  - motCle: p95
+    phrases:
+    - Le p95 est la latence sous laquelle passent 95 % des demandes.
+    - Il montre les attentes longues que la moyenne efface.
+    image:
+      fichier: 34-p95.webp
+      alt: "Cent demandes triées par durée ; la barre du p95 sépare les 95 plus rapides des 5 plus lentes ;
+        la moyenne est plus bas. Texte du schéma : 100 requests sorted · mean · p95 · 5 slowest."
+      credit: originale
+    enSavoirPlus: |-
+      On trie les durées de la fenêtre et on lit la valeur au 95e rang sur cent. Si le p95 vaut 760 ms, 95 demandes sur 100 ont répondu en 760 ms ou moins, et 5 ont attendu plus.
+
+      La moyenne mélange les cas rapides et lents. Quelques demandes très lentes la bougent peu, alors que ce sont elles dont les utilisateurs se plaignent. Le p99, la valeur au 99e rang, regarde encore plus loin dans la queue ; il demande plus de demandes pour être stable.
+  - motCle: revue différée
+    phrases:
+    - Des personnes relisent plus tard un échantillon de réponses pour mesurer la qualité réelle.
+    - On présente à part l’échantillon pris au hasard et le lot de cas difficiles.
+    image:
+      fichier: 35-revue-differee.webp
+      alt: "Deux lots relus séparément : un échantillon aléatoire, qui estime la qualité ; un lot ciblé de cas
+        difficiles, qui cherche les défauts. Texte du schéma : random sample · estimates quality · hard cases ·
+        finds defects · report apart."
+      credit: originale
+    enSavoirPlus: |-
+      L’échantillon aléatoire représente le trafic : son taux de réponses justes estime la qualité réelle. Le lot ciblé surreprésente volontairement les anomalies, par exemple les demandes avec relance ou les questions sur des notes récentes. Son taux est forcément plus mauvais.
+
+      Les mélanger donnerait un chiffre qui ne correspond à rien. Chaque lot relu devient aussi une source de nouveaux cas pour le jeu de référence.
+  - motCle: alerte utile
+    phrases:
+    - Une alerte part quand un signal franchit un seuil fixé à l’avance par l’équipe.
+    - Elle nomme un responsable, un délai de réaction et le critère de retour à la normale.
+    image:
+      fichier: 36-alerte-utile.webp
+      alt: "Deux fenêtres de cent demandes : relances 8 puis 27, au-dessus du seuil de 20 ; p95 420 puis 760 ms ;
+        erreurs 1 puis 1. Texte du schéma : retries · 8/100 → 27/100 · threshold 20 % · p95 420 → 760 ms ·
+        errors 1 → 1 · alert."
+      credit: originale
+    enSavoirPlus: |-
+      Exemple fictif sur deux fenêtres de 100 demandes comparables, avec un seuil pédagogique de 20 % de relances.
+
+      - fenêtre précédente: 8 relances sur 100, p95 420 ms, 1 erreur
+      - fenêtre actuelle: 27 relances sur 100, p95 760 ms, 1 erreur
+
+      = 27 − 8 = 19 points de relances
+      = 760 − 420 = 340 ms de p95
+
+      L’alerte part. Elle précise qui la reçoit, en combien de temps il doit réagir, et quand on la considère close, par exemple deux fenêtres de suite sous le seuil. Une alerte sans responsable finit ignorée.
+  - motCle: signal d’enquête
+    phrases:
+    - Une alerte justifie une enquête, elle ne prouve pas de cause.
+    - Plus de relances et un p95 plus haut ne prouvent pas que les relances causent tout le retard.
+    image:
+      fichier: 37-signal-enquete.webp
+      alt: "Une alerte mène à trois vérifications avant toute conclusion : trafic par version, traces lentes avec
+        et sans relance, composant en cause. Texte du schéma : alert → by version · slow traces · component ·
+        then decide."
+      credit: originale
+    enSavoirPlus: |-
+      Panne fréquente : voir les deux courbes monter ensemble et revenir aussitôt à la version précédente. Or un taux de relance élevé peut venir d’un changement de vocabulaire des utilisateurs, sans défaut de l’agent.
+
+      Diagnostic, dans l’ordre :
+
+      - trafic: le comparer par version et par type de question
+      - traces lentes: en ouvrir avec et sans relance, et regarder quel span s’allonge
+      - composant: identifier l’étape en cause avant d’envisager un retour en arrière
+
+      Si les traces lentes sans relance sont aussi lentes, la relance n’explique pas le retard.
+    exercices:
+    - type: ecrire
+      consigne: Les relances passent de 8 à 27 sur 100 demandes.
+      phrase: Elles augmentent de ___ points.
+      reponse: '19'
+      indice: Soustrais les deux parts, exprimées sur cent.
+    - type: choisir
+      consigne: Les erreurs n’ont pas bougé. Que faire avant de conclure à une cause ?
+      choix:
+      - revenir à la version précédente
+      - comparer les traces lentes avec et sans relance
+      reponse: comparer les traces lentes avec et sans relance
+      indice: Une alerte prouve-t-elle une cause ?
+    - type: choisir
+      consigne: Quel lot estime la qualité réelle du trafic ?
+      choix:
+      - l’échantillon aléatoire
+      - le lot de cas difficiles
+      reponse: l’échantillon aléatoire
+      indice: Lequel représente les demandes telles qu’elles arrivent ?
+  questions:
+  - question: Pourquoi suivre le p95 plutôt que la moyenne ?
+    reponse: La moyenne efface les attentes longues. Le p95 montre la durée que dépassent les 5 % de demandes
+      les plus lentes.
+  - question: Que doit préciser une alerte, en plus de son seuil ?
+    reponse: Un responsable, un délai de réaction et le critère de retour à la normale.
+  - question: Une hausse des relances prouve-t-elle que l’agent est moins bon ?
+    reponse: Non. Elle justifie une enquête ; le vocabulaire des utilisateurs a peut-être changé.
+
+# ---------------------------------------------------------------- Chapitre 7
+- titre: Décider la mise en service
+  introduction: La version C réussit les six cas. Faut-il la mettre en service ? Ce chapitre automatise le
+    contrôle, cherche une limite du correctif, puis rédige un avis fondé sur les traces, qui dit aussi ce que
+    les essais ne prouvent pas.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: contrôle automatique
+    phrases:
+    - "Le banc rejoue les six cas et rend un code de sortie : 0 si tout est conforme, 1 sinon."
+    - La chaîne d’intégration bloque une version qui rend 1.
+    image:
+      fichier: 38-controle-automatique.webp
+      alt: "Le banc rejoue les six cas pour B, qui rend 1 et est bloqué, et pour C, qui rend 0 et passe. Texte du
+        schéma : bench · B → exit 1 · blocked · C → exit 0 · next tests."
+      credit: originale
+    enSavoirPlus: |-
+      Règle stricte de l’exemple : la version candidate doit réussir les six cas.
+
+      = banc B → code de sortie 1
+      = banc C → code de sortie 0
+
+      Dans une chaîne d’intégration continue, on lance d’abord les tests du banc lui-même (scores, erreurs critiques, parenté des spans, données écartées), puis la version candidate. On archive les résultats et les traces de chaque passage, car le passage suivant remplace les fichiers.
+
+      Un test vert sur les cas de mise au point autorise la suite des essais. Il n’autorise pas, seul, la mise en service.
+  - motCle: limite du correctif
+    phrases:
+    - Une phrase nouvelle, « le pool ne passe pas à 40 connexions, il reste fixé à 10 », fait lire 40 à C.
+    - La règle de C prend le premier « à » suivi d’un nombre, sans voir la négation.
+    image:
+      fichier: 39-limite-correctif.webp
+      alt: "La phrase négative est lue par C, qui s’arrête sur « à 40 » ; attendu 10, extrait 40. Texte du schéma :
+        does not move to 40 · stays at 10 · C reads 40 · expected 10."
+      credit: originale
+    enSavoirPlus: |-
+      Avant de lancer C, on lit la phrase et on prévoit son résultat. La première occurrence de « à » suivie d’un nombre se trouve dans une proposition négative, « ne passe pas à 40 ». C extrait 40, alors que le document donne explicitement 10.
+
+      Démarche : ajouter ce cas au jeu, constater qu’il échoue, corriger la règle, puis rejouer tous les cas, pas seulement le nouveau. On garde une seconde paraphrase, jamais montrée pendant la correction, pour vérifier que la nouvelle règle généralise.
+
+      Six cas réussis ne prouvaient donc pas que C comprend toutes les formulations.
+  - motCle: avis de mise en service
+    phrases:
+    - L’avis dit ce qui a été testé, ce que montrent les traces, la décision, et ce que les essais ne prouvent pas.
+    - Pour C, l’avis conclut à la suite des essais, pas encore à la mise en service.
+    image:
+      fichier: 40-avis-mise-en-service.webp
+      alt: "Un avis en quatre parties : reproduction, preuve par la trace, correction, limites et décision. Texte
+        du schéma : reproduce · trace evidence · fix · limits · decision · more tests."
+      credit: originale
+    enSavoirPlus: |-
+      Grille de l’avis, sur dix points :
+
+      - reproduction, 2 points: le cas, la version, les entrées, rejouables
+      - preuve par la trace, 3 points: le span où naît l’écart et les attributs qui le montrent
+      - correction, 3 points: le changement, le cas ajouté, le lot entier rejoué
+      - limites et décision, 2 points: ce que les essais ne couvrent pas, puis la décision
+
+      Pour C : six cas réussis, première divergence de B localisée à l’extraction, contre-exemple négatif trouvé. Avant une diffusion, éprouver la règle sur des formulations inédites, des notes contradictoires et des volumes représentatifs. Le cours « Évaluer un agent LLM avant son déploiement » détaille comment construire ce bilan plus large.
+    exercices:
+    - type: choisir
+      consigne: Que rend C sur la phrase « le pool ne passe pas à 40 connexions, il reste fixé à 10 » ?
+      choix:
+      - '10'
+      - '40'
+      - abstention
+      reponse: '40'
+      indice: Cherche le premier « à » suivi d’un nombre.
+      explication: Le premier « à » suivi d’un nombre est « à 40 », dans la proposition négative.
+    - type: choisir
+      consigne: Après avoir corrigé la règle de C, que faut-il rejouer ?
+      choix:
+      - le nouveau cas seulement
+      - tous les cas du jeu
+      reponse: tous les cas du jeu
+      indice: Une correction peut casser des cas qui passaient.
+    - type: choisir
+      consigne: C réussit les six cas et le contrôle rend 0. Quelle décision ?
+      choix:
+      - mise en service
+      - suite des essais
+      reponse: suite des essais
+      indice: Les six cas ont servi à mettre la règle au point.
+  questions:
+  - question: Que prouve un code de sortie 0 sur les six cas ?
+    reponse: Que la version passe les cas de mise au point. Elle peut continuer les essais, pas encore servir.
+  - question: Pourquoi garder une paraphrase jamais vue pendant la correction ?
+    reponse: Pour vérifier que la nouvelle règle généralise au lieu d’apprendre seulement les cas connus.
+  - question: Que contient un avis de mise en service ?
+    reponse: La reproduction, la preuve par la trace, la correction, les limites des essais et la décision.
+  - question: Rédige l’avis pour C, en quatre parties.
+    reponse: "Reproduction : six cas rejoués sur A, B et C, mêmes entrées. Preuve par la trace : sur le cas direct,
+      banc.ids identique (N14, DEP), banc.valeur 10, 40, 10 ; l’écart naît à l’extraction. Correction : règle C,
+      lot entier rejoué, 6 sur 6 ; contre-exemple négatif ajouté, C y lit 40. Limites et décision : formulations
+      inédites et négations non couvertes ; suite des essais, pas encore de mise en service."
