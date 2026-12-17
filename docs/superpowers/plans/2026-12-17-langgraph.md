@@ -1,6 +1,6 @@
 # Construire des agents avec LangGraph — plan de réalisation
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **But :** écrire la leçon du supérieur « Construire des agents avec LangGraph » (parcours LLM), illustrée,
 vérifiée, en français puis en anglais, publiée en brouillon.
@@ -85,8 +85,8 @@ Recette : [docs/recettes/creer-une-lecon.md](../../recettes/creer-une-lecon.md) 
 **Fichiers :** `AGENTS.md`, `docs/superpowers/specs/2026-11-10-cours-design.md`,
 `docs/superpowers/specs/2026-12-17-langgraph-design.md`, ce plan.
 
-- [ ] Lancer les contrôles complets. Attendu : tout passe.
-- [ ] Commiter : `git add` des quatre chemins ; message « Préciser les modèles autorisés au supérieur, lever
+- [x] Lancer les contrôles complets. Attendu : tout passe.
+- [x] Commiter : `git add` des quatre chemins ; message « Préciser les modèles autorisés au supérieur, lever
   la limite de longueur et concevoir le cours LangGraph ». Push, puis `gh run list --limit 1` en succès.
 
 ### Tâche 1 : fiche de faits sur LangGraph
@@ -96,18 +96,18 @@ Recette : [docs/recettes/creer-une-lecon.md](../../recettes/creer-une-lecon.md) 
 **Produit :** pour chaque point, le nom exact de l’API en Python, ce qu’elle fait en une phrase, la page
 officielle (URL) et la date de consultation. Les tâches 2 à 9 n’emploient que ces noms.
 
-- [ ] Consulter les pages officielles (Context7 est au quota : lire les pages directement, par l’agent
+- [x] Consulter les pages officielles (Context7 est au quota : lire les pages directement, par l’agent
   web-fetch) : LangGraph overview, Workflows and agents, Graph API, Persistence, Durable execution,
   Interrupts, Subgraphs, Streaming, LangChain agents (`create_agent`), Deep Agents overview, LangSmith
   observability.
-- [ ] Noter au moins : `StateGraph`, `START`, `END`, `add_node`, `add_edge`, `add_conditional_edges` (une ou
+- [x] Noter au moins : `StateGraph`, `START`, `END`, `add_node`, `add_edge`, `add_conditional_edges` (une ou
   plusieurs destinations), mise à jour partielle et remplacement par défaut, reducer via `Annotated`,
   `add_messages`, `Send`, superstep, erreur de mises à jour concurrentes sans reducer (nom exact),
   `recursion_limit` (valeur par défaut actuelle), checkpointer et `thread_id`, modes de durabilité,
   `RetryPolicy`, `interrupt` et `Command(resume=…)`, sous-graphe à état partagé ou différent, modes de
   streaming, `ToolNode` et `tools_condition` s’ils existent encore, ce que fournissent Deep Agents et
   LangSmith.
-- [ ] Commit : « Rassembler les faits vérifiés sur LangGraph pour le cours ».
+- [x] Commit : « Rassembler les faits vérifiés sur LangGraph pour le cours ».
 
 ### Tâche 2 : squelette, introduction et chapitre 1 « Pourquoi un graphe »
 
@@ -116,26 +116,26 @@ officielle (URL) et la date de consultation. Les tâches 2 à 9 n’emploient qu
 `engager-deux-equipes-sur-un-service`, `evaluer-un-agent-avant-deploiement`,
 `evaluer-la-fiabilite-des-ecritures-d-un-agent`.
 
-- [ ] Écrire l’en-tête commenté de la recette (source : brouillon de l’auteur, 9 fiches ; frontière :
+- [x] Écrire l’en-tête commenté de la recette (source : brouillon de l’auteur, 9 fiches ; frontière :
   renvois vers « Brancher des outils métier à un agent » et « Évaluer un agent LLM avant son déploiement »),
   les champs fixés, `resume`, `sources` (brouillon sans URL, puis les pages de la fiche de faits) et
   l’`introduction` de la leçon (ticket, prérequis, ce que le lecteur saura spécifier, données fictives).
-- [ ] Chapitre 1, d’après les fiches 2 à 7 du brouillon. Cartes : **appel unique**, **application
+- [x] Chapitre 1, d’après les fiches 2 à 7 du brouillon. Cartes : **appel unique**, **application
   agentique**, **LangGraph**, **create_agent** (LangChain), **Deep Agents**, **LangSmith**, **workflow**,
   **agent**, **nœud**, **transition**, **état**. Panne : un appel unique qui conclut sans preuve. Exercice :
   classer trois demandes (fiche 4) vers la bonne abstraction.
-- [ ] Une `aGenerer` par carte (modèle de schéma) ; redessiner les schémas des fiches, pas les copier.
-- [ ] Renuméroter les huit fichiers.
-- [ ] `pnpm valider` : 0 erreur ; la page `/cours/parcours/llm/` montre la leçon juste après
+- [x] Une `aGenerer` par carte (modèle de schéma) ; redessiner les schémas des fiches, pas les copier.
+- [x] Renuméroter les huit fichiers.
+- [x] `pnpm valider` : 0 erreur ; la page `/cours/parcours/llm/` montre la leçon juste après
   « Brancher des outils métier à un agent » (capture regardée).
-- [ ] Vérifier qu’aucune `phrases` ne contient de code : `Select-String -Path <lecon.yaml> -Pattern "^\s+- .*[(=_]"`
+- [x] Vérifier qu’aucune `phrases` ne contient de code : `Select-String -Path <lecon.yaml> -Pattern "^\s+- .*[(=_]"`
   sous les clés `phrases` ; corriger chaque occurrence.
-- [ ] Images : `node scripts/livrer-images.mjs --consigne <dossier>`, puis
+- [x] Images : `node scripts/livrer-images.mjs --consigne <dossier>`, puis
   `codex exec -s workspace-write -C C:\code\cours "Read sources/_travail/construire-des-agents-avec-langgraph/consigne.md and do exactly what it says."`
   en arrière-plan ; regarder chaque PNG (900 px, puis zoom) ; relancer les refusées ; livrer avec
   `node scripts/livrer-images.mjs <dossier> sources/_travail/construire-des-agents-avec-langgraph`.
-- [ ] Contrôles complets ; captures à 390 et 1280 px regardées.
-- [ ] Commit (leçon, images, `images.json`, huit fichiers renumérotés) : « Ouvrir le cours LangGraph : pourquoi
+- [x] Contrôles complets ; captures à 390 et 1280 px regardées.
+- [x] Commit (leçon, images, `images.json`, huit fichiers renumérotés) : « Ouvrir le cours LangGraph : pourquoi
   un graphe ».
 
 ### Tâches 3 à 7 : un chapitre chacune
@@ -170,19 +170,19 @@ commande** (`Command(resume=…)`), **validation humaine**, **streaming**, **tra
 **déploiement**. Panne : `revenir_en_arriere` placé avant `valider` ; diagnostic par la trace. Exercice final :
 spécifier l’agent pour le disque presque plein ; réponse = liste de contrôle (champs, nœuds, outils en lecture
 seule, condition d’arrêt, point d’interruption, forme du rapport).
-- [ ] Contrôle propre à cette tâche : `Select-String -Path <lecon.yaml> -Pattern "revenir_en_arriere"` ne trouve
+- [x] Contrôle propre à cette tâche : `Select-String -Path <lecon.yaml> -Pattern "revenir_en_arriere"` ne trouve
   que des lignes du chapitre 6, toutes après la première mention de `valider`.
 
 ### Tâche 8 : vérification par un agent distinct
 
-- [ ] Donner à un agent qui n’a rien écrit la consigne `docs/recettes/consigne-verificateur.md` remplie
+- [x] Donner à un agent qui n’a rien écrit la consigne `docs/recettes/consigne-verificateur.md` remplie
   (leçon, rapport dans le scratchpad), plus deux contrôles : chaque nom d’API figure dans
   `docs/recherche/2026-12-17-langgraph-faits.md` ; chaque chiffre et nom du fil rouge respecte les valeurs
   fixées de ce plan.
-- [ ] Appliquer ensuite le skill [Relire pour comprendre](../../../.agents/skills/relire-pour-comprendre/SKILL.md)
+- [x] Appliquer ensuite le skill [Relire pour comprendre](../../../.agents/skills/relire-pour-comprendre/SKILL.md)
   à la leçon ; écrire le compte rendu dans `docs/relectures/2026-12-17-langgraph.md`.
-- [ ] Corriger ; régénérer toute image refusée (recette, étape 6.2).
-- [ ] Contrôles complets ; captures ; commit « Corriger le cours LangGraph après vérification » ; contrôle vie
+- [x] Corriger ; régénérer toute image refusée (recette, étape 6.2).
+- [x] Contrôles complets ; captures ; commit « Corriger le cours LangGraph après vérification » ; contrôle vie
   privée `node scripts/verifier-prive.mjs --commits origin/main..HEAD` ; push ; `gh run list --limit 1` en
   succès.
 
@@ -190,14 +190,14 @@ seule, condition d’arrêt, point d’interruption, forme du rapport).
 
 **Fichiers :** créer `…/construire-des-agents-avec-langgraph/lecon.en.yaml`.
 
-- [ ] Suivre « Ajouter une traduction » de la recette : traduction complète, mêmes images, `alt` traduits.
-- [ ] `pnpm valider` : 0 erreur, alignement compris.
-- [ ] Vérification par un agent distinct (sens, exactitude technique, termes) ; corriger.
-- [ ] Contrôles complets ; captures de `/cours/superieur/data-sciences/construire-des-agents-avec-langgraph/`
+- [x] Suivre « Ajouter une traduction » de la recette : traduction complète, mêmes images, `alt` traduits.
+- [x] `pnpm valider` : 0 erreur, alignement compris.
+- [x] Vérification par un agent distinct (sens, exactitude technique, termes) ; corriger.
+- [x] Contrôles complets ; captures de `/cours/superieur/data-sciences/construire-des-agents-avec-langgraph/`
   et de `/cours/en/…` ; commit « Traduire le cours LangGraph en anglais » ; push ; publication en succès.
 
 ### Tâche 10 : état du travail
 
-- [ ] Ajouter en tête de `TODO.md` une section « Cours LangGraph (2026-12-17) » : leçon en brouillon,
+- [x] Ajouter en tête de `TODO.md` une section « Cours LangGraph (2026-12-17) » : leçon en brouillon,
   liens vers la conception et ce plan, ce qui attend la relecture de l’auteur.
-- [ ] Cocher ce plan ; commit « Noter l’état du cours LangGraph » ; push.
+- [x] Cocher ce plan ; commit « Noter l’état du cours LangGraph » ; push.
