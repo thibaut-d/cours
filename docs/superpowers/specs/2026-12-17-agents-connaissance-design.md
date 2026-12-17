@@ -114,11 +114,11 @@ fictives, dit une fois.
 Faits communs : déploiement v2.14 de l’API commandes à 14 h 02 ; premiers 504 à 14 h 07 ; 412 lignes « pool
 exhausted » dans les logs du service de paiement entre 14 h 05 et 14 h 40 ; p99 de `/commandes` de 1,1 s à
 30 s ; délai de la passerelle 30 s ; durée des requêtes SQL stable ; trois requêtes témoins `R1` (504 après
-30 002 ms), `R2` (200 en 210 ms), `R3` (504 après 30 006 ms) ; v2.14 fait passer le pool de paiement de 20 à
-5 connexions.
+30 002 ms), `R2` (200 en 210 ms), `R3` (504 après 30 006 ms) ; v2.14 fait passer le pool de paiement de 40 à
+10 connexions (valeurs des leçons jumelles écrites).
 
 Question qui suit le cours (transposée de « quel délai le proxy appliquait-il ? ») : **« Combien de connexions
-le pool de paiement autorisait-il au moment des 504 ? »** Une note dit 20, une autre 5, deux requêtes ont
+le pool de paiement autorisait-il au moment des 504 ? »** Une note dit 40, une autre 10, deux requêtes ont
 échoué au bout de 30 s. Quelle conclusion peut-on défendre devant l’équipe ?
 
 Le dossier de l’agent (choix de Claude), huit documents :
@@ -126,8 +126,8 @@ Le dossier de l’agent (choix de Claude), huit documents :
 | id | nature | version | accès | contenu |
 |---|---|---|---|---|
 | DEP | historique des déploiements | v2.14 | public | v2.14 déployée à 14 h 02 |
-| N13 | note de version | v2.13 | public | pool de paiement : 20 connexions |
-| N14 | note de version | v2.14 | public | pool de paiement : passage de 20 à 5 connexions |
+| N13 | note de version | v2.13 | public | pool de paiement : 40 connexions |
+| N14 | note de version | v2.14 | public | pool de paiement : passage de 40 à 10 connexions |
 | PAS | documentation passerelle | toutes | public | la passerelle transmet à l’API commandes, qui appelle le service de paiement ; délai 30 s |
 | R1 | trace de requête | v2.14 | public | 504 après 30 002 ms, destination amont : service de paiement |
 | R2 | trace de requête | v2.14 | public | 200 en 210 ms |
@@ -138,7 +138,7 @@ Transpositions du brouillon, fiche par fiche :
 - fiche 3 : R1 à 14 h 08 min 06 s, après le déploiement de 14 h 02 → rattachée à v2.14. N14 annonce un
   changement, DEP un déploiement ; aucun des deux ne mesure la taille active du pool sur chaque instance ;
 - fiche 4 : la trace de R1 tient en deux lignes (passerelle : `duree_ms=30002` ; paiement : attente du pool)
-  réunies en une unité ; la note N14 garde sa phrase complète « de 20 à 5 » ;
+  réunies en une unité ; la note N14 garde sa phrase complète « de 40 à 10 » ;
 - fiche 5 : 8 documents → filtre de version (écarte N13) → filtre de droits pour le rôle public (écarte
   PRIVE) → 6 accessibles ;
 - fiches 6 à 10 : requête « pool connexions » (termes communs, idf avec N = 6, TF-IDF, cosinus, RRF,
@@ -148,8 +148,8 @@ Transpositions du brouillon, fiche par fiche :
   corpus qui font passer N14 en tête ;
 - fiches 11 et 12 : règle de preuve suffisante (une note de la bonne version parmi les deux premiers résultats,
   avec une valeur finale lisible), une seule reformulation, puis « inconnu ». Trace : essai A vide, essai B
-  [N14, PAS…], résultat « 5 connexions, source N14 » ;
-- fiche 13 : [N14] pool de 20 à 5 ; [R1] 504 après 30 002 ms ; [R3] 504 après 30 006 ms. Rédaction : les deux
+  [N14, PAS…], résultat « 10 connexions, source N14 » ;
+- fiche 13 : [N14] pool de 40 à 10 ; [R1] 504 après 30 002 ms ; [R3] 504 après 30 006 ms. Rédaction : les deux
   échecs surviennent 2 et 6 ms après le délai de la passerelle ; compatibles avec une attente du pool jusqu’à
   ce délai. Affirmation non soutenue par le dossier, à refuser : « le service de paiement a ralenti » ;
 - fiche 14 : R1 → service de paiement ← API commandes (PAS) ; le chemin pour R2 est vide ;
@@ -180,7 +180,7 @@ diagnostic, un exercice vérifiable et des questions qui peuvent tomber. Environ
 
 1. **Chercher avant de répondre** (fiches 1 à 3) — génération augmentée par la recherche, moteur et
    générateur, deux causes d’erreur, passages enregistrés, dossier d’enquête, passage traçable, niveaux de
-   preuve. Panne : le modèle répond « 20 » de mémoire générale ou depuis N13.
+   preuve. Panne : le modèle répond « 40 » de mémoire générale ou depuis N13.
 2. **Préparer et filtrer** (fiches 4 et 5) — découpage par unité de sens (journal, note de version), filtre de
    version, filtre de droits, identité vérifiée, recherche historique. Panne : un découpage par longueur qui
    sépare le statut de la durée.
@@ -194,7 +194,7 @@ diagnostic, un exercice vérifiable et des questions qui peuvent tomber. Environ
    contradictoire, graphe de preuves, sens des relations, recherche locale et globale (GraphRAG). Panne : une
    cause affirmée avec une citation qui ne soutient que la mesure.
 6. **Mémoire** (fiches 16 et 17) — mémoire de conversation, mémoire durable, préférences et faits qui changent,
-   clé de mémoire, invalidation, limite d’une expiration. Panne : la taille 5 resservie après le retrait de
+   clé de mémoire, invalidation, limite d’une expiration. Panne : la taille 10 resservie après le retrait de
    N14.
 7. **Mesurer et défendre** (fiches 19 à 21) — Hit@k, MRR, cas sans réponse, abstention inutile et réponse
    injustifiée, comparaison contrôlée, test réservé. Exercice final : la grille sur dix points du brouillon
