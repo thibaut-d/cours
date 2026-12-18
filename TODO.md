@@ -45,11 +45,11 @@
 
 ## Concevoir et intégrer des outils avec MCP (2026-12-17)
 
-- [Leçon en brouillon](contenu/superieur/data-sciences/concevoir-des-outils-mcp/lecon.yaml), en français et en anglais, d’après le brouillon de l’auteur (21 pages). [Conception](docs/superpowers/specs/2026-12-17-mcp-design.md), [plan](docs/superpowers/plans/2026-12-17-mcp.md), [fiche de faits](docs/recherche/2026-12-17-mcp-faits.md). Sept chapitres, 50 cartes, un schéma SVG dessiné par Claude par carte, généré par `scripts/schemas/concevoir-des-outils-mcp.mjs`. Le code n’apparaît que dans le « en savoir plus ».
+- [Leçon publiée](contenu/superieur/data-sciences/concevoir-des-outils-mcp/lecon.yaml), en français et en anglais, d’après le brouillon de l’auteur (21 pages). [Conception](docs/superpowers/specs/2026-12-17-mcp-design.md), [plan](docs/superpowers/plans/2026-12-17-mcp.md), [fiche de faits](docs/recherche/2026-12-17-mcp-faits.md). Sept chapitres, 50 cartes, un schéma SVG dessiné par Claude par carte, généré par `scripts/schemas/concevoir-des-outils-mcp.mjs`. Le code n’apparaît que dans le « en savoir plus ».
 - Fil rouge : l’incident 504 commun aux cours LangGraph, Agent SDK et multi-agents, avec les requêtes R-1042, R-1043 et R-1044. Le cours enseigne la révision du 2026-07-28 de la spécification, la v2 du SDK Python et `MCPAdapter` de LangChain.
 - Relu par un agent distinct, traduction vérifiée par un autre agent.
 - Ordre du parcours LLM, sans doublon depuis le 17 décembre : LangGraph 23, Agent SDK 24, MCP 25, multi-agents 26, puis les leçons de 27 à 33 ; la piste MLOps est décalée de 4, de 34 à 48.
-- Reste à faire : relecture de l’auteur sur le site.
+- Publié le 18 décembre à la demande de l’auteur (`statut: publie`, français et anglais), après une relecture en ligne.
 
 ## Concevoir des systèmes multi-agents (2026-12-17)
 
