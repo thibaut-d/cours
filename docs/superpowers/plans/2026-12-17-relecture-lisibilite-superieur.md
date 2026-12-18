@@ -57,3 +57,16 @@ les contrôles du § 9 d’AGENTS.md, commite et publie.
 - [x] 13 — Métriques, chapitres 13 à 21
 
 Les lots 11, 12 et 13 portent sur le même fichier : ils passent l’un après l’autre.
+
+## Leçons ajoutées le 17 décembre (relecture du 18 décembre)
+
+Cinq leçons sur les agents, créées après le lancement de ce plan, n'ont eu qu'une relecture générale. Elles passent
+par la même méthode. « Construire des agents avec LangGraph » et « Automatiser des tâches avec Claude Agent SDK »
+ont déjà leur compte rendu « Relire pour comprendre » : elles servent seulement de référence pour le fil rouge
+commun (l'incident 504).
+
+- [x] 14 — concevoir-des-outils-mcp
+- [x] 15 — concevoir-des-systemes-multi-agents
+- [x] 16 — agents-specialises-dans-la-connaissance
+- [x] 17 — evaluer-et-superviser-des-agents-ia
+- [x] 18 — industrialiser-des-systemes-agentiques
