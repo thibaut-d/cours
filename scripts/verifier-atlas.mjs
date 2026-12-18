@@ -61,6 +61,12 @@ try {
         }
         await photo('mode-' + i);
       }
+      for (const id of ['rbf', 'mamba3', 'latency', 'recherche']) {
+        await page
+          .locator('#fiche-' + id + ' [data-profil]')
+          .evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await photo(id);
+      }
       for (const id of ['mlp', 'cnn', 'transformer']) {
         const exp = page.locator(`[data-experience=${id}]`);
         await exp.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
@@ -78,6 +84,38 @@ try {
         }
       }
     }
+    const profils = page.locator('[data-profil]');
+    expect(await profils.count()).toBeGreaterThanOrEqual(104);
+    const echecs = await profils.evaluateAll((blocs) =>
+      blocs.flatMap((bloc) => {
+        const nom = bloc.closest('article').id;
+        const [xs] = JSON.parse(bloc.dataset.profil);
+        const code = bloc.nextElementSibling.querySelector('code');
+        const curseur = bloc.querySelector('input');
+        const quitter = () => bloc.querySelector('[data-retour]').click();
+        if (bloc.hidden) return [nom];
+        for (const i of [2, 3, 4, 0, 1]) {
+          if (curseur.valueAsNumber !== i || !code.textContent.includes('tensor(' + xs[i] + ','))
+            return [nom];
+          bloc.querySelector('[data-pas="1"]').click();
+        }
+        bloc.querySelector('[data-pas="-1"]').click();
+        if (curseur.valueAsNumber !== 1) return [nom];
+        quitter();
+        return curseur.valueAsNumber === 2 ? [] : [nom];
+      }),
+    );
+    expect(echecs).toEqual([]);
+    const absents = await page
+      .locator('main a[href^="#"]')
+      .evaluateAll((liens) =>
+        liens.map((a) => a.hash).filter((h) => h && !document.getElementById(h.slice(1))),
+      );
+    expect(absents).toEqual([]);
+    await expect(atlas.locator('[data-lu]')).toHaveCount(await page.locator('section.chapitre').count());
+    await page.locator('#fiche-lstm [data-demo]').click();
+    await expect(page.locator('[data-experience=lstm]')).toBeVisible();
+    await atlas.locator('nav [data-ouvrir="0"]').click();
     const lecture = page.locator('[data-experience=mlp] [data-lire]');
     const parametre = page.locator('[data-experience=mlp] input').first();
     await lecture.click();

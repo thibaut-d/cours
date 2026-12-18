@@ -14,3 +14,10 @@ Demande du 18 décembre 2026. Pour les étudiants de master et les ingénieurs, 
 ## Recette par chapitre
 
 Situation et hypothèse, opération illustrée, simulation réglable avec pause, pas et retour à zéro, dimensions, dérivation, code PyTorch reproductible, panne et diagnostic, coût et alternative, quiz expliqué, sources primaires. Vérifier la parité des langues et les calculs indépendamment. Relire le rendu sans les approfondissements. Revoir sur 320, 390, 768 et 1280 px, clavier et thème sombre. L’auteur décide du passage à publié.
+## Extension à tout le parcours
+
+L’atlas couvre vingt chapitres. Les chapitres 1, 3 et 6 posent les trois calculs de base. Les autres étudient les variantes, les familles spécialisées et les méthodes d’apprentissage. Les six décisions finales se lisent aussi séparément. Chaque cas présente une hypothèse, un critère mesurable et une modification qui peut faire changer de choix. Les valeurs sont construites pour le cours.
+
+Les dix simulations à plusieurs commandes calculent leur état dans le navigateur. Les autres exemples utilisent chacun cinq expériences PyTorch reproductibles. Ne pas exécuter le code de la leçon côté lecteur. Afficher la variable, la mesure, le résultat, le code correspondant et, si la géométrie éclaire la relation, une seconde vue liée à la position du curseur. Les figures fixes et leurs textes alternatifs restent disponibles sans script. Les calculs isolent une opération, un ordre de grandeur ou un compromis. Ils ne constituent pas une reproduction des entraînements des publications.
+
+Les prérequis renvoient à une carte antérieure. La carte et la frise réemploient les références des deux YAML. Un lien de comparaison n’implique aucune ascendance historique. Le parcours et l’exploration libre partagent les mêmes ancres et les mêmes choix de lecture.

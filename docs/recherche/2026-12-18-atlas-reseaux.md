@@ -9,7 +9,7 @@ Sélection de publications originales. Les dates arXiv sont celles de la premiè
 - [Bahdanau et al., 2014](https://arxiv.org/abs/1409.0473) alignent sortie et source. [Vaswani et al., 2017, § 3 et tableau 1](https://arxiv.org/abs/1706.03762) donnent la normalisation des scores, les têtes et le bloc. [FlashAttention](https://arxiv.org/abs/2205.14135) justifie de distinguer nombre de paires et mémoire matérialisée. [GQA](https://arxiv.org/abs/2305.13245) partage les clés et valeurs.
 - Contrats PyTorch vérifiés dans la documentation de [Linear](https://docs.pytorch.org/docs/2.16/generated/torch.nn.Linear.html), [Conv2d](https://docs.pytorch.org/docs/2.16/generated/torch.nn.Conv2d.html), [SDPA](https://docs.pytorch.org/docs/2.16/generated/torch.nn.functional.scaled_dot_product_attention.html) et [TransformerEncoderLayer](https://docs.pytorch.org/docs/2.16/generated/torch.nn.TransformerEncoderLayer.html).
 
-## Pistes documentées pour les lots suivants
+## Filiations et méthodes
 
 | Question | Publications et portée |
 | --- | --- |
@@ -24,4 +24,28 @@ Sélection de publications originales. Les dates arXiv sont celles de la premiè
 | Quel chemin de génération ? | [GAN](https://arxiv.org/abs/1406.2661), [DDPM](https://arxiv.org/abs/2006.11239), [DDIM](https://arxiv.org/abs/2010.02502), [diffusion latente](https://arxiv.org/abs/2112.10752), [DiT](https://arxiv.org/abs/2212.09748), [Flow Matching](https://arxiv.org/abs/2210.02747). Séparer réseau, objectif et échantillonneur. |
 | Quelle structure de sortie ? | [YOLO](https://arxiv.org/abs/1506.02640), [DETR](https://arxiv.org/abs/2005.12872), [U-Net](https://arxiv.org/abs/1505.04597), [PointNet](https://arxiv.org/abs/1612.00593), [Neural ODE](https://arxiv.org/abs/1806.07366), [FNO](https://arxiv.org/abs/2010.08895). Les objets prédits sont des ensembles, des grilles, des trajectoires ou des fonctions. |
 
-Étendre cette recherche avant la rédaction de chaque lot, notamment pour l’audio, les modèles historiques et les études de cas. Les notices servent de points d’entrée, sans méta-analyse des performances.
+## Compléments du parcours
+
+Les deux versions donnent les mêmes références au niveau des cartes. Les dates correspondent aux articles retenus. Les démonstrations n’utilisent ni poids publiés ni mesures de performance extraites de ces articles.
+
+| Lecture | Question à vérifier |
+| --- | --- |
+| [Perceptron](https://pubmed.ncbi.nlm.nih.gov/13602029/), [RBF](https://sci2s.ugr.es/keel/pdf/algorithm/articulo/1988-Broomhead-CS.pdf), [Adam](https://arxiv.org/abs/1412.6980) | La forme de la région de décision vient-elle du modèle ou de l’optimiseur ? |
+| [LeNet](https://bottou.org/papers/lecun-98h), [AlexNet](https://proceedings.neurips.cc/paper/2012/hash/c399862d3b9d6b76c8436e924a68c45b-Abstract.html), [ResNeXt](https://arxiv.org/abs/1611.05431) | Comparer résolution, effet d’un maximum et groupes de canaux. |
+| [Seq2Seq](https://arxiv.org/abs/1409.3215), [alignement](https://arxiv.org/abs/1409.0473), [FlashAttention](https://arxiv.org/abs/2205.14135) | Distinguer résumé, consultation et stratégie mémoire. |
+| [Graphes de messages](https://arxiv.org/abs/1704.01212), [hypergraphes](https://arxiv.org/abs/1809.09401), [réseaux équivariants](https://arxiv.org/abs/2102.09844) | Que doit changer une permutation ou une rotation ? |
+| [Siamois](https://proceedings.neurips.cc/paper_files/paper/1993/hash/288cc0ff022877bd3df94bc9360b9c5d-Abstract.html), [cGAN](https://arxiv.org/abs/1411.1784), [WGAN](https://arxiv.org/abs/1701.07875), [flots](https://arxiv.org/abs/1505.05770) | Séparer partage des paramètres, conditionnement, fonction critique et changement de variables. |
+| [Mask R-CNN](https://arxiv.org/abs/1703.06870), [SAM](https://arxiv.org/abs/2304.02643), [SAM 3](https://arxiv.org/abs/2511.16719), [NeRF](https://arxiv.org/abs/2003.08934) | Distinguer masque par instance, guidage spatial, recherche de concepts et synthèse de vues. La carte SAM porte sur le modèle de 2023. |
+| [TCN](https://arxiv.org/abs/1803.01271), [PatchTST](https://arxiv.org/abs/2211.14730), [WaveNet](https://arxiv.org/abs/1609.03499), [Conformer](https://arxiv.org/abs/2005.08100) | Vérifier les observations disponibles à la date de sortie, y compris le fenêtrage du signal. |
+| [PINN](https://arxiv.org/abs/1711.10561), [DeepONet](https://arxiv.org/abs/1910.03193), [MeshGraphNets](https://arxiv.org/abs/2010.03409) | Apprendre une solution ou une transformation entre fonctions. Contrôler le changement de grille. |
+| [Hopfield](https://pubmed.ncbi.nlm.nih.gov/6953413/), [Boltzmann](https://www.sciencedirect.com/science/article/pii/S0364021385800124), [DBN](https://pubmed.ncbi.nlm.nih.gov/16764513/), [réseaux liquides](https://arxiv.org/abs/2006.04439), [capsules](https://arxiv.org/abs/1710.09829) | Comparer énergie, tirage stochastique, constante de temps et accord de vecteurs. |
+| [Normalisation par lot](https://arxiv.org/abs/1502.03167), [par couche](https://arxiv.org/abs/1607.06450), [distillation](https://arxiv.org/abs/1503.02531), [quantification](https://arxiv.org/abs/1712.05877), [MLPerf](https://arxiv.org/abs/1911.02549) | Délimiter les axes normalisés et distinguer coûts théoriques, temps par requête et débit. |
+
+## Six études de cas simulées
+
+Les publications motivent les mécanismes et les tâches. Les valeurs des capteurs, rangs et chronométrages sont fictifs. L’exercice documentaire médical classe des liens à vérifier, sans prédiction clinique.
+
+- [PatchCore](https://arxiv.org/abs/2106.08265) pour une banque de régions normales et [inspection de chaussées](https://arxiv.org/abs/1801.09454) pour des dommages localisés.
+- [PrimeKG](https://www.nature.com/articles/s41597-023-01960-3) pour la structure documentaire, [DistMult](https://arxiv.org/abs/1412.6575) pour le score bilinéaire.
+- [Durée de vie restante](https://arxiv.org/abs/2104.05049) pour le temps utile avant une panne. Le scénario de préavis ne reprend pas une métrique publiée.
+- [FNO](https://arxiv.org/abs/2010.08895) pour amortir des simulations répétées et [DPR](https://arxiv.org/abs/2004.04906) pour la recherche de passages par deux encodeurs.

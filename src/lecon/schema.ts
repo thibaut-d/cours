@@ -77,6 +77,18 @@ const carte = z
     formule: z.string().optional(),
     simulation: z.enum(simulations).optional(),
     formuleTex: texte.optional(),
+    profil: z.object({
+      nom: texte,
+      annee: z.number().int(),
+      url: z.url({ protocol: /^https$/ }),
+      type: z.enum(['architecture', 'objective', 'training', 'model', 'mechanism', 'case']),
+      voisin: texte,
+      parametre: texte,
+      mesure: texte,
+      valeurs: z.array(z.number()).length(5),
+      resultats: z.array(z.number()).length(5),
+      code: texte,
+    }).optional(),
     // Un cas résolu dans la fiche. La première phrase expose la situation avant le dessin.
     exemple: z.object({
       titre: texte,

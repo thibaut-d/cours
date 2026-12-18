@@ -5,12 +5,18 @@ export function activerAtlas() {
   const zone = atlas.querySelector<HTMLElement>('#exploration')!;
   const centre = zone.querySelector<HTMLSelectElement>('#centre')!;
   const modeles = new Map(
-    Array.from(zone.querySelectorAll<HTMLTemplateElement>('[data-repere]'), (m) => [m.dataset.repere!, m.content]),
+    Array.from(zone.querySelectorAll<HTMLTemplateElement>('[data-repere]'), (m) => [
+      m.dataset.repere!,
+      m.content,
+    ]),
   );
-  const afficher = (lieu: Element, nom: string) => lieu.replaceChildren(modeles.get(nom)?.cloneNode(true) ?? nom);
+  const afficher = (lieu: Element, nom: string) =>
+    lieu.replaceChildren(modeles.get(nom)?.cloneNode(true) ?? nom);
   function mode(index: number) {
     zone.querySelectorAll<HTMLElement>('[data-mode]').forEach((section, i) => (section.hidden = i !== index));
-    zone.querySelectorAll('nav button').forEach((b, i) => b.setAttribute('aria-pressed', String(i === index)));
+    zone
+      .querySelectorAll('nav button')
+      .forEach((b, i) => b.setAttribute('aria-pressed', String(i === index)));
     zone.scrollIntoView({ block: 'start' });
   }
   function carte(nom: string) {
@@ -21,7 +27,9 @@ export function activerAtlas() {
       apres = zone.querySelector('[data-apres]')!;
     avant.replaceChildren();
     apres.replaceChildren();
-    for (const lien of zone.querySelector<HTMLTemplateElement>('#relations')!.content.querySelectorAll('button')) {
+    for (const lien of zone
+      .querySelector<HTMLTemplateElement>('#relations')!
+      .content.querySelectorAll('button')) {
       const { de, vers } = lien.dataset;
       if (de !== nom && vers !== nom) continue;
       const entree = vers === nom;
@@ -57,7 +65,8 @@ export function activerAtlas() {
     };
   });
   zone.querySelectorAll<HTMLSelectElement>('.duo select').forEach((select) => {
-    const comparer = () => afficher(select.closest('div')!.querySelector('[data-comparaison]')!, select.value);
+    const comparer = () =>
+      afficher(select.closest('div')!.querySelector('[data-comparaison]')!, select.value);
     comparer();
     select.onchange = comparer;
   });
@@ -81,6 +90,19 @@ export function activerAtlas() {
         });
       }),
   );
+  for (const bouton of document.querySelectorAll<HTMLButtonElement>('[data-demo]')) {
+    const panneau = Array.from(zone.querySelectorAll<HTMLDetailsElement>('.autre-demo')).find(
+      (d) => d.querySelector<HTMLElement>('[data-experience]')?.dataset.experience === bouton.dataset.demo,
+    );
+    if (!panneau) continue;
+    bouton.hidden = false;
+    bouton.onclick = () => {
+      mode(6);
+      panneau.open = true;
+      panneau.querySelector('summary')!.focus({ preventScroll: true });
+      panneau.scrollIntoView({ block: 'start' });
+    };
+  }
   const cases = Array.from(zone.querySelectorAll<HTMLInputElement>('[data-lu]'));
   const bilan = zone.querySelector<HTMLElement>('[data-progression]')!;
   function compter() {

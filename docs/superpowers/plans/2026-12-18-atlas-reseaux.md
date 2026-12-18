@@ -13,22 +13,22 @@
 
 ## Progression après le premier jalon
 
-Chaque ligne est un lot de chapitres à intégrer dans la même leçon. Reprendre les critères de la conception pour chaque architecture. Une notice de l’atlas ne valide aucun chapitre.
+Ces quatorze lots sont intégrés aux deux langues de la même leçon. Chaque exemple isole une opération ou une décision. Les temps matériels sont des scénarios simulés. Le cours explique comment les mesurer. Les comparaisons portent sur des hypothèses explicites, sans classement universel des architectures.
 
-- [ ] Après le MLP, comparer perceptron, RBF et KAN sur une réponse locale. Choisir l’activation, calculer une mise à jour et séparer biais inductif, optimisation, régularisation et généralisation.
-- [ ] Après le CNN, comparer convolutions dilatées, groupées et séparables. Suivre LeNet, AlexNet, VGG et Inception, puis ResNet et DenseNet. Faire varier la profondeur pour observer le gradient. Mesurer MobileNet, EfficientNet et ConvNeXt à budget fixé.
-- [ ] Avant le Transformer, faire passer une impulsion dans RNN, LSTM et GRU. Suivre état, portes, Seq2Seq et alignement. Après le bloc, découper une image pour ViT et déplacer les fenêtres de Swin.
-- [ ] Séquences longues. Distinguer récurrence, convolution et balayage parallèle. Suivre S4, Mamba, Mamba-2, Mamba-3, Gated DeltaNet et hybrides. Comparer coût initial et coût de décodage.
-- [ ] Graphes. Déplacer un message sur une arête, puis changer le voisinage. GNN, GCN, GraphSAGE, GAT, Graph Transformers et hypergraphes. Vérifier l’équivariance aux permutations.
-- [ ] Représentations. Manipuler un code latent. Autoencodeur, VAE, VQ-VAE, MAE, réseaux siamois, contraste, SimCLR, CLIP, I-JEPA et V-JEPA 2. Séparer cible et encodeur.
-- [ ] Génération. Comparer factorisation autorégressive, adversaire et vraisemblance. GAN conditionnel, WGAN, normalizing flows, DDPM, DDIM, diffusion latente, DiT, Flow Matching et Rectified Flow. Montrer les deux pertes et le bruit par étape.
-- [ ] Sorties structurées. Sur une même image, boîte, masque ou ensemble. YOLO, Faster R-CNN, DETR, U-Net, DeepLab, Mask R-CNN et SAM. Puis rayons de NeRF et nuages PointNet.
-- [ ] Temps et audio. Prévision causale avec TCN, PatchTST et modèles à état. Comparer forme d’onde, spectrogramme, WaveNet et Conformer avec la même contrainte de retard.
-- [ ] Calcul scientifique. Relier résidu physique et fonctions apprises. PINN, Neural ODE, FNO, DeepONet, réseaux équivariants et maillages. Tester un changement de résolution.
-- [ ] Mémoire et routage. Lire une mémoire externe, router vers des experts (MoE), fusionner texte, son et image. Comparer paramètres actifs et résidents.
-- [ ] Autres dynamiques. Hopfield, Boltzmann, RBM, DBN, reservoir computing, réseaux liquides, impulsions et capsules. Faire varier l’état initial ou la synchronisation.
-- [ ] Ingénierie. Connexions résiduelles, normalisation, portes, apprentissage supervisé, auto-supervisé et par renforcement, distillation, quantification, élagage. Mesurer latence, débit, mémoire et parallélisme en fixant matériel, précision et taille de lot.
-- [ ] Six décisions argumentées. Défaut industriel, inspection routière, liens d’un graphe médical sans décision clinique, maintenance prédictive, simulation physique et recherche documentaire. Pour chaque cas, faire changer une contrainte et vérifier si le choix tient.
+- [x] Après le MLP, comparer perceptron, RBF et KAN sur une réponse locale. Choisir l’activation, calculer une mise à jour et séparer biais inductif, optimisation, régularisation et généralisation.
+- [x] Après le CNN, comparer convolutions dilatées, groupées et séparables. Suivre LeNet, AlexNet, VGG et Inception, puis ResNet et DenseNet. Faire varier la profondeur pour observer le gradient. Compter les produits de blocs MobileNet, EfficientNet et ConvNeXt et délimiter le coût mesuré.
+- [x] Avant le Transformer, faire passer une impulsion dans RNN, LSTM et GRU. Suivre état, portes, Seq2Seq et alignement. Après le bloc, découper une image pour ViT et déplacer les fenêtres de Swin.
+- [x] Séquences longues. Distinguer récurrence, convolution et balayage parallèle. Suivre S4, Mamba, Mamba-2, Mamba-3, Gated DeltaNet et hybrides. Comparer coût initial et coût de décodage.
+- [x] Graphes. Déplacer un message sur une arête, puis changer le voisinage. GNN, GCN, GraphSAGE, GAT, Graph Transformers et hypergraphes. Vérifier l’équivariance aux permutations.
+- [x] Représentations. Manipuler un code latent. Autoencodeur, VAE, VQ-VAE, MAE, réseaux siamois, contraste, SimCLR, CLIP, I-JEPA et V-JEPA 2. Séparer cible et encodeur.
+- [x] Génération. Comparer factorisation autorégressive, adversaire et vraisemblance. GAN conditionnel, WGAN, normalizing flows, DDPM, DDIM, diffusion latente, DiT, Flow Matching et Rectified Flow. Expliquer les deux pertes, montrer celle du générateur et suivre le bruit par étape.
+- [x] Sorties structurées. Sur une même image, boîte, masque ou ensemble. YOLO, Faster R-CNN, DETR, U-Net, DeepLab, Mask R-CNN et SAM. Puis rayons de NeRF et nuages PointNet.
+- [x] Temps et audio. Prévision causale avec TCN, PatchTST et modèles à état. Comparer forme d’onde, spectrogramme, WaveNet et Conformer avec la même contrainte de retard.
+- [x] Calcul scientifique. Relier résidu physique et fonctions apprises. PINN, Neural ODE, FNO, DeepONet, réseaux équivariants et maillages. Tester un changement de résolution.
+- [x] Mémoire et routage. Lire une mémoire externe, router vers des experts (MoE), fusionner texte, son et image. Comparer paramètres actifs et résidents.
+- [x] Autres dynamiques. Hopfield, Boltzmann, RBM, DBN, reservoir computing, réseaux liquides, impulsions et capsules. Faire varier l’état initial ou la synchronisation.
+- [x] Ingénierie. Connexions résiduelles, normalisation, portes, apprentissage supervisé, auto-supervisé et par renforcement, distillation, quantification, élagage. Calculer la latence, le débit, la mémoire et le gain parallèle sur des hypothèses fixées et expliquer le protocole de mesure.
+- [x] Six décisions argumentées. Défaut industriel, inspection routière, liens d’un graphe médical sans décision clinique, maintenance prédictive, simulation physique et recherche documentaire. Pour chaque cas, faire changer une contrainte et vérifier si le choix tient.
 
 ## Reprise
 

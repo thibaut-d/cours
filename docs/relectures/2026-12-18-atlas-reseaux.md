@@ -20,3 +20,21 @@ Relecture éditoriale suivant « Relire pour comprendre » et vérification ind�
 ## Ce qui reste à observer avec un lecteur
 
 Lui demander de prédire l’effet de w = 0, puis de montrer où se trouve le bord. Pour l’attention, lui demander quelle vue contribue le plus avant de révéler le calcul. Vérifier si le lecteur distingue poids et contribution. L’auteur garde la validation du brouillon.
+## Extension aux vingt chapitres
+
+Relecture indépendante des textes français et anglais, des publications et des WebP par quatre ensembles. Les cinq réglages de chaque nouvelle carte ont été contrôlés par calcul séparé à 10⁻⁶ près puis rejoués avec PyTorch. Certaines pages d’éditeurs ont nécessité une notice bibliographique ou une copie d’auteur. Les valeurs illustrent les mécanismes. Elles ne reproduisent pas les résultats empiriques des articles.
+
+| Chapitres | Figures supplémentaires | Résultats par langue | Corrections importantes |
+| --- | ---: | ---: | --- |
+| 2, 4, 5, 7 et 8 | 29 | 145 | Petits gradients d’Adam, maximum unique, normalisation par blocs, degrés et radians, taille fixe de la mémoire. |
+| 9 à 12 | 26 | 130 | Permutations, signe d’une similarité positive au sens des paires, masque du pixel courant, entiers exacts pour le code latent. |
+| 13 à 16 | 23 | 115 | Seuil de SAM, partie entière de PatchTST, modes conservés par FNO, propositions distinctes. |
+| 17 à 20 | 26 | 130 | Quantification et intervalle, exemples de normalisation, poids élagués, banc d’essai indépendant et référence de DistMult. |
+
+Le contrôle des 520 points se reproduit avec scripts/calculs-atlas.mjs. Les tests de parcours vérifient la présence d’un exercice corrigé dans chaque chapitre, l’antériorité des prérequis, les deux langues, les liens de la carte et les clés de lecture. Les trois titres signalés par la validation dépassent de peu la longueur conseillée. Ils restent formulés pour annoncer le problème.
+## Contrôle de la fiche construite
+
+- Chromium, largeurs 320, 390, 768 et 1 280 px. Parcours, carte, frise, comparaison, aide au choix, glossaire et démonstrations en français et anglais. Essai des cinq positions de chaque profil et de la remise à zéro, cohérence du code affiché, réponses des quiz et persistance après rechargement.
+- Captures à 390 et 1 280 px. Vérification visuelle des 22 dessins géométriques complémentaires. Pour le MAE, le dessin répartit les tuiles cachées. Le code regroupe les lignes conservées, car seul leur nombre intervient dans le coût.
+- Analyse automatisée du contenu principal français avec axe en clair et sombre, sans violation détectée sur les critères A et AA testés. Contrôle du repli sans JavaScript à 320 px. Ces tests ne remplacent pas un essai d’usage avec un lecteur.
+- Impression de la fiche par son diaporama. Les découpages automatiques diffèrent selon la langue. Les 346 diapositives en français et 334 en anglais tiennent dans leur cadre.

@@ -8,10 +8,10 @@
 
 ## Atlas interactif des réseaux de neurones (2026-12-18)
 
-- [Première version bilingue](contenu/superieur/data-sciences/atlas-reseaux-neurones/lecon.yaml) en brouillon, ordre 61. Une ligne d’inspection relie trois chapitres, MLP, CNN et Transformer. Accès direct depuis les parcours de l’accueil des cours. Douze figures calculées, trois extraits PyTorch vérifiés, neuf questions interactives et six questions de révision.
-- Carte de 27 repères et 29 relations, frise des publications, comparateur, choix par contrainte et glossaire. Progression par chapitre conservée sur l’appareil, sans score. Les sept simulations complémentaires (RNN, LSTM, résidus, messages, espace latent, GAN, bruit) sont des modèles réduits, sans entraînement distant.
+- [Atlas en français](contenu/superieur/data-sciences/atlas-reseaux-neurones/lecon.yaml) et [en anglais](contenu/superieur/data-sciences/atlas-reseaux-neurones/lecon.en.yaml) en brouillon, ordre 61. Vingt chapitres, 116 cartes illustrées par langue, 26 questions interactives et 23 questions de révision. Six décisions finales sur des données simulées.
+- Carte de 101 repères et 114 relations, frise des publications, comparateur, choix par contrainte et glossaire. Progression par chapitre conservée sur l’appareil, sans score. Les sept simulations complémentaires (RNN, LSTM, résidus, messages, espace latent, GAN, bruit) sont des modèles réduits, sans entraînement distant.
 - [Cahier des charges](docs/superpowers/specs/2026-12-18-atlas-reseaux-design.md), [plan de production](docs/superpowers/plans/2026-12-18-atlas-reseaux.md), [recherche](docs/recherche/2026-12-18-atlas-reseaux.md), [relecture](docs/relectures/2026-12-18-atlas-reseaux.md) et [reprise](docs/recettes/reprendre-atlas-reseaux.md). Vérification indépendante des textes français et anglais, figures, exemples et interactions mathématiques.
-- À faire ensuite, relecture en ligne par l’auteur et suite des fondements (RBF, KAN, optimisation et généralisation), puis lots du plan. Les notices et simulations ne tiennent pas lieu de chapitres complets.
+- Les 14 lots prévus après le premier jalon ont rejoint la même fiche. Dix simulations dans le navigateur, 104 exemples à cinq réglages précalculés avec PyTorch, dont 22 avec un second schéma lié. Prochaine étape, relecture sur le site et validation éditoriale de l’auteur dans les deux langues.
 
 ## Billet sur la SLN (2026-12-17)
 

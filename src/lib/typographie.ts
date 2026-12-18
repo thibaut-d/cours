@@ -20,7 +20,7 @@ export function typographier(texte: string): string {
 }
 
 // Champs qui ne sont pas du texte lu : adresses, fichiers, identifiants, consignes d'image.
-const NON_TEXTE = new Set(['url', 'fichier', 'picto', 'langue', 'statut', 'public', 'matiere', 'type', 'id', 'slug', 'aGenerer', 'formuleTex']);
+const NON_TEXTE = new Set(['url', 'fichier', 'picto', 'langue', 'statut', 'public', 'matiere', 'type', 'id', 'slug', 'aGenerer', 'formuleTex', 'code', 'nom', 'voisin']);
 
 function parcourir(valeur: unknown): unknown {
   if (typeof valeur === 'string') return typographier(valeur);
