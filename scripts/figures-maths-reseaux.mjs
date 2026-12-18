@@ -75,6 +75,35 @@ const bas = (nom, m, pas = 124, marque = () => menthe) =>
   fleche(400, 271, 400, 309) + mat(400, 481, nom, m, pas, 86, 46, marque, vert);
 const produit = texte(400, 176, '×', 60);
 
+// Une prédiction n'utilise que les capteurs. La cible intervient au calcul de la perte.
+{
+  const noeud = (x, y, nom, couleur, fond) =>
+    `<circle cx="${x}" cy="${y}" r="55" fill="${fond}" stroke="${couleur}" stroke-width="5"/>` +
+    texte(x, y, nom, 51, couleur);
+  const niveaux = [155, 349];
+  figures['00-reseau'] =
+    texte(117, 50, 'sensors', 44, bleu) +
+    texte(393, 50, 'hidden', 44) +
+    texte(665, 50, 'output', 44, vert) +
+    niveaux
+      .map(
+        (y, i) =>
+          noeud(117, y, 'x_' + (i + 1), bleu, ciel) +
+          noeud(393, y, 'h_' + (i + 1), encre, '#eff3f8') +
+          fleche(184, y, 326, y, bleu) +
+          fleche(172, y + (i ? -36 : 36), 338, niveaux[1 - i] + (i ? 36 : -36), bleu) +
+          fleche(456, y + (i ? -22 : 22), 600, 252 + (i ? 22 : -22)),
+      )
+      .join('') +
+    noeud(665, 252, 'p', vert, menthe) +
+    fleche(665, 320, 665, 451) +
+    ligne(35, 430, 565, 430, gris, 3, '12 12') +
+    texte(117, 515, 'target', 44, roux) +
+    noeud(286, 515, 'y', roux, peche) +
+    fleche(353, 515, 544, 515, roux) +
+    cartouche(665, 515, 206, 'loss', roux, peche);
+}
+
 figures['01-entrees'] =
   cadre(28, 173, 744, 158, ciel) +
   cadre(28, 360, 744, 158, peche) +
@@ -84,19 +113,21 @@ figures['01-entrees'] =
   mat(655, 347, 'y', vecteur(1, 0), 124, 188, 74, undefined, vert);
 
 figures['02-neurone'] =
-  cartouche(120, 105, 143, '2', bleu, ciel) +
-  texte(250, 105, '×') +
-  cartouche(380, 105, 147, '1', roux, peche) +
-  fleche(483, 105, 587, 105) +
-  cartouche(680, 105, 150, '2') +
+  texte(120, 47, 'x', 49, bleu) +
+  texte(380, 47, 'w', 49, roux) +
+  cartouche(120, 145, 143, '2', bleu, ciel) +
+  texte(250, 145, '×') +
+  cartouche(380, 145, 147, '1', roux, peche) +
+  fleche(483, 145, 587, 145) +
+  cartouche(680, 145, 150, '2') +
   cartouche(120, 292, 143, '1', bleu, ciel) +
   texte(250, 292, '×') +
   cartouche(380, 292, 147, '−1', roux, peche) +
   fleche(483, 292, 587, 292) +
   cartouche(680, 292, 150, '−1') +
-  texte(680, 199, '+') +
+  texte(680, 218, '+') +
   ligne(571, 374, 770, 374, encre) +
-  texte(320, 477, '2 + (−1) =', 64) +
+  texte(320, 477, '2 + (−1) + 0 =', 64) +
   cartouche(680, 477, 155, '1', vert, menthe, 63);
 
 figures['03-couche'] =
@@ -107,7 +138,7 @@ figures['03-couche'] =
   mat(
     677,
     178,
-    'b',
+    '𝟙b',
     [
       [0, 0],
       [0, 0],
@@ -133,6 +164,8 @@ function courbe(f, x, y, de, a, c, ep = 10, tirets = '') {
   figures['04-relu'] =
     fleche(26, y(0), 482, y(0), gris) +
     fleche(x(0), 480, x(0), 40, gris) +
+    texte(125, 62, 'ReLU(z)', 43) +
+    texte(482, 346, 'z', 44) +
     courbe((t) => Math.max(0, t), x, y, -2.36, 2.38, bleu) +
     [-2, -1, 1, 2]
       .map(
@@ -151,7 +184,7 @@ figures['05-sortie'] =
   mat(584, 176, 'v', vecteur(2, 1), 110, 83, 48) +
   mat(127, 462, 'Hv', vecteur(2, 2), 105, 86, 49, A) +
   texte(260, 462, '+') +
-  mat(395, 462, 'c', vecteur(-2, -2), 119, 86, 49, undefined, gris) +
+  mat(395, 462, 'c𝟙', vecteur(-2, -2), 119, 86, 49, undefined, gris) +
   texte(525, 462, '=') +
   mat(660, 462, 's', vecteur(0, 0), 112, 86, 52, () => menthe, vert);
 
@@ -216,10 +249,10 @@ figures['09-chaine'] =
       );
     })
     .join('') +
-  fleche(703, 185, 703, 285, roux) +
+  fleche(703, 185, 703, 268, roux) +
+  texte(716, 306, '1', 46, roux) +
   fleche(97, 309, 97, 420, roux) +
-  cartouche(222, 491, 373, '−0.25', roux, peche, 63) +
-  texte(683, 381, '1', 46, roux);
+  cartouche(394, 491, 695, '∂L/∂s = −0.25', roux, peche, 63);
 
 const Gs = vecteur(-0.25, 0.25),
   GH = [
@@ -338,31 +371,63 @@ figures['17-descente'] = [0, 1]
     );
   })
   .join('');
-figures['18-bilan'] =
-  cadre(145, 40, 52, 43, ciel, 8) +
-  texte(293, 60, 'before', 44, bleu) +
-  cadre(467, 40, 52, 43, vert, 8) +
-  texte(603, 60, 'after', 44, vert) +
-  [
-    [0.5, 0.782],
-    [0.5, 0.395],
-    [0.693, 0.374],
-  ]
-    .map((paire, i) => {
-      const y = 173 + 155 * i;
-      return (
-        texte(70, y, ['p_A', 'p_B', 'L'][i], 50) +
-        paire
-          .map((p, j) => {
-            const h = y - 56 + 62 * j;
-            return (
-              cadre(130, h, 595 * p, 53, j ? vert : ciel, 7) + texte(215 + 595 * p, h + 25, p, 40, j ? vert : bleu)
-            );
-          })
-          .join('')
-      );
-    })
-    .join('');
+// Refaire la propagation avec les mêmes mesures après le pas d'apprentissage.
+{
+  const poids = [
+    [1.2, -1],
+    [-0.9, 0.9],
+  ];
+  const biais = [0.1, -0.05];
+  const sortie = [2.05, 0.9];
+  const decalage = -2;
+  const scores = X.map(([x, y]) => biais.map((b, j) => x * poids[0][j] + y * poids[1][j] + b));
+  const activations = scores.map((rang) => rang.map((z) => Math.max(z, 0)));
+  const probas = activations.map(([a, b]) => 1 / (1 + Math.exp(-(a * sortie[0] + b * sortie[1] + decalage))));
+  const perte = -(Math.log(probas[0]) + Math.log1p(-probas[1])) / 2;
+  const valeurs = (m) => m.map((rang) => rang.map((n) => Number(n.toFixed(2))));
+
+  figures['17-recalcul'] =
+    mat(137, 183, 'W′', poids, 104, 85, 41) +
+    mat(402, 183, 'b′', [biais], 121, 85, 39) +
+    mat(609, 183, 'v′', vecteur(...sortie), 102, 85, 40) +
+    texte(739, 47, 'c′', 47, bleu) +
+    texte(739, 183, '−2', 42) +
+    ligne(35, 298, 765, 298, gris, 3, '12 12') +
+    mat(167, 468, 'Z′', valeurs(scores), 134, 89, 42, (i, j) => (i === j ? menthe : peche)) +
+    texte(400, 413, 'ReLU', 39) +
+    fleche(338, 483, 464, 483) +
+    mat(633, 468, 'H′', valeurs(activations), 134, 89, 42, (i, j) => (i === j ? menthe : peche), vert);
+
+  // Le seuil d'inspection ne s'applique qu'aux probabilités, jamais à la perte.
+  const seuil = 0.6;
+  const position = (p) => 265 + 615 * p;
+  figures['18-bilan'] =
+    cadre(45, 37, 51, 42, ciel, 8) +
+    texte(191, 57, 'before', 42, bleu) +
+    cadre(300, 37, 51, 42, vert, 8) +
+    texte(433, 57, 'after', 42, vert) +
+    [probas[0], probas[1], perte]
+      .map((valeur, i) => {
+        const y = [174, 326, 508][i];
+        return (
+          texte(62, y, ['p_A', 'p_B', 'L'][i], 49) +
+          [i === 2 ? Math.LN2 : 0.5, valeur]
+            .map((p, j) => {
+              const h = y - 57 + 62 * j;
+              return (
+                cadre(265, h, position(p) - 265, 53, j ? vert : ciel, 7) +
+                texte(175, h + 25, Number(p.toFixed(3)), 41, j ? vert : bleu)
+              );
+            })
+            .join('')
+        );
+      })
+      .join('') +
+    texte(position(seuil), 56, '0.6', 45, roux) +
+    ligne(position(seuil), 94, position(seuil), 405, 'white', 12) +
+    ligne(position(seuil), 94, position(seuil), 405, roux, 7, '16 11') +
+    ligne(35, 421, 765, 421, gris, 3);
+}
 
 const navigateur = await chromium.launch();
 try {

@@ -24,8 +24,28 @@ Pour chaque poids et biais, une évaluation directe de la perte moyenne en ajout
 
 La mise à jour simultanée au taux de 0,2 donne les scores 1,28 et −0,425. Les probabilités correspondantes valent environ 0,78245 et 0,39532. La perte passe de 0,69315 à 0,37419.
 
-Les 18 figures ont été comparées aux valeurs des cartes et à leurs descriptions dans les deux langues. Les flèches ont été espacées des indices pour que le nom de la matrice résultat reste lisible.
+Les 20 figures ont été comparées aux valeurs des cartes et à leurs descriptions dans les deux langues. Les flèches ont été espacées des indices pour que le nom de la matrice résultat reste lisible.
+
+## Deuxième lecture du parcours
+
+La première version demandait « Quels poids faut-il changer, et dans quel sens ? » avant de montrer le réseau. Le seuil d’inspection apparaissait dans la dernière question. Il fallait donc attendre la fin pour comprendre la conséquence des deux estimations identiques.
+
+La nouvelle ouverture donne le seuil et le diagnostic des deux moteurs simulés. Le schéma montre où la cible intervient. Les questions de fin de chapitre permettent de contrôler chaque transition, approfondissements fermés.
+
+| Étape | Ce que le lecteur doit pouvoir expliquer |
+| --- | --- |
+| Mesures | Pourquoi les deux capteurs suffisent à prédire, et à quel moment le diagnostic devient nécessaire. |
+| Décision | Comment deux activations différentes aboutissent au même score nul et à la même probabilité de 50 %. |
+| Perte | Pourquoi passer de 50 % à 55 % sur le moteur défectueux améliore la prédiction sans déclencher l’inspection. |
+| Sortie | Comment le même gradient des scores sert à calculer les corrections des poids de sortie et à remonter aux activations. |
+| Couche cachée | Où la ReLU bloque la dérivée et pourquoi la transposition rassemble les mesures d’un même capteur. |
+| Ajustement | Comment vérifier le signe d’une dérivée avant de choisir le pas et de modifier les neuf paramètres ensemble. |
+| Nouvelle décision | Quels calculs refaire avec les nouveaux paramètres et ce qui changerait avec un seuil de 80 %. |
+
+Les nouveaux paramètres restaient dans un volet fermé. Une carte les montre maintenant avec les scores cachés et les activations recalculées. Sur la figure finale, la ligne du seuil s’arrête avant la perte, car elle s’applique uniquement aux probabilités.
 
 ## Rendu
 
-Les deux versions affichent 18 formules en MathML. Aucun débordement des cartes ou équations à 320, 390 et 1 280 px. Captures relues à 390 et 1 280 px. En émulation d’impression, les 70 diapositives en français et les 71 en anglais tiennent dans leurs pages de 1 280 × 720 px.
+Les deux versions affichent 20 formules en MathML. Les signes de multiplication séparent les trois fractions de la règle de la chaîne. Le T en exposant et la colonne de 1 reprennent les symboles des figures.
+
+Les cartes et les équations tiennent à 320, 390 et 1 280 px. Captures relues à 390 et 1 280 px. En émulation d’impression, chacun des deux diaporamas compte 86 pages de 1 280 × 720 px. Les 20 formules restent chacune sur la même diapositive que le schéma et l’explication de la carte.

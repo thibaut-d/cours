@@ -2,8 +2,8 @@
 
 ## Les maths des réseaux de neurones (2026-12-18)
 
-- [Cours du supérieur en français](contenu/superieur/data-sciences/maths-ia-reseaux-neurones/lecon.yaml) et [en anglais](contenu/superieur/data-sciences/maths-ia-reseaux-neurones/lecon.en.yaml), en brouillon, ordre 62. Cinq chapitres, 18 cartes avec formules et 10 questions corrigées. Deux moteurs simulés permettent de suivre un calcul matriciel de la prédiction au premier pas de descente de gradient.
-- [Générateur des 18 figures](scripts/figures-maths-reseaux.mjs) et [relecture indépendante](docs/relectures/2026-12-18-maths-ia-reseaux-neurones.md). Les neuf dérivées ont été vérifiées par différences finies.
+- [Cours du supérieur en français](contenu/superieur/data-sciences/maths-ia-reseaux-neurones/lecon.yaml) et [en anglais](contenu/superieur/data-sciences/maths-ia-reseaux-neurones/lecon.en.yaml), en brouillon, ordre 62. Sept chapitres, 20 cartes illustrées et 14 questions corrigées. À la demande de l’auteur, chaque formule est replacée dans le calcul qui permet de décider quels moteurs inspecter.
+- [Générateur des 20 figures](scripts/figures-maths-reseaux.mjs) et [relecture indépendante](docs/relectures/2026-12-18-maths-ia-reseaux-neurones.md). Le schéma d’ouverture distingue les mesures du diagnostic. La fin reprend les neuf paramètres après le pas et compare les prédictions au seuil de 60 %. Les neuf dérivées ont été vérifiées par différences finies.
 - La fiche attend la relecture en ligne de l’auteur avant de passer au statut publié.
 
 ## Atlas interactif des réseaux de neurones (2026-12-18)
