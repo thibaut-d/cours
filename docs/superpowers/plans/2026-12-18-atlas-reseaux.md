@@ -1,0 +1,35 @@
+# Production de l’atlas
+
+[Conception](../specs/2026-12-18-atlas-reseaux-design.md) · [Bibliographie](../../recherche/2026-12-18-atlas-reseaux.md)
+
+## Première livraison
+
+- [x] Examiner les collections, parcours, pages, réglages, exports et tests. Distinguer dates de dépôt et dates de conférence.
+- [x] Intégrer dans la leçon bilingue un parcours et une exploration libre. Vérifier stockage, liens, frise, comparateur, choix et glossaire.
+- [x] MLP. Deux mesures en désaccord. Frontière, activation, gradient, erreur sur un exemple et généralisation.
+- [x] CNN. Le bord change de place. Filtre partagé, champ récepteur, équivariance, coût du détecteur et perte de localisation.
+- [x] Transformer. Retrouver la mesure associée. Projections, attention, position, bloc, mise à l’échelle et diagnostic.
+- [x] Contrôle des exemples avec PyTorch, relecture indépendante, tests, captures et préparation de la mise en ligne pour l’auteur.
+
+## Progression après le premier jalon
+
+Chaque ligne est un lot de chapitres à intégrer dans la même leçon. Reprendre les critères de la conception pour chaque architecture. Une notice de l’atlas ne valide aucun chapitre.
+
+- [ ] Après le MLP, comparer perceptron, RBF et KAN sur une réponse locale. Choisir l’activation, calculer une mise à jour et séparer biais inductif, optimisation, régularisation et généralisation.
+- [ ] Après le CNN, comparer convolutions dilatées, groupées et séparables. Suivre LeNet, AlexNet, VGG et Inception, puis ResNet et DenseNet. Faire varier la profondeur pour observer le gradient. Mesurer MobileNet, EfficientNet et ConvNeXt à budget fixé.
+- [ ] Avant le Transformer, faire passer une impulsion dans RNN, LSTM et GRU. Suivre état, portes, Seq2Seq et alignement. Après le bloc, découper une image pour ViT et déplacer les fenêtres de Swin.
+- [ ] Séquences longues. Distinguer récurrence, convolution et balayage parallèle. Suivre S4, Mamba, Mamba-2, Mamba-3, Gated DeltaNet et hybrides. Comparer coût initial et coût de décodage.
+- [ ] Graphes. Déplacer un message sur une arête, puis changer le voisinage. GNN, GCN, GraphSAGE, GAT, Graph Transformers et hypergraphes. Vérifier l’équivariance aux permutations.
+- [ ] Représentations. Manipuler un code latent. Autoencodeur, VAE, VQ-VAE, MAE, réseaux siamois, contraste, SimCLR, CLIP, I-JEPA et V-JEPA 2. Séparer cible et encodeur.
+- [ ] Génération. Comparer factorisation autorégressive, adversaire et vraisemblance. GAN conditionnel, WGAN, normalizing flows, DDPM, DDIM, diffusion latente, DiT, Flow Matching et Rectified Flow. Montrer les deux pertes et le bruit par étape.
+- [ ] Sorties structurées. Sur une même image, boîte, masque ou ensemble. YOLO, Faster R-CNN, DETR, U-Net, DeepLab, Mask R-CNN et SAM. Puis rayons de NeRF et nuages PointNet.
+- [ ] Temps et audio. Prévision causale avec TCN, PatchTST et modèles à état. Comparer forme d’onde, spectrogramme, WaveNet et Conformer avec la même contrainte de retard.
+- [ ] Calcul scientifique. Relier résidu physique et fonctions apprises. PINN, Neural ODE, FNO, DeepONet, réseaux équivariants et maillages. Tester un changement de résolution.
+- [ ] Mémoire et routage. Lire une mémoire externe, router vers des experts (MoE), fusionner texte, son et image. Comparer paramètres actifs et résidents.
+- [ ] Autres dynamiques. Hopfield, Boltzmann, RBM, DBN, reservoir computing, réseaux liquides, impulsions et capsules. Faire varier l’état initial ou la synchronisation.
+- [ ] Ingénierie. Connexions résiduelles, normalisation, portes, apprentissage supervisé, auto-supervisé et par renforcement, distillation, quantification, élagage. Mesurer latence, débit, mémoire et parallélisme en fixant matériel, précision et taille de lot.
+- [ ] Six décisions argumentées. Défaut industriel, inspection routière, liens d’un graphe médical sans décision clinique, maintenance prédictive, simulation physique et recherche documentaire. Pour chaque cas, faire changer une contrainte et vérifier si le choix tient.
+
+## Reprise
+
+Lire TODO.md et le contrat du dépôt. Vérifier git status et la visibilité des brouillons avant de lancer pnpm apercu. Garder les identifiants des cartes pour les liens et la progression. Pour chaque lot, compléter les sources, les deux YAML, les figures, les calculs et leurs tests. Rejouer le contrôle de fin décrit dans AGENTS.md. Consigner ce qui a réellement été vérifié et réserver la validation éditoriale à l’auteur.

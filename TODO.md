@@ -1,5 +1,12 @@
 # TODO
 
+## Atlas interactif des réseaux de neurones (2026-12-18)
+
+- [Première version bilingue](contenu/superieur/data-sciences/atlas-reseaux-neurones/lecon.yaml) en brouillon, ordre 61. Une ligne d’inspection relie trois chapitres, MLP, CNN et Transformer. Accès direct depuis les parcours de l’accueil des cours. Douze figures calculées, trois extraits PyTorch vérifiés, neuf questions interactives et six questions de révision.
+- Carte de 27 repères et 29 relations, frise des publications, comparateur, choix par contrainte et glossaire. Progression par chapitre conservée sur l’appareil, sans score. Les sept simulations complémentaires (RNN, LSTM, résidus, messages, espace latent, GAN, bruit) sont des modèles réduits, sans entraînement distant.
+- [Cahier des charges](docs/superpowers/specs/2026-12-18-atlas-reseaux-design.md), [plan de production](docs/superpowers/plans/2026-12-18-atlas-reseaux.md), [recherche](docs/recherche/2026-12-18-atlas-reseaux.md), [relecture](docs/relectures/2026-12-18-atlas-reseaux.md) et [reprise](docs/recettes/reprendre-atlas-reseaux.md). Vérification indépendante des textes français et anglais, figures, exemples et interactions mathématiques.
+- À faire ensuite, relecture en ligne par l’auteur et suite des fondements (RBF, KAN, optimisation et généralisation), puis lots du plan. Les notices et simulations ne tiennent pas lieu de chapitres complets.
+
 ## Billet sur la SLN (2026-12-17)
 
 - La couverture ouvre aussi le billet. Quatre figures accompagnent les exemples et la conclusion. Le dernier exercice demande de spécifier une règle générale et de repérer les arbitrages manquants.

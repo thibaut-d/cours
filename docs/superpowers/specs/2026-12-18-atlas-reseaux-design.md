@@ -1,0 +1,16 @@
+# Atlas interactif des réseaux de neurones
+
+Demande du 18 décembre 2026. Pour les étudiants de master et les ingénieurs, deux entrées vers la même leçon. Le parcours suit les décisions d’une ligne d’inspection. L’atlas permet de partir d’une architecture, d’une contrainte ou d’une date. Le lecteur doit pouvoir prédire une sortie, provoquer une erreur et défendre une alternative. Exemples construits, quiz corrigés, aucun TP.
+
+## Audit et choix de conception
+
+- Astro statique, TypeScript strict, collection Zod, pnpm. La publication réelle est sur seedwy.com, sous /cours/, avec APERCU=1. Les routes françaises et anglaises existent déjà. Un dossier atlas-reseaux-neurones dans superieur/data-sciences conserve le statut brouillon, l’entrée du catalogue, les sources et les exports natifs. Ordre 61 après le contrôle visuel. Pas de nouvelle matière ni de filtre artificiel.
+- nlp-architectures présente les familles, vision-convolutions suit une fissure, vit-attention et vit-transformer-block détaillent les images. Ici on compare trois hypothèses sur les mêmes pièces. Le lecteur passe de deux mesures à un voisinage, puis à une relation entre observations.
+- Base.astro apporte Luciole, Inter, thème, tailles de lecture, espacement, liens de langue. Fiche, Carte, Formule, Exercices et la reprise de lecture restent communs. Les formules TeX deviennent du MathML à la construction. Le texte linéaire et des figures fixes servent aussi aux diapositives et aux exports.
+- Page d’ouverture intégrée à la fiche. Carte de relations orientées avec libellés, frise des publications, comparaison à deux colonnes, choix conditionnel et glossaire. Liens profonds vers les étapes. Repères historiques et chapitres complets doivent être distinguables. Les dates repèrent des publications, sans revendication de priorité.
+- Lecture en une colonne sur téléphone, figure en regard sur écran large. Filets sobres, couleurs sémantiques constantes, valeurs et formes en plus des couleurs. Cibles de 48 px, clavier, aucune animation imposée. Les aides mathématiques et le code se déplient.
+- Séparer textes YAML, répertoire bibliographique typé, calculs purs et dessin de données. Le navigateur ne télécharge aucun poids. Les paramètres restent locaux. Conserver uniquement les étapes cochées et la position, sans résultat de quiz. Prévoir le refus du stockage et le repli sans JS.
+
+## Recette par chapitre
+
+Situation et hypothèse, opération illustrée, simulation réglable avec pause, pas et retour à zéro, dimensions, dérivation, code PyTorch reproductible, panne et diagnostic, coût et alternative, quiz expliqué, sources primaires. Vérifier la parité des langues et les calculs indépendamment. Relire le rendu sans les approfondissements. Revoir sur 320, 390, 768 et 1280 px, clavier et thème sombre. L’auteur décide du passage à publié.
