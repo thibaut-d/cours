@@ -49,7 +49,7 @@ sources:
 introduction: |-
   In the previous courses, an agent investigates a ticket: “Since the last deployment, our API sometimes returns a 504 error.” A 504 error means that the gateway waited too long for a service, here 30 seconds. The facts are fictional and the same everywhere: version v2.14, deployed at 14:02, reduced the connection pool of the payment service from 40 to 10.
 
-  This agent must now serve several teams, every day. It becomes a diagnostic service: a team sends a request, the service reads the attached release note and returns the applicable pool size. A script run by hand can fail without serious consequences. A service, on the other hand, receives duplicate requests, stops in the middle of a job, retries calls that fail and spends money on every model call.
+  This agent must now serve several teams, every day. It becomes a diagnostic service: a team sends a request, the service reads the attached release note, consults the team’s traces if needed, and returns the pool size set by the note. A script run by hand can fail without serious consequences. A service, on the other hand, receives duplicate requests, stops in the middle of a job, retries calls that fail and spends money on every model call.
 
   You know the principle of an agent, LLM calls and the 504 investigation. This course teaches you how a service stays correct when all of this happens: accept a request without losing it, recognise it if it comes back, reserve it for a single process, resume an interrupted job, limit time and cost, separate permissions, handle the load, then ship a new version and be able to roll back.
 
@@ -58,7 +58,8 @@ chapitres:
 - titre: From script to service
   introduction: The diagnosis takes several seconds. Meanwhile, the client may lose the connection and send its
     request again, while the first processing continues. This chapter shows why a service cannot answer in the
-    same call as the one that receives the request, and why two families of tests are needed.
+    same call as the one that receives the request. It then introduces the reader, the part of the service that
+    extracts the pool size from the note, and the two test suites that are needed.
   ensemble:
     type: mosaique
   cartes:
@@ -75,9 +76,40 @@ chapitres:
       A dropped connection says nothing about the state of the work. The client does not know whether its request was received, whether it is in progress or whether it failed. As long as it has not received a tracking identifier, the only reasonable thing for it to do is to send the same request again.
 
       The service must therefore assume that any request can arrive twice, and sometimes more. That leaves the question that structures the course: who will publish the result? Chapters 2 and 3 answer it. Chapter 2 recognises the repeated request. Chapter 3 prevents two processes from doing the same work.
+  - motCle: acceptance (202 Accepted)
+    phrases:
+    - The service records the request in a case, then immediately answers “accepted” with an identifier.
+    - The work is done afterwards, outside the client’s connection.
+    image:
+      fichier: 05-acceptation.webp
+      alt: The quick answer confirms acceptance; the long work is done afterwards. POST /diagnostics · saved ·
+        202 + id abc · work later.
+      credit: originale
+    enSavoirPlus: |-
+      An investigation can last longer than an HTTP connection. The interface therefore separates accepting the work from doing it.
+
+      = POST /diagnostics → 202 and identifier abc
+
+      The code 202 Accepted means “request received, processing not yet finished”. On receipt, the service checks the identity, the permissions and the size of the input. It then records the request durably, and only then does it confirm. Confirming before recording would lose the request if the server crashed just afterwards. The client keeps the identifier it received.
+  - motCle: status check
+    phrases:
+    - The client asks for the state again with its identifier, as many times as it wants.
+    - It sees “active”, then “done” with the value. A dropped connection changes nothing about the work.
+    image:
+      fichier: 06-consultation.webp
+      alt: The client queries the state of case abc twice. GET /diagnostics/abc · active · GET
+        /diagnostics/abc · done · 10 connections.
+      credit: originale
+    enSavoirPlus: |-
+      = GET /diagnostics/abc → active
+      = GET /diagnostics/abc → done, 10 connections
+
+      At each status check, the service checks the permissions on the case again: having the identifier is not enough. It shows the state, the age of the case and the available result.
+
+      A status check only reads, so it can be repeated safely. A transport failure gives no certainty about the state of the work: the client checks the status again, it does not send a new investigation. In the prototype, this API is an architecture proposal; the Python methods are called directly.
   - motCle: negation
     phrases:
-    - “The pool does not go back to 40. It stays at 10.” An old reader answered 40.
+    - The reader extracts the pool size from the note. Faced with “The pool does not go back to 40. It stays at 10.”, an old reader answered 40.
     - It kept the first number preceded by “to”. The service reader recognises the whole sentence and reads 10.
     image:
       fichier: 02-negation.webp
@@ -121,37 +153,6 @@ chapitres:
       A service can handle duplicates perfectly and publish a wrong value, like the old reader. It can also read correctly and publish the same result twice after a dropped connection.
 
       The two suites are not tested in the same way. Correctness is checked on a set of annotated sentences, including the negation and unknown sentences. Reliability is checked by causing the incidents: the same request sent twice, an interrupted worker, a call that fails, time moving forward. The course on evaluating an agent before deployment covers correctness. This one covers reliability.
-  - motCle: acceptance (202 Accepted)
-    phrases:
-    - The service records the request, then immediately answers “accepted” with an identifier.
-    - The work is done afterwards, outside the client’s connection.
-    image:
-      fichier: 05-acceptation.webp
-      alt: The quick answer confirms acceptance; the long work is done afterwards. POST /diagnostics · saved ·
-        202 + id abc · work later.
-      credit: originale
-    enSavoirPlus: |-
-      An investigation can last longer than an HTTP connection. The interface therefore separates accepting the work from doing it.
-
-      = POST /diagnostics → 202 and identifier abc
-
-      The code 202 Accepted means “request received, processing not yet finished”. On receipt, the service checks the identity, the permissions and the size of the input. It then records the request durably, and only then does it confirm. Confirming before recording would lose the request if the server crashed just afterwards. The client keeps the identifier it received.
-  - motCle: status check
-    phrases:
-    - The client asks for the state again with its identifier, as many times as it wants.
-    - It sees “active”, then “done” with the value. A dropped connection changes nothing about the work.
-    image:
-      fichier: 06-consultation.webp
-      alt: The client queries the state of case abc twice. GET /diagnostics/abc · active · GET
-        /diagnostics/abc · done · 10 connections.
-      credit: originale
-    enSavoirPlus: |-
-      = GET /diagnostics/abc → active
-      = GET /diagnostics/abc → done, 10 connections
-
-      At each status check, the service checks the permissions on the case again: having the identifier is not enough. It shows the state, the age of the case and the available result.
-
-      A status check only reads, so it can be repeated safely. A transport failure gives no certainty about the state of the work: the client checks the status again, it does not send a new investigation. In the prototype, this API is an architecture proposal; the Python methods are called directly.
   questions:
   - question: Why does the service record the request before answering 202?
     reponse: So as not to confirm a request that a failure just afterwards would lose.
@@ -194,8 +195,9 @@ chapitres:
       Several workers give more throughput, but they create a new risk: two of them can read the same case at the same moment and each process it on its own. Chapter 3 shows how taking a case becomes atomic.
   - motCle: case
     phrases:
-    - Everything a resumed job must find again, namely key, team, state, remaining budget in credits (each time a worker takes the case, it uses one), deadline, processing version.
-    - It answers two questions. Who is processing this case, and until when?
+    - Everything a resumed job must find again, namely key, team, state, remaining budget, deadline, attempt number, lease end, processing version.
+    - The budget is counted in credits. Each time a worker takes the case, it uses one.
+    - The attempt and the lease end answer two questions. Who is processing this case, and until when?
     image:
       fichier: 09-dossier.webp
       alt: A case record and its fields. case · key K7 · team ops · state active · budget left 1 · deadline
@@ -207,7 +209,7 @@ chapitres:
       - key and team: the identity of the request (card “idempotency key”)
       - text: the release note to read
       - state: pending, active, done, review, budget, expired or failed
-      - balance and attempts: remaining credits and attempts already made
+      - balance and attempts: remaining credits and number of attempts already made on the case
       - deadline: the absolute due time of the investigation
       - attempt and lease end: who holds the case and until when
       - processing version: so that a resumed job applies the same assumptions
@@ -239,7 +241,7 @@ chapitres:
         failed · 3 attempts.
       credit: originale
     enSavoirPlus: |-
-      Two stops can have very different causes and follow-ups:
+      The four stops have very different causes and follow-ups:
 
       - review: the text is unknown, a person must decide
       - budget: no credit left, a spending decision is needed
@@ -250,7 +252,7 @@ chapitres:
   - motCle: idempotency
     phrases:
     - Repeating the same request has the same effect as sending it once.
-    - The second request receives the state of the existing case. No second job is created.
+    - The client attaches a key it chooses, K7, the same one each time it resends. The second request receives the state of the existing case. No second job is created.
     image:
       fichier: 12-idempotence.webp
       alt: Two identical submissions lead to the same single case. request K7 · request K7 again · one case ·
@@ -259,11 +261,13 @@ chapitres:
     enSavoirPlus: |-
       Idempotency is what makes the client’s resending safe. The client attaches to its request a key that it chooses, the same one each time it resends. The service finds the existing case and returns its state, instead of creating a second one.
 
+      This key does not replace the identifier abc returned with the 202. It is useful precisely when the client has not received that identifier.
+
       Without a key, the service cannot tell “the same request sent again” from “a new identical request”. For HTTP APIs, the common practice is an Idempotency-Key header, being standardised at the IETF. The AWS article on safe retries describes its pitfalls in detail.
   - motCle: idempotency key
     phrases:
     - The identity of a request is the pair team and key. Same pair, same case.
-    - Same pair but different content is a conflict. The request is rejected.
+    - The content includes the note, the initial budget in credits and the requested deadline. Same pair but different content is a conflict. The request is rejected.
     image:
       fichier: 13-cle-idempotence.webp
       alt: Table of four requests and their decision. ops K7 note A → created · ops K7 note A → existing ·
@@ -383,7 +387,7 @@ chapitres:
   - motCle: lease
     phrases:
     - A temporary reservation. The case belongs to the worker until an end time.
-    - If the worker stays silent beyond that, another one can resume the case.
+    - If the worker has not published by that time, for example because it crashed, another one can resume the case.
     image:
       fichier: 17-bail.webp
       alt: A time bar from 0 to 5 s reserved for A; after 5 s, the case is free again. lease of A ·
@@ -399,7 +403,7 @@ chapitres:
       At the exact second it expires, the lease has ended: at t = 5, a case taken at t = 0 is available again. A lease that is too short causes jobs that are still running to be resumed; a lease that is too long leaves a case stuck when its worker has crashed.
   - motCle: attempt number
     phrases:
-    - Each take increases a counter. The number identifies the holder of the lease.
+    - Each take increases a counter. The number identifies the holder of the lease. Each attempt uses one credit.
     - A worker that comes back with an old number is no longer the holder.
     image:
       fichier: 18-numero-de-tentative.webp
@@ -412,7 +416,7 @@ chapitres:
       Comparing a number is safer than comparing a worker name: the same process, once restarted, sometimes keeps the same name, but it receives a new number. The number is also used to count the real work, since each attempt has used one credit (chapter 5).
   - motCle: late write
     phrases:
-    - A takes the case at t = 0 and goes silent. B resumes it at t = 5. A comes back at t = 6 with a result.
+    - Worker A takes the case at t = 0 and goes silent. Worker B resumes it at t = 5. A comes back at t = 6 with a result.
     - At publication, the service checks the attempt and the lease. A’s write is rejected.
     image:
       fichier: 19-ecriture-tardive.webp
@@ -552,7 +556,7 @@ chapitres:
       Jitter draws the wait at random within an interval, for example between 0 and the planned value. The AWS article on timeouts and retries recommends adding jitter to spread retries over time. The prototype keeps fixed waits so that the tests stay reproducible.
   - motCle: retry amplification
     phrases:
-    - If three layers each make three attempts, the final service can receive 27 calls.
+    - The client, the worker and the model library can each retry. If these three layers each make three attempts, the provider can receive 27 calls.
     - A single layer decides on retries. You count the real calls.
     image:
       fichier: 26-amplification.webp
@@ -568,7 +572,7 @@ chapitres:
     exercices:
     - type: ecrire
       consigne: Count the possible calls.
-      phrase: Two layers each make 4 attempts in total. The final service can receive up to ___ calls.
+      phrase: Two layers each make 4 attempts in total. The provider can receive up to ___ calls.
       reponse: '16'
       indice: Multiply the number of attempts of each layer.
     - type: choisir
@@ -604,8 +608,8 @@ chapitres:
   cartes:
   - motCle: global deadline
     phrases:
-    - A time limit for the whole investigation, from arrival in the queue to publication.
-    - Each step uses part of the same time. What remains decides what happens next.
+    - A time limit for the whole investigation, here 30 s, from arrival in the queue to publication.
+    - Each step uses part of the same time. After 12 s in the queue and 7 s of first reading, keeping 3 s to publish, 8 s remain. What remains decides what happens next.
     - These 30 s are a service setting, unrelated to the gateway’s 30 s.
     image:
       fichier: 27-echeance-globale.webp
@@ -654,7 +658,7 @@ chapitres:
   - motCle: budget reservation
     phrases:
     - Before starting a job, you reserve its maximum cost in the budget.
-    - Two sub-agents started at the same time cannot commit the same balance.
+    - If an investigation starts two sub-agents at the same time, as in the course on multi-agent systems, they cannot commit the same balance.
     image:
       fichier: 30-reservation-de-budget.webp
       alt: Two sub-agents each reserve their share before starting; the balance cannot be spent twice.
@@ -762,7 +766,7 @@ chapitres:
   - motCle: container image
     phrases:
     - A package that contains the program and everything it needs to run.
-    - During its build, the prototype’s image switches to an unprivileged user, then runs the tests.
+    - The prototype’s image is built as an unprivileged user, then runs the tests. If a test fails, the image is not built.
     image:
       fichier: 35-image-de-conteneur.webp
       alt: Building the image, switching to an unprivileged user, tests, then launch.
@@ -797,7 +801,7 @@ chapitres:
   - motCle: image digest
     phrases:
     - An identifier computed from the exact content of an image.
-    - Pinning the base image by its digest guarantees that the base does not change without your deciding it.
+    - The base image is the one the build starts from, here python:3.12-slim. Pinning it by its digest guarantees that it does not change without your deciding it.
     image:
       fichier: 37-empreinte-d-image.webp
       alt: A tag may point to another image tomorrow; the digest always designates the same content.
@@ -818,14 +822,14 @@ chapitres:
     reponse: The durability of the queue; everything disappears when the container stops.
 - titre: Handling the load
   introduction: The service now runs on a platform such as Kubernetes, which restarts stuck processes and
-    spreads the traffic. You must tell it how to judge the state of each instance, how many workers to run,
+    spreads the traffic. You must tell it how to judge the state of each instance, that is each running copy of the service, how many workers to run,
     and what to do when requests arrive faster than they leave.
   ensemble:
     type: mosaique
   cartes:
   - motCle: startup probe
     phrases:
-    - A question asked at launch. Is the startup finished?
+    - A probe is a question the platform regularly asks each instance. The startup probe is asked at launch. Is the startup finished?
     - As long as it has not succeeded, the other probes wait. Loading the model or the reference data can take time.
     image:
       fichier: 38-sonde-de-demarrage.webp
@@ -912,7 +916,7 @@ chapitres:
       The right signal is not worker utilisation, but the age of the oldest pending case. It tells you directly whether the deadlines will be met. The course “Serving and sizing inference with Hugging Face” details how to measure a model’s throughput.
   - motCle: load spike
     phrases:
-    - For one minute, 5 requests arrive per second and 3 leave. 120 cases pile up.
+    - The 12 workers, at 4 s per case, send 3 cases out per second. For one minute, 5 requests arrive per second. 120 cases pile up.
     - Then, 2 arrive and 3 leave. The queue empties by one case per second, in 120 seconds.
     image:
       fichier: 44-pointe-de-charge.webp
@@ -967,7 +971,7 @@ chapitres:
   - question: Which signal should you monitor rather than CPU utilisation?
     reponse: The age of the oldest pending case, the throughput and the provider’s limits.
 - titre: Shipping without breaking
-  introduction: A new reading rule is ready. It must prove itself before it influences the answers sent to the
+  introduction: A new version of the reader is ready. It must prove itself before it influences the answers sent to the
     teams, and the old version must be able to take over again. This chapter sets what “working” means, then
     describes the steps of a progressive rollout and of a rollback. The course
     “Deploying, monitoring and rolling back” details how to read the signal.
@@ -992,7 +996,7 @@ chapitres:
   - motCle: error budget
     phrases:
     - What remains of the tolerated failures. 100 tolerated, 74 observed, 26 remain.
-    - This budget helps you decide. If it is large, you can ship. If it is used up, you stabilise first.
+    - This error budget helps you decide. If it is large, you can ship. If it is used up, you stabilise first.
     image:
       fichier: 47-marge-d-erreur.webp
       alt: A gauge of 100 tolerated failures, 74 of them used; 26 remain. allowed 100 · used 74 · left 26 · ship
@@ -1001,7 +1005,7 @@ chapitres:
     enSavoirPlus: |-
       = remaining budget = 100 tolerated − 74 observed = 26
 
-      Google SRE practice speaks of an error budget. A risky release uses up this budget; when it is used up, the team spends its time on reliability rather than on new features.
+      Google SRE practice speaks of an error budget. A risky release uses up this budget; when it is used up, the team running the service spends its time on reliability rather than on new features.
 
       The remainder of 26 assumes a total fixed at 10,000 cases over a calendar week. Over a rolling window, the total changes every day: the tolerated failures and the remainder must be recalculated.
   - motCle: denominator
@@ -1032,7 +1036,7 @@ chapitres:
       Three things are compared: the value read, the number of cases sent to human review and the number of calls. A rule that reads correctly but sends twice as many cases to review changes the teams’ workload; the “human review” card in chapter 1 announced it.
   - motCle: shadow traffic
     phrases:
-    - An authorised copy of the real requests is sent to the new version, in addition to the old one.
+    - An authorised copy of the real requests is sent to the new version, the candidate, in addition to the old one.
     - Only the old version’s answer is returned. The new one observes without acting.
     image:
       fichier: 50-trafic-miroir.webp
@@ -1112,7 +1116,7 @@ chapitres:
       No real wait and no model key are needed: the result does not depend on the speed of the machine. The prototype has nine tests for the edge cases. This simulation checks the local transactional logic. It does not measure production throughput.
   - motCle: five cases
     phrases:
-    - The demonstration processes five cases. Three return 10 connections, two stop without a value.
+    - The demonstration processes five cases, each named after the situation it replays. Three return 10 connections, two stop without a value.
     - The limit case used up its credit during an outage. The unknown case still has a credit, but its text is not recognised.
     image:
       fichier: 55-cinq-dossiers.webp
@@ -1120,6 +1124,8 @@ chapitres:
         review none.
       credit: originale
     enSavoirPlus: |-
+      The situations replayed: a direct value, a negation, a temporary outage followed by a success (retry), an outage with a single credit (limit) and an unrecognised text (unknown). The other cases start with two credits.
+
       Results of the demonstration (attempts, balance in credits, value in connections):
 
       - direct: done, 1 attempt, balance 1, value 10
@@ -1147,7 +1153,7 @@ chapitres:
       Each counter serves a different decision. Submissions measure the load at entry. Cases are the denominator of the service level objective. Attempts give the cost.
   - motCle: final assessment
     phrases:
-    - A worker takes the case at t = 0 and goes silent for six seconds. A second one shows up at t = 5.
+    - The assessment that closes the programme replays the late write with a limited budget. A worker takes the case at t = 0 and goes silent for six seconds. A second one shows up at t = 5.
     - With two credits, the second publishes at t = 6. With a single credit, nobody can publish.
     image:
       fichier: 57-epreuve-finale.webp
@@ -1184,7 +1190,7 @@ chapitres:
       indice: Take the smaller value between the take plus 5 s and the deadline.
   - motCle: go-live verdict
     phrases:
-    - The prototype can be used for demonstrations or training. It is not ready for production.
+    - Answer to the course question. As the prototype implements it, the service can be used for demonstrations or training. It is not ready for production.
     - Authentication, load testing, real deployment and external effects remain to be validated.
     image:
       fichier: 58-avis-de-mise-en-service.webp
@@ -1201,7 +1207,7 @@ chapitres:
       - real deployment: probes, graceful shutdown, durable storage, rehearsed rollback
       - external effects: an operation key recognised by the ticketing tool
 
-      To conclude the programme, the service contract, the test evidence and the deployment decision are gathered in a single file.
+      To conclude the programme, the service contract, the test evidence and the deployment decision are gathered in a single document.
   questions:
   - question: Why a simulated clock rather than real waits?
     reponse: The tests replay exactly the same instants on each run, without waiting or depending on the

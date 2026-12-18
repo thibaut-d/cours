@@ -49,7 +49,7 @@ sources:
 introduction: |-
   Dans les cours précédents, un agent enquête sur un ticket : « Depuis le dernier déploiement, notre API retourne parfois une erreur 504. » Une erreur 504 signifie que la passerelle a attendu trop longtemps un service, ici 30 secondes. Les faits, fictifs, sont les mêmes partout : la version v2.14, déployée à 14 h 02, a réduit le pool de connexions du service de paiement de 40 à 10.
 
-  Cet agent doit maintenant servir plusieurs équipes, tous les jours. Il devient un service de diagnostic : une équipe envoie une demande, le service lit la note de version jointe et rend la taille du pool applicable. Un script lancé à la main peut échouer sans gravité. Un service, lui, reçoit des demandes en double, s’interrompt au milieu d’un travail, relance des appels qui échouent et dépense de l’argent à chaque appel de modèle.
+  Cet agent doit maintenant servir plusieurs équipes, tous les jours. Il devient un service de diagnostic : une équipe envoie une demande, le service lit la note de version jointe, consulte au besoin les traces de l’équipe, et rend la taille du pool que fixe la note. Un script lancé à la main peut échouer sans gravité. Un service, lui, reçoit des demandes en double, s’interrompt au milieu d’un travail, relance des appels qui échouent et dépense de l’argent à chaque appel de modèle.
 
   Tu connais le principe d’un agent, les appels à un LLM et l’enquête sur les 504. Ce cours t’apprend comment un service reste correct quand tout cela arrive : accepter une demande sans la perdre, la reconnaître si elle revient, la réserver à un seul processus, reprendre un travail interrompu, borner le temps et le coût, séparer les droits, tenir la charge, puis livrer une nouvelle version et pouvoir revenir en arrière.
 
@@ -58,8 +58,8 @@ chapitres:
 - titre: Du script au service
   introduction: Le diagnostic prend plusieurs secondes. Pendant ce temps, le client peut perdre la connexion et
     renvoyer sa demande, alors que le premier traitement continue. Ce chapitre montre pourquoi un service ne
-    peut pas répondre dans le même appel que celui qui reçoit la demande, et pourquoi deux familles de tests
-    sont nécessaires.
+    peut pas répondre dans le même appel que celui qui reçoit la demande. Il présente ensuite le lecteur, la
+    partie du service qui extrait la taille du pool de la note, et les deux séries de tests nécessaires.
   ensemble:
     type: mosaique
   cartes:
@@ -76,9 +76,40 @@ chapitres:
       Une coupure de connexion ne dit rien de l’état du travail. Le client ne sait pas si sa demande a été reçue, si elle est en cours ou si elle a échoué. Tant qu’il n’a reçu aucun identifiant de suivi, la seule chose raisonnable pour lui est de renvoyer la même demande.
 
       Le service doit donc supposer que toute demande peut arriver deux fois, et parfois plus. Reste la question qui structure le cours : qui publiera le résultat ? Les chapitres 2 et 3 y répondent. Le chapitre 2 reconnaît la demande répétée. Le chapitre 3 empêche deux processus de faire le même travail.
+  - motCle: acceptation (202 Accepted)
+    phrases:
+    - Le service enregistre la demande dans un dossier, puis répond tout de suite « acceptée » avec un identifiant.
+    - Le travail se fait ensuite, en dehors de la connexion du client.
+    image:
+      fichier: 05-acceptation.webp
+      alt: La réponse rapide confirme l’acceptation ; le travail long se fait après. POST /diagnostics · saved ·
+        202 + id abc · work later.
+      credit: originale
+    enSavoirPlus: |-
+      Une enquête peut durer plus longtemps qu’une connexion HTTP. L’interface sépare donc l’acceptation du travail de sa réalisation.
+
+      = POST /diagnostics → 202 et identifiant abc
+
+      Le code 202 Accepted signifie « demande reçue, traitement pas encore terminé ». À la réception, le service vérifie l’identité, les droits et la taille de l’entrée. Il enregistre ensuite durablement la demande, et seulement alors il confirme. Confirmer avant d’enregistrer ferait perdre la demande si le serveur tombe juste après. Le client garde l’identifiant reçu.
+  - motCle: consultation de l’état
+    phrases:
+    - Le client redemande l’état avec son identifiant, autant de fois qu’il veut.
+    - Il voit « actif », puis « terminé » avec la valeur. Une coupure ne change rien au travail.
+    image:
+      fichier: 06-consultation.webp
+      alt: Le client interroge deux fois l’état du dossier abc. GET /diagnostics/abc · active · GET
+        /diagnostics/abc · done · 10 connections.
+      credit: originale
+    enSavoirPlus: |-
+      = GET /diagnostics/abc → actif
+      = GET /diagnostics/abc → terminé, 10 connexions
+
+      À chaque consultation, le service vérifie de nouveau les droits sur le dossier : posséder l’identifiant ne suffit pas. Il affiche l’état, l’ancienneté du dossier et le résultat disponible.
+
+      Une consultation ne fait que lire, on peut donc la répéter sans risque. Un échec de transport ne donne aucune certitude sur l’état du travail : le client consulte de nouveau, il ne renvoie pas une nouvelle enquête. Dans la maquette, cette API est une proposition d’architecture ; les méthodes Python sont appelées directement.
   - motCle: négation
     phrases:
-    - « Le pool ne repasse pas à 40. Il reste fixé à 10. » Un ancien lecteur répondait 40.
+    - Le lecteur extrait de la note la taille du pool. Devant « Le pool ne repasse pas à 40. Il reste fixé à 10. », un ancien lecteur répondait 40.
     - Il retenait le premier nombre précédé de « à ». Le lecteur du service reconnaît la phrase entière et lit 10.
     image:
       fichier: 02-negation.webp
@@ -122,37 +153,6 @@ chapitres:
       Un service peut traiter parfaitement les doublons et publier une valeur fausse, comme l’ancien lecteur. Il peut aussi lire juste et publier deux fois le même résultat après une coupure.
 
       Les deux séries ne se testent pas de la même façon. La justesse se vérifie sur un jeu de phrases annotées, dont la négation et des phrases inconnues. La fiabilité se vérifie en provoquant les incidents : même demande envoyée deux fois, worker interrompu, appel qui échoue, temps qui avance. Le cours sur l’évaluation d’un agent avant déploiement traite la justesse. Celui-ci traite la fiabilité.
-  - motCle: acceptation (202 Accepted)
-    phrases:
-    - Le service enregistre la demande, puis répond tout de suite « acceptée » avec un identifiant.
-    - Le travail se fait ensuite, en dehors de la connexion du client.
-    image:
-      fichier: 05-acceptation.webp
-      alt: La réponse rapide confirme l’acceptation ; le travail long se fait après. POST /diagnostics · saved ·
-        202 + id abc · work later.
-      credit: originale
-    enSavoirPlus: |-
-      Une enquête peut durer plus longtemps qu’une connexion HTTP. L’interface sépare donc l’acceptation du travail de sa réalisation.
-
-      = POST /diagnostics → 202 et identifiant abc
-
-      Le code 202 Accepted signifie « demande reçue, traitement pas encore terminé ». À la réception, le service vérifie l’identité, les droits et la taille de l’entrée. Il enregistre ensuite durablement la demande, et seulement alors il confirme. Confirmer avant d’enregistrer ferait perdre la demande si le serveur tombe juste après. Le client garde l’identifiant reçu.
-  - motCle: consultation de l’état
-    phrases:
-    - Le client redemande l’état avec son identifiant, autant de fois qu’il veut.
-    - Il voit « actif », puis « terminé » avec la valeur. Une coupure ne change rien au travail.
-    image:
-      fichier: 06-consultation.webp
-      alt: Le client interroge deux fois l’état du dossier abc. GET /diagnostics/abc · active · GET
-        /diagnostics/abc · done · 10 connections.
-      credit: originale
-    enSavoirPlus: |-
-      = GET /diagnostics/abc → actif
-      = GET /diagnostics/abc → terminé, 10 connexions
-
-      À chaque consultation, le service vérifie de nouveau les droits sur le dossier : posséder l’identifiant ne suffit pas. Il affiche l’état, l’ancienneté du dossier et le résultat disponible.
-
-      Une consultation ne fait que lire, on peut donc la répéter sans risque. Un échec de transport ne donne aucune certitude sur l’état du travail : le client consulte de nouveau, il ne renvoie pas une nouvelle enquête. Dans la maquette, cette API est une proposition d’architecture ; les méthodes Python sont appelées directement.
   questions:
   - question: Pourquoi le service enregistre-t-il la demande avant de répondre 202 ?
     reponse: Pour ne pas confirmer une demande qu’une panne juste après ferait perdre.
@@ -195,8 +195,9 @@ chapitres:
       Plusieurs workers donnent plus de débit, mais ils créent un risque nouveau : deux d’entre eux peuvent lire le même dossier au même moment et le traiter chacun de leur côté. Le chapitre 3 montre comment la prise devient indivisible.
   - motCle: dossier
     phrases:
-    - Tout ce qu’une reprise doit retrouver, à savoir clé, équipe, état, budget restant en crédits (chaque prise du dossier par un worker en consomme un), date limite, version du traitement.
-    - Il répond à deux questions. Qui traite ce dossier, et jusqu’à quand ?
+    - Tout ce qu’une reprise doit retrouver, à savoir clé, équipe, état, budget restant, date limite, numéro de tentative, fin du bail, version du traitement.
+    - Le budget se compte en crédits. Chaque prise du dossier par un worker en consomme un.
+    - La tentative et la fin du bail répondent à deux questions. Qui traite ce dossier, et jusqu’à quand ?
     image:
       fichier: 09-dossier.webp
       alt: Une fiche de dossier et ses champs. case · key K7 · team ops · state active · budget left 1 · deadline
@@ -208,7 +209,7 @@ chapitres:
       - clé et équipe: l’identité de la demande (carte « clé d’idempotence »)
       - texte: la note de version à lire
       - état: attente, actif, termine (affiché « terminé »), revue, budget, expire ou echec
-      - solde et essais: crédits restants et tentatives déjà faites
+      - solde et essais: crédits restants et nombre de tentatives déjà faites, appelées aussi essais du dossier
       - date limite: l’échéance absolue de l’enquête
       - tentative et fin du bail: qui détient le dossier et jusqu’à quand
       - version du traitement: pour qu’une reprise applique les mêmes hypothèses
@@ -240,7 +241,7 @@ chapitres:
         failed · 3 attempts.
       credit: originale
     enSavoirPlus: |-
-      Deux arrêts peuvent avoir des causes et des suites très différentes :
+      Les quatre arrêts ont des causes et des suites très différentes :
 
       - revue: le texte est inconnu, une personne doit décider
       - budget: plus aucun crédit, il faut une décision de dépense
@@ -251,7 +252,7 @@ chapitres:
   - motCle: idempotence
     phrases:
     - Répéter la même demande produit le même effet qu’une seule fois.
-    - La seconde demande reçoit l’état du dossier existant. Aucun second travail n’est créé.
+    - Le client joint une clé qu’il choisit, K7, la même à chaque renvoi. La seconde demande reçoit l’état du dossier existant. Aucun second travail n’est créé.
     image:
       fichier: 12-idempotence.webp
       alt: Deux envois identiques aboutissent au même dossier unique. request K7 · request K7 again · one case ·
@@ -260,11 +261,13 @@ chapitres:
     enSavoirPlus: |-
       L’idempotence est ce qui rend le renvoi du client sans danger. Le client joint à sa demande une clé qu’il choisit, la même à chaque renvoi. Le service retrouve le dossier existant et rend son état, au lieu d’en créer un second.
 
+      Cette clé ne remplace pas l’identifiant abc rendu avec le 202. Elle sert justement quand le client n’a pas reçu cet identifiant.
+
       Sans clé, le service ne peut pas distinguer « la même demande renvoyée » de « une nouvelle demande identique ». Pour les API HTTP, la pratique courante est un en-tête Idempotency-Key, en cours de normalisation à l’IETF. L’article d’AWS sur les reprises sûres en détaille les pièges.
   - motCle: clé d’idempotence
     phrases:
     - L’identité d’une demande est le couple équipe et clé. Même couple, même dossier.
-    - Même couple mais contenu différent, c’est un conflit. La demande est refusée.
+    - Le contenu comprend la note, le budget initial en crédits et l’échéance demandés. Même couple mais contenu différent, c’est un conflit. La demande est refusée.
     image:
       fichier: 13-cle-idempotence.webp
       alt: Tableau de quatre demandes et de leur décision. ops K7 note A → created · ops K7 note A → existing ·
@@ -384,7 +387,7 @@ chapitres:
   - motCle: bail (lease)
     phrases:
     - Une réservation temporaire. Le dossier appartient au worker jusqu’à une heure de fin.
-    - Si le worker se tait au-delà, un autre peut reprendre le dossier.
+    - Si le worker n’a pas publié à cette heure, par exemple parce qu’il est tombé, un autre peut reprendre le dossier.
     image:
       fichier: 17-bail.webp
       alt: Une barre de temps de 0 à 5 s réservée à A ; après 5 s, le dossier est de nouveau libre. lease of A ·
@@ -400,7 +403,7 @@ chapitres:
       À la seconde exacte de son expiration, le bail a pris fin : à t = 5, un dossier pris à t = 0 est de nouveau disponible. Un bail trop court fait reprendre des travaux encore vivants ; un bail trop long laisse un dossier bloqué quand son worker est tombé.
   - motCle: numéro de tentative
     phrases:
-    - Chaque prise augmente un compteur. Le numéro identifie le détenteur du bail.
+    - Chaque prise augmente un compteur. Le numéro identifie le détenteur du bail. Chaque tentative compte comme un essai du dossier et consomme un crédit.
     - Un worker qui revient avec un ancien numéro n’est plus le détenteur.
     image:
       fichier: 18-numero-de-tentative.webp
@@ -413,7 +416,7 @@ chapitres:
       Comparer un numéro est plus sûr que comparer un nom de worker : un même processus redémarré garde parfois le même nom, mais il reçoit un nouveau numéro. Le numéro sert aussi à compter le travail réel, puisque chaque tentative a consommé un crédit (chapitre 5).
   - motCle: écriture tardive
     phrases:
-    - A prend le dossier à t = 0 et se tait. B le reprend à t = 5. A revient à t = 6 avec un résultat.
+    - Le worker A prend le dossier à t = 0 et se tait. Le worker B le reprend à t = 5. A revient à t = 6 avec un résultat.
     - À la publication, le service vérifie la tentative et le bail. L’écriture de A est refusée.
     image:
       fichier: 19-ecriture-tardive.webp
@@ -553,7 +556,7 @@ chapitres:
       La gigue tire l’attente au hasard dans un intervalle, par exemple entre 0 et la valeur prévue. L’article d’AWS sur les délais et les reprises recommande d’ajouter de la gigue pour étaler les reprises dans le temps. La maquette garde des attentes fixes pour que les tests restent reproductibles.
   - motCle: amplification des reprises
     phrases:
-    - Si trois couches font chacune trois essais, le service final peut recevoir 27 appels.
+    - Le client, le worker et la bibliothèque du modèle peuvent chacun réessayer. Si ces trois couches font chacune trois essais, le fournisseur peut recevoir 27 appels.
     - Une seule couche décide des reprises. On compte les appels réels.
     image:
       fichier: 26-amplification.webp
@@ -569,7 +572,7 @@ chapitres:
     exercices:
     - type: ecrire
       consigne: Compte les appels possibles.
-      phrase: Deux couches font chacune 4 essais au total. Le service final peut recevoir jusqu’à ___ appels.
+      phrase: Deux couches font chacune 4 essais au total. Le fournisseur peut recevoir jusqu’à ___ appels.
       reponse: '16'
       indice: Multiplie le nombre d’essais de chaque couche.
     - type: choisir
@@ -605,8 +608,8 @@ chapitres:
   cartes:
   - motCle: échéance globale
     phrases:
-    - Une limite de temps pour toute l’enquête, de l’arrivée en file jusqu’à la publication.
-    - Chaque étape consomme une part du même temps. Ce qui reste décide de la suite.
+    - Une limite de temps pour toute l’enquête, ici 30 s, de l’arrivée en file jusqu’à la publication.
+    - Chaque étape consomme une part du même temps. Après 12 s en file et 7 s de première lecture, en gardant 3 s pour publier, il reste 8 s. Ce qui reste décide de la suite.
     - Ces 30 s sont un réglage du service, sans lien avec les 30 s de la passerelle.
     image:
       fichier: 27-echeance-globale.webp
@@ -655,7 +658,7 @@ chapitres:
   - motCle: réservation de budget
     phrases:
     - Avant de lancer un travail, on réserve son coût maximal dans le budget.
-    - Deux sous-agents lancés en même temps ne peuvent pas engager le même solde.
+    - Si une enquête lance deux sous-agents en même temps, comme dans le cours sur les systèmes multi-agents, ils ne peuvent pas engager le même solde.
     image:
       fichier: 30-reservation-de-budget.webp
       alt: Deux sous-agents réservent chacun leur part avant de partir ; le solde ne peut pas être dépensé deux fois.
@@ -763,7 +766,7 @@ chapitres:
   - motCle: image de conteneur
     phrases:
     - Un paquet qui contient le programme et tout ce qu’il lui faut pour tourner.
-    - Pendant sa construction, celle de la maquette passe sur un utilisateur sans privilège, puis lance les tests.
+    - L’image de la maquette se construit sous un utilisateur sans privilège, puis lance les tests. Si un test échoue, l’image n’est pas construite.
     image:
       fichier: 35-image-de-conteneur.webp
       alt: Construction de l’image, passage sur un utilisateur non privilégié, tests, puis lancement.
@@ -798,7 +801,7 @@ chapitres:
   - motCle: empreinte d’image
     phrases:
     - Un identifiant calculé à partir du contenu exact d’une image.
-    - Figer l’image de base par son empreinte garantit que la base ne change pas sans qu’on l’ait décidé.
+    - L’image de base est celle dont part la construction, ici python:3.12-slim. La figer par son empreinte garantit qu’elle ne change pas sans qu’on l’ait décidé.
     image:
       fichier: 37-empreinte-d-image.webp
       alt: Une étiquette peut pointer vers une autre image demain ; l’empreinte désigne toujours le même contenu.
@@ -819,14 +822,14 @@ chapitres:
     reponse: La durabilité de la file ; tout disparaît à l’arrêt du conteneur.
 - titre: Tenir la charge
   introduction: Le service tourne maintenant sur une plateforme comme Kubernetes, qui redémarre les processus
-    bloqués et répartit le trafic. Il faut lui dire comment juger l’état de chaque instance, combien de workers
+    bloqués et répartit le trafic. Il faut lui dire comment juger l’état de chaque instance, c’est-à-dire chaque copie du service qui tourne, combien de workers
     lancer, et que faire quand les demandes arrivent plus vite qu’elles ne repartent.
   ensemble:
     type: mosaique
   cartes:
   - motCle: sonde de démarrage
     phrases:
-    - Une question posée au lancement. Le démarrage est-il terminé ?
+    - Une sonde est une question que la plateforme pose régulièrement à chaque instance. Celle de démarrage est posée au lancement. Le démarrage est-il terminé ?
     - Tant qu’elle n’a pas réussi, les autres sondes attendent. Charger le modèle ou les données de référence peut prendre du temps.
     image:
       fichier: 38-sonde-de-demarrage.webp
@@ -913,7 +916,7 @@ chapitres:
       Le bon signal n’est pas l’occupation des workers, mais l’âge du plus ancien dossier en attente. Il dit directement si les échéances seront tenues. Le cours « Servir et dimensionner avec Hugging Face » détaille la mesure du débit d’un modèle.
   - motCle: pointe de charge
     phrases:
-    - Pendant une minute, 5 demandes arrivent par seconde et 3 repartent. 120 dossiers s’accumulent.
+    - Les 12 workers, à 4 s par dossier, en font repartir 3 par seconde. Pendant une minute, 5 demandes arrivent par seconde. 120 dossiers s’accumulent.
     - Ensuite, 2 arrivent et 3 repartent. La file se vide d’un dossier par seconde, en 120 secondes.
     image:
       fichier: 44-pointe-de-charge.webp
@@ -968,7 +971,7 @@ chapitres:
   - question: Quel signal suivre plutôt que l’occupation du processeur ?
     reponse: L’âge du plus ancien dossier en attente, le débit et les limites du fournisseur.
 - titre: Livrer sans casser
-  introduction: Une nouvelle règle de lecture est prête. Elle doit faire ses preuves avant d’influencer les
+  introduction: Une nouvelle version du lecteur est prête. Elle doit faire ses preuves avant d’influencer les
     réponses envoyées aux équipes, et l’ancienne version doit pouvoir reprendre la main. Ce chapitre fixe ce que
     « marcher » veut dire, puis décrit les étapes d’une livraison progressive et du retour arrière. Le cours
     « Déployer, observer et revenir en arrière » détaille la lecture du signal.
@@ -993,7 +996,7 @@ chapitres:
   - motCle: budget d’erreur (error budget)
     phrases:
     - Ce qui reste des échecs tolérés. 100 tolérés, 74 observés, il en reste 26.
-    - Ce budget aide à décider. Large, on peut livrer. Épuisé, on stabilise d’abord.
+    - Ce budget d’erreur aide à décider. Large, on peut livrer. Épuisé, on stabilise d’abord.
     image:
       fichier: 47-marge-d-erreur.webp
       alt: Une jauge de 100 échecs tolérés dont 74 consommés ; il en reste 26. allowed 100 · used 74 · left 26 · ship
@@ -1002,7 +1005,7 @@ chapitres:
     enSavoirPlus: |-
       = budget restant = 100 tolérés − 74 observés = 26
 
-      La pratique de Google SRE parle de budget d’erreur. Une livraison risquée consomme ce budget ; quand elle est épuisée, l’équipe consacre son temps à la fiabilité plutôt qu’aux nouveautés.
+      La pratique de Google SRE parle de budget d’erreur. Une livraison risquée consomme ce budget ; quand il est épuisé, l’équipe qui exploite le service consacre son temps à la fiabilité plutôt qu’aux nouveautés.
 
       Le reste de 26 suppose un total fixé à 10 000 dossiers sur une semaine calendaire. Sur une fenêtre glissante, le total change chaque jour : il faut recalculer les échecs tolérés et le reste.
   - motCle: dénominateur
@@ -1033,7 +1036,7 @@ chapitres:
       On compare trois choses : la valeur lue, le nombre de dossiers envoyés en revue humaine et le nombre d’appels. Une règle qui lit juste mais envoie deux fois plus de dossiers en revue change la charge des équipes ; la carte « revue humaine » du chapitre 1 l’annonçait.
   - motCle: trafic miroir
     phrases:
-    - Une copie autorisée des vraies demandes est envoyée à la nouvelle version, en plus de l’ancienne.
+    - Une copie autorisée des vraies demandes est envoyée à la nouvelle version, le candidat, en plus de l’ancienne.
     - Seule la réponse de l’ancienne version est rendue. La nouvelle observe sans agir.
     image:
       fichier: 50-trafic-miroir.webp
@@ -1113,7 +1116,7 @@ chapitres:
       Aucune attente réelle ni clé de modèle n’est nécessaire : le résultat ne dépend pas de la vitesse de la machine. La maquette compte neuf tests pour les cas limites. Cette simulation vérifie la logique transactionnelle locale. Elle ne mesure pas un débit de production.
   - motCle: cinq dossiers
     phrases:
-    - La démonstration traite cinq dossiers. Trois rendent 10 connexions, deux s’arrêtent sans valeur.
+    - La démonstration traite cinq dossiers, chacun nommé d’après le cas qu’il rejoue. Trois rendent 10 connexions, deux s’arrêtent sans valeur.
     - Le dossier limite (limit) a épuisé son crédit pendant une panne. Le dossier inconnu (unknown) a encore un crédit, mais son texte n’est pas reconnu.
     image:
       fichier: 55-cinq-dossiers.webp
@@ -1121,6 +1124,8 @@ chapitres:
         review none.
       credit: originale
     enSavoirPlus: |-
+      Les cas rejoués : une valeur directe, une négation, une panne passagère suivie d’un succès (reprise), une panne avec un seul crédit (limite) et un texte non reconnu (inconnu). Les autres dossiers partent avec deux crédits.
+
       Résultats de la démonstration (essais, solde en crédits, valeur en connexions) :
 
       - direct: termine, 1 essai, solde 1, valeur 10
@@ -1148,7 +1153,7 @@ chapitres:
       Chaque compteur sert à une décision différente. Les envois mesurent la charge à l’entrée. Les dossiers sont le dénominateur de l’objectif de service. Les tentatives donnent le coût.
   - motCle: épreuve finale
     phrases:
-    - Un worker prend le dossier à t = 0 et se tait six secondes. Un second se présente à t = 5.
+    - L’épreuve qui clôt le parcours rejoue l’écriture tardive avec un budget limité. Un worker prend le dossier à t = 0 et se tait six secondes. Un second se présente à t = 5.
     - Avec deux crédits, le second publie à t = 6. Avec un seul crédit, personne ne peut publier.
     image:
       fichier: 57-epreuve-finale.webp
@@ -1185,8 +1190,8 @@ chapitres:
       indice: Prends la plus petite valeur entre la prise plus 5 s et la date limite.
   - motCle: avis de mise en service
     phrases:
-    - Le prototype est utilisable en démonstration ou en formation. Il n’est pas prêt pour la production.
-    - L’authentification, les essais de charge, le déploiement réel et les effets externes restent à valider.
+    - Réponse à la question du cours. Tel que la maquette le réalise, le service est utilisable en démonstration ou en formation. Il n’est pas prêt pour la production.
+    - L’authentification, les tests de charge, le déploiement réel et les effets externes restent à valider.
     image:
       fichier: 58-avis-de-mise-en-service.webp
       alt: Trois points prouvés et quatre restant à valider. proven · duplicates · lease · budget · to validate ·
@@ -1198,11 +1203,11 @@ chapitres:
       Ce qui reste à valider avant la production :
 
       - authentification: l’équipe vient aujourd’hui d’un simple argument
-      - essais de charge: pointe, quota du fournisseur, âge des dossiers
+      - tests de charge: pointe, quota du fournisseur, âge des dossiers
       - déploiement réel: sondes, arrêt propre, stockage durable, retour arrière répété
       - effets externes: clé d’opération reconnue par l’outil de tickets
 
-      Pour conclure le parcours, on réunit le contrat de service, les preuves de test et la décision de déploiement dans un seul dossier.
+      Pour conclure le parcours, on réunit le contrat de service, les preuves de test et la décision de déploiement dans un seul document.
   questions:
   - question: Pourquoi une horloge simulée plutôt que de vraies attentes ?
     reponse: Les tests rejouent exactement les mêmes instants à chaque lancement, sans attendre ni dépendre de la
@@ -1210,5 +1215,5 @@ chapitres:
   - question: Pourquoi le dossier inconnu et le dossier limite n’ont-ils pas la même suite ?
     reponse: L’un demande une lecture humaine, l’autre une décision de dépense.
   - question: Que répondre à la question du cours ?
-    reponse: Le service peut servir en démonstration ou en formation ; la production attend l’authentification réelle, les essais de
+    reponse: Le service peut servir en démonstration ou en formation ; la production attend l’authentification réelle, les tests de
       charge, le déploiement réel et le traitement des effets externes.
