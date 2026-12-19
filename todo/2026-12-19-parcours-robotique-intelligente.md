@@ -130,7 +130,17 @@ Les données sont simulées et annoncées comme telles.
 - [x] Validation du plan par l’auteur (ordre, découpage, fil rouge, présence du cours 20).
 - [x] Conception commune : [cahier des charges](../docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md) (fichiers, forme, fil rouge chiffré, notations).
 - [x] Ajouter le sujet `robotique` et la page de parcours bilingue.
-- [ ] Rédiger les cours partie par partie, en français puis en anglais, avec schémas SVG et calculs vérifiés
-      (rotations et compositions vérifiées numériquement par un script).
-- [ ] Relecture par un agent distinct de chaque partie, puis « Relire pour comprendre » sur le parcours entier.
-- [ ] Vérification de la traduction par un autre agent ; lecture à 390 et 1 280 px.
+- [x] Rédiger les 21 cours en français et en anglais, avec schémas SVG et calculs vérifiés par script (19 décembre
+      2026, tous en `statut: brouillon`).
+- [x] Relecture de chaque cours par un agent distinct : faits vérifiés en ligne, calculs refaits, schémas regardés,
+      « Relire pour comprendre », traduction contrôlée. Corrections notables : méthodes collaboratives de
+      l’ISO 10218:2025 (cours 13), coût d’une rotation par quaternion (cours 4), panne d’échantillonnage (cours 12),
+      cohérence du fil rouge entre cours (freinage, distance du plateau, entrée horizontale de la pince).
+- [x] Contrôles du dépôt verts (check, test, valider, build, e2e) ; parcours et leçons regardés à 390 et 1 280 px
+      en aperçu.
+- [ ] Relecture de l’auteur, puis passage des cours en `statut: publie`.
+- [ ] Question ouverte : le cours 21 garde une pose d’observation propre à l’étude, plus haute que celle des cours
+      1 et 2 (proposition : la garder, l’écart est annoncé dans le texte).
+- [ ] À vérifier dans les livres : convention DH de Siciliano et terme « dextrous workspace » de Craig (cours 8 et 9) ;
+      annexes L, M et N de l’ISO 10218-2:2025, connues par une seule source (cours 13) ; traitement des cases
+      inconnues d’Octomap par MoveIt (cours 12).

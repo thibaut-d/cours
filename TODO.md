@@ -46,7 +46,8 @@ Le gain de l’INT8 cité dans la leçon de synthèse (« souvent 2 à 4 fois »
 
 - Demande de l’auteur : un parcours du supérieur sur la robotique intelligente, d’après une liste d’idées (géométrie dans l’espace, architectures, bras, évitement d’obstacles, sécurité, perception, ROS 2, simulateurs, jumeau numérique).
 - [Plan proposé en 21 cours et 7 parties](todo/2026-12-19-parcours-robotique-intelligente.md), bâti sur *Modern Robotics* (Lynch et Park), les normes ISO 10218 de 2025 et les documentations ROS 2, Gazebo et Isaac. Fil rouge : un robot mobile équipé d’un bras collaboratif charge des rondelles dans la machine du dernier cours de vision.
-- Reste : validation du plan par l’auteur, puis conception, fiche de faits et rédaction.
+- Fait le 19 décembre 2026 : plan validé, 21 cours rédigés en français et en anglais, chacun relu par un agent distinct, contrôles verts ; tous en brouillon.
+- Reste : relecture de l’auteur et publication ; une question ouverte (pose d’observation du cours 21) et quelques références à vérifier dans les livres, listées dans le plan.
 
 ## Reprise des explications des cours du supérieur (2026-12-19)
 
