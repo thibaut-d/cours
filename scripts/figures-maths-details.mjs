@@ -18,6 +18,8 @@ export function figuresDetails({
   mat,
   courbe,
   X,
+  W,
+  Z,
 }) {
   const details = {};
   const couleur = [bleu, roux];
@@ -38,32 +40,33 @@ export function figuresDetails({
   // Mesures brutes et entrée normalisée. Les deux colonnes conservent leur ordre.
   details['detail-02'] =
     texte(209, 51, 'mm/s', 46) +
-    texte(105, 123, '1', 43) +
-    texte(303, 123, '2', 43) +
+    texte(148, 123, '1', 43) +
+    texte(312, 123, '2', 43) +
     paire((nom, i, c, f) => {
       const y = 245 + i * 209;
       return (
-        cadre(14, y - 85, 395, 174, f, 24) +
-        texte(52, y, nom, 43, c) +
+        cadre(8, y - 85, 363, 174, f, 24) +
+        texte(42, y, nom, 43, c) +
         points(X[i], (n, j) => {
-          const x = 103 + 185 * j;
+          const x = 80 + 149 * j;
           return (
-            cadre(x, y - 27, 104, 54, 'white', 7) +
-            (n === 0 ? ligne(x, y - 27, x, y + 27, c, 6) : cadre(x, y - 27, 52 * n, 54, c, 7)) +
-            texte(x + 138, y, 2 * n, 43, c)
+            cadre(x, y - 27, 84, 54, 'white', 7) +
+            (n === 0 ? '' : cadre(x, y - 27, 42 * n, 54, c, 7)) +
+            texte(x + 111, y, 2 * n, 43, c)
           );
         })
       );
     }) +
-    texte(464, 290, '÷ 2', 45, vert) +
-    fleche(418, 350, 506, 350) +
-    mat(651, 350, 'X', X, 109, 210, 61, (i) => fond[i]);
+    texte(467, 295, '÷ 2 mm/s', 36, vert) +
+    fleche(393, 350, 542, 350) +
+    mat(670, 350, 'X', X, 98, 210, 61, (i) => fond[i]);
 
   // Cumuler les deux produits sur une droite graduée commune.
   {
     const x = (t) => 434 + 133 * t;
     details['detail-03'] =
       axe([-2, -1, 0, 1, 2], x, 284) +
+      texte(764, 284, 'z', 44) +
       ligne(x(0), 45, x(0), 267, gris, 3, '10 8') +
       ligne(x(0), 359, x(0), 550, gris, 3, '10 8') +
       moteur(64, 160, 0) +
@@ -85,31 +88,19 @@ export function figuresDetails({
       point(x(-2), 505, vert, 16);
   }
   {
-    const grille = (x, nom, n) =>
-      texte(x, 74, nom, 51, bleu) +
-      points(
-        Array.from({ length: n }, (_, i) => i),
-        (i) => {
-          const y = 300 + (i - (n - 1) / 2) * 95;
-          return (
-            (n === 3 ? texte(x - 104, y, ['A', 'B', 'C'][i], 37, i === 2 ? vert : encre) : '') +
-            points(
-              [-1, 1],
-              (j) =>
-                cadre(x + j * 41 - 38, y - 42, 76, 84, i === 2 ? menthe : n === 2 ? peche : ciel, 10) +
-                (i === 2 ? ligne(x + j * 41 - 24, y + 31, x + j * 41 + 24, y + 31, vert, 6) : ''),
-            )
-          );
-        },
-      ) +
-      texte(x, 526, n + ' × 2', 42);
+    const grille = (x, nom, m) =>
+      mat(x, 289, nom, m, 79, 94, 41, (i) => (i === 2 ? menthe : m.length === 2 ? peche : ciel)) +
+      (m.length === 3
+        ? points(['A', 'B', 'C'], (lettre, i) => texte(x - 111, 195 + i * 94, lettre, 36, i === 2 ? vert : encre))
+        : '') +
+      texte(x, 516, m.length + ' × 2', 42);
     details['detail-04'] =
-      grille(149, 'X', 3) +
-      texte(264, 300, '×', 43) +
-      grille(389, 'W', 2) +
-      texte(516, 248, '+ 𝟙b', 33) +
-      texte(514, 342, '=', 45) +
-      grille(684, 'Z', 3);
+      grille(147, 'X', [...X, [3, 1]]) +
+      texte(266, 289, '×', 43) +
+      grille(384, 'W', W) +
+      texte(519, 289, '=', 45) +
+      grille(688, 'Z', [...Z, [2, -2]]) +
+      texte(390, 565, 'b = (0, 0)', 36, gris);
   }
   details['detail-05'] = points(
     [
@@ -175,7 +166,7 @@ export function figuresDetails({
         texte(408, y, '0.9', 49, bleu) +
         texte(708, y + 95, '0.1', 39, roux) +
         ligne(708, y + 50, 708, y + 70, roux, 4) +
-        texte(378, y + 107, 'ℓ = ' + decimales(-Math.log(bon)), 49, c)
+        texte(378, y + 107, 'ℓ ≈ ' + decimales(-Math.log(bon)), 49, c)
       );
     });
   {
@@ -200,8 +191,8 @@ export function figuresDetails({
 
   // Remonter la perte : faire varier une seule grandeur à chaque essai.
   details['detail-10'] =
-    texte(400, 82, 'Δs = +0.01', 52, bleu) +
-    texte(50, 201, 's', 49) +
+    texte(400, 82, 'Δs<tspan dy="12" font-size="75%">A</tspan><tspan dy="-12"> = +0.01</tspan>', 52, bleu) +
+    texte(50, 201, 's_A', 46) +
     cartouche(228, 201, 240, '0', bleu, ciel) +
     fleche(365, 201, 485, 201, bleu) +
     cartouche(632, 201, 245, '0.01', bleu, ciel) +
@@ -221,7 +212,17 @@ export function figuresDetails({
       fleche(x(0.5), y - 58, x(1 - i), y - 58, c) +
       point(x(0.5), y - 58, c) +
       texte(x(1 - i), y - 132, 'y = ' + (1 - i), 42, c) +
-      texte(i ? 604 : 196, y - 118, '∂L/∂s = ' + (i ? '+0.25' : '−0.25'), 38, c) +
+      texte(
+        i ? 594 : 206,
+        y - 118,
+        '∂L/∂s<tspan dy="10" font-size="75%">' +
+          noms[i] +
+          '</tspan><tspan dy="-10"> = ' +
+          (i ? '+0.25' : '−0.25') +
+          '</tspan>',
+        38,
+        c,
+      ) +
       ligne(x(1 - i), y - 50, x(1 - i), y - 19, c, 4)
     );
   });
@@ -253,10 +254,11 @@ export function figuresDetails({
     const x = (z) => 397 + 224 * z,
       y = (h) => 439 - 248 * h;
     details['detail-14'] =
-      ligne(397, 44, 397, 522, gris, 4, '11 11') +
+      fleche(x(0), y(0), x(0), 35, gris) +
+      points([0.5, 1], (h) => ligne(x(0), y(h), x(h), y(h), gris, 3, '9 8') + texte(x(0) - 54, y(h), h, 38)) +
       fleche(34, 439, 757, 439, gris) +
       courbe((z) => Math.max(0, z), x, y, -1.5, 1.5, bleu, 12) +
-      texte(212, 82, 'h = ReLU(z)', 46, bleu) +
+      texte(189, 82, 'h = ReLU(z)', 46, bleu) +
       texte(752, 492, 'z', 43) +
       points([-1, -0.5, 0, 0.5], (z) => {
         const h = Math.max(z, 0);
@@ -316,17 +318,21 @@ export function figuresDetails({
         );
       }) +
       ligne(x(1), 135, x(1), 465, gris, 4, '10 9') +
-      axe([0.9, 1, 1.1, 1.2, 1.3], x, 481);
+      axe([0.9, 1, 1.1, 1.2, 1.3], x, 467) +
+      texte(700, 568, 'W₁₁', 40);
   }
   details['detail-19'] = paire((_, i, c, f) => {
-    const y = 84 + i * 296;
+    const y = 115 + i * 294;
     return (
       moteur(53, y, i) +
-      points(i ? ['0', '+1.8', '−0.05'] : ['2.4', '−0.9', '+0.1'], (n, j) =>
-        cartouche(219 + j * 214, y, 191, n, c, f, 48),
+      points(
+        i ? ['0', '+1.8', '−0.05'] : ['2.4', '−0.9', '+0.1'],
+        (n, j) =>
+          texte(219 + j * 214, y - 81, (i ? ['x₁W′₁₂', 'x₂W′₂₂', 'b′₂'] : ['x₁W′₁₁', 'x₂W′₂₁', 'b′₁'])[j], 39, c) +
+          cartouche(219 + j * 214, y, 191, n, c, f, 48),
       ) +
-      fleche(427, y + 55, 427, y + 105, c) +
-      texte(427, y + 158, i ? 'h′₂ = 1.75' : 'h′₁ = 1.6', 54, vert)
+      fleche(427, y + 55, 427, y + 94, c) +
+      texte(427, y + 133, i ? 'h′₂ = 1.75' : 'h′₁ = 1.6', 50, vert)
     );
   });
   {

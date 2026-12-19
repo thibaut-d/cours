@@ -74,8 +74,39 @@ La nouvelle illustration trace la vitesse verticale en mm/s en fonction du temps
 
 Les signes opposés à 10 et 30 ms indiquent la montée puis la descente. Les deux courbes décrivent un cycle en 40 ms, soit 25 Hz. Les crêtes de 4 et 2 mm/s donnent 2 et 1 dans la matrice après division par la référence de 2 mm/s, fixe pour tous les moteurs.
 
+## Relecture scientifique de tout le parcours, le 19 décembre
+
+Les valeurs du calcul principal sont conservées. La relecture des deux langues porte sur les 20 formules, les exemples des 20 approfondissements et les 14 questions corrigées. Les 41 visuels ont été confrontés à leur texte et à leur description. Sur les 21 schémas repris, les corrections concernent notamment les axes, les indices, les arrondis et la séparation des échelles.
+
+| Carte | Point vérifié dans le texte et les figures |
+| --- | --- |
+| 1 · Prédiction | Le diagnostic connu sert à vérifier la prédiction. La décision d’inspection dépend du seuil choisi par l’atelier. L’égalité à 60 % déclenche l’inspection. |
+| 2 · Entrées | A donne (4, 2) et B (0, 4) en mm/s après arrondi. La division par 2 mm/s donne les lignes (2, 1) et (0, 2) sans unité. Le zéro est un relevé arrondi. |
+| 3 · Neurone | Pour A, le premier neurone calcule 2 × 1 + 1 × (−1) + 0 = 1. Les poids sont choisis au départ. |
+| 4 · Couche dense | Une colonne de W regroupe les poids d’un neurone. L’ajout d’un troisième moteur allonge X et Z d’une ligne et conserve W. Le même biais est ajouté à chaque ligne. |
+| 5 · ReLU | Les lignes (1, −1) et (−2, 2) deviennent (1, 0) et (0, 2). L’abscisse est le score caché, l’ordonnée son activation. |
+| 6 · Score | Pour A, 1 × 2 − 2 = 0. Pour B, 2 × 1 − 2 = 0. Le biais de sortie seul décalerait les deux scores de la même quantité. Un biais caché peut avoir des effets différents selon les activations. |
+| 7 · Sigmoïde | Les scores −2, 0 et 2 donnent environ 0,12, 0,50 et 0,88. Ces probabilités prédites restent à confronter à des fréquences observées sur d’autres données. |
+| 8 · Perte individuelle | Pour une prédiction de 0,9, la probabilité attribuée au diagnostic connu est de 0,9 pour A et de 0,1 pour B. Le logarithme naturel donne des pertes de 0,105 et 2,303 environ. |
+| 9 · Moyenne | Dans l’essai séparé à 0,8 et 0,6, la perte moyenne vaut environ 0,570. B déclenche une fausse alerte. On reprend ensuite les deux prédictions à 0,5. |
+| 10 · Chaîne | Les trois dérivées concernent le chemin de A. Une hausse de 0,01 de son score seul donne une variation estimée à −0,0025. Le calcul direct donne environ −0,00249375. |
+| 11 · Scores | Le facteur 1/2 vient de la moyenne sur deux moteurs. Les dérivées par rapport aux scores sont −0,25 pour A et +0,25 pour B. |
+| 12 · Sortie | Les activations pondèrent les contributions aux deux poids de sortie. Elles donnent −0,25 et 0,5. Pour le biais commun, les contributions s’annulent. |
+| 13 · Activations | Chaque ligne du gradient reprend la dérivée d’un score multipliée par les deux poids de sortie. On obtient (−0,5, −0,25) puis (0,5, 0,25). |
+| 14 · Masque | Les deux scores cachés négatifs bloquent la dérivée. Au point zéro, la ReLU n’est pas dérivable. Le zéro utilisé pour le calcul en ce point est une convention. |
+| 15 · Poids | La transposition de X rassemble les mesures d’un seul capteur. Le produit donne les lignes (−1, 0) et (−0,5, 0,5). Le format carré masquerait une erreur de transposition. |
+| 16 · Biais | Les sommes par colonne donnent −0,5 et 0,25. La colonne de uns répète le biais à l’aller et sert à sommer au retour. |
+| 17 · Différence centrée | Seul le premier poids varie. Pour 0,99 et 1,01, les pertes valent environ 0,70325 et 0,68325. Leur différence divisée par 0,02 donne une pente proche de −1. |
+| 18 · Descente | On utilise les neuf dérivées au même point. Au taux de 0,2, le premier poids passe de 1 à 1,2. Les deux paramètres de dérivée nulle restent inchangés. |
+| 19 · Nouveaux scores | Après la mise à jour, les activations de A sont (1,6, 0) et celles de B (0, 1,75). Les scores recalculés sont 1,28 et −0,425. |
+| 20 · Décision | La perte moyenne passe de 0,69315 à 0,37419 environ. Les probabilités de 78,2 % et 39,5 % conduisent à inspecter A seul au seuil de 60 %, aucun moteur à 80 %. Seule la décision change avec le seuil. |
+
+Le [calcul de référence](../../scripts/calculs-maths-reseaux.mjs) alimente les figures. Pour reproduire les contrôles numériques, lancer `pnpm exec vitest run scripts/calculs-maths-reseaux.test.mjs`. Le pas de 0,01 de la carte 17 permet une lecture à la main. Le test emploie un pas de 0,00001 pour vérifier séparément les neuf dérivées, sans arrondir les pertes avant la soustraction.
+
+Les points de comparaison sont la [règle de la chaîne](https://cs231n.github.io/optimization-2/) et les [différences centrées](https://cs231n.github.io/neural-networks-3/) de Stanford, ainsi que les cours de Google sur les [activations](https://developers.google.com/machine-learning/crash-course/neural-networks/activation-functions), la [perte logarithmique](https://developers.google.com/machine-learning/crash-course/logistic-regression/loss-regularization) et les [seuils de classification](https://developers.google.com/machine-learning/crash-course/classification/thresholding). La règle d’égalité au seuil est précisée pour cet exemple fictif.
+
 ## Rendu
 
-Les deux versions affichent 20 formules en MathML. Les signes de multiplication séparent les trois fractions de la règle de la chaîne. Le T en exposant et la colonne de 1 reprennent les symboles des figures.
+Les deux versions affichent 20 formules en MathML. La règle de la chaîne juxtapose trois fractions indexées sur A. Le T en exposant et la colonne de 1 reprennent les symboles des figures.
 
-Le schéma du moteur est visible dès le titre de la fiche et sur la première diapositive. Les 20 volets sont repliés à l’ouverture. Une fois tous les volets ouverts, les 41 images se chargent et les cartes, équations et calculs détaillés tiennent à 320, 390 et 1 280 px. Captures relues à 390 et 1 280 px. En émulation d’impression, chacun des deux diaporamas compte 109 pages de 1 280 × 720 px, sans débordement. Les 20 formules restent chacune sur la même diapositive que le schéma et l’explication de la carte. Les 20 illustrations des approfondissements figurent aussi dans le diaporama.
+Le schéma du moteur est visible dès le titre de la fiche et sur la première diapositive. Les 20 volets sont repliés à l’ouverture. Une fois tous les volets ouverts, les 41 images se chargent et les cartes, équations et calculs détaillés tiennent à 320, 390 et 1 280 px. Captures relues à 390 et 1 280 px. En émulation d’impression, le diaporama français compte 110 pages et le diaporama anglais 109, au format 1 280 × 720 px, sans débordement. Les 20 formules restent chacune sur la même diapositive que le schéma et l’explication de la carte. Les 20 illustrations des approfondissements figurent aussi dans le diaporama.

@@ -4,6 +4,19 @@ import { chromium } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { figuresDetails } from './figures-maths-details.mjs';
+import {
+  X,
+  cretes,
+  cibles,
+  depart,
+  predire,
+  evaluer,
+  retropropager,
+  ajuster,
+  sigmoide,
+  seuil,
+  transposee,
+} from './calculs-maths-reseaux.mjs';
 
 const dossier = 'contenu/superieur/data-sciences/maths-ia-reseaux-neurones';
 const encre = '#142d47',
@@ -54,22 +67,8 @@ function mat(x, y, nom, a, pas = 102, haut = 94, taille = 49, marque = () => '',
     `<path d="M${g + 15} ${t}H${g - 4}V${b}H${g + 15} M${d - 15} ${t}H${d + 4}V${b}H${d - 15}" stroke="${couleur}" stroke-width="6" fill="none"/>`
   );
 }
-const X = [
-    [2, 1],
-    [0, 2],
-  ],
-  W = [
-    [1, -1],
-    [-1, 1],
-  ],
-  Z = [
-    [1, -1],
-    [-2, 2],
-  ],
-  H = [
-    [1, 0],
-    [0, 2],
-  ];
+const { W } = depart;
+const { Z, H, p } = predire(depart);
 const A = (i) => (i === 0 ? ciel : peche);
 const colonne = (_, j) => A(j);
 const vecteur = (a, b) => [[a], [b]];
@@ -84,7 +83,7 @@ const produit = texte(400, 176, '×', 60);
     texte(x, y, nom, 51, couleur);
   const niveaux = [155, 349];
   figures['00-reseau'] =
-    texte(117, 50, 'sensors', 44, bleu) +
+    texte(117, 50, 'inputs', 44, bleu) +
     texte(393, 50, 'hidden', 44) +
     texte(665, 50, 'output', 44, vert) +
     niveaux
@@ -111,8 +110,11 @@ figures['01-entrees'] =
   cadre(28, 360, 744, 158, peche) +
   texte(100, 253, 'A', 65, bleu) +
   texte(100, 441, 'B', 65, roux) +
-  mat(344, 347, 'X', X, 152, 188, 74) +
-  mat(655, 347, 'y', vecteur(1, 0), 124, 188, 74, undefined, vert);
+  mat(344, 347, '', X, 152, 188, 74) +
+  texte(344, 40, 'X', 49, bleu) +
+  texte(268, 111, 'x₁', 46, bleu) +
+  texte(420, 111, 'x₂', 46, bleu) +
+  mat(655, 347, 'y', vecteur(...cibles), 124, 188, 74, undefined, vert);
 
 figures['02-neurone'] =
   texte(120, 47, 'x', 49, bleu) +
@@ -130,6 +132,7 @@ figures['02-neurone'] =
   texte(680, 218, '+') +
   ligne(571, 374, 770, 374, encre) +
   texte(320, 477, '2 + (−1) + 0 =', 64) +
+  texte(455, 557, 'b = 0', 40, gris) +
   cartouche(680, 477, 155, '1', vert, menthe, 63);
 
 figures['03-couche'] =
@@ -168,7 +171,8 @@ function courbe(f, x, y, de, a, c, ep = 10, tirets = '') {
     fleche(x(0), 480, x(0), 40, gris) +
     texte(125, 62, 'ReLU(z)', 43) +
     texte(482, 346, 'z', 44) +
-    courbe((t) => Math.max(0, t), x, y, -2.36, 2.38, bleu) +
+    [1, 2].map((t) => ligne(x(0), y(t), x(t), y(t), gris, 3, '9 7') + texte(x(0) - 38, y(t), t, 39)).join('') +
+    courbe((t) => Math.max(0, t), x, y, -2.38, 2.38, bleu) +
     [-2, -1, 1, 2]
       .map(
         (t) =>
@@ -177,13 +181,13 @@ function courbe(f, x, y, de, a, c, ep = 10, tirets = '') {
           texte(x(t), 447, String(t).replace('-', '−'), 41),
       )
       .join('') +
-    texte(197, 346, 0, 39) +
+    texte(207, 345, 0, 39) +
     mat(640, 300, 'H', H, 104, 121, 55, (i, j) => (i === j ? menthe : peche), vert);
 }
 figures['05-sortie'] =
   mat(196, 176, 'H', H, 110, 83, 48, A) +
   produit +
-  mat(584, 176, 'v', vecteur(2, 1), 110, 83, 48) +
+  mat(584, 176, 'v', vecteur(...depart.v), 110, 83, 48) +
   mat(127, 462, 'Hv', vecteur(2, 2), 105, 86, 49, A) +
   texte(260, 462, '+') +
   mat(395, 462, 'c𝟙', vecteur(-2, -2), 119, 86, 49, undefined, gris) +
@@ -191,21 +195,26 @@ figures['05-sortie'] =
   mat(660, 462, 's', vecteur(0, 0), 112, 86, 52, () => menthe, vert);
 
 {
-  const x = (s) => 390 + 62 * s,
-    y = (p) => 470 - 370 * p;
+  const x = (s) => 408 + 57 * s,
+    y = (p) => 470 - 365 * p;
   figures['06-sigmoide'] =
-    fleche(53, 470, 765, 470, gris) +
-    fleche(390, 494, 390, 36, gris) +
-    [0.5, 1].map((p) => ligne(72, y(p), 706, y(p), gris, 4, '10 10')).join('') +
-    courbe((s) => 1 / (1 + Math.exp(-s)), x, y, -5, 5, bleu, 13) +
-    point(390, 285, roux, 19) +
-    texte(70, 241, '0.5', 44, roux) +
-    texte(69, 63, 1, 42) +
-    texte(462, 47, 'σ(s)', 44) +
-    texte(80, 525, '−5', 43) +
-    texte(390, 525, 0, 43) +
-    texte(700, 525, 5, 43) +
-    texte(751, 522, 's', 42);
+    fleche(99, y(0), 766, y(0), gris) +
+    fleche(99, y(0), 99, 24, gris) +
+    [0, 0.5, 1]
+      .map(
+        (v) =>
+          texte(46, y(v), v, 41, v === 0.5 ? roux : encre) +
+          (v ? ligne(99, y(v), x(5), y(v), gris, 4, '10 10') : ''),
+      )
+      .join('') +
+    ligne(x(0), y(0), x(0), y(0.5), gris, 4, '10 10') +
+    courbe(sigmoide, x, y, -5, 5, bleu, 9) +
+    point(x(0), y(0.5), roux, 17) +
+    texte(232, 44, 'p = σ(s)', 44) +
+    [-5, 0, 5]
+      .map((s) => ligne(x(s), 470, x(s), 484, gris, 4) + texte(x(s), 522, String(s).replace('-', '−'), 43))
+      .join('') +
+    texte(759, 522, 's', 42);
 }
 {
   const x = (p) => 100 + 600 * p,
@@ -213,13 +222,14 @@ figures['05-sortie'] =
   figures['07-perte'] =
     fleche(86, 490, 761, 490, gris) +
     fleche(100, 496, 100, 30, gris) +
+    [1, 2].map((l) => texte(54, y(l), l, 41) + ligne(92, y(l), 700, y(l), '#adb9c6', 3, '8 8')).join('') +
     ligne(400, 490, 400, y(Math.LN2), gris, 4, '8 8') +
     courbe((p) => -Math.log(p), x, y, 0.06, 1, bleu, 11) +
     courbe((p) => -Math.log1p(-p), x, y, 0, 0.94, roux, 11, '21 10') +
     texte(247, 102, 'y = 1', 47, bleu) +
     texte(548, 102, 'y = 0', 47, roux) +
     point(400, y(Math.LN2), vert, 18) +
-    texte(400, 300, '0.693', 44, vert) +
+    texte(400, 278, '≈ 0.693', 44, vert) +
     texte(54, 58, 'ℓ') +
     texte(100, 545, '0', 42) +
     texte(400, 545, '0.5', 42) +
@@ -234,11 +244,12 @@ figures['08-moyenne'] =
   cartouche(605, 166, 273, '0.693', roux, peche, 56) +
   fleche(195, 231, 275, 302) +
   fleche(605, 231, 525, 302) +
-  texte(400, 341, '1.386 ÷ 2', 60) +
-  fleche(400, 396, 400, 455) +
-  cartouche(400, 517, 414, 'L = 0.693', vert, menthe, 57);
+  texte(400, 341, '≈ 1.386', 55) +
+  fleche(400, 387, 400, 455) +
+  texte(483, 418, '÷ 2', 46) +
+  cartouche(400, 517, 414, 'L ≈ 0.693', vert, menthe, 57);
 figures['09-chaine'] =
-  ['s', 'p', 'ℓ', 'L']
+  ['s_A', 'p_A', 'ℓ_A', 'L']
     .map((t, i) => {
       const x = 97 + 202 * i;
       return (
@@ -254,33 +265,34 @@ figures['09-chaine'] =
   fleche(703, 185, 703, 268, roux) +
   texte(716, 306, '1', 46, roux) +
   fleche(97, 309, 97, 420, roux) +
-  cartouche(394, 491, 695, '∂L/∂s = −0.25', roux, peche, 63);
+  cartouche(
+    394,
+    491,
+    695,
+    '∂L/∂s<tspan dy="12" font-size="75%">A</tspan><tspan dy="-12"> = −0.25</tspan>',
+    roux,
+    peche,
+    59,
+  );
 
-const Gs = vecteur(-0.25, 0.25),
-  GH = [
-    [-0.5, -0.25],
-    [0.5, 0.25],
-  ],
-  GZ = [
-    [-0.5, 0],
-    [0, 0.25],
-  ];
+const { Gs: derivees, GH, GZ, masque, gradient } = retropropager(depart);
+const Gs = vecteur(...derivees);
 figures['10-ecart'] =
-  mat(200, 179, 'p', vecteur(0.5, 0.5), 149, 86, 48, A) +
+  mat(200, 179, 'p', vecteur(...p), 149, 86, 48, A) +
   texte(400, 179, '−', 69) +
-  mat(600, 179, 'y', vecteur(1, 0), 149, 86, 48, A) +
+  mat(600, 179, 'y', vecteur(...cibles), 149, 86, 48, A) +
   mat(174, 464, 'p − y', vecteur(-0.5, 0.5), 175, 90, 51, A) +
   texte(396, 414, '÷ 2', 53) +
   fleche(303, 489, 488, 489) +
   mat(626, 464, 'G_s', Gs, 183, 90, 48, A, vert);
 
 figures['11-sortie-gradient'] =
-  mat(198, 180, 'Hᵀ', H, 109, 88, 48, (_, j) => A(j)) +
+  mat(198, 180, 'Hᵀ', transposee(H), 109, 88, 48, (_, j) => A(j)) +
   produit +
   mat(597, 180, 'G_s', Gs, 175, 88, 46, A) +
   fleche(397, 239, 231, 313) +
   fleche(597, 282, 597, 353) +
-  mat(198, 481, 'G_v', vecteur(-0.25, 0.5), 176, 84, 47, A, vert) +
+  mat(198, 481, 'G_v', vecteur(...gradient.v), 176, 84, 47, () => menthe, vert) +
   texte(590, 413, '−0.25 + 0.25', 43) +
   cartouche(590, 507, 295, 'G<tspan dy="12" font-size="75%">c</tspan><tspan dy="-12"> = 0</tspan>');
 
@@ -292,49 +304,17 @@ figures['12-retour'] =
 figures['13-masque'] =
   mat(212, 177, 'G_H', GH, 160, 87, 44, (i, j) => (i === j ? menthe : peche)) +
   texte(438, 176, '⊙', 59) +
-  mat(
-    610,
-    177,
-    'Z > 0',
-    [
-      [1, 0],
-      [0, 1],
-    ],
-    100,
-    87,
-    47,
-    (i, j) => (i === j ? menthe : peche),
-  ) +
+  mat(610, 177, 'Z > 0', masque, 100, 87, 47, (i, j) => (i === j ? menthe : peche)) +
   bas('G_Z', GZ, 171, (i, j) => (i === j ? menthe : peche));
 figures['14-poids'] =
-  mat(
-    178,
-    177,
-    'Xᵀ',
-    [
-      [2, 0],
-      [1, 2],
-    ],
-    105,
-    89,
-    51,
-    (i) => (i === 1 ? ciel : ''),
-  ) +
+  mat(178, 177, 'Xᵀ', transposee(X), 105, 89, 51, (i) => (i === 1 ? ciel : '')) +
   texte(354, 177, '×', 55) +
   mat(578, 177, 'G_Z', GZ, 161, 89, 47, (_, j) => (j === 0 ? peche : '')) +
-  bas(
-    'G_W',
-    [
-      [-1, 0],
-      [-0.5, 0.5],
-    ],
-    163,
-    (i, j) => (i === 1 && j === 0 ? menthe : ''),
-  );
+  bas('G_W', gradient.W, 163, (i, j) => (i === 1 && j === 0 ? menthe : ''));
 figures['15-biais'] =
   mat(400, 194, 'G_Z', GZ, 246, 101, 57, colonne) +
-  [277, 523].map((x) => fleche(x, 320, x, 434)).join('') +
-  mat(400, 511, '', [[-0.5, 0.25]], 246, 103, 55, colonne, vert) +
+  [277, 523].map((x) => texte(x, 337, '+', 48, vert) + fleche(x, 374, x, 437)).join('') +
+  mat(400, 511, '', [gradient.b], 246, 103, 55, colonne, vert) +
   texte(80, 511, 'G_b', 53, vert);
 
 {
@@ -358,7 +338,9 @@ figures['15-biais'] =
       )
       .join('') +
     texte(125, 52, 'L', 48) +
-    texte(737, 552, 'w', 46) +
+    texte(x(1), 552, '1', 40) +
+    ligne(x(1), 501, x(1), y(Math.LN2), gris, 3, '8 8') +
+    texte(677, 307, 'w = W₁₁', 39) +
     cartouche(551, 102, 390, 'ΔL / Δw ≈ −1', roux, peche, 47);
 }
 figures['17-descente'] = [0, 1]
@@ -375,17 +357,9 @@ figures['17-descente'] = [0, 1]
   .join('');
 // Refaire la propagation avec les mêmes mesures après le pas d'apprentissage.
 {
-  const poids = [
-    [1.2, -1],
-    [-0.9, 0.9],
-  ];
-  const biais = [0.1, -0.05];
-  const sortie = [2.05, 0.9];
-  const decalage = -2;
-  const scores = X.map(([x, y]) => biais.map((b, j) => x * poids[0][j] + y * poids[1][j] + b));
-  const activations = scores.map((rang) => rang.map((z) => Math.max(z, 0)));
-  const probas = activations.map(([a, b]) => 1 / (1 + Math.exp(-(a * sortie[0] + b * sortie[1] + decalage))));
-  const perte = -(Math.log(probas[0]) + Math.log1p(-probas[1])) / 2;
+  const apres = ajuster(depart, 0.2);
+  const { W: poids, b: biais, v: sortie } = apres;
+  const { Z: scores, H: activations, p: probas, L: perte } = evaluer(apres);
   const valeurs = (m) => m.map((rang) => rang.map((n) => Number(n.toFixed(2))));
 
   figures['17-recalcul'] =
@@ -393,7 +367,7 @@ figures['17-descente'] = [0, 1]
     mat(402, 183, 'b′', [biais], 121, 85, 39) +
     mat(609, 183, 'v′', vecteur(...sortie), 102, 85, 40) +
     texte(739, 47, 'c′', 47, bleu) +
-    texte(739, 183, '−2', 42) +
+    texte(739, 183, String(apres.c).replace('-', '−'), 42) +
     ligne(35, 298, 765, 298, gris, 3, '12 12') +
     mat(167, 468, 'Z′', valeurs(scores), 134, 89, 42, (i, j) => (i === j ? menthe : peche)) +
     texte(400, 413, 'ReLU', 39) +
@@ -401,10 +375,9 @@ figures['17-descente'] = [0, 1]
     mat(633, 468, 'H′', valeurs(activations), 134, 89, 42, (i, j) => (i === j ? menthe : peche), vert);
 
   // Le seuil d'inspection ne s'applique qu'aux probabilités, jamais à la perte.
-  const seuil = 0.6;
-  const position = (p) => 265 + 615 * p;
+  const position = (p) => 265 + 490 * p;
   figures['18-bilan'] =
-    cadre(45, 37, 51, 42, ciel, 8) +
+    cadre(45, 37, 51, 42, '#c8dfff', 8) +
     texte(191, 57, 'before', 42, bleu) +
     cadre(300, 37, 51, 42, vert, 8) +
     texte(433, 57, 'after', 42, vert) +
@@ -417,7 +390,8 @@ figures['17-descente'] = [0, 1]
             .map((p, j) => {
               const h = y - 57 + 62 * j;
               return (
-                cadre(265, h, position(p) - 265, 53, j ? vert : ciel, 7) +
+                (i < 2 ? cadre(265, h, 490, 53, '#edf0f5', 7) : '') +
+                cadre(265, h, position(p) - 265, 53, j ? vert : '#c8dfff', 7) +
                 texte(175, h + 25, Number(p.toFixed(3)), 41, j ? vert : bleu)
               );
             })
@@ -425,7 +399,9 @@ figures['17-descente'] = [0, 1]
         );
       })
       .join('') +
-    texte(position(seuil), 56, '0.6', 45, roux) +
+    texte(position(seuil), 56, '0.6', 42, roux) +
+    texte(position(0), 104, '0', 34) +
+    texte(position(1), 104, '1', 34) +
     ligne(position(seuil), 94, position(seuil), 405, 'white', 12) +
     ligne(position(seuil), 94, position(seuil), 405, roux, 7, '16 11') +
     ligne(35, 421, 765, 421, gris, 3);
@@ -452,6 +428,8 @@ Object.assign(
     mat,
     courbe,
     X,
+    W,
+    Z,
   }),
 );
 
@@ -460,7 +438,7 @@ Object.assign(
 {
   const photo = await readFile(`${dossier}/detail-01.webp`, 'base64');
   const periode = 40;
-  const [gauche, droite] = X[0].map((valeur) => 2 * valeur); // référence de 2 mm/s
+  const [gauche, droite] = cretes[0];
   const vitesse = (crete, t) => crete * Math.sin((2 * Math.PI * t) / periode);
   const graphe = (origine, crete, couleur) => {
     const x = (t) => origine + 62 + 7.5 * t;
