@@ -1,0 +1,502 @@
+# Leçon en brouillon.
+# Source : plan du parcours « Robotique intelligente » (todo/2026-12-19-parcours-robotique-intelligente.md, cours 1)
+# et cahier des charges commun (docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md : repères,
+# notation T_A_B, fil rouge chiffré). Faits ROS vérifiés dans REP 103, REP 105 et le code de tf2_ros (Python).
+# Public : master ou école d'ingénieurs ; vecteurs, matrices, trigonométrie, un peu de programmation ; découvre
+# la robotique. Frontières : les matrices 3 × 3 et 4 × 4, la composition chiffrée en 3D et l'inverse général
+# sont au cours 2 (matrices-de-transformation) ; les angles d'Euler au cours 3 ; la calibration main-œil au
+# cours 14 ; la localisation au cours 15 ; tf2 en détail au cours 16. Ici, calculs dans le plan seulement.
+# Données du fil rouge ajoutées par ce cours (simulées) : base mobile en (4,0 ; 2,0) m dans W, cap 90° ;
+# A à (0,20 ; 0 ; 0,45) m dans B sans rotation ; origine de la machine M en (6 ; 5) m dans W (vue de dessus) ;
+# rondelle à 0,36 m devant la caméra ; rondelle en (0,47 ; −0,02 ; −0,10) m dans A (calculée au cours 2).
+# Calculs vérifiés par un script Node hors dépôt.
+# Schémas : SVG dessinés à la main dans schemas/, convertis par `node scripts/svg-en-webp.mjs <dossier>`.
+# Leçon précédente / suivante : aucune (premier cours du parcours) / Matrices de transformation homogènes
+# (matrices-de-transformation).
+titre: Repères et poses
+public: superieur
+matiere: robotique
+matiereLibelle: Robotique
+sujets:
+- robotique
+ordre: 1
+langue: fr
+statut: brouillon
+resume: La caméra du poignet voit une rondelle. Où la pince doit-elle aller ? Nomme les repères de la cellule,
+  écris la chaîne qui les relie et repère une transformation inversée avant qu’elle n’envoie le robot au mauvais
+  endroit.
+sources:
+- libelle: ROS · REP 103, Standard Units of Measure and Coordinate Conventions
+  url: https://www.ros.org/reps/rep-0103.html
+- libelle: ROS · REP 105, Coordinate Frames for Mobile Platforms
+  url: https://www.ros.org/reps/rep-0105.html
+- libelle: Documentation ROS 2 Jazzy · Tf2
+  url: https://docs.ros.org/en/jazzy/Concepts/Intermediate/About-Tf2.html
+- libelle: tf2_ros (Python) · Buffer.lookup_transform, code source
+  url: https://github.com/ros2/geometry2/blob/rolling/tf2_ros_py/tf2_ros/buffer.py
+- libelle: K. Lynch et F. Park · Modern Robotics, Cambridge University Press, 2017, chapitre 3 (mouvements des
+    solides)
+  url: https://hades.mech.northwestern.edu/index.php/Modern_Robotics
+- libelle: B. Siciliano, L. Sciavicco, L. Villani, G. Oriolo · Robotics, Modelling, Planning and Control,
+    Springer, 2009, chapitre 2
+- libelle: P. Corke · Robotics, Vision and Control, Springer, chapitre 2 (représenter la position et
+    l’orientation)
+introduction: |-
+  Dans l’atelier simulé de ce parcours, un robot mobile porte un bras collaboratif à six axes, le B6. Une caméra 3D est fixée au poignet du bras. Elle voit une rondelle d’acier dans un bac et annonce : « rondelle à 0,36 m devant moi ». Le bras, lui, attend une position par rapport à sa propre base. Entre les deux, il y a plusieurs repères. Une seule convention mal lue suffit à envoyer la pince à plus de 10 cm de la pièce.
+
+  Tu connais les vecteurs, les matrices et la trigonométrie. Ce premier cours installe le vocabulaire de tout le parcours : repère, pose, arbre des repères et notation T_A_B. Tu sauras nommer les neuf repères de la cellule et écrire la chaîne monde → base mobile → base du bras → bride → outil, et caméra → pièce. Tu sauras aussi changer un point de repère dans le plan, calculer l’inverse d’une pose et repérer une transformation inversée.
+
+  Les calculs se font ici dans le plan, vus de dessus. Les matrices 4 × 4 et la composition complète en trois dimensions viennent au cours suivant. Toutes les données de la cellule sont simulées.
+chapitres:
+- titre: Pourquoi des repères
+  introduction: |-
+    « La rondelle est à 0,42 m. » Cette phrase ne suffit pas. D’où mesure-t-on ? Dans quelle direction ? En mètres ou en millimètres ?
+
+    Ce chapitre fixe ces trois choses : le repère, le sens des axes et les unités. Il définit ensuite la pose, la grandeur que tout le parcours manipule.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: repère (frame)
+    phrases:
+    - Un repère, c’est une origine et trois axes perpendiculaires, x, y et z.
+    - Les coordonnées d’un point n’ont de sens qu’avec leur repère. Sur le dessin, la même rondelle vaut (0,6 ; 0,3) dans A et (0,2 ; 0,3) dans B.
+    - "En robotique, chaque objet porte son repère : le sol, le robot, la pince, la caméra, la pièce."
+    image:
+      fichier: 01-repere.webp
+      alt: "Vue de dessus de deux repères. Le repère A a son x vers la droite et son y vers le haut. Le repère B, plus à droite, est tourné d’un quart de tour : son x monte, son y part vers la gauche. Des pointillés relient les deux origines à une même rondelle. Textes : same point, two frames ; A ; B ; x ; y ; in A: (0.6, 0.3) ; in B: (0.2, 0.3)."
+      credit: originale
+    enSavoirPlus: |-
+      Sur le dessin, l’origine de B est en (0,9 ; 0,1) dans A et son axe x est dirigé comme le y de A. Son axe y est donc dirigé vers les x négatifs de A.
+
+      ## Refaire le calcul
+
+      Vecteur qui va de l’origine de B à la rondelle, écrit dans A :
+
+      = (0,6 − 0,9 ; 0,3 − 0,1)
+      = (−0,3 ; 0,2)
+
+      On le projette sur les axes de B, x_B = (0 ; 1) et y_B = (−1 ; 0) :
+
+      = sur x_B : 0,2
+      = sur y_B : 0,3
+      = dans B : (0,2 ; 0,3)
+
+      Le point n’a pas bougé. Seule sa description a changé. Toute la géométrie du robot repose sur ce geste : décrire le même point dans un autre repère. Lynch et Park (Modern Robotics, chapitre 3) commencent par là.
+  - motCle: repère à main droite (right-handed frame)
+    phrases:
+    - Pointe le pouce de ta main droite selon x et l’index selon y. Ton majeur plié indique z.
+    - Tous les repères du parcours sont à main droite, comme l’exige ROS. Un repère à main gauche est l’image d’un miroir. Aucun mouvement de robot ne le produit.
+    - "Couleurs du parcours, celles des visualiseurs 3D : x rouge, y vert, z bleu."
+    image:
+      fichier: 02-main-droite.webp
+      alt: "Trois axes en perspective partant d’une même origine : x rouge vers l’avant gauche, y vert vers la droite, z bleu vers le haut. Une flèche courbe autour de z va de x vers y, sens positif de rotation. Textes : x ; y ; z ; x × y = z ; x red · y green · z blue."
+      credit: originale
+    enSavoirPlus: |-
+      Dans un repère à main droite, z est le produit vectoriel de x par y.
+
+      = x × y = (1 ; 0 ; 0) × (0 ; 1 ; 0) = (0 ; 0 ; 1) = z
+
+      Le sens positif d’une rotation suit la même main. Pouce sur l’axe, les doigts pliés montrent le sens positif. Une rotation positive autour de z amène donc x sur y.
+
+      Un repère à main gauche a z = −(x × y). On l’obtient en retournant un seul axe, par exemple quand un pilote de caméra inverse l’axe y de l’image. Le cours 2 montre comment le détecter par le calcul : le déterminant de la matrice de rotation vaut alors −1 au lieu de +1.
+  - motCle: conventions de ROS (REP 103)
+    phrases:
+    - Le document REP 103 fixe les conventions de ROS. Unités SI, donc mètres et radians. Repères à main droite.
+    - Sur un robot, x pointe vers l’avant, y vers la gauche et z vers le haut.
+    - Une caméra a en plus un repère optique, suffixé _optical. Son z pointe vers la scène, x vers la droite de l’image et y vers le bas.
+    image:
+      fichier: 03-conventions.webp
+      alt: "À gauche, un robot vu de dessus : x rouge vers l’avant, y vert vers la gauche, z bleu sortant de la page. À droite, une caméra vue de côté : z bleu vers l’avant, y vert vers le bas, x rouge sortant de la page. Textes : REP 103: robot ; x forward ; y left · z up ; camera_optical ; z forward ; y down ; x right (image) ; units: m, rad · right-handed."
+      credit: originale
+    enSavoirPlus: |-
+      Ces conventions permettent d’assembler des modules écrits par des équipes différentes. Un pilote de lidar, un planificateur et un visualiseur s’entendent sans table de conversion.
+
+      ## Deux pannes d’unités
+
+      - 470 mm saisis comme 470 m: la cible sort de l’atelier
+      - 90 saisi en radians au lieu de degrés: 90 rad ≈ 5 157°, plus de 14 tours
+
+      Dans ce parcours, les calculs se font en mètres et en radians. Les millimètres et les degrés servent à l’affichage, et on le dit à chaque fois.
+
+      REP 103 classe aussi les représentations d’orientation : quaternions d’abord, puis matrices de rotation, puis roulis, tangage et lacet autour d’axes fixes. Les cours 2 à 5 les étudient une par une.
+  - motCle: pose
+    phrases:
+    - La pose d’un objet, c’est sa position et son orientation, ensemble.
+    - La position tient en trois nombres, x, y et z. L’orientation demande aussi trois nombres au minimum, par exemple trois angles.
+    - Une pose rigide compte donc six grandeurs. Elle s’écrit toujours par rapport à un autre repère.
+    image:
+      fichier: 04-pose.webp
+      alt: "Un repère A en bas à gauche. Une flèche pointillée ocre va de son origine à l’origine d’un repère B, plus haut à droite : c’est la position. Le repère B est tourné ; un arc bleu mesure sa rotation : c’est l’orientation. Textes : pose = position + orientation ; A ; B ; position ; orientation ; 3 + 3 = 6 numbers."
+      credit: originale
+    enSavoirPlus: |-
+      Une rondelle au bon endroit mais dressée sur la tranche ne se saisit pas comme une rondelle à plat. Les doigts de la pince ont besoin de l’orientation, pas seulement de la position.
+
+      Six grandeurs suffisent, mais on en stocke souvent davantage :
+
+      - matrice de rotation: 9 nombres liés entre eux (cours 2)
+      - quaternion: 4 nombres (cours 4)
+      - angles de roulis, tangage et lacet: 3 nombres (cours 3)
+      - vecteur de rotation: 3 nombres (cours 5)
+
+      La rondelle est symétrique : la tourner autour de son axe ne change rien. Cinq grandeurs suffisent pour la décrire. La pince, elle, n’est pas symétrique, et sa pose demande bien six grandeurs. C’est pour cela qu’il faut au moins six axes pour placer un outil dans une pose quelconque (cours 9).
+  questions:
+  - question: Pourquoi « la rondelle est à 0,42 m » ne suffit-il pas ?
+    reponse: Il manque le repère (origine et axes), la direction et l’unité. Sans repère, une coordonnée n’a pas de sens.
+  - question: Selon REP 103, vers où pointent x, y et z sur la base d’un robot ?
+    reponse: x vers l’avant, y vers la gauche, z vers le haut, dans un repère à main droite.
+  - question: Combien de grandeurs décrivent la pose d’un solide, et lesquelles ?
+    reponse: Six, trois pour la position et trois au minimum pour l’orientation.
+- titre: Les repères de la cellule
+  introduction: |-
+    La cellule compte neuf repères. Chacun garde le même nom dans tout le parcours, avec son nom ROS entre parenthèses.
+
+    Ce chapitre les place un par un, du sol de l’atelier jusqu’à la rondelle. Il les relie ensuite en un arbre, où chaque lien a une source : une mesure, un plan ou un calcul.
+
+    Une notation revient partout : T_A_B désigne la pose du repère B exprimée dans le repère A. Par exemple, T_B_A est la pose de la base du bras A vue depuis la base mobile B. Le chapitre 3 explique comment s’en servir.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: repère monde (world frame)
+    phrases:
+    - Le repère monde W est fixé à l’atelier. Dans ROS, il s’appelle map. Son z monte, x et y sont au sol.
+    - La machine de contrôle M y a une pose fixe. Vue de dessus, son origine est en (6 ; 5) m.
+    - La base mobile B y circule. Ici, elle est en (4 ; 2) m, tournée de 90°.
+    - Entre map et la base, ROS place odom. Ce repère évolue sans saut, mais il dérive lentement.
+    image:
+      fichier: 05-monde.webp
+      alt: "Plan de l’atelier vu de dessus. Le repère W est dans le coin en bas à gauche, avec un repère odom en pointillés légèrement décalé. La base mobile B est au milieu, son x tourné vers le haut du plan. La machine M est en haut à droite. Textes : W (map) ; odom (drifts) ; B (base_link) ; (4, 2), 90° ; M (machine)."
+      credit: originale
+    enSavoirPlus: |-
+      REP 105 décrit la chaîne map → odom → base_link.
+
+      - odom: calculé à partir des roues et de la centrale inertielle ; la pose y est continue, mais l’erreur grandit sans limite
+      - map: corrigé par la localisation ; il ne dérive pas, mais la pose peut y sauter quand une correction arrive
+
+      On utilise odom pour un mouvement court et fluide, et map pour savoir où l’on est dans l’atelier (cours 15). Dans ce cours, on confond W et map, et l’on ignore la dérive.
+
+      Pose de la base dans W, données simulées :
+
+      = x = 4,0 m ; y = 2,0 m ; cap θ = 90° = π/2 rad
+      = l’axe x de la base est donc dirigé comme l’axe y de W
+  - motCle: base mobile et base du bras (base_link, arm_base)
+    phrases:
+    - Le repère B (base_link) est lié au châssis du robot mobile, x vers l’avant, z vers le haut.
+    - Le bras est vissé sur le châssis. Son repère A (arm_base) est 0,20 m devant B et 0,45 m au-dessus, sans rotation.
+    - Cette pose ne change jamais. On la lit sur le plan de montage, puis on la vérifie.
+    image:
+      fichier: 06-base.webp
+      alt: "Vue de côté du robot mobile : châssis, roue motrice, roulettes. Le repère B est au sol sous l’essieu, x rouge vers l’avant, z bleu vers le haut. Le repère A est sur le dessus du châssis. Des cotes donnent l’écart horizontal et la hauteur. Textes : B (base_link) ; A (arm_base) ; 0.20 m ; 0.45 m."
+      credit: originale
+    enSavoirPlus: |-
+      REP 105 demande seulement que base_link soit fixé rigidement à la base. Ici, on le place au sol, au milieu de l’essieu des deux roues motrices (roues de 200 mm, entraxe de 500 mm).
+
+      = T_B_A : translation (0,20 ; 0 ; 0,45) m, rotation nulle
+
+      Pourquoi un repère A distinct ? Le contrôleur du bras ne connaît pas la base mobile. Il calcule tout par rapport à sa propre base : la pose de la bride, les limites, les trajectoires.
+
+      Une pose fixe se publie une seule fois dans ROS, comme transformation statique. Une erreur de montage de 1 cm se retrouve telle quelle dans toutes les poses calculées à partir de A.
+  - motCle: bride et outil (flange, TCP)
+    phrases:
+    - La bride F est la face du dernier axe, où l’on visse l’outil. Dans ce parcours, son z sort de la bride.
+    - Le point outil T (TCP, tool center point) est le point qui travaille. Ici, il est entre les doigts de la pince, 150 mm sous la bride, sur son axe.
+    - Le bras sait où est sa bride. Il ne sait où est l’outil que si on lui donne ce décalage.
+    image:
+      fichier: 07-bride-outil.webp
+      alt: "Vue de côté du poignet, pointé vers le bas. La bride porte un repère F, z bleu vers le bas et x rouge vers la droite. La pince à deux doigts descend jusqu’au repère T, entre les bouts des doigts. Une cote relie F et T. Textes : F (flange) ; T (TCP) ; 150 mm ; z ; z."
+      credit: originale
+    enSavoirPlus: |-
+      Les codeurs des six axes et le modèle géométrique du bras donnent T_A_F, la pose de la bride dans A (cours 8). Le décalage de l’outil est fixe :
+
+      = T_F_T : translation (0 ; 0 ; 0,150) m le long de z_F, rotation nulle
+
+      Si l’on oublie de déclarer l’outil, le robot place la bride là où l’on voulait le bout des doigts. La pince descend alors 150 mm trop bas et heurte le fond du bac.
+
+      La répétabilité de ±0,03 mm annoncée pour le bras B6 ne tient pas compte de l’outil. Une erreur sur la longueur de l’outil s’y ajoute. Dans ROS, le repère de l’outil s’appelle souvent tool0 ou tcp.
+  - motCle: caméra et pièce (camera, part)
+    phrases:
+    - La caméra 3D C est fixée au poignet. C’est le montage « œil dans la main » (eye-in-hand) ; elle bouge avec la bride.
+    - La vision mesure la pose de la pièce P dans le repère optique de la caméra, z vers la scène. Ici, la rondelle est à 0,36 m devant l’objectif.
+    - Le repère P est au centre de la rondelle, z perpendiculaire à sa face.
+    image:
+      fichier: 08-camera-piece.webp
+      alt: "Le poignet avec sa pince et, sur le côté, la caméra tenue par une équerre. Le z bleu de la caméra pointe vers le bas, vers une rondelle posée au fond d’un bac. Le z de la rondelle pointe vers le haut. Textes : C (camera) ; P (part) ; 0.36 m ; eye in hand ; z."
+      credit: originale
+    enSavoirPlus: |-
+      La caméra à lumière structurée projette un motif et en déduit la profondeur de chaque pixel. Un logiciel de vision trouve ensuite la rondelle et renvoie sa pose : c’est T_C_P, la pose de la pièce dans le repère de la caméra.
+
+      La pose de la caméra sur la bride, T_F_C, ne se lit pas sur un plan avec assez de précision. On la mesure par une calibration main-œil (cours 14).
+
+      La cellule a aussi une caméra 2D fixe au-dessus de la table de la machine. C’est le montage « œil à côté » (eye-to-hand) : sa pose est fixe dans W.
+
+      La rondelle est symétrique autour de son axe. La vision peut donc renvoyer n’importe quel angle autour de z_P, et ce n’est pas une erreur.
+  - motCle: arbre des repères (frame tree)
+    phrases:
+    - Les repères forment un arbre. Chaque repère a un seul parent, et un lien donne sa pose dans ce parent.
+    - "Branche du robot : W → B → A → F → T. Branche de la vision : F → C → P. La machine M dépend directement de W."
+    - "Chaque lien a sa source : localisation, montage, angles des axes, calibration ou vision."
+    image:
+      fichier: 09-arbre.webp
+      alt: "Arbre des repères. Colonne de gauche, de haut en bas : W, B, A, F, T, reliés par des flèches. Une flèche va de F vers C, puis de C vers P. Une flèche va de W vers M. Chaque flèche porte sa source. Textes : W ; B ; A ; F ; T ; C ; P ; M ; localization ; fixed mount ; joint angles ; fixed 150 mm ; calibration ; vision ; fixed."
+      credit: originale
+    enSavoirPlus: |-
+      Dans ROS, la bibliothèque tf2 garde cet arbre en mémoire, avec l’historique de chaque lien. Elle calcule la pose entre deux repères quelconques en remontant jusqu’à leur ancêtre commun, puis en redescendant.
+
+      - W → B: localisation, change sans cesse
+      - B → A: montage, fixe
+      - A → F: angles mesurés par les codeurs, change à chaque cycle de commande
+      - F → T: outil, fixe
+      - F → C: calibration main-œil, fixe
+      - C → P: vision, change à chaque image
+
+      Un arbre n’a qu’un chemin entre deux repères : deux sources ne peuvent pas se contredire. Mais les erreurs des liens s’additionnent le long du chemin.
+  questions:
+  - question: Quel repère de la cellule change à chaque image de la caméra, et lequel ne change jamais ?
+    reponse: La pose de la pièce dans la caméra, T_C_P, change à chaque image. La pose de la base du bras dans la base mobile, T_B_A, ne change jamais.
+  - question: Pourquoi ROS place-t-il odom entre map et base_link ?
+    reponse: Odom donne une pose continue pour les mouvements courts ; map corrige la dérive, mais par sauts.
+  - question: Le TCP n’a pas été déclaré. Que fait le robot ?
+    reponse: Il amène la bride là où l’on voulait l’outil. La pince va donc 150 mm trop loin.
+- titre: Lire une transformation
+  introduction: |-
+    Un lien de l’arbre se lit dans deux sens et de deux façons. C’est là que naissent la plupart des erreurs de repère.
+
+    Ce chapitre fixe la notation du parcours, puis la fait travailler sur un cas plan : la base mobile vue de dessus, en (4 ; 2) m et tournée de 90°.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: notation T_A_B
+    phrases:
+    - T_A_B désigne la pose du repère B exprimée dans le repère A.
+    - Elle convertit les coordonnées d’un point, de B vers A. On écrit p_A = T_A_B · p_B.
+    - "Règle de lecture : l’indice de droite de T est celui du point qu’elle reçoit. Dans un produit, les indices voisins se touchent."
+    formule: p_A = T_A_B · p_B
+    formuleTex: '{}^{A}p = {}^{A}T_{B}\,{}^{B}p'
+    image:
+      fichier: 10-notation.webp
+      alt: "En grand, T_A_B, avec A en vert et B en ocre. Une flèche verte relie A à la mention expressed in A ; une flèche ocre relie B à pose of B. Dessous, deux formules. Textes : T_A_B ; expressed in A ; pose of B ; p_A = T_A_B · p_B ; T_A_B · T_B_C = T_A_C."
+      credit: originale
+    enSavoirPlus: |-
+      Dans les formules, on écrit aussi ᴬT_B. Dans le code, on écrit T_A_B. Lynch et Park notent T_sb la pose du repère b dans le repère s : même ordre.
+
+      = T_A_B · T_B_C = T_A_C (les deux B se touchent)
+
+      Dans ROS 2, tf2 suit cet ordre. lookup_transform(target_frame, source_frame, time) renvoie la transformation qui convertit les données du repère source vers le repère cible : c’est T_cible_source.
+
+      = t = buffer.lookup_transform('arm_base', 'part', rclpy.time.Time())
+      = t contient T_A_P, la pose de la pièce dans la base du bras
+
+      Inverser les deux noms donne l’inverse. Le programme ne signale aucune erreur.
+  - motCle: changer un point de repère (change of coordinates)
+    phrases:
+    - La base B est en (4 ; 2) m dans W, tournée de 90°. Un point est 1 m devant elle, donc p_B = (1 ; 0).
+    - Tourne d’abord p_B de 90°. (1 ; 0) devient (0 ; 1). Ajoute ensuite la position de la base. Tu obtiens p_W = (4 ; 3).
+    - Tourner, puis translater, c’est exactement ce que fait T_W_B.
+    formule: x_W = x + cos θ · x_B − sin θ · y_B ; y_W = y + sin θ · x_B + cos θ · y_B
+    image:
+      fichier: 11-point.webp
+      alt: "Plan vu de dessus avec le repère W en bas à gauche. La base B est en (4, 2), son x rouge vers le haut, son y vert vers la gauche. Un point ocre est 1 m devant elle. Des pointillés le projettent sur les axes de W, à 4 et à 3. Textes : 4 ; 3 ; 2 ; W ; B, 90° ; p_B = (1, 0) ; p_W = (4, 3)."
+      credit: originale
+    enSavoirPlus: |-
+      ## Refaire le calcul
+
+      = θ = 90°, donc cos θ = 0 et sin θ = 1
+      = x_W = 4 + 0 × 1 − 1 × 0 = 4
+      = y_W = 2 + 1 × 1 + 0 × 0 = 3
+
+      Contrôle sur le dessin : la base regarde vers les y croissants de W. Un point devant elle a donc le même x qu’elle et un y plus grand d’un mètre.
+
+      En trois dimensions, le calcul est le même. La rotation devient une matrice 3 × 3 et la translation un vecteur à trois composantes : p_W = R · p_B + t. Le cours 2 les range dans une seule matrice 4 × 4.
+  - motCle: deux lectures d’une transformation
+    phrases:
+    - "Première lecture : T_W_B déplace le repère W jusqu’à B. Translation de (4 ; 2), puis rotation de 90°."
+    - "Deuxième lecture : T_W_B convertit les coordonnées d’un point immobile, de B vers W."
+    - C’est la même matrice. Dans la deuxième lecture, le point ne bouge pas ; seule sa description change.
+    image:
+      fichier: 12-deux-lectures.webp
+      alt: "Deux panneaux. À gauche, un repère W gris et une flèche ocre qui l’amène sur le repère B, tourné d’un quart de tour. À droite, les repères W et B et un point ocre décrit dans chacun. Textes : move the frame ; change coordinates ; W ; B ; W ; B ; in W: (4, 3) ; in B: (1, 0) ; same T_W_B, two readings."
+      credit: originale
+    enSavoirPlus: |-
+      Lynch et Park (Modern Robotics, section 3.3.1) distinguent trois usages d’une même matrice de transformation : décrire la pose d’un repère, changer le repère d’un point, déplacer un point ou un repère.
+
+      La première lecture explique les colonnes de la matrice : elles contiennent les axes de B et son origine, exprimés dans W (cours 2). La deuxième lecture sert à chaque calcul : un point mesuré par un capteur est ramené dans un autre repère.
+
+      Le piège : on pense « je déplace le robot de (4 ; 2) », puis on applique ce déplacement à un point mesuré par le robot. Il faut alors se demander dans quel repère le point est connu, et dans quel repère on le veut. La notation T_A_B répond toujours à ces deux questions.
+  - motCle: transformation inverse (inverse)
+    phrases:
+    - T_B_W est l’inverse de T_W_B. Elle donne la pose du monde vue depuis la base.
+    - L’origine de W n’est pas en (−4 ; −2) dans B. Elle est 2 m derrière la base et 4 m à sa gauche, en (−2 ; 4).
+    - Inverser, c’est défaire dans l’ordre inverse. On retire d’abord la translation, puis on tourne de −90°.
+    formule: p_B = R(−θ) · (p_W − t)
+    image:
+      fichier: 13-inverse.webp
+      alt: "Même plan vu de dessus. La base B, son x vers le haut. Deux pointillés ocre vont de B à l’origine de W : d’abord vers l’arrière de la base, puis vers sa gauche. En haut, le bon résultat, et dessous un résultat barré en rouge. Textes : W ; B ; 2 m behind ; 4 m left ; W in B: (−2, 4) ; not (−4, −2)."
+      credit: originale
+    enSavoirPlus: |-
+      ## Refaire le calcul
+
+      = p_W − t = (0 − 4 ; 0 − 2) = (−4 ; −2)
+      = rotation de −90° : (a ; b) devient (b ; −a)
+      = p_B = (−2 ; 4)
+
+      Contrôle : la base regarde vers les y croissants. L’origine de W a un y plus petit de 2 m : elle est derrière. Elle a aussi un x plus petit de 4 m : quand on regarde vers les y croissants, les x décroissants sont à gauche.
+
+      Changer seulement le signe des nombres, (−4 ; −2), n’est juste que sans rotation. Le cours 2 donne la formule générale de l’inverse d’une matrice 4 × 4.
+  questions:
+  - question: Que désigne T_C_P ?
+    reponse: La pose de la pièce P exprimée dans le repère de la caméra C. Elle convertit un point de P vers C.
+  - question: La base est en (4 ; 2) m, tournée de 90°. Un point est 2 m devant elle. Où est-il dans W ?
+    reponse: En (4 ; 4) m.
+  - question: Pourquoi l’inverse de T_W_B n’est-il pas simplement (−4 ; −2) ?
+    reponse: Parce que la base est tournée. Il faut retirer la translation puis appliquer la rotation inverse, ce qui donne (−2 ; 4).
+- titre: La chaîne complète
+  introduction: |-
+    La caméra voit la rondelle, mais le bras attend une pose dans A. Il faut enchaîner les liens de l’arbre, dans le bon ordre et dans le bon sens.
+
+    Ce chapitre écrit la chaîne, calcule où la bride doit aller, montre une panne classique et te fait écrire tes propres chaînes.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: chaîne de transformations (chain)
+    phrases:
+    - Pour aller de W à P, on suit l’arbre et on multiplie les liens dans l’ordre.
+    - Les indices voisins se touchent deux à deux. B avec B, A avec A, F avec F, C avec C.
+    - Le bras n’a besoin que de T_A_P = T_A_F · T_F_C · T_C_P. La base mobile sort du calcul.
+    formule: T_W_P = T_W_B · T_B_A · T_A_F · T_F_C · T_C_P
+    formuleTex: '{}^{W}T_{P} = {}^{W}T_{B}\,{}^{B}T_{A}\,{}^{A}T_{F}\,{}^{F}T_{C}\,{}^{C}T_{P}'
+    image:
+      fichier: 14-chaine.webp
+      alt: "Six cercles alignés, W, B, A, F, C et P, reliés par cinq flèches. Chaque flèche porte son nom. Une grande flèche courbe ocre va de W à P. Textes : follow the tree, multiply in order ; W ; B ; A ; F ; C ; P ; T_W_B ; T_B_A ; T_A_F ; T_F_C ; T_C_P ; T_W_P = product of the 5 links."
+      credit: originale
+    enSavoirPlus: |-
+      Quand un chemin remonte l’arbre, on prend l’inverse du lien stocké. Exemple : la pose de la machine vue par la base mobile.
+
+      = T_B_M = T_B_W · T_W_M = (T_W_B)⁻¹ · T_W_M
+
+      Méthode en trois gestes :
+
+      - écrire: le repère de départ et le repère d’arrivée
+      - relier: chaque lien, en vérifiant que les indices voisins se touchent
+      - inverser: chaque lien parcouru à rebours de son sens stocké
+
+      Avec les données simulées de la cellule, le cours 2 calcule T_A_P. Il trouve la rondelle en (0,47 ; −0,02 ; −0,10) m dans A.
+  - motCle: cible de la bride
+    phrases:
+    - La rondelle est en (0,47 ; −0,02 ; −0,10) m dans A. La pince doit y amener son TCP, doigts vers le bas.
+    - Le bras pilote sa bride, 150 mm au-dessus du TCP. La bride doit donc aller en (0,47 ; −0,02 ; 0,05) m.
+    - En notation, T_A_F(cible) = T_A_T(cible) · T_T_F, où T_T_F est l’inverse de T_F_T.
+    formule: T_A_F(cible) = T_A_T(cible) · T_T_F
+    image:
+      fichier: 15-cible.webp
+      alt: "Vue de côté de la pince au-dessus d’une rondelle dans un bac. Le TCP est sur la rondelle, la bride 150 mm plus haut. Une flèche bleue indique que le z de l’outil pointe vers le bas. Textes : x, y unchanged: (0.47, −0.02) m ; F: z = 0.05 m ; T = P: z = −0.10 m ; 150 mm ; tool z down."
+      credit: originale
+    enSavoirPlus: |-
+      ## Refaire le calcul
+
+      = z du TCP = z de la rondelle = −0,10 m
+      = le z de l’outil pointe vers le bas, donc la bride est au-dessus
+      = z de la bride = −0,10 + 0,150 = 0,05 m
+      = x et y ne changent pas : (0,47 ; −0,02)
+
+      Ce raccourci ne marche que parce que l’outil est vertical. Avec un outil incliné de 30°, le décalage de 150 mm aurait aussi une part horizontale. Il faut alors la rotation complète (cours 2).
+
+      La plupart des contrôleurs de bras permettent de déclarer le TCP. On commande alors directement la pose de l’outil, et le contrôleur fait lui-même ce calcul.
+  - motCle: panne de transformation inversée
+    phrases:
+    - "Panne : la base doit viser la machine, en (6 ; 5) m dans W. Le programme utilise T_W_B là où il faut T_B_W. Il trouve (−1 ; 8) au lieu de (3 ; −2)."
+    - "Diagnostic : au banc, la base était en (0 ; 0), tournée de 0°. Là, T_W_B ne fait rien et vaut son inverse : le test passait."
+    - Teste toujours avec une pose qui a une translation et une rotation.
+    image:
+      fichier: 16-panne.webp
+      alt: "Plan vu de dessus. Une flèche verte va de la base B à la machine M : bon calcul. Une flèche rouge pointillée part de B vers une croix rouge loin à gauche : mauvais calcul. Textes : W ; B ; M ; T_B_W: (3, −2) ; T_W_B: (−1, 8) ; bench test at (0, 0), 0°: no error."
+      credit: originale
+    enSavoirPlus: |-
+      ## Refaire les deux calculs
+
+      Juste, avec T_B_W : on retire la position de la base, puis on tourne de −90°.
+
+      = (6 − 4 ; 5 − 2) = (2 ; 3)
+      = après rotation : (3 ; −2)
+
+      Faux, avec T_W_B : on tourne de +90°, puis on ajoute (4 ; 2).
+
+      = (6 ; 5) tourné : (−5 ; 6)
+      = + (4 ; 2) : (−1 ; 8)
+
+      La machine est 3 m devant la base et 2 m à sa droite. Le calcul faux la place 1 m derrière et 8 m à gauche.
+
+      ## Trois contrôles
+
+      - point témoin: viser un point connu dans les deux repères, par exemple le marqueur AprilTag de la machine
+      - erreur qui grandit: une inversion donne une erreur qui augmente avec la distance à l’origine
+      - erreur qui tourne: elle change quand la base change de cap
+
+      Dans tf2, échanger les deux noms de lookup_transform produit la même panne.
+  - motCle: écrire une chaîne (exercice)
+    phrases:
+    - À toi. Complète des chaînes, trouve le lien inversé et refais un calcul plan.
+    - "Méthode : écris les indices, vérifie qu’ils se touchent deux à deux, inverse chaque lien parcouru à rebours."
+    image:
+      fichier: 17-exercice.webp
+      alt: "Quatre cercles W, B, A et F. Les flèches W vers B et A vers F sont noires ; la flèche du milieu va de A vers B, en rouge, marquée d’un point d’interrogation. Dessous, la chaîne fausse. Textes : find the inverted link ; W ; B ; A ; F ; T_W_B ; T_A_B ? ; T_A_F ; T_W_F = T_W_B · T_A_B · T_A_F ; indices must touch: B·B, A·A."
+      credit: originale
+    enSavoirPlus: |-
+      ## Corrigé commenté
+
+      Pour la pièce dans la base mobile, le chemin est B → A → F → C → P. Le lien qui manque relie A à F : c’est T_A_F, donné par les angles des axes.
+
+      Dans T_W_B · T_A_B · T_A_F, le B de T_W_B touche le A de T_A_B : les indices ne se touchent pas. Le lien voulu est T_B_A.
+
+      Pour le point plan : p_B = (0,5 ; 0,2) et θ = 90°.
+
+      = x_W = 4 + 0 × 0,5 − 1 × 0,2 = 3,8
+      = y_W = 2 + 1 × 0,5 + 0 × 0,2 = 2,5
+
+      Contrôle : la base regarde vers les y croissants, sa gauche est vers les x décroissants. Le point a donc un x un peu plus petit que 4 et un y un peu plus grand que 2.
+    exercices:
+    - type: ecrire
+      consigne: Complète la chaîne qui donne la pose de la pièce dans la base mobile.
+      phrase: T_B_P = T_B_A · ___ · T_F_C · T_C_P
+      reponse:
+      - T_A_F
+      indice: Les indices voisins doivent se toucher. Quel lien part de A et arrive en F ?
+    - type: choisir
+      consigne: Dans la chaîne T_W_F = T_W_B · T_A_B · T_A_F, quel lien est inversé ?
+      choix:
+      - T_W_B
+      - T_A_B
+      - T_A_F
+      reponse: T_A_B
+      indice: Lis les indices deux à deux, de gauche à droite.
+      explication: Le B de T_W_B devrait toucher un B. Il faut T_B_A, l’inverse de T_A_B.
+    - type: choisir
+      consigne: Quelle chaîne donne la pose de la machine vue depuis la base mobile ?
+      choix:
+      - T_B_W · T_W_M
+      - T_W_B · T_W_M
+      - T_W_M · T_W_B
+      reponse: T_B_W · T_W_M
+      indice: Commence par un T dont l’indice de gauche est B.
+      explication: On remonte de B vers W, donc on prend l’inverse de T_W_B, puis on descend vers M.
+    - type: ecrire
+      consigne: La base est en (4 ; 2) m, tournée de 90°. Un point est 0,5 m devant elle et 0,2 m à sa gauche. Donne sa coordonnée x dans W, en mètres, avec une virgule.
+      phrase: x_W = ___ m
+      reponse:
+      - 3,8
+      - '3.8'
+      - 3,80
+      indice: Avec θ = 90°, x_W = 4 − y_B.
+    - type: ecrire
+      consigne: Même point. Donne sa coordonnée y dans W, en mètres, avec une virgule.
+      phrase: y_W = ___ m
+      reponse:
+      - 2,5
+      - '2.5'
+      - 2,50
+      indice: Avec θ = 90°, y_W = 2 + x_B.
+  questions:
+  - question: Écris la chaîne qui donne la pose de la rondelle dans la base du bras.
+    reponse: T_A_P = T_A_F · T_F_C · T_C_P.
+  - question: Pourquoi un test fait avec la base en (0 ; 0), tournée de 0°, ne détecte-t-il pas une transformation inversée ?
+    reponse: Parce qu’alors la transformation est l’identité, égale à son inverse. Les deux calculs donnent le même résultat.
+  - question: La rondelle est à z = −0,10 m dans A, l’outil vertical vers le bas, le TCP à 150 mm sous la bride. Où mettre la bride en z ?
+    reponse: À z = 0,05 m.

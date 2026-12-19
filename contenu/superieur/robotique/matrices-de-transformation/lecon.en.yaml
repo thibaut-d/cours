@@ -1,0 +1,540 @@
+# Draft lesson. English translation of lecon.yaml (main version, French).
+# Source: plan of the "Robotique intelligente" path (todo/2026-12-19-parcours-robotique-intelligente.md, course 2)
+# and the shared specification (docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md: T_A_B
+# notation, running example figures). Reference content: Lynch and Park, Modern Robotics, chapter 3; Siciliano
+# et al., chapter 2; Corke, chapter 2.
+# Audience: master's or engineering school; vectors, matrices, trigonometry, some programming; has followed
+# course 1 (frames, T_A_B notation, chain W → B → A → F → T and C → P). Scope: Euler angles and the order of
+# elementary rotations in course 3; quaternions and their renormalisation in course 4; exponential, logarithm
+# and twists in course 5; hand-eye calibration in course 14; forward kinematics in course 8.
+# Running example data added by this course (simulated): observation pose of the flange T_A_F, position
+# (0.40, 0, 0.30) m, rotation Rx(180°); camera on the flange T_F_C, position (0.06, 0, 0.04) m, rotation Rz(90°);
+# washer seen by the camera T_C_P, position (0.02, −0.01, 0.36) m, rotation Rx(180°); hence the washer at
+# (0.47, −0.02, −0.10) m in A and (4.02, 2.67, 0.35) m in W; second observation pose of the flange
+# (0.45, 0.05, 0.30) m, rotation Rx(180°) · Rz(90°). Mobile base and T_B_A taken from course 1.
+# All calculations and the float32 drift are checked by a Node script outside the repository.
+# Diagrams: shared with lecon.yaml; their drawn text is in English.
+# Previous / next lesson: Frames and poses (reperes-et-poses) / Euler and RPY angles (angles-euler-rpy).
+titre: Homogeneous transformation matrices
+public: superieur
+matiere: robotique
+matiereLibelle: Robotics
+sujets:
+- robotique
+ordre: 2
+langue: en
+statut: brouillon
+resume: How do you compose poses without mistakes? Put rotation and position into a 4 × 4 matrix, bring the
+  washer seen by the wrist camera into the arm frame, invert a pose by hand and diagnose an inverted
+  calibration.
+sources:
+- libelle: K. Lynch and F. Park · Modern Robotics, Cambridge University Press, 2017, chapter 3 (rigid-body
+    motions, SO(3) and SE(3))
+  url: https://hades.mech.northwestern.edu/index.php/Modern_Robotics
+- libelle: B. Siciliano, L. Sciavicco, L. Villani, G. Oriolo · Robotics, Modelling, Planning and Control,
+    Springer, 2009, chapter 2
+- libelle: P. Corke · Robotics, Vision and Control, Springer, chapter 2 (representing position and orientation)
+- libelle: ROS · REP 103, Standard Units of Measure and Coordinate Conventions
+  url: https://www.ros.org/reps/rep-0103.html
+- libelle: ROS 2 Jazzy documentation · Tf2
+  url: https://docs.ros.org/en/jazzy/Concepts/Intermediate/About-Tf2.html
+- libelle: OpenCV · Camera Calibration and 3D Reconstruction (calibrateHandEye)
+  url: https://docs.opencv.org/4.x/d9/d0c/group__calib3d.html
+- libelle: Eigen · Space transformations (Geometry module)
+  url: https://eigen.tuxfamily.org/dox/group__TutorialGeometry.html
+- libelle: NumPy · numpy.linalg.svd
+  url: https://numpy.org/doc/stable/reference/generated/numpy.linalg.svd.html
+introduction: |-
+  In course 1, you wrote the chain that leads from the wrist camera to the washer: T_A_P = T_A_F · T_F_C · T_C_P. It remains to compute it. To do so, each pose must be stored in an object that multiplies without ambiguity: the homogeneous transformation matrix, a 4 × 4 array.
+
+  You know matrix products and trigonometry. You will be able to read a rotation matrix, check that it really is one and invert it by transposing it. You will be able to build a 4 × 4 matrix, transform a point and a direction, compose three poses of the running example and compute an inverse by hand. You will also be able to explain why A · B ≠ B · A, diagnose an inverted calibration and repair a rotation that has drifted.
+
+  The values of the cell are simulated. They use angles of 90° and 180° so that you can redo every calculation by hand.
+chapitres:
+- titre: The rotation matrix
+  introduction: |-
+    An orientation can be written in several ways: angles, quaternion, rotation vector. The rotation matrix is the most direct to read and to multiply.
+
+    This chapter shows what its columns contain, how to build simple rotations, how to recognise a true rotation and how to invert it.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: rotation matrix
+    phrases:
+    - The rotation matrix R_A_B is a 3 × 3 array. Its columns are the x, y and z axes of B, expressed in A.
+    - "Example: to look into the bin, the arm turns its flange F downwards. In A, x_F = (1, 0, 0), y_F = (0, −1, 0) and z_F = (0, 0, −1)."
+    - "Write these three vectors side by side: the matrix R_A_F is ready."
+    image:
+      fichier: 01-colonnes.webp
+      alt: "On the left, the matrix R_A_F in brackets, first column red (1, 0, 0), second green (0, −1, 0), third blue (0, 0, −1), labelled x_F, y_F and z_F. On the right, frame A and, higher up, frame F: same x, y and z reversed. Text: R_A_F; 1 0 0; 0 −1 0; 0 0 −1; x_F; y_F; z_F; A; F; columns = axes of F, seen in A."
+      credit: originale
+    enSavoirPlus: |-
+      The columns give the axes of B seen in A. The rows give the axes of A seen in B.
+
+      Multiplying R_A_B by a vector of B expresses it in A. Example with z_F, which is (0, 0, 1) in F:
+
+      = R_A_F · (0, 0, 1) = third column = (0, 0, −1)
+
+      The flange axis does point towards the bottom of A.
+
+      The matrix holds 9 numbers, but they are not free. An orientation has only three degrees of freedom ("properties of a rotation" card).
+
+      Lynch and Park (Modern Robotics, section 3.2.1) give three uses of a rotation matrix: representing an orientation, changing the frame of a vector, rotating a vector or a frame. This card shows the first one.
+  - motCle: elementary rotations (Rx, Ry, Rz)
+    phrases:
+    - A rotation by an angle θ about z keeps z and turns x and y in their plane.
+    - The new x is (cos θ, sin θ, 0) and the new y is (−sin θ, cos θ, 0). These are the first two columns of Rz(θ).
+    - Rx and Ry are built in the same way. Every rotation is a product of elementary rotations.
+    formule: Rz(θ) = [cos θ, −sin θ, 0 ; sin θ, cos θ, 0 ; 0, 0, 1]
+    formuleTex: 'R_z(\theta)=\begin{pmatrix}\cos\theta & -\sin\theta & 0\\ \sin\theta & \cos\theta & 0\\ 0 & 0 & 1\end{pmatrix}'
+    image:
+      fichier: 02-rz.webp
+      alt: "On the left, a circle seen from above with the old axes in grey and the new red x and green y axes turned by an angle θ. The projections of the new x give cos θ and sin θ. On the right, the matrix Rz(θ) with its coloured columns. Text: θ; cos θ; sin θ; Rz(θ); cos θ, sin θ, 0; −sin θ, cos θ, 0; 0, 0, 1; z unchanged, axis out of the page."
+      credit: originale
+    enSavoirPlus: |-
+      The two other elementary rotations, row by row:
+
+      = Rx(θ) = [1, 0, 0 ; 0, cos θ, −sin θ ; 0, sin θ, cos θ]
+      = Ry(θ) = [cos θ, 0, sin θ ; 0, 1, 0 ; −sin θ, 0, cos θ]
+
+      Watch the sign in Ry: the positive sin θ is at the top right. The right-hand rule about y imposes it.
+
+      Two rotations of the running example:
+
+      = Rx(180°) = [1, 0, 0 ; 0, −1, 0 ; 0, 0, −1]: the flange turned downwards
+      = Rz(90°) = [0, −1, 0 ; 1, 0, 0 ; 0, 0, 1]: the camera turned a quarter turn
+
+      Writing a rotation as a product of three elementary rotations means using Euler angles. Course 3 shows why the order of this product causes so many problems.
+  - motCle: properties of a rotation (SO(3))
+    phrases:
+    - The columns of a rotation have length 1 and are perpendicular in pairs. This is written Rᵀ · R = I.
+    - Its determinant is +1. A determinant of −1 signals a mirror, hence a left-handed frame.
+    - These matrices form the group SO(3). Nine numbers, but only three degrees of freedom.
+    formule: Rᵀ · R = I ; det R = +1
+    image:
+      fichier: 03-so3.webp
+      alt: "Two triads side by side. On the left, a right-handed frame, determinant +1. On the right, the same frame with y flipped to the left: a mirror, determinant −1. Text: Rᵀ R = I; det R = +1; det = −1: mirror; columns: length 1, perpendicular two by two."
+      credit: originale
+    enSavoirPlus: |-
+      ## Why three degrees of freedom
+
+      = 9 numbers − 3 length constraints − 3 right-angle constraints = 3
+
+      ## Check on R_A_F
+
+      = columns (1, 0, 0), (0, −1, 0), (0, 0, −1): length 1, zero dot products
+      = det = 1 × (−1) × (−1) = +1
+
+      The product of two rotations is still a rotation: this is why we speak of a group.
+
+      A possible failure: a camera driver flips the y axis of the image. The matrix diag(1, −1, 1) satisfies Rᵀ · R = I, but its determinant is −1. No robot motion produces it, and every part pose computed afterwards is mirrored.
+  - motCle: inverse of a rotation (transpose)
+    phrases:
+    - To undo a rotation, just transpose its matrix. R⁻¹ = Rᵀ.
+    - So R_B_A = (R_A_B)ᵀ. The rows of R_A_B become the columns of R_B_A.
+    - No division, no pivot. The result is exact and almost free.
+    formule: R_B_A = (R_A_B)⁻¹ = (R_A_B)ᵀ
+    image:
+      fichier: 04-transposee.webp
+      alt: "A grey frame and the same frame turned, with its red x and green y axes. An ochre arc marked R goes from the old x to the new one; a green arc marked Rᵀ goes back. Text: R⁻¹ = Rᵀ; R; Rᵀ; rotate back = transpose; no general inversion needed."
+      credit: originale
+    enSavoirPlus: |-
+      The property Rᵀ · R = I says exactly that Rᵀ is the inverse of R.
+
+      ## Example
+
+      = Rz(90°) = [0, −1, 0 ; 1, 0, 0 ; 0, 0, 1]
+      = Rz(90°)ᵀ = [0, 1, 0 ; −1, 0, 0 ; 0, 0, 1] = Rz(−90°)
+
+      A general matrix inversion (Gaussian elimination, for example) performs a chain of divisions. It costs more operations and amplifies the small errors of an almost orthonormal matrix. Transposing only reads the numbers in another order.
+
+      This property only holds for a true rotation. If the matrix has drifted (chapter 4), its transpose is no longer quite its inverse.
+  questions:
+  - question: What does the second column of R_A_B contain?
+    reponse: The y axis of frame B, expressed in frame A.
+  - question: A matrix satisfies Rᵀ · R = I but its determinant is −1. Is it a rotation?
+    reponse: No. It is a reflection (a mirror); it turns a right-handed frame into a left-handed one.
+  - question: What is the inverse of Rz(90°)?
+    reponse: Its transpose, which equals Rz(−90°).
+- titre: The 4 × 4 homogeneous matrix
+  introduction: |-
+    A pose is a rotation and a position. Keeping them in two separate variables forces you to write every formula by hand, with a risk of forgetting something each time.
+
+    This chapter puts them into a single 4 × 4 array, then shows how it transforms a point, and why a direction is transformed differently.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: homogeneous transformation matrix
+    phrases:
+    - The matrix T_A_B stores a pose in a 4 × 4 array. The rotation R_A_B at the top left, the position t_A_B on the right, and a last row (0 0 0 1).
+    - t_A_B is the position of the origin of B, expressed in A.
+    - A point is written with a 1 as fourth component, (x, y, z, 1). Then p_A = T_A_B · p_B does the rotation and the translation in one go.
+    formule: p_A = R_A_B · p_B + t_A_B
+    formuleTex: '{}^{A}T_{B}=\begin{pmatrix}{}^{A}R_{B} & {}^{A}t_{B}\\ 0\;0\;0 & 1\end{pmatrix}'
+    image:
+      fichier: 05-homogene.webp
+      alt: "A 4 × 4 array: a blue three-by-three block R, an ochre column t on the right, a grey row 0 0 0 1 at the bottom. On the right, the labels. Below, the formula for a point. Text: T_A_B (4 × 4); R; t; 0 0 0 1; R: rotation, 3 × 3; t: origin of B in A; last row: 0 0 0 1; p_A = R · p_B + t; point written (x, y, z, 1)."
+      credit: originale
+    enSavoirPlus: |-
+      These matrices form the group SE(3), the group of rigid displacements.
+
+      ## The observation pose of the flange, as a 4 × 4
+
+      = row 1: 1, 0, 0, 0.40
+      = row 2: 0, −1, 0, 0
+      = row 3: 0, 0, −1, 0.30
+      = row 4: 0, 0, 0, 1
+
+      The flange is 0.40 m in front of the arm base, 0.30 m above it, turned downwards.
+
+      The benefit of the 4 × 4 form: chaining two poses becomes a single matrix product. Libraries provide it, for example Isometry3d in Eigen. ROS messages, however, do not store the matrix: they carry a translation and a quaternion (course 4).
+  - motCle: transforming a point
+    phrases:
+    - The TCP is at p_F = (0, 0, 0.15) m in the flange frame.
+    - "First the rotation: R_A_F · p_F = (0, 0, −0.15). The tool points down. Then the translation: add t_A_F = (0.40, 0, 0.30)."
+    - The TCP is at p_A = (0.40, 0, 0.15) m in A.
+    image:
+      fichier: 06-point.webp
+      alt: "Side view in the x, z plane of frame A. The flange F is 0.40 m in front of and 0.30 m above the origin, its z_F pointing down. The ochre TCP is 0.15 m below the flange. Dotted lines carry the dimensions. Text: p_F = (0, 0, 0.15); p_A = (0.40, 0, 0.15); A; F; z_F; TCP; 0.30; 0.15; 0.40."
+      credit: originale
+    enSavoirPlus: |-
+      ## Redo the product, row by row
+
+      = x_A = 1 × 0 + 0 × 0 + 0 × 0.15 + 0.40 × 1 = 0.40
+      = y_A = 0 × 0 − 1 × 0 + 0 × 0.15 + 0 × 1 = 0
+      = z_A = 0 × 0 + 0 × 0 − 1 × 0.15 + 0.30 × 1 = 0.15
+
+      Common-sense check: the flange is 0.30 m above A and the tool goes down by 0.15 m. The TCP is therefore 0.15 m above A.
+
+      The 1 in the fourth component of the point multiplies the t column. It is what performs the translation.
+  - motCle: point vs direction
+    phrases:
+    - A direction has no position. For example, the optical axis of the camera, the normal to a surface or a velocity.
+    - It is written with a 0 as fourth component, (x, y, z, 0). The matrix rotates it without translating it.
+    - "Classic failure: translating a normal. It then gets a wrong length and a wrong direction."
+    image:
+      fichier: 07-vecteur.webp
+      alt: "Two panels. On the left, a grey point moved by an ochre arrow to an ochre point: it is rotated and translated. On the right, a grey arrow and a green arrow start from the same black point, and an ochre arc goes from one to the other: the direction has turned without being moved. Text: point: w = 1; (x, y, z, 1); direction: w = 0; (x, y, z, 0); rotated + translated; only rotated."
+      credit: originale
+    enSavoirPlus: |-
+      ## Example: the optical axis
+
+      In the camera frame, the optical axis is (0, 0, 1, 0). With T_A_C (chapter 3):
+
+      Right, with w = 0: only the rotation acts.
+
+      = R_A_C · (0, 0, 1) = (0, 0, −1)
+      = the camera looks down
+
+      Wrong, with w = 1: the translation t_A_C is added.
+
+      = (0, 0, −1) + (0.46, 0, 0.26)
+      = (0.46, 0, −0.74)
+      = neither unit nor vertical
+
+      A vector joining two points is transformed like a direction. The translation cancels out in the difference.
+
+      tf2 makes the distinction too: a transformation applied to a Point message uses the translation, whereas applied to a Vector3 message, it only uses the rotation.
+  questions:
+  - question: What does the fourth column of T_A_B contain, apart from the last row?
+    reponse: The position of the origin of B, expressed in A.
+  - question: Why is a direction written with a 0 as fourth component?
+    reponse: So that the matrix rotates it without translating it. A direction has no position.
+  - question: The flange is at (0.40, 0, 0.30) m, turned downwards. Where is a point located 0.10 m along z_F?
+    reponse: At (0.40, 0, 0.20) m in A.
+- titre: Composing and inverting
+  introduction: |-
+    Everything is ready to compute the chain of course 1. The matrices must be multiplied in the right order, and you must know how to go back.
+
+    This chapter states the composition rule, shows why order matters, then brings the washer seen by the camera into the arm frame. It ends with the inverse of a pose and the flange target.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: composition
+    phrases:
+    - To chain two poses, multiply their matrices. T_A_C = T_A_B · T_B_C.
+    - The inner indices touch and disappear. What remains is the left index of the first factor and the right index of the last.
+    - "In detail: R_A_C = R_A_B · R_B_C and t_A_C = R_A_B · t_B_C + t_A_B."
+    formule: T_A_C = T_A_B · T_B_C
+    formuleTex: '{}^{A}T_{C} = {}^{A}T_{B}\,{}^{B}T_{C}'
+    image:
+      fichier: 08-composition.webp
+      alt: "Three circles A, B and C in a triangle. One arrow goes from A to B, another from B to C, and a direct ochre arrow goes from A to C. Text: inner indices touch; A; B; C; T_A_B; T_B_C; T_A_C = T_A_B · T_B_C."
+      credit: originale
+    enSavoirPlus: |-
+      The rule comes from converting a point in two steps:
+
+      = p_A = T_A_B · p_B
+      = p_A = T_A_B · (T_B_C · p_C)
+      = p_A = (T_A_B · T_B_C) · p_C
+
+      The product is associative. You may compute (T_A_B · T_B_C) · T_C_D or T_A_B · (T_B_C · T_C_D): the result is the same. You may not swap the order of the factors.
+
+      ## Cost
+
+      A naive 4 × 4 product takes 64 multiplications. Using the last row (0 0 0 1), 27 remain for R_A_B · R_B_C and 9 for R_A_B · t_B_C, that is 36. Course 4 compares this cost with that of quaternions.
+  - motCle: multiplication order (A · B ≠ B · A)
+    phrases:
+    - The matrix product is not commutative. Turning then moving forward does not lead to the same place as moving forward then turning.
+    - Rz(90°) · Tx(1) sends the origin to (0, 1). Tx(1) · Rz(90°) sends it to (1, 0).
+    - Read the product from left to right. Each motion happens in the frame obtained by the previous one.
+    image:
+      fichier: 09-ordre.webp
+      alt: "Two panels. On the left, Rz(90°) · Tx(1): the frame turns a quarter turn then moves along its new x, upwards, and arrives at (0, 1). On the right, Tx(1) · Rz(90°): the frame moves to the right then turns, and arrives at (1, 0). Text: Rz(90°) · Tx(1); Tx(1) · Rz(90°); (0, 1); (1, 0); A · B ≠ B · A."
+      credit: originale
+    enSavoirPlus: |-
+      ## Redo both products
+
+      = Rz(90°) · Tx(1): t = Rz(90°) · (1, 0, 0) = (0, 1, 0)
+      = Tx(1) · Rz(90°): t = (1, 0, 0)
+
+      In the second product, the rotation comes after the translation: it does not change it.
+
+      ## On the running example
+
+      = right, T_A_F · T_F_C: (0.46, 0, 0.26) m
+      = wrong, T_F_C · T_A_F: (0.06, 0.40, 0.34) m
+
+      The error puts the camera 40 cm to the side. The notation prevented it: in T_F_C · T_A_F, the C touches the A.
+
+      Reading the product from right to left amounts to turning about the fixed axes of the start frame. Course 3 uses this double reading for Euler angles.
+  - motCle: camera in the arm frame (T_A_C)
+    phrases:
+    - The camera is bolted to the wrist. T_F_C has a rotation Rz(90°) and a position (0.06, 0, 0.04) m. It is 60 mm to the side of the flange axis, 40 mm further along z_F.
+    - We compose T_A_C = T_A_F · T_F_C.
+    - The camera is at (0.46, 0, 0.26) m in A, and its z points down.
+    image:
+      fichier: 10-camera.webp
+      alt: "Side view in the x, z plane of frame A. The flange F with a gripper finger, and the green camera fixed beside it by a bracket. The z_C of the camera points down. Dotted lines carry its dimensions. Text: T_A_C = T_A_F · T_F_C; C at (0.46, 0, 0.26) m; A; F; C; z_C; 0.26; 0.46."
+      credit: originale
+    enSavoirPlus: |-
+      ## Redo the calculation
+
+      = R_A_C = Rx(180°) · Rz(90°) = [0, −1, 0 ; −1, 0, 0 ; 0, 0, −1]
+      = R_A_F · t_F_C = (0.06, 0, −0.04)
+      = t_A_C = (0.06, 0, −0.04) + (0.40, 0, 0.30) = (0.46, 0, 0.26)
+
+      Check: the third column of R_A_C is (0, 0, −1). The optical axis points down, like the z of the flange.
+
+      The 40 mm along z_F become 40 mm downwards in A, because z_F points down. This is what the product R_A_F · t_F_C does.
+
+      The values of T_F_C are simulated. On a real cell, they come from a hand-eye calibration (course 14).
+  - motCle: washer in the arm frame (T_A_P)
+    phrases:
+    - Vision returns T_C_P. The washer is at (0.02, −0.01, 0.36) m in the camera frame, its face turned towards the lens, so R_C_P = Rx(180°).
+    - We compose once more. T_A_P = T_A_C · T_C_P = T_A_F · T_F_C · T_C_P.
+    - The washer is at (0.47, −0.02, −0.10) m in A, its z pointing up.
+    image:
+      fichier: 11-rondelle.webp
+      alt: "Side view. The arm base A on the left, the flange F and the camera C at the top, a bin with a washer at the bottom. An ochre dotted arrow goes from the camera to the washer, 0.36 m long. Text: T_A_P = T_A_C · T_C_P; P at (0.47, −0.02, −0.10) m; A; F; C; P; 0.36 m; 10 cm below the arm base."
+      credit: originale
+    enSavoirPlus: |-
+      ## Redo the calculation
+
+      = R_A_C · t_C_P = (0 × 0.02 − 1 × (−0.01), −1 × 0.02, −1 × 0.36) = (0.01, −0.02, −0.36)
+      = t_A_P = (0.01, −0.02, −0.36) + (0.46, 0, 0.26) = (0.47, −0.02, −0.10)
+      = R_A_P = R_A_C · Rx(180°) = [0, 1, 0 ; −1, 0, 0 ; 0, 0, 1] = Rz(−90°)
+
+      The third column of R_A_P is (0, 0, 1): the washer lies flat, face up. Its angle about z has no physical meaning, since it is symmetric.
+
+      Associativity check: T_A_F · (T_F_C · T_C_P) gives the same result. The course verification script confirms it.
+  - motCle: inverse of a pose
+    phrases:
+    - The inverse of T = [R, t] is [Rᵀ, −Rᵀ · t]. No need to invert an arbitrary 4 × 4 matrix.
+    - Example, T_C_F, the inverse of T_F_C. Rᵀ = Rz(−90°) and −Rᵀ · t = (0, 0.06, −0.04).
+    - Only changing the signs, (−0.06, 0, −0.04), would be wrong, because the camera is turned relative to the flange.
+    formule: T_B_A = (T_A_B)⁻¹ = [R_A_Bᵀ, −R_A_Bᵀ · t_A_B]
+    formuleTex: '({}^{A}T_{B})^{-1}=\begin{pmatrix}{}^{A}R_{B}^{\top} & -{}^{A}R_{B}^{\top}\,{}^{A}t_{B}\\ 0\;0\;0 & 1\end{pmatrix}'
+    image:
+      fichier: 12-inverse.webp
+      alt: "View along the flange axis. On the left, frame F, red x to the right, green y down. On the right, 60 mm away, frame C turned a quarter turn, red x down, green y to the left. An ochre dotted arrow goes from C to F. At the top the formula for the inverse, at the bottom the right and the wrong result. Text: T⁻¹ = [ Rᵀ | −Rᵀ · t ]; F; C; F seen from C; 60 mm; T_C_F: t = (0, 0.06, −0.04); not −t = (−0.06, 0, −0.04)."
+      credit: originale
+    enSavoirPlus: |-
+      The formula follows from isolating p_B:
+
+      = p_A = R · p_B + t, so p_B = Rᵀ · (p_A − t) = Rᵀ · p_A − Rᵀ · t
+
+      ## Redo the calculation for T_C_F
+
+      = Rᵀ = Rz(−90°) = [0, 1, 0 ; −1, 0, 0 ; 0, 0, 1]
+      = Rᵀ · t = Rᵀ · (0.06, 0, 0.04) = (0, −0.06, 0.04)
+      = −Rᵀ · t = (0, 0.06, −0.04)
+
+      Reading: seen from the camera, the centre of the flange is 60 mm along y_C and 40 mm behind the lens.
+
+      Check: T_F_C · T_C_F = I. The same calculation gives T_F_A, the inverse of the observation pose: position (−0.40, 0, 0.30).
+  - motCle: flange target
+    phrases:
+    - We want the TCP on the washer, tool z pointing down. T_A_T = T_A_P · T_P_T, with T_P_T = rotation Rx(180°).
+    - The flange follows from the inverse of the tool. T_A_F = T_A_T · T_T_F, where T_T_F = (T_F_T)⁻¹ = translation (0, 0, −0.15).
+    - Flange at (0.47, −0.02, 0.05) m, z_F pointing down. This is the calculation of course 1, redone with matrices.
+    image:
+      fichier: 13-cible-bride.webp
+      alt: "Side view of the gripper above a washer in a bin. The TCP is on the washer; the flange is 150 mm higher, the dimension is marked T_T_F. A blue arrow z_T points down. Text: T_A_F = T_A_P · T_P_T · T_T_F; F at (0.47, −0.02, 0.05) m; T_T_F; F; T on P, z down; z_T."
+      credit: originale
+    enSavoirPlus: |-
+      ## Redo the calculation
+
+      = R_A_T = R_A_P · Rx(180°) = [0, −1, 0 ; −1, 0, 0 ; 0, 0, −1]
+      = position of the TCP = position of the washer = (0.47, −0.02, −0.10)
+      = R_A_T · (0, 0, −0.15) = (0, 0, 0.15)
+      = position of the flange = (0.47, −0.02, −0.10 + 0.15) = (0.47, −0.02, 0.05)
+
+      T_F_T has no rotation, so the flange has the same orientation as the tool.
+
+      The washer is symmetric. You can therefore turn the tool about its z without changing the grasp. The planner chooses the angle closest to the current wrist position, which avoids turning axis 6 for nothing (course 11).
+  questions:
+  - question: Why is T_F_C · T_A_F wrong for getting the camera in A?
+    reponse: The neighbouring indices do not touch (C against A), and the matrix product is not commutative. T_A_F · T_F_C is needed.
+  - question: Give the formula for the inverse of a homogeneous matrix.
+    reponse: The inverse of [R, t] is [Rᵀ, −Rᵀ · t], with the last row (0 0 0 1).
+  - question: Compute the position of T_F_A, the inverse of T_A_F (flange at (0.40, 0, 0.30), rotation Rx(180°)).
+    reponse: Rᵀ = Rx(180°) and −Rᵀ · t = (−0.40, 0, 0.30).
+- titre: Failures, checks and drift
+  introduction: |-
+    A wrong matrix triggers no error message. The robot simply goes to the wrong place, with confidence.
+
+    This chapter shows an inverted calibration failure and its diagnosis, the checks to automate, then the numerical drift of rotations and how to repair it. It ends with a complete exercise.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: inverted calibration failure
+    phrases:
+    - "Failure: the calibration tool provides T_C_F, and the program takes it for T_F_C. View 1: the washer is reported at (0.39, −0.04, −0.02) m instead of (0.47, −0.02, −0.10)."
+    - "Diagnosis: look at the same washer from a second wrist pose, turned by 90°. View 2: (0.37, 0.06, −0.02). The two views differ by 102 mm."
+    - With the right transformation, both views give the same point. A washer that does not move does not move when the camera moves.
+    image:
+      fichier: 14-calibration-inversee.webp
+      alt: "Top view in frame A. A green ring marks the true position of the washer. Two red crosses mark the positions computed from two views, joined by a 102 mm dotted line. Text: T_C_F used instead of T_F_C; true; view 1; view 2; x; y; 102 mm; view 1: (0.39, −0.04) · view 2: (0.37, 0.06); true: (0.47, −0.02) m in A."
+      credit: originale
+    enSavoirPlus: |-
+      Second observation pose, simulated: flange at (0.45, 0.05, 0.30) m, rotation Rx(180°) · Rz(90°). The camera then sees the washer at (−0.02, −0.01, 0.36) m.
+
+      With the right chain, both views give (0.47, −0.02, −0.10). With the wrong chain:
+
+      = view 1: (0.39, −0.04, −0.02)
+      = error of view 1: 115 mm
+      = view 2: (0.37, 0.06, −0.02)
+      = error of view 2: 151 mm
+
+      An inverted fixed link gives an error that changes when the wrist turns. This symptom points to a link carried by the wrist, here T_F_C.
+
+      Always read the convention of the calibration tool. In OpenCV, calibrateHandEye returns R_cam2gripper and t_cam2gripper: the pose of the camera in the gripper frame, that is T_F_C in our notation.
+  - motCle: sanity checks of a transformation
+    phrases:
+    - Before trusting a transformation, run four quick checks.
+    - Rᵀ · R ≈ I and det R ≈ +1, the rotation is proper. T · T⁻¹ ≈ I, the inverse is right.
+    - Same object seen from two poses, same point in A. This is the only one of the four that detects an inverted calibration.
+    image:
+      fichier: 15-controles.webp
+      alt: "A list of four boxes ticked in green. Text: four checks before trusting T; Rᵀ · R = I; det R = +1; T · T⁻¹ = I; two views, same washer; tolerance: about 1e−9 in float64."
+      credit: originale
+    enSavoirPlus: |-
+      These checks can be automated in a few lines, for example with NumPy:
+
+      = assert np.allclose(R.T @ R, np.eye(3), atol=1e-9)
+      = assert abs(np.linalg.det(R) - 1) < 1e-9
+      = assert np.allclose(T @ np.linalg.inv(T), np.eye(4), atol=1e-9)
+
+      The tolerance depends on the number type. In float64, the relative rounding error is about 1e−16 per operation, and 1e−9 leaves a wide margin. In float32, it is about 1e−7: a tolerance close to 1e−5 is needed.
+
+      The first three checks pass with an inverted calibration, because T_C_F is a perfectly valid transformation. Only comparing two views sees that it is in the wrong place in the chain.
+  - motCle: numerical drift
+    phrases:
+    - Each matrix product rounds its results. Rounding errors accumulate when thousands of rotations are chained.
+    - "Simulation: a rotation of 0.001 rad multiplied 100,000 times in float32, like an orientation integrated at 1 kHz for 100 s. The columns then have a length of about 1.002."
+    - The matrix is no longer a rotation. It stretches distances by about 0.2%.
+    image:
+      fichier: 16-derive.webp
+      alt: "Log-log chart. On the horizontal axis, the number of products in float32, from 10³ to 10⁶. On the vertical axis, the deviation of the column length from 1, from 10⁻⁵ to 10⁻¹. Four aligned points rise steadily; the one at 10⁵ is marked in red. Text: column length − 1; 10³; 10⁴; 10⁵; 10⁶; 10⁻⁵; 10⁻³; 10⁻¹; products in float32; 100 s at 1 kHz: 0.2 %."
+      credit: originale
+    enSavoirPlus: |-
+      Results of the simulation script, deviation of the length of the first column from 1:
+
+      = 1,000 products: 2.2e−5
+      = 10,000 products: 2.1e−4
+      = 100,000 products: 2.1e−3
+      = 1,000,000 products: 2.3e−2
+
+      The deviation grows roughly like the number of products. The exact values depend on the order of the operations; the order of magnitude is what matters.
+
+      Consequence at the reach of the arm:
+
+      = 0.85 m × 0.0021 ≈ 1.8 mm, sixty times the ±0.03 mm repeatability
+
+      In float64, the drift is much slower, but it is not zero. A program that runs for days must also repair its rotations.
+  - motCle: re-orthonormalisation
+    phrases:
+    - To repair a rotation that has drifted, replace it with the nearest rotation.
+    - Robust method, the singular value decomposition (SVD). Write R = U · S · Vᵀ, then keep R ← U · Vᵀ.
+    - "Fast method, Gram-Schmidt: normalise x, remove from y its part along x, normalise y, then z = x × y. Repeat it regularly, for example at every cycle."
+    image:
+      fichier: 17-reorthonormaliser.webp
+      alt: "On the left, a red x axis and a green y axis that are no longer perpendicular nor of equal length. An ochre arrow leads to the right to two perpendicular axes of equal length, with a right angle marked. Text: SVD: R ← U · Vᵀ; or Gram-Schmidt; drifted; orthonormal; 0.21 % of 0.85 m ≈ 1.8 mm."
+      credit: originale
+    enSavoirPlus: |-
+      The SVD gives the nearest rotation in the sense of the Frobenius norm. If the determinant of U · Vᵀ is −1, change the sign of the last column of U before recomputing.
+
+      = U, S, Vt = np.linalg.svd(R)
+      = R = U @ Vt
+      = if np.linalg.det(R) < 0: U[:, 2] *= -1; R = U @ Vt
+
+      Gram-Schmidt is cheaper, but it favours the x axis, handled first. For a small drift, the difference is negligible.
+
+      Another strategy: store the orientation as a unit quaternion and renormalise its four numbers, which is even cheaper (course 4).
+  - motCle: the washer in the world (exercise)
+    phrases:
+    - Your turn. Place the washer in the world frame W.
+    - "Data: T_W_B, base at (4, 2, 0) m, rotation Rz(90°); T_B_A, translation (0.20, 0, 0.45) m; T_A_P, computed in chapter 3."
+    - First compute T_W_A = T_W_B · T_B_A, then T_W_P = T_W_A · T_A_P.
+    image:
+      fichier: 18-monde.webp
+      alt: "Top view near the mobile base. Frame B, its red x upwards and its green y to the left. Higher up, a blue block marks the arm base A. Higher still, an ochre washer with question marks. Text: washer in W?; B: (4, 2), 90°; A: 0.20 m ahead, 0.45 m up; P: (?, ?, ?); T_A_P from the camera."
+      credit: originale
+    enSavoirPlus: |-
+      ## Worked solution
+
+      = R_W_A = Rz(90°) · I = Rz(90°)
+      = t_W_A = Rz(90°) · (0.20, 0, 0.45) + (4, 2, 0) = (0, 0.20, 0.45) + (4, 2, 0) = (4, 2.20, 0.45)
+      = Rz(90°) · (0.47, −0.02, −0.10) = (0.02, 0.47, −0.10)
+      = t_W_P = (0.02, 0.47, −0.10) + (4, 2.20, 0.45) = (4.02, 2.67, 0.35)
+      = R_W_P = Rz(90°) · Rz(−90°) = I
+
+      Check: the washer is 0.35 m above the floor, face up. The base faces increasing y of W; the washer, in front of the arm, therefore has a larger y than the base.
+    exercices:
+    - type: choisir
+      consigne: Which product gives the pose of the arm base in the world?
+      choix:
+      - T_W_B · T_B_A
+      - T_B_A · T_W_B
+      - T_W_B · T_A_B
+      reponse: T_W_B · T_B_A
+      indice: Neighbouring indices must touch, and the result must start with W and end with A.
+    - type: ecrire
+      consigne: Give the x coordinate of the washer in W, in metres, with two decimals.
+      phrase: x_W = ___ m
+      reponse:
+      - '4.02'
+      - 4,02
+      indice: Rz(90°) sends (a, b, c) to (−b, a, c). Then add t_W_A.
+    - type: ecrire
+      consigne: Give its y coordinate in W.
+      phrase: y_W = ___ m
+      reponse:
+      - '2.67'
+      - 2,67
+      indice: The y comes from the x of the washer in A, added to the y of t_W_A.
+    - type: ecrire
+      consigne: Give its height z in W.
+      phrase: z_W = ___ m
+      reponse:
+      - '0.35'
+      - 0,35
+      indice: A rotation about z does not change heights. Add −0.10 and 0.45.
+  questions:
+  - question: Which check detects an inverted hand-eye calibration, and why do the others miss it?
+    reponse: Aiming at the same object from two wrist poses. The rotation and inverse checks pass, because the inverted transformation is itself a valid transformation.
+  - question: The columns of a rotation have a length of 1.002. What error does this give at 0.85 m?
+    reponse: About 1.7 mm (0.85 m × 0.002), more than fifty times the ±0.03 mm repeatability of the arm.
+  - question: How do you repair a rotation that has drifted?
+    reponse: Replace it with the nearest rotation, by SVD (R ← U · Vᵀ) or by Gram-Schmidt.

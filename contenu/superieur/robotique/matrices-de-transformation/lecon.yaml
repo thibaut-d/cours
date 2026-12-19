@@ -1,0 +1,541 @@
+# Leçon en brouillon.
+# Source : plan du parcours « Robotique intelligente » (todo/2026-12-19-parcours-robotique-intelligente.md, cours 2)
+# et cahier des charges commun (docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md : notation
+# T_A_B, fil rouge chiffré). Contenu de référence : Lynch et Park, Modern Robotics, chapitre 3 ; Siciliano et
+# coll., chapitre 2 ; Corke, chapitre 2.
+# Public : master ou école d'ingénieurs ; vecteurs, matrices, trigonométrie, un peu de programmation ; a suivi
+# le cours 1 (repères, notation T_A_B, chaîne W → B → A → F → T et C → P). Frontières : angles d'Euler et
+# ordre des rotations élémentaires au cours 3 ; quaternions et leur renormalisation au cours 4 ; exponentielle,
+# logarithme et torseurs au cours 5 ; calibration main-œil au cours 14 ; modèle géométrique direct au cours 8.
+# Données du fil rouge ajoutées par ce cours (simulées) : pose d'observation de la bride T_A_F, position
+# (0,40 ; 0 ; 0,30) m, rotation Rx(180°) ; caméra sur la bride T_F_C, position (0,06 ; 0 ; 0,04) m, rotation
+# Rz(90°) ; rondelle vue par la caméra T_C_P, position (0,02 ; −0,01 ; 0,36) m, rotation Rx(180°) ; d'où la
+# rondelle en (0,47 ; −0,02 ; −0,10) m dans A et (4,02 ; 2,67 ; 0,35) m dans W ; deuxième pose d'observation
+# de la bride (0,45 ; 0,05 ; 0,30) m, rotation Rx(180°) · Rz(90°). Base mobile et T_B_A repris du cours 1.
+# Tous les calculs et la dérive en float32 sont vérifiés par un script Node hors dépôt.
+# Schémas : SVG dessinés à la main dans schemas/, convertis par `node scripts/svg-en-webp.mjs <dossier>`.
+# Leçon précédente / suivante : Repères et poses (reperes-et-poses) / Angles d'Euler et RPY (angles-euler-rpy).
+titre: Matrices de transformation homogènes
+public: superieur
+matiere: robotique
+matiereLibelle: Robotique
+sujets:
+- robotique
+ordre: 2
+langue: fr
+statut: brouillon
+resume: Comment composer les poses sans se tromper ? Range rotation et position dans une matrice 4 × 4, ramène la
+  rondelle vue par la caméra du poignet dans le repère du bras, inverse une pose à la main et diagnostique une
+  calibration inversée.
+sources:
+- libelle: K. Lynch et F. Park · Modern Robotics, Cambridge University Press, 2017, chapitre 3 (mouvements des
+    solides, SO(3) et SE(3))
+  url: https://hades.mech.northwestern.edu/index.php/Modern_Robotics
+- libelle: B. Siciliano, L. Sciavicco, L. Villani, G. Oriolo · Robotics, Modelling, Planning and Control,
+    Springer, 2009, chapitre 2
+- libelle: P. Corke · Robotics, Vision and Control, Springer, chapitre 2 (représenter la position et
+    l’orientation)
+- libelle: ROS · REP 103, Standard Units of Measure and Coordinate Conventions
+  url: https://www.ros.org/reps/rep-0103.html
+- libelle: Documentation ROS 2 Jazzy · Tf2
+  url: https://docs.ros.org/en/jazzy/Concepts/Intermediate/About-Tf2.html
+- libelle: OpenCV · Camera Calibration and 3D Reconstruction (calibrateHandEye)
+  url: https://docs.opencv.org/4.x/d9/d0c/group__calib3d.html
+- libelle: Eigen · Space transformations (module Geometry)
+  url: https://eigen.tuxfamily.org/dox/group__TutorialGeometry.html
+- libelle: NumPy · numpy.linalg.svd
+  url: https://numpy.org/doc/stable/reference/generated/numpy.linalg.svd.html
+introduction: |-
+  Au cours 1, tu as écrit la chaîne qui mène de la caméra du poignet à la rondelle : T_A_P = T_A_F · T_F_C · T_C_P. Il reste à la calculer. Pour cela, il faut ranger chaque pose dans un objet qui se multiplie sans ambiguïté : la matrice de transformation homogène, un tableau 4 × 4.
+
+  Tu connais le produit de matrices et la trigonométrie. Tu sauras lire une matrice de rotation, vérifier qu’elle en est bien une et l’inverser en la transposant. Tu sauras construire une matrice 4 × 4, transformer un point et une direction, composer trois poses du fil rouge et calculer une inverse à la main. Tu sauras aussi expliquer pourquoi A · B ≠ B · A, diagnostiquer une calibration inversée et réparer une rotation qui a dérivé.
+
+  Les valeurs de la cellule sont simulées. Elles sont choisies avec des angles de 90° et 180° pour que tu puisses refaire chaque calcul à la main.
+chapitres:
+- titre: La matrice de rotation
+  introduction: |-
+    Une orientation peut s’écrire de plusieurs façons : angles, quaternion, vecteur de rotation. La matrice de rotation est la plus directe à lire et à multiplier.
+
+    Ce chapitre montre ce que contiennent ses colonnes, comment construire les rotations simples, à quoi reconnaître une vraie rotation et comment l’inverser.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: matrice de rotation (rotation matrix)
+    phrases:
+    - La matrice de rotation R_A_B est un tableau 3 × 3. Ses colonnes sont les axes x, y et z de B, exprimés dans A.
+    - "Exemple : pour regarder dans le bac, le bras tourne sa bride F vers le bas. Dans A, x_F = (1 ; 0 ; 0), y_F = (0 ; −1 ; 0) et z_F = (0 ; 0 ; −1)."
+    - "Écris ces trois vecteurs côte à côte : la matrice R_A_F est prête."
+    image:
+      fichier: 01-colonnes.webp
+      alt: "À gauche, la matrice R_A_F entre crochets, première colonne rouge (1, 0, 0), deuxième verte (0, −1, 0), troisième bleue (0, 0, −1), sous-titrées x_F, y_F et z_F. À droite, le repère A et, plus haut, le repère F : même x, y et z retournés. Textes : R_A_F ; 1 0 0 ; 0 −1 0 ; 0 0 −1 ; x_F ; y_F ; z_F ; A ; F ; columns = axes of F, seen in A."
+      credit: originale
+    enSavoirPlus: |-
+      Les colonnes donnent les axes de B vus dans A. Les lignes donnent les axes de A vus dans B.
+
+      Multiplier R_A_B par un vecteur de B l’exprime dans A. Exemple avec z_F, qui vaut (0 ; 0 ; 1) dans F :
+
+      = R_A_F · (0 ; 0 ; 1) = troisième colonne = (0 ; 0 ; −1)
+
+      L’axe de la bride pointe bien vers le bas de A.
+
+      La matrice contient 9 nombres, mais ils ne sont pas libres. Une orientation n’a que trois degrés de liberté (carte « propriétés d’une rotation »).
+
+      Lynch et Park (Modern Robotics, section 3.2.1) donnent trois usages d’une matrice de rotation : représenter une orientation, changer le repère d’un vecteur, faire tourner un vecteur ou un repère. Cette carte montre le premier.
+  - motCle: rotations élémentaires (Rx, Ry, Rz)
+    phrases:
+    - Une rotation d’angle θ autour de z garde z et tourne x et y dans leur plan.
+    - Le nouvel x vaut (cos θ ; sin θ ; 0) et le nouvel y (−sin θ ; cos θ ; 0). Ce sont les deux premières colonnes de Rz(θ).
+    - Rx et Ry se construisent de la même façon. Toute rotation est un produit de rotations élémentaires.
+    formule: Rz(θ) = [cos θ, −sin θ, 0 ; sin θ, cos θ, 0 ; 0, 0, 1]
+    formuleTex: 'R_z(\theta)=\begin{pmatrix}\cos\theta & -\sin\theta & 0\\ \sin\theta & \cos\theta & 0\\ 0 & 0 & 1\end{pmatrix}'
+    image:
+      fichier: 02-rz.webp
+      alt: "À gauche, un cercle vu de dessus avec les anciens axes en gris et les nouveaux axes x rouge et y vert tournés d’un angle θ. Les projections du nouvel x donnent cos θ et sin θ. À droite, la matrice Rz(θ) avec ses colonnes colorées. Textes : θ ; cos θ ; sin θ ; Rz(θ) ; cos θ, sin θ, 0 ; −sin θ, cos θ, 0 ; 0, 0, 1 ; z unchanged, axis out of the page."
+      credit: originale
+    enSavoirPlus: |-
+      Les deux autres rotations élémentaires, ligne par ligne :
+
+      = Rx(θ) = [1, 0, 0 ; 0, cos θ, −sin θ ; 0, sin θ, cos θ]
+      = Ry(θ) = [cos θ, 0, sin θ ; 0, 1, 0 ; −sin θ, 0, cos θ]
+
+      Attention au signe de Ry : le sin θ positif est en haut à droite. C’est la règle de la main droite autour de y qui l’impose.
+
+      Deux rotations du fil rouge :
+
+      = Rx(180°) = [1, 0, 0 ; 0, −1, 0 ; 0, 0, −1] : la bride tournée vers le bas
+      = Rz(90°) = [0, −1, 0 ; 1, 0, 0 ; 0, 0, 1] : la caméra tournée d’un quart de tour
+
+      Écrire une rotation comme produit de trois rotations élémentaires, c’est utiliser des angles d’Euler. Le cours 3 montre pourquoi l’ordre de ce produit pose tant de problèmes.
+  - motCle: propriétés d’une rotation (SO(3))
+    phrases:
+    - Les colonnes d’une rotation ont une longueur de 1 et sont perpendiculaires deux à deux. Cela s’écrit Rᵀ · R = I.
+    - Son déterminant vaut +1. Un déterminant de −1 signale un miroir, donc un repère à main gauche.
+    - Ces matrices forment le groupe SO(3). Neuf nombres, mais seulement trois degrés de liberté.
+    formule: Rᵀ · R = I ; det R = +1
+    image:
+      fichier: 03-so3.webp
+      alt: "Deux trièdres côte à côte. À gauche, un repère à main droite, déterminant +1. À droite, le même repère avec y retourné vers la gauche : un miroir, déterminant −1. Textes : Rᵀ R = I ; det R = +1 ; det = −1: mirror ; columns: length 1, perpendicular two by two."
+      credit: originale
+    enSavoirPlus: |-
+      ## Pourquoi trois degrés de liberté
+
+      = 9 nombres − 3 contraintes de longueur − 3 contraintes d’angle droit = 3
+
+      ## Contrôle sur R_A_F
+
+      = colonnes (1 ; 0 ; 0), (0 ; −1 ; 0), (0 ; 0 ; −1) : longueur 1, produits scalaires nuls
+      = det = 1 × (−1) × (−1) = +1
+
+      Le produit de deux rotations est encore une rotation : c’est pour cela qu’on parle de groupe.
+
+      Panne possible : un pilote de caméra retourne l’axe y de l’image. La matrice diag(1 ; −1 ; 1) respecte Rᵀ · R = I, mais son déterminant vaut −1. Aucun mouvement de robot ne la produit, et toutes les poses de pièces calculées ensuite sont en miroir.
+  - motCle: inverse d’une rotation (transpose)
+    phrases:
+    - Pour défaire une rotation, il suffit de transposer sa matrice. R⁻¹ = Rᵀ.
+    - Donc R_B_A = (R_A_B)ᵀ. Les lignes de R_A_B deviennent les colonnes de R_B_A.
+    - Pas de division, pas de pivot. Le résultat est exact et presque gratuit.
+    formule: R_B_A = (R_A_B)⁻¹ = (R_A_B)ᵀ
+    image:
+      fichier: 04-transposee.webp
+      alt: "Un repère gris et le même repère tourné, avec ses axes x rouge et y vert. Un arc ocre marqué R va de l’ancien x au nouveau ; un arc vert marqué Rᵀ revient en arrière. Textes : R⁻¹ = Rᵀ ; R ; Rᵀ ; rotate back = transpose ; no general inversion needed."
+      credit: originale
+    enSavoirPlus: |-
+      La propriété Rᵀ · R = I dit exactement que Rᵀ est l’inverse de R.
+
+      ## Exemple
+
+      = Rz(90°) = [0, −1, 0 ; 1, 0, 0 ; 0, 0, 1]
+      = Rz(90°)ᵀ = [0, 1, 0 ; −1, 0, 0 ; 0, 0, 1] = Rz(−90°)
+
+      Une inversion générale de matrice (pivot de Gauss, par exemple) enchaîne des divisions. Elle coûte plus d’opérations et amplifie les petites erreurs d’une matrice presque orthonormée. Transposer ne fait que lire les nombres dans un autre ordre.
+
+      Cette propriété ne vaut que pour une vraie rotation. Si la matrice a dérivé (chapitre 4), sa transposée n’est plus tout à fait son inverse.
+  questions:
+  - question: Que contient la deuxième colonne de R_A_B ?
+    reponse: L’axe y du repère B, exprimé dans le repère A.
+  - question: Une matrice vérifie Rᵀ · R = I mais son déterminant vaut −1. Est-ce une rotation ?
+    reponse: Non. C’est une symétrie (un miroir) ; elle change un repère à main droite en repère à main gauche.
+  - question: Quelle est l’inverse de Rz(90°) ?
+    reponse: Sa transposée, qui vaut Rz(−90°).
+- titre: La matrice homogène 4 × 4
+  introduction: |-
+    Une pose, c’est une rotation et une position. Les garder dans deux variables séparées oblige à écrire chaque formule à la main, avec un risque d’oubli à chaque fois.
+
+    Ce chapitre les range dans un seul tableau 4 × 4, puis montre comment il transforme un point, et pourquoi une direction se transforme autrement.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: matrice homogène (homogeneous transformation matrix)
+    phrases:
+    - La matrice T_A_B range une pose dans un tableau 4 × 4. La rotation R_A_B en haut à gauche, la position t_A_B à droite, et une dernière ligne (0 0 0 1).
+    - t_A_B est la position de l’origine de B, exprimée dans A.
+    - Un point s’écrit avec un 1 en quatrième composante, (x ; y ; z ; 1). Alors p_A = T_A_B · p_B fait la rotation et la translation d’un coup.
+    formule: p_A = R_A_B · p_B + t_A_B
+    formuleTex: '{}^{A}T_{B}=\begin{pmatrix}{}^{A}R_{B} & {}^{A}t_{B}\\ 0\;0\;0 & 1\end{pmatrix}'
+    image:
+      fichier: 05-homogene.webp
+      alt: "Un tableau 4 × 4 : un bloc bleu R de trois sur trois, une colonne ocre t à droite, une ligne grise 0 0 0 1 en bas. À droite, les légendes. Dessous, la formule du point. Textes : T_A_B (4 × 4) ; R ; t ; 0 0 0 1 ; R: rotation, 3 × 3 ; t: origin of B in A ; last row: 0 0 0 1 ; p_A = R · p_B + t ; point written (x, y, z, 1)."
+      credit: originale
+    enSavoirPlus: |-
+      Ces matrices forment le groupe SE(3), le groupe des déplacements rigides.
+
+      ## La pose d’observation de la bride, en 4 × 4
+
+      = ligne 1 : 1, 0, 0, 0,40
+      = ligne 2 : 0, −1, 0, 0
+      = ligne 3 : 0, 0, −1, 0,30
+      = ligne 4 : 0, 0, 0, 1
+
+      La bride est 0,40 m devant la base du bras, 0,30 m au-dessus, tournée vers le bas.
+
+      L’intérêt du 4 × 4 : enchaîner deux poses devient un seul produit de matrices. Les bibliothèques le proposent, par exemple Isometry3d dans Eigen. Les messages ROS, eux, ne stockent pas la matrice : ils transmettent une translation et un quaternion (cours 4).
+  - motCle: transformer un point
+    phrases:
+    - Le TCP est en p_F = (0 ; 0 ; 0,15) m dans le repère de la bride.
+    - "D’abord la rotation : R_A_F · p_F = (0 ; 0 ; −0,15). L’outil pointe vers le bas. Puis la translation : on ajoute t_A_F = (0,40 ; 0 ; 0,30)."
+    - Le TCP est en p_A = (0,40 ; 0 ; 0,15) m dans A.
+    image:
+      fichier: 06-point.webp
+      alt: "Vue de côté dans le plan x, z du repère A. La bride F est à 0,40 m devant et 0,30 m au-dessus de l’origine, son z_F vers le bas. Le TCP ocre est 0,15 m sous la bride. Des pointillés reportent les cotes. Textes : p_F = (0, 0, 0.15) ; p_A = (0.40, 0, 0.15) ; A ; F ; z_F ; TCP ; 0.30 ; 0.15 ; 0.40."
+      credit: originale
+    enSavoirPlus: |-
+      ## Refaire le produit, ligne par ligne
+
+      = x_A = 1 × 0 + 0 × 0 + 0 × 0,15 + 0,40 × 1 = 0,40
+      = y_A = 0 × 0 − 1 × 0 + 0 × 0,15 + 0 × 1 = 0
+      = z_A = 0 × 0 + 0 × 0 − 1 × 0,15 + 0,30 × 1 = 0,15
+
+      Contrôle de bon sens : la bride est 0,30 m au-dessus de A et l’outil descend de 0,15 m. Le TCP est donc 0,15 m au-dessus de A.
+
+      Le 1 en quatrième composante du point multiplie la colonne t. C’est lui qui fait la translation.
+  - motCle: point ou direction (point vs direction)
+    phrases:
+    - Une direction n’a pas de position. Par exemple, l’axe optique de la caméra, la normale à une surface ou une vitesse.
+    - On l’écrit avec un 0 en quatrième composante, (x ; y ; z ; 0). La matrice la tourne, sans la translater.
+    - "Panne classique : translater une normale. Elle prend alors une longueur et une direction fausses."
+    image:
+      fichier: 07-vecteur.webp
+      alt: "Deux panneaux. À gauche, un point gris déplacé par une flèche ocre jusqu’à un point ocre : il est tourné et translaté. À droite, une flèche grise et une flèche verte partent du même point noir, et un arc ocre va de l’une à l’autre : la direction a tourné sans être déplacée. Textes : point: w = 1 ; (x, y, z, 1) ; direction: w = 0 ; (x, y, z, 0) ; rotated + translated ; only rotated."
+      credit: originale
+    enSavoirPlus: |-
+      ## Exemple : l’axe optique
+
+      Dans le repère de la caméra, l’axe optique vaut (0 ; 0 ; 1 ; 0). Avec T_A_C (chapitre 3) :
+
+      Juste, avec w = 0 : seule la rotation agit.
+
+      = R_A_C · (0 ; 0 ; 1) = (0 ; 0 ; −1)
+      = la caméra regarde vers le bas
+
+      Faux, avec w = 1 : la translation t_A_C s’ajoute.
+
+      = (0 ; 0 ; −1) + (0,46 ; 0 ; 0,26)
+      = (0,46 ; 0 ; −0,74)
+      = ni unitaire, ni vertical
+
+      Un vecteur qui relie deux points se transforme comme une direction. La translation s’annule dans la différence.
+
+      tf2 fait aussi la différence : une transformation appliquée à un message Point utilise la translation, alors qu’appliquée à un message Vector3, elle n’utilise que la rotation.
+  questions:
+  - question: Que contient la quatrième colonne de T_A_B, hors dernière ligne ?
+    reponse: La position de l’origine de B, exprimée dans A.
+  - question: Pourquoi écrit-on une direction avec un 0 en quatrième composante ?
+    reponse: Pour que la matrice la tourne sans la translater. Une direction n’a pas de position.
+  - question: La bride est en (0,40 ; 0 ; 0,30) m, tournée vers le bas. Où est un point situé à 0,10 m sur z_F ?
+    reponse: En (0,40 ; 0 ; 0,20) m dans A.
+- titre: Composer et inverser
+  introduction: |-
+    Tout est prêt pour calculer la chaîne du cours 1. Il faut multiplier les matrices dans le bon ordre, puis savoir revenir en arrière.
+
+    Ce chapitre pose la règle de composition, montre pourquoi l’ordre compte, puis ramène la rondelle vue par la caméra dans le repère du bras. Il finit par l’inverse d’une pose et la cible de la bride.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: composition (composition)
+    phrases:
+    - Pour enchaîner deux poses, on multiplie leurs matrices. T_A_C = T_A_B · T_B_C.
+    - Les indices intérieurs se touchent et disparaissent. Il reste l’indice de gauche du premier facteur et l’indice de droite du dernier.
+    - "En détail : R_A_C = R_A_B · R_B_C et t_A_C = R_A_B · t_B_C + t_A_B."
+    formule: T_A_C = T_A_B · T_B_C
+    formuleTex: '{}^{A}T_{C} = {}^{A}T_{B}\,{}^{B}T_{C}'
+    image:
+      fichier: 08-composition.webp
+      alt: "Trois cercles A, B et C en triangle. Une flèche va de A à B, une autre de B à C, et une flèche ocre directe va de A à C. Textes : inner indices touch ; A ; B ; C ; T_A_B ; T_B_C ; T_A_C = T_A_B · T_B_C."
+      credit: originale
+    enSavoirPlus: |-
+      La règle vient de la conversion d’un point en deux étapes :
+
+      = p_A = T_A_B · p_B
+      = p_A = T_A_B · (T_B_C · p_C)
+      = p_A = (T_A_B · T_B_C) · p_C
+
+      Le produit est associatif. On peut calculer (T_A_B · T_B_C) · T_C_D ou T_A_B · (T_B_C · T_C_D) : le résultat est le même. On ne peut pas échanger l’ordre des facteurs.
+
+      ## Coût
+
+      Un produit 4 × 4 naïf fait 64 multiplications. En exploitant la dernière ligne (0 0 0 1), il en reste 27 pour R_A_B · R_B_C et 9 pour R_A_B · t_B_C, soit 36. Le cours 4 compare ce coût à celui des quaternions.
+  - motCle: ordre de multiplication (A · B ≠ B · A)
+    phrases:
+    - Le produit de matrices n’est pas commutatif. Tourner puis avancer ne mène pas au même endroit qu’avancer puis tourner.
+    - Rz(90°) · Tx(1) envoie l’origine en (0 ; 1). Tx(1) · Rz(90°) l’envoie en (1 ; 0).
+    - Lis le produit de gauche à droite. Chaque mouvement se fait dans le repère obtenu par le précédent.
+    image:
+      fichier: 09-ordre.webp
+      alt: "Deux panneaux. À gauche, Rz(90°) · Tx(1) : le repère tourne d’un quart de tour puis avance le long de son nouvel x, vers le haut, et arrive en (0, 1). À droite, Tx(1) · Rz(90°) : le repère avance vers la droite puis tourne, et arrive en (1, 0). Textes : Rz(90°) · Tx(1) ; Tx(1) · Rz(90°) ; (0, 1) ; (1, 0) ; A · B ≠ B · A."
+      credit: originale
+    enSavoirPlus: |-
+      ## Refaire les deux produits
+
+      = Rz(90°) · Tx(1) : t = Rz(90°) · (1 ; 0 ; 0) = (0 ; 1 ; 0)
+      = Tx(1) · Rz(90°) : t = (1 ; 0 ; 0)
+
+      Dans le second produit, la rotation vient après la translation : elle ne la modifie pas.
+
+      ## Sur le fil rouge
+
+      = juste, T_A_F · T_F_C : (0,46 ; 0 ; 0,26) m
+      = faux, T_F_C · T_A_F : (0,06 ; 0,40 ; 0,34) m
+
+      L’erreur place la caméra 40 cm sur le côté. La notation l’empêchait : dans T_F_C · T_A_F, le C touche le A.
+
+      Lire le produit de droite à gauche revient à tourner autour des axes fixes du repère de départ. Le cours 3 exploite cette double lecture pour les angles d’Euler.
+  - motCle: caméra dans le repère du bras (T_A_C)
+    phrases:
+    - La caméra est vissée sur le poignet. T_F_C a une rotation Rz(90°) et une position (0,06 ; 0 ; 0,04) m. Elle est 60 mm à côté de l’axe de la bride, 40 mm plus loin le long de z_F.
+    - On compose T_A_C = T_A_F · T_F_C.
+    - La caméra est en (0,46 ; 0 ; 0,26) m dans A, et son z pointe vers le bas.
+    image:
+      fichier: 10-camera.webp
+      alt: "Vue de côté dans le plan x, z du repère A. La bride F avec un doigt de pince, et la caméra verte fixée à côté par une équerre. Le z_C de la caméra pointe vers le bas. Des pointillés reportent ses cotes. Textes : T_A_C = T_A_F · T_F_C ; C at (0.46, 0, 0.26) m ; A ; F ; C ; z_C ; 0.26 ; 0.46."
+      credit: originale
+    enSavoirPlus: |-
+      ## Refaire le calcul
+
+      = R_A_C = Rx(180°) · Rz(90°) = [0, −1, 0 ; −1, 0, 0 ; 0, 0, −1]
+      = R_A_F · t_F_C = (0,06 ; 0 ; −0,04)
+      = t_A_C = (0,06 ; 0 ; −0,04) + (0,40 ; 0 ; 0,30) = (0,46 ; 0 ; 0,26)
+
+      Contrôle : la troisième colonne de R_A_C vaut (0 ; 0 ; −1). L’axe optique pointe vers le bas, comme le z de la bride.
+
+      Les 40 mm le long de z_F deviennent 40 mm vers le bas dans A, parce que z_F pointe vers le bas. C’est ce que fait le produit R_A_F · t_F_C.
+
+      Les valeurs de T_F_C sont simulées. Sur une vraie cellule, elles viennent d’une calibration main-œil (cours 14).
+  - motCle: rondelle dans le repère du bras (T_A_P)
+    phrases:
+    - La vision renvoie T_C_P. La rondelle est en (0,02 ; −0,01 ; 0,36) m dans le repère de la caméra, sa face tournée vers l’objectif, donc R_C_P = Rx(180°).
+    - On compose encore une fois. T_A_P = T_A_C · T_C_P = T_A_F · T_F_C · T_C_P.
+    - La rondelle est en (0,47 ; −0,02 ; −0,10) m dans A, son z vers le haut.
+    image:
+      fichier: 11-rondelle.webp
+      alt: "Vue de côté. La base du bras A à gauche, la bride F et la caméra C en haut, un bac avec une rondelle en bas. Une flèche pointillée ocre va de la caméra à la rondelle, longue de 0,36 m. Textes : T_A_P = T_A_C · T_C_P ; P at (0.47, −0.02, −0.10) m ; A ; F ; C ; P ; 0.36 m ; 10 cm below the arm base."
+      credit: originale
+    enSavoirPlus: |-
+      ## Refaire le calcul
+
+      = R_A_C · t_C_P = (0 × 0,02 − 1 × (−0,01) ; −1 × 0,02 ; −1 × 0,36) = (0,01 ; −0,02 ; −0,36)
+      = t_A_P = (0,01 ; −0,02 ; −0,36) + (0,46 ; 0 ; 0,26) = (0,47 ; −0,02 ; −0,10)
+      = R_A_P = R_A_C · Rx(180°) = [0, 1, 0 ; −1, 0, 0 ; 0, 0, 1] = Rz(−90°)
+
+      La troisième colonne de R_A_P vaut (0 ; 0 ; 1) : la rondelle est à plat, face vers le haut. Son angle autour de z n’a pas de sens physique, puisqu’elle est symétrique.
+
+      Contrôle d’associativité : T_A_F · (T_F_C · T_C_P) donne le même résultat. Le script de vérification du cours le confirme.
+  - motCle: inverse d’une pose (inverse)
+    phrases:
+    - L’inverse de T = [R, t] est [Rᵀ, −Rᵀ · t]. Pas besoin d’inverser une matrice 4 × 4 quelconque.
+    - Exemple, T_C_F, l’inverse de T_F_C. Rᵀ = Rz(−90°) et −Rᵀ · t = (0 ; 0,06 ; −0,04).
+    - Changer seulement les signes, (−0,06 ; 0 ; −0,04), serait faux, car la caméra est tournée par rapport à la bride.
+    formule: T_B_A = (T_A_B)⁻¹ = [R_A_Bᵀ, −R_A_Bᵀ · t_A_B]
+    formuleTex: '({}^{A}T_{B})^{-1}=\begin{pmatrix}{}^{A}R_{B}^{\top} & -{}^{A}R_{B}^{\top}\,{}^{A}t_{B}\\ 0\;0\;0 & 1\end{pmatrix}'
+    image:
+      fichier: 12-inverse.webp
+      alt: "Vue le long de l’axe de la bride. À gauche, le repère F, x rouge vers la droite, y vert vers le bas. À droite, à 60 mm, le repère C tourné d’un quart de tour, x rouge vers le bas, y vert vers la gauche. Une flèche pointillée ocre va de C à F. En haut la formule de l’inverse, en bas le bon et le mauvais résultat. Textes : T⁻¹ = [ Rᵀ | −Rᵀ · t ] ; F ; C ; F seen from C ; 60 mm ; T_C_F: t = (0, 0.06, −0.04) ; not −t = (−0.06, 0, −0.04)."
+      credit: originale
+    enSavoirPlus: |-
+      La formule se déduit en isolant p_B :
+
+      = p_A = R · p_B + t, donc p_B = Rᵀ · (p_A − t) = Rᵀ · p_A − Rᵀ · t
+
+      ## Refaire le calcul pour T_C_F
+
+      = Rᵀ = Rz(−90°) = [0, 1, 0 ; −1, 0, 0 ; 0, 0, 1]
+      = Rᵀ · t = Rᵀ · (0,06 ; 0 ; 0,04) = (0 ; −0,06 ; 0,04)
+      = −Rᵀ · t = (0 ; 0,06 ; −0,04)
+
+      Lecture : vu de la caméra, le centre de la bride est 60 mm le long de y_C et 40 mm derrière l’objectif.
+
+      Contrôle : T_F_C · T_C_F = I. Le même calcul donne T_F_A, l’inverse de la pose d’observation : position (−0,40 ; 0 ; 0,30).
+  - motCle: cible de la bride
+    phrases:
+    - On veut le TCP sur la rondelle, z de l’outil vers le bas. T_A_T = T_A_P · T_P_T, avec T_P_T = rotation Rx(180°).
+    - La bride se déduit avec l’inverse de l’outil. T_A_F = T_A_T · T_T_F, où T_T_F = (T_F_T)⁻¹ = translation (0 ; 0 ; −0,15).
+    - Bride en (0,47 ; −0,02 ; 0,05) m, z_F vers le bas. C’est le calcul du cours 1, refait avec les matrices.
+    image:
+      fichier: 13-cible-bride.webp
+      alt: "Vue de côté de la pince au-dessus d’une rondelle dans un bac. Le TCP est sur la rondelle ; la bride est 150 mm plus haut, la cote est marquée T_T_F. Une flèche bleue z_T pointe vers le bas. Textes : T_A_F = T_A_P · T_P_T · T_T_F ; F at (0.47, −0.02, 0.05) m ; T_T_F ; F ; T on P, z down ; z_T."
+      credit: originale
+    enSavoirPlus: |-
+      ## Refaire le calcul
+
+      = R_A_T = R_A_P · Rx(180°) = [0, −1, 0 ; −1, 0, 0 ; 0, 0, −1]
+      = position du TCP = position de la rondelle = (0,47 ; −0,02 ; −0,10)
+      = R_A_T · (0 ; 0 ; −0,15) = (0 ; 0 ; 0,15)
+      = position de la bride = (0,47 ; −0,02 ; −0,10 + 0,15) = (0,47 ; −0,02 ; 0,05)
+
+      T_F_T n’a pas de rotation, donc la bride a la même orientation que l’outil.
+
+      La rondelle est symétrique. On peut donc tourner l’outil autour de son z sans changer la prise. Le planificateur choisit l’angle le plus proche de la position actuelle du poignet, ce qui évite de faire tourner l’axe 6 pour rien (cours 11).
+  questions:
+  - question: Pourquoi T_F_C · T_A_F est-il faux pour obtenir la caméra dans A ?
+    reponse: Les indices voisins ne se touchent pas (C contre A), et le produit de matrices n’est pas commutatif. Il faut T_A_F · T_F_C.
+  - question: Donne la formule de l’inverse d’une matrice homogène.
+    reponse: L’inverse de [R, t] est [Rᵀ, −Rᵀ · t], avec la dernière ligne (0 0 0 1).
+  - question: Calcule la position de T_F_A, l’inverse de T_A_F (bride en (0,40 ; 0 ; 0,30), rotation Rx(180°)).
+    reponse: Rᵀ = Rx(180°) et −Rᵀ · t = (−0,40 ; 0 ; 0,30).
+- titre: Pannes, contrôles et dérive
+  introduction: |-
+    Une matrice fausse ne provoque aucun message d’erreur. Le robot va simplement au mauvais endroit, avec assurance.
+
+    Ce chapitre montre une panne de calibration inversée et son diagnostic, les contrôles à automatiser, puis la dérive numérique des rotations et sa réparation. Il se termine par un exercice complet.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: panne de calibration inversée
+    phrases:
+    - "Panne : l’outil de calibration fournit T_C_F, et le programme le prend pour T_F_C. Vue 1 : la rondelle est annoncée en (0,39 ; −0,04 ; −0,02) m au lieu de (0,47 ; −0,02 ; −0,10)."
+    - "Diagnostic : on regarde la même rondelle depuis une deuxième pose du poignet, tournée de 90°. Vue 2 : (0,37 ; 0,06 ; −0,02). Les deux vues diffèrent de 102 mm."
+    - Avec la bonne transformation, les deux vues donnent le même point. Une rondelle immobile ne bouge pas quand la caméra bouge.
+    image:
+      fichier: 14-calibration-inversee.webp
+      alt: "Vue de dessus dans le repère A. Un anneau vert marque la vraie position de la rondelle. Deux croix rouges marquent les positions calculées depuis deux vues, reliées par un pointillé de 102 mm. Textes : T_C_F used instead of T_F_C ; true ; view 1 ; view 2 ; x ; y ; 102 mm ; view 1: (0.39, −0.04) · view 2: (0.37, 0.06) ; true: (0.47, −0.02) m in A."
+      credit: originale
+    enSavoirPlus: |-
+      Deuxième pose d’observation, simulée : bride en (0,45 ; 0,05 ; 0,30) m, rotation Rx(180°) · Rz(90°). La caméra y voit la rondelle en (−0,02 ; −0,01 ; 0,36) m.
+
+      Avec la chaîne juste, les deux vues donnent (0,47 ; −0,02 ; −0,10). Avec la chaîne fausse :
+
+      = vue 1 : (0,39 ; −0,04 ; −0,02)
+      = erreur de la vue 1 : 115 mm
+      = vue 2 : (0,37 ; 0,06 ; −0,02)
+      = erreur de la vue 2 : 151 mm
+
+      Un lien fixe inversé donne une erreur qui change quand le poignet tourne. Ce symptôme désigne un lien porté par le poignet, ici T_F_C.
+
+      Lis toujours la convention de l’outil de calibration. Dans OpenCV, calibrateHandEye renvoie R_cam2gripper et t_cam2gripper : la pose de la caméra dans le repère de la pince, soit T_F_C dans notre notation.
+  - motCle: contrôles d’une transformation (sanity checks)
+    phrases:
+    - Avant de croire une transformation, fais quatre contrôles rapides.
+    - Rᵀ · R ≈ I et det R ≈ +1, la rotation est propre. T · T⁻¹ ≈ I, l’inverse est juste.
+    - Même objet vu de deux poses, même point dans A. C’est le seul des quatre qui détecte une calibration inversée.
+    image:
+      fichier: 15-controles.webp
+      alt: "Une liste de quatre cases cochées en vert. Textes : four checks before trusting T ; Rᵀ · R = I ; det R = +1 ; T · T⁻¹ = I ; two views, same washer ; tolerance: about 1e−9 in float64."
+      credit: originale
+    enSavoirPlus: |-
+      Ces contrôles s’automatisent en quelques lignes, par exemple avec NumPy :
+
+      = assert np.allclose(R.T @ R, np.eye(3), atol=1e-9)
+      = assert abs(np.linalg.det(R) - 1) < 1e-9
+      = assert np.allclose(T @ np.linalg.inv(T), np.eye(4), atol=1e-9)
+
+      La tolérance dépend du type de nombres. En float64, l’erreur d’arrondi relative est de l’ordre de 1e−16 par opération, et 1e−9 laisse une large marge. En float32, elle est de l’ordre de 1e−7 : il faut une tolérance proche de 1e−5.
+
+      Les trois premiers contrôles passent avec une calibration inversée, car T_C_F est une transformation parfaitement valable. Seule la comparaison de deux vues voit qu’elle est au mauvais endroit de la chaîne.
+  - motCle: dérive numérique (numerical drift)
+    phrases:
+    - Chaque produit de matrices arrondit ses résultats. Les arrondis s’accumulent quand on enchaîne des milliers de rotations.
+    - "Simulation : une rotation de 0,001 rad multipliée 100 000 fois en float32, comme une orientation intégrée à 1 kHz pendant 100 s. Les colonnes ont alors une longueur d’environ 1,002."
+    - La matrice n’est plus une rotation. Elle étire les distances d’environ 0,2 %.
+    image:
+      fichier: 16-derive.webp
+      alt: "Graphique en échelles logarithmiques. En abscisse, le nombre de produits en float32, de 10³ à 10⁶. En ordonnée, l’écart de longueur des colonnes à 1, de 10⁻⁵ à 10⁻¹. Quatre points alignés montent régulièrement ; celui de 10⁵ est marqué en rouge. Textes : column length − 1 ; 10³ ; 10⁴ ; 10⁵ ; 10⁶ ; 10⁻⁵ ; 10⁻³ ; 10⁻¹ ; products in float32 ; 100 s at 1 kHz: 0.2 %."
+      credit: originale
+    enSavoirPlus: |-
+      Résultats du script de simulation, écart de longueur de la première colonne à 1 :
+
+      = 1 000 produits : 2,2e−5
+      = 10 000 produits : 2,1e−4
+      = 100 000 produits : 2,1e−3
+      = 1 000 000 produits : 2,3e−2
+
+      L’écart croît à peu près comme le nombre de produits. Les valeurs exactes dépendent de l’ordre des calculs ; l’ordre de grandeur est ce qui compte.
+
+      Conséquence à la portée du bras :
+
+      = 0,85 m × 0,0021 ≈ 1,8 mm, soixante fois la répétabilité de ±0,03 mm
+
+      En float64, la dérive est bien plus lente, mais elle n’est pas nulle. Un programme qui tourne des jours doit aussi réparer ses rotations.
+  - motCle: réorthonormaliser (re-orthonormalization)
+    phrases:
+    - Pour réparer une rotation qui a dérivé, on la remplace par la rotation la plus proche.
+    - Méthode robuste, la décomposition en valeurs singulières (SVD). On écrit R = U · S · Vᵀ, puis on garde R ← U · Vᵀ.
+    - "Méthode rapide, Gram-Schmidt : normaliser x, retirer de y sa part selon x, normaliser y, puis z = x × y. À refaire régulièrement, par exemple à chaque cycle."
+    image:
+      fichier: 17-reorthonormaliser.webp
+      alt: "À gauche, deux axes x rouge et y vert qui ne sont plus perpendiculaires ni de même longueur. Une flèche ocre mène à droite vers deux axes perpendiculaires de même longueur, avec un angle droit marqué. Textes : SVD: R ← U · Vᵀ ; or Gram-Schmidt ; drifted ; orthonormal ; 0.21 % of 0.85 m ≈ 1.8 mm."
+      credit: originale
+    enSavoirPlus: |-
+      La SVD donne la rotation la plus proche au sens de la norme de Frobenius. Si le déterminant de U · Vᵀ vaut −1, on change le signe de la dernière colonne de U avant de recalculer.
+
+      = U, S, Vt = np.linalg.svd(R)
+      = R = U @ Vt
+      = if np.linalg.det(R) < 0: U[:, 2] *= -1; R = U @ Vt
+
+      Gram-Schmidt coûte moins cher, mais il favorise l’axe x, traité en premier. Pour une petite dérive, la différence est négligeable.
+
+      Autre stratégie : stocker l’orientation sous forme de quaternion unitaire et renormaliser ses quatre nombres, ce qui est encore moins cher (cours 4).
+  - motCle: la rondelle dans le monde (exercice)
+    phrases:
+    - À toi. Place la rondelle dans le repère monde W.
+    - "Données : T_W_B, base en (4 ; 2 ; 0) m, rotation Rz(90°) ; T_B_A, translation (0,20 ; 0 ; 0,45) m ; T_A_P, calculé au chapitre 3."
+    - Calcule d’abord T_W_A = T_W_B · T_B_A, puis T_W_P = T_W_A · T_A_P.
+    image:
+      fichier: 18-monde.webp
+      alt: "Vue de dessus près de la base mobile. Le repère B, son x rouge vers le haut et son y vert vers la gauche. Plus haut, un bloc bleu marque la base du bras A. Encore plus haut, une rondelle ocre avec des points d’interrogation. Textes : washer in W? ; B: (4, 2), 90° ; A: 0.20 m ahead, 0.45 m up ; P: (?, ?, ?) ; T_A_P from the camera."
+      credit: originale
+    enSavoirPlus: |-
+      ## Corrigé
+
+      = R_W_A = Rz(90°) · I = Rz(90°)
+      = t_W_A = Rz(90°) · (0,20 ; 0 ; 0,45) + (4 ; 2 ; 0) = (0 ; 0,20 ; 0,45) + (4 ; 2 ; 0) = (4 ; 2,20 ; 0,45)
+      = Rz(90°) · (0,47 ; −0,02 ; −0,10) = (0,02 ; 0,47 ; −0,10)
+      = t_W_P = (0,02 ; 0,47 ; −0,10) + (4 ; 2,20 ; 0,45) = (4,02 ; 2,67 ; 0,35)
+      = R_W_P = Rz(90°) · Rz(−90°) = I
+
+      Contrôle : la rondelle est à 0,35 m du sol, face vers le haut. La base regarde vers les y croissants de W ; la rondelle, devant le bras, a donc un y plus grand que la base.
+    exercices:
+    - type: choisir
+      consigne: Quel produit donne la pose de la base du bras dans le monde ?
+      choix:
+      - T_W_B · T_B_A
+      - T_B_A · T_W_B
+      - T_W_B · T_A_B
+      reponse: T_W_B · T_B_A
+      indice: Les indices voisins doivent se toucher, et le résultat doit commencer par W et finir par A.
+    - type: ecrire
+      consigne: Donne la coordonnée x de la rondelle dans W, en mètres, avec deux décimales et une virgule.
+      phrase: x_W = ___ m
+      reponse:
+      - 4,02
+      - '4.02'
+      indice: Rz(90°) envoie (a ; b ; c) sur (−b ; a ; c). Ajoute ensuite t_W_A.
+    - type: ecrire
+      consigne: Donne sa coordonnée y dans W.
+      phrase: y_W = ___ m
+      reponse:
+      - 2,67
+      - '2.67'
+      indice: Le y vient du x de la rondelle dans A, ajouté au y de t_W_A.
+    - type: ecrire
+      consigne: Donne sa hauteur z dans W.
+      phrase: z_W = ___ m
+      reponse:
+      - 0,35
+      - '0.35'
+      indice: La rotation autour de z ne change pas les hauteurs. Additionne −0,10 et 0,45.
+  questions:
+  - question: Quel contrôle détecte une calibration main-œil inversée, et pourquoi les autres ne la voient-ils pas ?
+    reponse: Viser le même objet depuis deux poses du poignet. Les contrôles de rotation et d’inverse passent, car la transformation inversée est elle-même une transformation valable.
+  - question: Les colonnes d’une rotation ont une longueur de 1,002. Quelle erreur cela donne-t-il à 0,85 m ?
+    reponse: Environ 1,7 mm (0,85 m × 0,002), soit plus de cinquante fois la répétabilité de ±0,03 mm du bras.
+  - question: Comment répare-t-on une rotation qui a dérivé ?
+    reponse: On la remplace par la rotation la plus proche, par SVD (R ← U · Vᵀ) ou par Gram-Schmidt.
