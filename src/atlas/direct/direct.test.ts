@@ -8,7 +8,7 @@ function echantillons(d: Domaine) {
 describe('Expériences locales de l’atlas', () => {
   it('dessine chaque expérience aux limites des deux paramètres', () => {
     const dessins = new Set<string>();
-    expect(Object.keys(R)).toHaveLength(104);
+    expect(Object.keys(R)).toHaveLength(113);
     expect(Object.keys(vues).sort()).toEqual(Object.keys(R).sort());
     for (const cle of Object.keys(R)) {
       const id = identifier(cle),
@@ -33,7 +33,7 @@ describe('Expériences locales de l’atlas', () => {
         ),
       );
     }
-    expect(dessins.size).toBe(104);
+    expect(dessins.size).toBe(113);
   });
   it('respecte les conventions de seuil et d’arrondi', () => {
     for (let i = -40; i <= 40; i++)

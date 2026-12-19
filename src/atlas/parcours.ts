@@ -24,6 +24,7 @@ const bases: Record<string, string> = {
   sup: 'gradient',
   quant: 'distill',
   industrie: 'latency',
+  monde: 'vjepa',
 };
 
 export function parcours(lecon: Lecon) {
@@ -38,6 +39,35 @@ export function parcours(lecon: Lecon) {
 
 // Ces liens décrivent une opération commune, sans supposer de priorité historique.
 const reprises: [string, string, Paire][] = [
+  ['VAE', 'World Models', ['encode une observation', 'encodes an observation']],
+  ['World Models', 'PlaNet', ['compare les dynamiques latentes', 'compare latent dynamics']],
+  [
+    'PlaNet',
+    'DreamerV3',
+    [
+      'compare planification et apprentissage par imagination',
+      'compare planning and learning in imagination',
+    ],
+  ],
+  ['DreamerV3', 'Dreamer 4', ['compare les simulateurs appris', 'compare learned simulators']],
+  ['V-JEPA 2', 'V-JEPA 2-AC', ['ajoute les actions au prédicteur', 'adds actions to the predictor']],
+  [
+    'V-JEPA 2',
+    'V-JEPA 2.1',
+    ['étend la supervision aux régions visibles', 'extends supervision to visible regions'],
+  ],
+  [
+    'V-JEPA 2-AC',
+    'LeWorldModel',
+    ['compare les encodeurs figés et entraînés conjointement', 'compare frozen and jointly trained encoders'],
+  ],
+  [
+    'LeWorldModel',
+    'H-JEPA',
+    ['compare une et plusieurs échelles de temps', 'compare one and several timescales'],
+  ],
+  ['Dreamer 4', 'Genie 4', ['compare les simulations interactives', 'compare interactive simulations']],
+  ['PlaNet', 'V-JEPA 2-AC', ['compare récompense et distance au but', 'compare reward and goal distance']],
   ['Perceptron', 'MLP', ['ajoute des couches cachées', 'adds hidden layers']],
   ['CNN', 'LeNet', ['combine filtrage et réduction', 'combines filtering and downsampling']],
   ['AlexNet', 'VGG', ['compare la taille des filtres', 'compare filter sizes']],

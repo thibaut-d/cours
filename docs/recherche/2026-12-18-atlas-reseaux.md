@@ -49,3 +49,13 @@ Les publications motivent les mécanismes et les tâches. Les valeurs des capteu
 - [PrimeKG](https://www.nature.com/articles/s41597-023-01960-3) pour la structure documentaire, [DistMult](https://arxiv.org/abs/1412.6575) pour le score bilinéaire.
 - [Durée de vie restante](https://arxiv.org/abs/2104.05049) pour le temps utile avant une panne. Le scénario de préavis ne reprend pas une métrique publiée.
 - [FNO](https://arxiv.org/abs/2010.08895) pour amortir des simulations répétées et [DPR](https://arxiv.org/abs/2004.04906) pour la recherche de passages par deux encodeurs.
+
+## Modèles du monde · lecture du 19 décembre 2026
+
+- [World Models](https://arxiv.org/abs/1803.10122) sépare l’encodeur, la mémoire prédictive et le contrôleur. [PlaNet](https://arxiv.org/abs/1811.04551) compare des commandes dans un état latent et observe à nouveau après la première action. Les dates de la frise correspondent aux premières prépublications.
+- [DreamerV3](https://arxiv.org/abs/2301.04104) apprend le comportement à partir de trajectoires imaginées. [Dreamer 4](https://arxiv.org/abs/2509.24527) apprend une dynamique vidéo avec un Transformer et le « shortcut forcing ». Les exemples isolent l’actualisation d’une récompense et le nombre de mises à jour.
+- [V-JEPA 2 et 2-AC](https://arxiv.org/html/2506.09985v1) distinguent la représentation vidéo, l’adaptation aux actions et la planification. La figure 7 précise la distance L1. La carte emploie une autre distance, quadratique, sur deux coordonnées. [V-JEPA 2.1](https://arxiv.org/abs/2603.14482) étend le signal aux régions visibles.
+- [LeWorldModel](https://arxiv.org/abs/2603.19312) combine prédiction et régularisation des codes. Le calcul à deux valeurs illustre la variance, sans reproduire SIGReg. [H-JEPA](https://arxiv.org/abs/2610.06805) apprend plusieurs niveaux temporels. Le décompte binaire de candidats est un exemple construit.
+- La [fiche technique de Genie 4](https://deepmind.google/models/model-cards/genie-4/) décrit la génération interactive. Le test du bloc masqué est une proposition pédagogique, sans résultat attribué au modèle.
+
+La table et ses commandes sont fictives. Les deux règles de transition permettent d’isoler l’effet d’une dérive. Elles ne reproduisent ni une expérience publiée ni un entraînement de robot.

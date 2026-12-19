@@ -46,6 +46,14 @@ Ces quatorze lots sont intégrés aux deux langues de la même leçon. Chaque ex
 - [x] Faire relire séparément les trente exemples, leurs images et leur articulation avec le modèle.
 - [ ] Recueillir le retour de l’auteur sur le parcours illustré.
 
+## Modèles du monde · 19 décembre 2026
+
+- [x] Conserver les liens et la progression des vingt premiers chapitres. Relier le chapitre 21 à V-JEPA 2.
+- [x] Illustrer le système physique avant le calcul. Comparer trois chemins, faire varier l’horizon et la dérive, observer une erreur puis replanifier.
+- [x] Relier les neuf fiches bilingues à la carte, à la frise, au comparateur et au glossaire. Ajouter une entrée de décision et une entrée dans les démonstrations.
+- [x] Vérifier les sources, les textes et les dix images par une relecture indépendante. Comparer les neuf calculs aux extraits PyTorch.
+- [ ] Recueillir le retour de l’auteur sur le palet et les deux traductions.
+
 ## Reprise
 
 Lire TODO.md et le contrat du dépôt. Vérifier git status et la visibilité des brouillons avant de lancer pnpm apercu. Garder les identifiants des cartes pour les liens et la progression. Pour chaque lot, compléter les sources, les deux YAML, les figures, les calculs et leurs tests. Rejouer le contrôle de fin décrit dans AGENTS.md. Consigner ce qui a réellement été vérifié et réserver la validation éditoriale à l’auteur.

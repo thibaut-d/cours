@@ -72,6 +72,20 @@ function experience(x: Domaine, k: Domaine, formule: string, calcul: Reglage['ca
   return { x, k, formule, calcul };
 }
 export const reglages = {
+  monde: experience(axe(0, 1, 0.05, 0.75), axe(1, 4, 0.25, 2), 'xk + (1 − x)(−k)', (x, k) => (2 * x - 1) * k),
+  planet: experience(axe(1, 10, 1, 3), axe(1, 8, 1, 4), 'x × k', (x, k) => x * k),
+  dreamerv: experience(axe(0, 1, 0.05, 0.8), axe(1, 8, 1, 3), '10 × xᵏ', (x, k) => 10 * x ** k),
+  dreamerquatre: experience(axe(1, 12, 1, 6), axe(1, 8, 1, 2), 'x × k', (x, k) => x * k),
+  jepaac: experience(axe(-2, 2, 0.125, 1), axe(-6, 6, 0.5, 4), '(3x − k)²', (x, k) => (3 * x - k) ** 2),
+  densejepa: experience(
+    axe(0, 4, 0.1, 2),
+    axe(0, 4, 0.1, 1),
+    '(x² + 3k²) / 4',
+    (x, k) => (x * x + 3 * k * k) / 4,
+  ),
+  lewm: experience(axe(0, 2, 0.05, 0.5), axe(0, 2, 0.1, 1), 'k × (x² − 1)²', (x, k) => k * (x * x - 1) ** 2),
+  hjepa: experience(axe(1, 6, 1, 3), axe(1, 5, 1, 2), '2ˣ + x × 2ᵏ', (x, k) => 2 ** x + x * 2 ** k),
+  genie: experience(axe(0, 16, 0.25, 9), axe(0, 16, 0.25, 8), '|x − k|', (x, k) => Math.abs(x - k)),
   perceptron: experience(axe(0, 1, 0.01, 0.5), axe(-2, 2, 0.05, -1), '2·x + k', (x, k) => 2 * x + k),
   rbf: experience(axe(-3, 3, 0.01, 0), axe(0.25, 2, 0.05, 1), 'exp(−½(x/k)²)', (x, k) =>
     Math.exp(-((x / k) ** 2) / 2),

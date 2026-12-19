@@ -4,5 +4,12 @@ import { fondements } from './fondements';
 import { sequences } from './sequences';
 import { specialites } from './specialites';
 import { systemes } from './systemes';
+import { mondes } from './mondes';
 
-export const vues: Record<Identifiant, Vue> = { ...fondements, ...sequences, ...specialites, ...systemes };
+export const vues: Record<Identifiant, Vue> = {
+  ...fondements,
+  ...sequences,
+  ...specialites,
+  ...systemes,
+  ...mondes,
+};

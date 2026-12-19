@@ -11,16 +11,18 @@ await mkdir(dossier, { recursive: true });
 try {
   for (const langue of ['fr', 'en']) {
     const page = await navigateur.newPage({ reducedMotion: 'reduce' });
+    page.setDefaultNavigationTimeout(120_000);
     const erreurs = [];
     page.on('pageerror', (erreur) => erreurs.push(erreur.message));
     await page.goto(
       origine + lien((langue === 'fr' ? '' : 'en/') + 'superieur/data-sciences/atlas-reseaux-neurones/'),
+      { waitUntil: 'domcontentloaded' },
     );
     const atlas = page.locator('#atlas');
     await expect(atlas).toBeVisible();
     const situations = page.locator('.chapitre .situation');
-    await expect(situations).toHaveCount(30);
-    await expect(page.locator('.chapitre:has(.situation)')).toHaveCount(20);
+    await expect(situations).toHaveCount(31);
+    await expect(page.locator('.chapitre:has(.situation)')).toHaveCount(21);
     await expect(page.locator('#chapitre-20 ~ .carte .situation')).toHaveCount(6);
     expect(await situations.evaluateAll(elements => elements.every(s => {
       const carte = s.closest('.carte');
@@ -66,8 +68,43 @@ try {
     await expect(mesures.locator('[data-difference]')).toHaveText(ecart);
     await page.evaluate(() => document.fonts.ready);
     await page.addStyleTag({ content: 'html {scroll-behavior: auto !important}' });
+    const table = page.locator('#palet');
+    await expect(table).toBeVisible();
+    const pas = table.locator('[data-pousser]');
+    const etat = table.getByRole('status');
+    const horizon = table.locator('[data-horizon]');
+    await horizon.press('Home');
+    await horizon.press('ArrowRight');
+    await expect(table.locator('[value="0"][name=voie]')).toBeChecked();
+    await pas.press('Enter');
+    await pas.press('Enter');
+    await table.locator('[data-revoir]').press('Enter');
+    await expect(etat).toContainText(langue === 'fr' ? 'bloqués' : 'blocked');
+    await table.locator('[data-zero]').click();
+    await table.locator('[data-derive]').press('End');
+    await pas.press('Enter');
+    await pas.press('Enter');
+    await expect(etat).toContainText('= 1 cm');
+    await table.locator('[data-avant]').click();
+    await expect(etat).toContainText(langue === 'fr' ? '= 0,5 cm' : '= 0.5 cm');
+    await pas.click();
+    await table.locator('[data-revoir]').click();
+    await expect(etat).toContainText('0 / 6');
+    const lecturePalet = table.locator('[data-jouer]');
+    await lecturePalet.click();
+    await expect(etat).toContainText('1 / 6');
+    await lecturePalet.click();
+    await expect(lecturePalet).not.toHaveText('Pause');
+    await table.locator('[data-zero]').click();
     for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: 900 });
+      await table.scrollIntoViewIfNeeded();
+      expect(await table.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+      if (width === 390 || width === 1280) {
+        await page.locator('#exemple-fiche-monde img').evaluate(i => i.decode());
+        await page.locator('#exemple-fiche-monde').screenshot({path: `${dossier}/${langue}-${width}-scene.png`});
+        await table.screenshot({path: `${dossier}/${langue}-${width}-palet.png`});
+      }
       const photo = async (nom) => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
         if (width === 390 || width === 1280)
@@ -165,7 +202,7 @@ try {
     await rbf.locator('[data-lire]').click();
     await expect(rbf.locator('[data-lire]')).not.toHaveText('Pause');
     await rbf.locator('[data-retour]').click();
-    expect(await profils.count()).toBeGreaterThanOrEqual(104);
+    expect(await profils.count()).toBeGreaterThanOrEqual(113);
     const echecs = await profils.evaluateAll((blocs) =>
       blocs.flatMap((bloc) => {
         const nom = bloc.closest('article').id;

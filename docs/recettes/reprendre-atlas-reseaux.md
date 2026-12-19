@@ -4,7 +4,8 @@ Voir [cahier des charges](../superpowers/specs/2026-12-18-atlas-reseaux-design.m
 
 ## Où intervenir
 
-- L’ouverture de chaque chapitre se trouve dans le champ `exemple` de sa première carte. Avec `avant: true`, la première phrase pose la situation, puis viennent la photo, la question et enfin la carte technique. Ce choix suit aussi la carte quand on y arrive par un lien direct. Les six cartes du dernier chapitre ouvrent chacune sur leur scène. Les exemples sans cette option suivent la notion comme auparavant.
+- L’ouverture de chaque chapitre se trouve dans le champ `exemple` de sa première carte. Avec `avant: true`, la première phrase pose la situation, puis viennent la photo, la question et enfin la carte technique. Ce choix suit aussi la carte quand on y arrive par un lien direct. Les six cartes du chapitre 20 ouvrent chacune sur leur scène. Les exemples sans cette option suivent la notion comme auparavant.
+- Le chapitre 21 commence à `#exemple-fiche-monde`. Le composant `Palet.astro` vient après la photo, dans l’emplacement `avant-notion`. Les fonctions pures de `src/atlas/monde.ts` distinguent commande prévue et déplacement simulé. Le script `palet.ts` pilote les gestes, la lecture et la replanification. Les neuf vues de calcul sont dans `direct/mondes.ts`. Vérifier les valeurs de la correction PlaNet et de l’exemple guidé si les unités changent.
 - Pour changer une photo, vérifier la position des repères dans `src/atlas/Observer.astro` et les effets dans `src/atlas/atlas.css`. Le script de calcul des schémas ne produit pas les photos `scene-*.webp`. Le texte et la photo d’origine doivent se suffire sans les commandes, notamment en impression.
 
 - La fiche et les exports lisent les deux YAML dans contenu/superieur/data-sciences/atlas-reseaux-neurones. Identifiants identiques et stables. Le site l’affiche sous /cours/superieur/data-sciences/atlas-reseaux-neurones/ et /cours/en/superieur/data-sciences/atlas-reseaux-neurones/.
