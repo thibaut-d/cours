@@ -141,3 +141,57 @@ Confirmé :
   non touchées.
 
 Corrigé : dans ce compte rendu, la citation du cours MCP (défaut 5), qui ne reprenait pas son texte exact.
+
+## Décisions appliquées le 19 décembre
+
+Chaque changement est fait dans `lecon.yaml` et reporté dans `lecon.en.yaml`.
+
+1. **Fil rouge F1 et F2 (pool et v2.14)** : décision appliquée dans l’introduction. Elle disait seulement que la
+   v2.14 « a réduit de 40 à 10 le pool de connexions du service de paiement ». Elle dit désormais : « L’API
+   commandes, qui sert la route /commandes, appelle le service de paiement. Ce service ouvre vers sa base de
+   données un pool de connexions […]. Le déploiement v2.14 de l’API commandes, à 14 h 02, a réduit ce pool de 40
+   à 10 : ce déploiement embarquait aussi la configuration du service de paiement. Quand le pool est saturé, les
+   requêtes attendent une connexion libre, et la passerelle coupe à 30 s avec une erreur 504. » Aucun autre
+   passage de la leçon ne dit vers quoi vont les connexions ; rien d’autre à aligner.
+2. **Banc d’essai du chapitre 7** : comparaison et chiffres gardés, aucun résultat ajouté. Carte « banc
+   d’essai » : « La référence à battre du chapitre 1, un calcul déterministe puis une synthèse, n’entre pas dans
+   ce banc. Le banc mesure seulement ce que change la répartition du travail entre plusieurs appels au modèle, à
+   dossier égal. » Carte « recommandation » : « Pourquoi revenir à la référence du chapitre 1, absente du banc ?
+   Le banc mesure ce que gagne la répartition entre plusieurs appels au modèle. Or la référence n’a pas besoin de
+   ce gain : les écarts se calculent sans modèle, et un seul appel suffit pour la synthèse. »
+3. **Mesure manquante sur R-1043** : interprétation confirmée (absence de traces d’avant le déploiement), rien
+   changé.
+4. **Schéma `46-rejets`** : libellés « system A » / « system B » remplacés par « solo » / « split », comme dans
+   `41-banc`. Alt : « L’agent seul et le parcours réparti font dix essais chacun ; le parcours réparti en rejette
+   quatre […]. solo 10 runs 0 rejected · split 10 runs 4 rejected ». Carte : « Dans le schéma, solo désigne
+   l’agent seul et split le parcours réparti. »
+5. **Schéma `35-output-key`** : la carte décrit les mêmes lecteurs que le chapitre 4 (logs et déploiements), donc
+   clés alignées sur `22-cle` : `waits` → `logs`, `pool_size` → `deploys`, dans le schéma, l’alt et le code
+   (`output_key="logs"`, `"Attentes : {logs}. Pool : {deploys}."`). Phrase ajoutée : « C’est la règle « une clé
+   par branche » du chapitre 4, avec les mêmes clés : logs pour les attentes, deploys pour la taille du pool. »
+6. **« workflow » / « parcours »** : rien changé (question traitée ailleurs).
+
+Seuls `46-rejets.webp` et `35-output-key.webp` ont changé à la reconversion ; les deux images ont été
+regardées (libellés lisibles, rien ne déborde). `pnpm valider` : aucune erreur pour cette leçon ; les seuls
+avertissements restent ceux, anciens, sur la longueur des lignes de formule (mêmes cartes, mêmes nombres).
+
+### Vérification des décisions
+
+Vérification indépendante du 19 décembre (diff de la leçon, deux langues, schémas regardés).
+
+- **F1 et F2** : l’introduction dit vers quoi va le pool (la base du service de paiement), qui appelle qui
+  (l’API commandes appelle le service de paiement), pourquoi la v2.14 de l’API commandes change ce pool (le
+  déploiement embarquait la configuration du service de paiement), et la coupure à 30 s avec un 504. Même sens en
+  anglais. Aucun document fictif ni calcul touché.
+- **Banc d’essai** : les deux paragraphes ajoutés (cartes « banc d’essai » et « recommandation ») ne donnent
+  aucun chiffre et ne contredisent ni les écarts (+4, −29 820, +1 ms) ni l’exemple des 4 essais rejetés sur 10.
+  La référence du chapitre 1 reste la recommandation ; le banc compare l’agent seul et le parcours réparti.
+- **Schéma `46-rejets`** : « solo » / « split », comme dans `41-banc` ; alt et carte alignés dans les deux
+  langues ; image regardée, rien ne déborde.
+- **Schéma `35-output-key`** : clés `logs` et `deploys`, comme `22-cle` et la carte « une clé par branche » du
+  chapitre 4 ; le code (`output_key="logs"` pour `lecteur_logs`, consigne `{logs}` / `{deploys}`) et l’alt
+  concordent avec le dessin ; image regardée, rien ne déborde.
+- YAML valide ; `pnpm valider` : aucune erreur sur cette leçon, seulement les avertissements anciens de longueur
+  des lignes de formule (la ligne de la consigne de synthèse est plus courte qu’avant).
+
+Verdict : conforme, aucune correction nécessaire.
