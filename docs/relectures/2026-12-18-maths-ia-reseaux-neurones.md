@@ -105,6 +105,14 @@ Le [calcul de référence](../../scripts/calculs-maths-reseaux.mjs) alimente les
 
 Les points de comparaison sont la [règle de la chaîne](https://cs231n.github.io/optimization-2/) et les [différences centrées](https://cs231n.github.io/neural-networks-3/) de Stanford, ainsi que les cours de Google sur les [activations](https://developers.google.com/machine-learning/crash-course/neural-networks/activation-functions), la [perte logarithmique](https://developers.google.com/machine-learning/crash-course/logistic-regression/loss-regularization) et les [seuils de classification](https://developers.google.com/machine-learning/crash-course/classification/thresholding). La règle d’égalité au seuil est précisée pour cet exemple fictif.
 
+## Pourquoi diviser par 2 mm/s ?
+
+L’auteur s’est arrêté à « On choisit de les diviser par 2 mm/s. » Le capteur droit de A affiche justement 2 mm/s. On pouvait croire que sa mesure servait de diviseur pour chaque moteur.
+
+La carte explique désormais le choix de l’échelle dès le texte visible. Pour faire les calculs à la main, on fixe une référence commune qui donne de petits entiers sur ces données simulées. Sur B, le capteur droit indique 4 mm/s après arrondi. On divise toujours par 2 mm/s et on trouve 2. Diviser par la mesure de droite donnerait 1 et changerait le sens de cette colonne.
+
+Le [calcul de référence](../../scripts/calculs-maths-reseaux.mjs) fixe cette valeur indépendamment des capteurs et du seuil de décision. En multipliant chaque entrée par 2 mm/s, on retrouve les quatre crêtes arrondies. Une autre référence serait possible à condition d’en tenir compte dans les calculs du réseau.
+
 ## Rendu
 
 Les deux versions affichent 20 formules en MathML. La règle de la chaîne juxtapose trois fractions indexées sur A. Le T en exposant et la colonne de 1 reprennent les symboles des figures.
