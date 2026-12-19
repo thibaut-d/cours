@@ -1,5 +1,11 @@
 # TODO
 
+## Parcours « Robotique intelligente » (2026-12-19)
+
+- Demande de l’auteur : un parcours du supérieur sur la robotique intelligente, d’après une liste d’idées (géométrie dans l’espace, architectures, bras, évitement d’obstacles, sécurité, perception, ROS 2, simulateurs, jumeau numérique).
+- [Plan proposé en 21 cours et 7 parties](todo/2026-12-19-parcours-robotique-intelligente.md), bâti sur *Modern Robotics* (Lynch et Park), les normes ISO 10218 de 2025 et les documentations ROS 2, Gazebo et Isaac. Fil rouge : un robot mobile équipé d’un bras collaboratif charge des rondelles dans la machine du dernier cours de vision.
+- Reste : validation du plan par l’auteur, puis conception, fiche de faits et rédaction.
+
 ## Reprise des explications des cours du supérieur (2026-12-19)
 
 - Demande de l’auteur : dans les cours du supérieur écrits avec Astra, la situation est souvent mal posée, on change de sujet sans dire pourquoi et des explications importantes manquent. Claude relit et complète (schémas, explications, cartes intermédiaires).
