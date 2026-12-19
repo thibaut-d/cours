@@ -85,24 +85,70 @@ try {
       }
     }
     const profils = page.locator('[data-profil]');
+    const yolo = page.locator('[data-profil=yolo]');
+    const dessin = yolo.locator('svg');
+    await dessin.scrollIntoViewIfNeeded();
+    const boite = await dessin.boundingBox();
+    await dessin.click({ position: { x: boite.width * 0.4, y: boite.height * 0.3 } });
+    await expect(yolo.locator('.resultat')).toContainText('= 1');
+    await yolo.locator('[data-retour]').click();
+    const rbf = page.locator('[data-profil=rbf]');
+    const premier = rbf.locator('input').first();
+    await premier.press('ArrowRight');
+    await expect(premier).toHaveValue('0.01');
+    await rbf.locator('[data-lire]').click();
+    await expect(premier).not.toHaveValue('0.01');
+    await rbf.locator('[data-lire]').click();
+    await expect(rbf.locator('[data-lire]')).not.toHaveText('Pause');
+    await rbf.locator('[data-retour]').click();
     expect(await profils.count()).toBeGreaterThanOrEqual(104);
     const echecs = await profils.evaluateAll((blocs) =>
       blocs.flatMap((bloc) => {
         const nom = bloc.closest('article').id;
-        const [xs] = JSON.parse(bloc.dataset.profil);
         const code = bloc.nextElementSibling.querySelector('code');
-        const curseur = bloc.querySelector('input');
-        const quitter = () => bloc.querySelector('[data-retour]').click();
-        if (bloc.hidden) return [nom];
-        for (const i of [2, 3, 4, 0, 1]) {
-          if (curseur.valueAsNumber !== i || !code.textContent.includes('tensor(' + xs[i] + ','))
-            return [nom];
-          bloc.querySelector('[data-pas="1"]').click();
-        }
+        const champs = bloc.querySelectorAll('input[type=range]');
+        const svg = bloc.querySelector('svg');
+        const etat = () =>
+          [
+            ...Array.from(champs, (c) => c.value),
+            code.textContent,
+            svg.innerHTML,
+            bloc.querySelector('.resultat').textContent,
+          ].join('|');
+        const initial = etat(),
+          dessin = svg.innerHTML;
+        if (
+          bloc.hidden ||
+          champs.length !== 2 ||
+          !dessin ||
+          !bloc.querySelector('.calcul-direct').textContent
+        )
+          return [nom];
+        const [x, k] = champs;
+        const depart = x.value;
+        bloc.querySelector('[data-pas="1"]').click();
+        if (x.value === depart) return [nom + ' pas'];
         bloc.querySelector('[data-pas="-1"]').click();
-        if (curseur.valueAsNumber !== 1) return [nom];
-        quitter();
-        return curseur.valueAsNumber === 2 ? [] : [nom];
+        if (etat() !== initial) return [nom + ' arrière'];
+        let change = false;
+        for (const a of [x.min, x.max])
+          for (const b of [k.min, k.max]) {
+            x.value = a;
+            k.value = b;
+            k.dispatchEvent(new Event('input', { bubbles: true }));
+            const valeurs = Array.from(bloc.querySelectorAll('[data-valeur]'), (e) =>
+              e.textContent.replace(',', '.').replace('−', '-'),
+            );
+            if (
+              !code.textContent.includes('tensor(' + valeurs[0] + ',') ||
+              !code.textContent.includes('param = ' + valeurs[1] + '\n')
+            )
+              return [nom + ' code'];
+            if (/NaN|Infinity|undefined/.test(etat())) return [nom + ' calcul'];
+            change ||= svg.innerHTML !== dessin;
+          }
+        bloc.querySelector('[data-retour]').click();
+        return change && etat() === initial ? [] : [nom + ' dessin ou retour'];
       }),
     );
     expect(echecs).toEqual([]);

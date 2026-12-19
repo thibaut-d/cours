@@ -1,5 +1,5 @@
-import { geometrie } from './geometrie';
-import { profil, arrondir } from './profil';
+import { identifier } from './direct/calculs';
+import { manipuler, redessiner } from './direct/interactions';
 import { tracer } from './traces';
 import type { Dynamique } from './dynamiques';
 import { attention, convolution, mlp } from './calculs';
@@ -15,31 +15,21 @@ export function activerExperiences() {
     const resultat = bloc.querySelector<HTMLElement>('.resultat')!;
     const lecture = bloc.querySelector('button[data-lire]')!;
     const axe = champs[0]!;
+    const id = bloc.dataset.profil ? identifier(bloc.dataset.profil) : undefined;
+    if (id) manipuler(id, svg, champs);
     let minuterie: number | undefined;
 
     function actualiser() {
       const valeurs = champs.map((c) => c.valueAsNumber);
-      champs.forEach(
-        (c, i) => (c.parentElement!.querySelector('[data-valeur]')!.textContent = fmt(valeurs[i]!)),
-      );
+      if (!id)
+        champs.forEach(
+          (c, i) => (c.parentElement!.querySelector('[data-valeur]')!.textContent = fmt(valeurs[i]!)),
+        );
       const [a = 0, b = 0, c = 0, d = 0] = valeurs;
       let bilan: string;
       // Les fragments SVG sont composés exclusivement de constantes et de valeurs numériques.
-      if (bloc.dataset.profil) {
-        const [xs, ys] = JSON.parse(bloc.dataset.profil) as [number[], number[]];
-        const local = (n: number) => arrondir(n).replace('.', t(',', '.'));
-        const x = xs[a]!;
-        axe.setAttribute('aria-valuetext', local(x));
-        bloc.querySelector('[data-valeur]')!.textContent = local(x);
-        const code = bloc.nextElementSibling!.querySelector('code')!;
-        code.textContent = code.textContent!.replace(
-          /x = torch\.tensor\([^,]+,/,
-          'x = torch.tensor(' + x + ',',
-        );
-        svg.innerHTML = profil(xs, ys, a);
-        const detail = bloc.querySelector<SVGElement>('[data-detail]');
-        if (detail) detail.innerHTML = geometrie(detail.dataset.detail!, x, ys[a]!);
-        bilan = 'x = ' + local(x) + '   →   y ≈ ' + local(ys[a]!);
+      if (id) {
+        bilan = redessiner(id, bloc, champs, svg, t);
       } else if (bloc.dataset.experience === 'mlp') {
         const { h1, h2, score } = mlp(b, c, a);
         svg.innerHTML = frontiere(a, b, c);
@@ -89,7 +79,10 @@ export function activerExperiences() {
     lecture.addEventListener('click', () => {
       if (minuterie !== undefined) return pause();
       lecture.textContent = 'Pause';
-      minuterie = window.setInterval(() => avancer(1), 1300);
+      const nombreDePas = Math.round((Number(axe.max) - Number(axe.min)) / Number(axe.step));
+      const saut = id ? Math.ceil(nombreDePas / 100) : 1;
+      const delai = id ? Math.min(1100, Math.round((7500 * saut) / nombreDePas)) : 1300;
+      minuterie = window.setInterval(() => avancer(saut), delai);
     });
     bloc.querySelectorAll<HTMLButtonElement>('[data-pas]').forEach(
       (b) =>

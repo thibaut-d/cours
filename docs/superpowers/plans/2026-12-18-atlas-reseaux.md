@@ -30,6 +30,14 @@ Ces quatorze lots sont intégrés aux deux langues de la même leçon. Chaque ex
 - [x] Ingénierie. Connexions résiduelles, normalisation, portes, apprentissage supervisé, auto-supervisé et par renforcement, distillation, quantification, élagage. Calculer la latence, le débit, la mémoire et le gain parallèle sur des hypothèses fixées et expliquer le protocole de mesure.
 - [x] Six décisions argumentées. Défaut industriel, inspection routière, liens d’un graphe médical sans décision clinique, maintenance prédictive, simulation physique et recherche documentaire. Pour chaque cas, faire changer une contrainte et vérifier si le choix tient.
 
+## Calculs en direct du 19 décembre 2026
+
+- [x] Inventorier les 104 profils français et anglais. Garder les cinq abscisses des figures fixes et retirer les tableaux de résultats.
+- [x] Décrire les deux domaines, le calcul, la formule et le dessin de chaque opération. Conserver les commandes de lecture et les liens entre les chapitres.
+- [x] Comparer les cinq anciens réglages et quinze autres couples par exemple à PyTorch.
+- [x] Examiner indépendamment les traductions et les 104 vues. Vérifier les égalités, les limites et le contraste.
+- [ ] Faire valider les deux langues par l’auteur.
+
 ## Reprise
 
 Lire TODO.md et le contrat du dépôt. Vérifier git status et la visibilité des brouillons avant de lancer pnpm apercu. Garder les identifiants des cartes pour les liens et la progression. Pour chaque lot, compléter les sources, les deux YAML, les figures, les calculs et leurs tests. Rejouer le contrôle de fin décrit dans AGENTS.md. Consigner ce qui a réellement été vérifié et réserver la validation éditoriale à l’auteur.

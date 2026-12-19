@@ -1,4 +1,4 @@
-// Même dessin à l’écran, dans les diapositives et à l’impression.
+// Figure statique réservée aux supports sans interaction et à l’impression.
 // Les cinq expériences sont indépendantes. Les abscisses sont des catégories.
 export const arrondir = (n: number) => String(Number.isInteger(n) ? n : Number(n.toPrecision(4)));
 

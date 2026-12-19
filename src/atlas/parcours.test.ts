@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { leconSchema } from '../lecon/schema';
 import { typographierLecon } from '../lib/typographie';
 import { indexer, parcours, fondamentaux } from './parcours';
+import { identifier, reglages } from './direct/calculs';
 import { profil, arrondir } from './profil';
 
 const charger = (suffixe: string) =>
@@ -59,7 +60,9 @@ describe('Atlas bilingue', () => {
         .map((c) => {
           const p = c.profil;
           if (!p) return c.identifiant;
-          const { code, nom, annee, voisin, url, type, valeurs, resultats } = p;
+          const { code, nom, annee, voisin, url, type, impression: valeurs } = p;
+          const d = reglages[identifier(c.identifiant!)];
+          const resultats = valeurs.map((x) => d.calcul(x, d.k.depart));
           expect(new Set(valeurs).size).toBe(5);
           expect(
             lecon.sources.some((s) => s.url === url),

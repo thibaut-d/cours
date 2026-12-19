@@ -28,7 +28,7 @@ Avec Python et PyTorch installés, exécuter les extraits depuis la racine.
 node --input-type=module -e "import {pytorch} from './src/atlas/pytorch.ts'; console.log(Object.values(pytorch).join('\n'))" | python -
 ```
 
-Pour les cartes avec profil, garder les deux YAML comme sources. Les cinq valeurs de x et de y sont appariées dans l’ordre des essais. Le bloc de code reçoit x, tenseur scalaire en double précision, et produit y. Un changement du curseur actualise le code visible, sans exécuter de Python dans la page. Pour rejouer les calculs, examiner le programme produit puis l’exécuter dans un environnement local avec PyTorch.
+Pour les cartes avec profil, les deux YAML donnent les libellés, la consigne et le code. Dans le code PyTorch, x est un tenseur scalaire en double précision, param est le second réglage k et y est le résultat. Les curseurs actualisent ces deux entrées sans exécuter de Python dans la page. La liste impression contient exclusivement cinq valeurs de x pour la figure statique, avec k initial. Aucun tableau de résultats n’est lu par la simulation. Pour rejouer les calculs, examiner le programme produit puis l’exécuter dans un environnement local avec PyTorch.
 
 ```powershell
 node scripts/calculs-atlas.mjs > prive/controle-atlas.py
@@ -37,6 +37,10 @@ pnpm exec tsx scripts/figures-atlas.ts --profils
 pnpm exec vitest run src/atlas
 ```
 
-Le rendu interactif vient de Profil.astro, profil.ts et geometrie.ts. Le tracé emploie les abscisses comme catégories, avec une origine verticale à zéro. Conserver les entiers exacts et traduire les axes et alternatives textuelles après chaque correction. Les projections animées complémentaires reposent sur les mêmes paramètres que les courbes. En cas de changement, vérifier les cinq positions, l’impression et le cas sans JavaScript.
+Pour modifier une simulation, partir de son identifiant dans src/atlas/direct/calculs.ts. Définir les domaines, la formule affichée et le calcul numérique. La fonction valeur traduit les indices des listes discrètes en grandeurs physiques. Les schémas de fondements.ts, sequences.ts, specialites.ts et systemes.ts partagent les primitives de dessin.ts. Le registre vues.ts impose une vue par identifiant.
+
+Profil.astro compose les commandes et le code de départ. experiences.ts pilote la lecture et interactions.ts convertit les gestes avec le repère du SVG, recalcule la mesure et actualise le code. Si un axe change, vérifier la conversion entre coordonnées et valeurs. Le module profil.ts garde les tracés fixes pour les exports. Actualiser aussi les textes alternatifs dans chaque langue si les cinq valeurs changent.
+
+Le script calculs-atlas.mjs produit vingt comparaisons par exemple. Tester séparément les discontinuités, les égalités et les cas dégénérés dans direct.test.ts. Les contrôles dans Chromium couvrent le clavier, la lecture, les bornes, le code PyTorch, le retour arrière et la réinitialisation. Examiner également les captures et la fiche sans JavaScript.
 
 La prochaine étape est la validation éditoriale de l’auteur sur le site. Pour prolonger le cours, privilégier les retours des lecteurs sur les raisonnements difficiles. Ne changer le statut des deux langues qu’après accord.

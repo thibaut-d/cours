@@ -85,8 +85,9 @@ const carte = z
       voisin: texte,
       parametre: texte,
       mesure: texte,
-      valeurs: z.array(z.number()).length(5),
-      resultats: z.array(z.number()).length(5),
+      second: texte,
+      guide: texte,
+      impression: z.array(z.number()).length(5),
       code: texte,
     }).optional(),
     // Un cas résolu dans la fiche. La première phrase expose la situation avant le dessin.
