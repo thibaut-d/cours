@@ -1,4 +1,4 @@
-# Vision par ordinateur en master — progression en 17 leçons
+# Vision par ordinateur en master — progression en 17 leçons et une synthèse
 
 Décision du 12 décembre 2026. Le parcours reste unique, bilingue et sans TP. La [conception initiale](../specs/2026-12-11-vision-master.md) part du choix de la sortie et aboutit au contrôle sur le terrain. On garde les adresses existantes et le cas industriel final. Les quatre leçons ViT restent consécutives, aux rangs 7 à 10.
 
@@ -27,6 +27,7 @@ Les liens pointent sur les dossiers des leçons. Chaque dossier porte les deux l
 | 15 | [De la caméra à la carte](../../../contenu/superieur/data-sciences/vision-camera-carte/) | Renforcer | Retrouver la direction d’un rayon à partir d’un pixel calibré et diagnostiquer une erreur de projection. |
 | 16 | [Profondeur et reconstruction 3D](../../../contenu/superieur/data-sciences/vision-profondeur-3d/) | Créer | Établir une correspondance stéréo, calculer une profondeur et estimer son incertitude. |
 | 17 | [Contrôle visuel industriel](../../../contenu/superieur/data-sciences/controle-visuel-incremental/) | Conserver en synthèse | Décider quand enrichir la mémoire, demander une mesure ou maintenir le contrôle humain. |
+| 18 | [Choisir une méthode de vision](../../../contenu/superieur/data-sciences/vision-choisir-une-methode/) | Créer en synthèse | Partir d’une situation décrite, choisir la sortie, la méthode, la métrique et le protocole de validation, puis justifier ce choix. |
 
 ## Fil des exemples
 
@@ -62,4 +63,5 @@ Les liens pointent sur les dossiers des leçons. Chaque dossier porte les deux l
   - Leçons 7 à 10. Suivre le même patch de l’oreille, calculer les scores et la normalisation, puis distinguer les 196 patchs du jeton de classe dans MAE.
   - Leçons 11 à 16. Accepter une zone uniforme comme origine possible du gris. Distinguer proposition et alerte, rétablir l’IoU minimale de 0,50, vérifier les distances et séparer le réglage de la caméra du contrôle de la fissure.
   - Leçon 17. Compter les 100 ms disponibles à partir du déclenchement de la prise de vue et distinguer le délai d’une pièce du 95e centile du lot.
+- [x] Approfondir le parcours le 19 décembre 2026 (détail dans `TODO.md`). Corriger les imprécisions relevées par quatre relectures expertes. Ajouter dans les deux langues les chapitres sur le dimensionnement et l’entraînement d’un CNN, l’acquisition et les traitements classiques, l’auto-supervision après DINO, les familles génératives et les détecteurs, l’évaluation des défauts rares, Kalman, RANSAC, la 3D active, la détection d’anomalies et la mise en production. Ajouter ensuite les modèles vision-langage et SAM 2, les modèles vidéo, PointNet, NeRF et 3D Gaussian Splatting. Ajouter des exercices interactifs à chaque leçon sauf les convolutions, redessiner les anciens schémas aux règles actuelles et créer la leçon de synthèse.
 - [ ] Faire valider les brouillons par l’auteur avant de changer leur statut.

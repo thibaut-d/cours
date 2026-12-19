@@ -12,23 +12,30 @@ d’anomalies et mise en production. Les 102 identifiants arXiv et les 13 DOI on
 
 **Plan d’amélioration, lancé le 19 décembre** (cocher au fil de l’eau) :
 
-1. [ ] **Relire pour comprendre** les chapitres ajoutés le 19 décembre, leçon par leçon, dans les deux langues
+**Étapes 1 à 5 faites le 19 décembre** et publiées leçon par leçon. Relecture des deux langues, termes définis
+au premier emploi, exercices interactifs dans chaque leçon reprise, chapitres sur les modèles vision-langage et
+SAM 2, les modèles vidéo et la 3D apprise, leçon de synthèse en 14 situations, anciens schémas redessinés. Reste
+dans **Convolutions**, que d’autres travaux modifiaient : exercices, définir « pooling », « tête » et
+« dilatation » au premier emploi, traduire les crédits des schémas 02 et 09 dans la version anglaise.
+Le gain de l’INT8 cité dans la leçon de synthèse (« souvent 2 à 4 fois ») attend une source.
+
+1. [x] **Relire pour comprendre** les chapitres ajoutés le 19 décembre, leçon par leçon, dans les deux langues
    ([skill](.agents/skills/relire-pour-comprendre/SKILL.md)) : chaque carte suffit, approfondissements fermés ;
    les termes sont définis au premier emploi ; les chapitres situent leur problème ; les questions se résolvent
    avec la fiche.
-2. [ ] **Exercices interactifs** (`choisir`, `ecrire`) sur les cartes de calcul et de choix de méthode ajoutées,
+2. [x] **Exercices interactifs** (`choisir`, `ecrire`) sur les cartes de calcul et de choix de méthode ajoutées,
    3 à 6 items, avec un indice de méthode : champ récepteur, coût, Wilson, ECE, seuil par coût, RANSAC, Kalman,
    PRO, choix entre méthodes d’anomalie.
-3. [ ] **Compléments de contenu** encore absents :
+3. [x] **Compléments de contenu** encore absents :
    - après le ViT : architectures vision-langage (Flamingo, BLIP-2, découpage en tuiles à résolution
      dynamique), SAM 2 ;
    - suivi vidéo : modèles vidéo (convolution 3D, TimeSformer, VideoMAE) ;
    - profondeur et 3D : nuages de points (PointNet), champs de radiance (NeRF) et 3D Gaussian Splatting.
-4. [ ] **Nouvelle leçon de synthèse** `vision-choisir-une-methode` (ordre 57, bilingue) : à partir de
+4. [x] **Nouvelle leçon de synthèse** `vision-choisir-une-methode` (ordre 57, bilingue) : à partir de
    situations décrites, choisir la sortie, la méthode, la métrique et le protocole de validation, puis
    justifier ce choix. Dix situations au moins, des questions de comparaison (supervisé ou anomalie,
    CNN ou ViT, YOLO ou DETR, stéréo passive ou active), et chaque réponse renvoie à la leçon qui la traite.
-5. [ ] **Schémas anciens** des leçons de vision (480 × 360, petites polices, fond crème) : les redessiner aux
+5. [x] **Schémas anciens** des leçons de vision (480 × 360, petites polices, fond crème) : les redessiner aux
    règles actuelles (`scripts/svg-en-webp.mjs` sans défaut sur chaque dossier), en gardant leur contenu.
 6. [ ] **Mettre à jour** le [plan en 17 leçons](docs/superpowers/plans/2026-12-12-vision-master-17.md) :
    nouveaux chapitres, nombre de cartes, leçon de synthèse. Vérifier à 390 et 1 280 px une carte de chaque
