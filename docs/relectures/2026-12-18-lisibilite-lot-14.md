@@ -198,3 +198,60 @@ Corrigé :
   trace d’exécution » (l’anglais disait déjà *execution trace*).
 
 Toutes ces corrections sont faites dans `lecon.yaml` et `lecon.en.yaml`.
+
+## Décisions appliquées le 19 décembre
+
+Toutes faites dans `lecon.yaml` et `lecon.en.yaml` ; aucun schéma touché.
+
+- **F1 et F2 (fil rouge)** : introduction réécrite. « L’API commandes, qui sert la route /commandes, appelle le
+  service de paiement. Sa version v2.14, déployée à 14 h 02, embarquait aussi la configuration du service de
+  paiement : elle a réduit de 40 à 10 le pool de connexions de ce service, c’est-à-dire le nombre de connexions
+  qu’il ouvre à l’avance vers sa base. Quand le pool est saturé, les requêtes attendent une connexion libre, et
+  la passerelle coupe à 30 s. »
+- **Point 1, deux contrats pour `latence_p99`** : renvoi ajouté au premier emploi du contrat `p99_ms` (carte
+  « unité dans le nom ») : « Le cours Claude Agent SDK esquissait cet outil dans un serveur créé dans le
+  processus, avec une réponse en texte ; ce cours le place dans un serveur stdio séparé et durcit son contrat,
+  pour les raisons de la carte « sortie structurée ». »
+- **Point 2, noms d’outils** : carte « serveur MCP », après la liste : « Ce serveur remplace les outils écrits à
+  la main dans le cours LangGraph (lire_logs, interroger_metriques, lister_deploiements avec une plage
+  horaire…) : leurs noms et leurs paramètres changent ici. »
+- **Point 3, outil d’action** : « Aucun outil ne modifie le système » devient « Les outils de ce serveur ne font
+  que lire ; aucun ne modifie le système. »
+- **Point 4, date de la mise à jour de la passerelle** : fixée après l’incident. Chapitre 1, « unité oubliée » :
+  « Pendant l’incident, celle-ci écrivait encore la durée en millisecondes (duration_ms). Une mise à jour, faite
+  après l’incident, la passe en microsecondes et renomme le champ (elapsed_us) : une 504 enregistrée ensuite
+  porte par exemple elapsed_us=30004000. » Chapitre 4, « changement de format » : « C’est la mise à jour de la
+  passerelle, faite après l’incident, qui a trompé… La ligne de R-1042, écrite pendant l’incident, porte encore
+  duration_ms (carte « réunir les lignes ») ; le serveur doit donc lire les deux formats. Test : dans une copie
+  des journaux, réécrire cette ligne au nouveau format, elapsed_us=30004000. » Calculs inchangés.
+- **Point 5, mot-clé** : aucune règle du validateur ne lie le mot-clé au nom du fichier (seul
+  `scripts/livrer-images.mjs` dérive un nom du mot-clé, pour les images `aGenerer`, ce qui n’est pas le cas ici).
+  « trois traces comparées » devient « trois requêtes tracées » (anglais : *three traced requests*, déjà employé
+  dans le cours) ; le fichier `46-trois-traces-comparees.webp` garde son nom.
+- **Hors leçon, cours Agent SDK** : la définition du pool suit F1 : « le nombre de connexions que le service de
+  paiement ouvre en même temps vers sa base » (anglais : *the number of connections the payment service opens at
+  the same time to its database*). Rien d’autre changé dans ce cours.
+
+`pnpm valider` : aucune erreur ni avertissement nouveau sur les deux leçons (restent les avertissements anciens
+de titre et de lignes de formule).
+
+### Vérification des décisions
+
+Relecture indépendante du diff, le 19 décembre. F1, F2, points 3, 4 et 5 et la phrase du cours Agent SDK :
+conformes, identiques en sens dans les deux langues. Datation du passage aux microsecondes cohérente partout
+(chapitre 1, chapitre 4, exercices, carte des tests négatifs, ligne R-1042 en duration_ms) ; l’ancien mot-clé
+« trois traces comparées » n’a plus d’emploi dans le contenu. Deux corrections :
+
+- **Point 2** : la liste citait trois des quatre outils LangGraph et laissait croire que lister_deploiements
+  changeait de nom (il garde le sien) ; « avec une plage horaire » ne visait que lui. Nouvelle phrase : « Ce
+  serveur remplace les quatre outils écrits à la main dans le cours LangGraph. lire_logs devient
+  chercher_logs ; interroger_metriques laisse la place à latence_p99, limité à une route ; chercher_docs laisse
+  la place au document incident://doc/passerelle ; seul lister_deploiements garde son nom. Les paramètres
+  changent aussi : lire_logs prenait un service et une plage horaire, chercher_logs prend un service et un
+  motif. »
+- **Point 1** : le renvoi au cours Agent SDK (fidèle : create_sdk_mcp_server crée le serveur dans le processus,
+  l’outil rend un texte) coupait le lien entre p99_ms et « Le texte de description de l’outil le répète ». Il
+  passe en paragraphe séparé, à la fin de la carte « unité dans le nom ».
+
+`pnpm valider` : aucune erreur sur les deux leçons ; seuls restent les avertissements anciens (titre de
+7 mots, lignes de formule).
