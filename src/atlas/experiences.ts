@@ -35,7 +35,7 @@ export function activerExperiences() {
         svg.innerHTML = frontiere(a, b, c);
         bilan =
           `s = ${fmt(a)} × ${fmt(h1)} + ${fmt(h2)} − ${fmt(0.5)} = ${fmt(score)}. ` +
-          (score > 0 ? t('Contrôle.', 'Inspect.') : t('Pas de contrôle.', 'No inspection.'));
+          (score > 0 ? t('Refaire la mesure.', 'Measure again.') : t('Aucune nouvelle mesure demandée.', 'No repeat requested.'));
       } else if (bloc.dataset.experience === 'cnn') {
         const { ligne, colonne, pixels, noyau, valeur } = convolution(a, b);
         svg.innerHTML = fenetre(a, b);

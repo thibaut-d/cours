@@ -18,6 +18,17 @@ try {
     );
     const atlas = page.locator('#atlas');
     await expect(atlas).toBeVisible();
+    const mesures = atlas.locator('[data-mesures]');
+    const inversion = mesures.locator('[data-inverser]');
+    const ecart = langue === 'fr' ? '0,75' : '0.75';
+    await expect(mesures.locator('[data-difference]')).toHaveText(ecart);
+    await inversion.press('Enter');
+    await expect(mesures.locator('[data-capteur]')).toHaveText(['A', 'B']);
+    await expect(mesures.locator('[data-difference]')).toHaveText('−' + ecart);
+    await expect(mesures.locator('svg')).toContainText(ecart + ' mm');
+    await inversion.press('Space');
+    await expect(mesures.locator('[data-capteur]')).toHaveText(['B', 'A']);
+    await expect(mesures.locator('[data-difference]')).toHaveText(ecart);
     await page.evaluate(() => document.fonts.ready);
     await page.addStyleTag({ content: 'html {scroll-behavior: auto !important}' });
     for (const width of [320, 390, 768, 1280]) {
@@ -77,6 +88,24 @@ try {
         await expect(resultat).not.toHaveText(avant);
         await exp.locator('[data-retour]').click();
         await expect(resultat).toHaveText(avant);
+        if (id === 'mlp') {
+          const regler = async (rang, valeur) =>
+            exp.locator('input').nth(rang).evaluate((c, v) => {
+              c.value = v;
+              c.dispatchEvent(new Event('input', { bubbles: true }));
+            }, String(valeur));
+          const refaire = langue === 'fr' ? 'Refaire la mesure' : 'Measure again';
+          await expect(resultat).toContainText(refaire);
+          await regler(0, 0.5);
+          await expect(resultat).toContainText(
+            langue === 'fr' ? 'Aucune nouvelle mesure demandée' : 'No repeat requested',
+          );
+          await regler(1, 0.25);
+          await regler(2, 1);
+          await expect(resultat).toContainText(refaire);
+          await exp.locator('[data-retour]').click();
+          await expect(resultat).toHaveText(avant);
+        }
         if (id === 'transformer') {
           await exp.locator('[type=checkbox]').check();
           await expect(resultat).toContainText('≈ 2 (');
