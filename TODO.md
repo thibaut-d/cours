@@ -4,7 +4,8 @@
 
 - [Cours du supérieur en français](contenu/superieur/data-sciences/maths-ia-reseaux-neurones/lecon.yaml) et [en anglais](contenu/superieur/data-sciences/maths-ia-reseaux-neurones/lecon.en.yaml), en brouillon, ordre 62. Sept chapitres, 20 cartes illustrées et 14 questions corrigées. À la demande de l’auteur, chaque formule est replacée dans le calcul qui permet de décider quels moteurs inspecter.
 - [Générateur des 20 figures](scripts/figures-maths-reseaux.mjs) et [relecture indépendante](docs/relectures/2026-12-18-maths-ia-reseaux-neurones.md). Le schéma d’ouverture distingue les mesures du diagnostic. La fin reprend les neuf paramètres après le pas et compare les prédictions au seuil de 60 %. Les neuf dérivées ont été vérifiées par différences finies.
-- Le 19 décembre, à la demande de l’auteur, les 20 volets « En savoir plus » des deux langues expliquent le contexte de chaque calcul. Une photo générée montre les deux capteurs et [19 schémas complémentaires](scripts/figures-maths-details.mjs) illustrent les exemples. La fiche compte désormais 40 visuels. Les mesures sont simulées.
+- Le 19 décembre, à la demande de l’auteur, les 20 volets « En savoir plus » des deux langues expliquent le contexte de chaque calcul. Une photo générée montre les deux capteurs et [19 schémas complémentaires](scripts/figures-maths-details.mjs) illustrent les exemples. Les mesures sont simulées.
+- Après la relecture de l’introduction, un [schéma du moteur A](contenu/superieur/data-sciences/maths-ia-reseaux-neurones/moteur-a.webp) montre dès le titre ce qui vibre et les deux relevés de 4 et 2 mm/s. La conversion arrive au moment de remplir la matrice. La fiche compte 41 visuels.
 - La fiche attend la relecture en ligne de l’auteur avant de passer au statut publié.
 
 ## Atlas interactif des réseaux de neurones (2026-12-18)

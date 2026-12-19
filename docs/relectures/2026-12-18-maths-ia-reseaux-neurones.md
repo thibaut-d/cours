@@ -59,8 +59,14 @@ Les nouveaux paramètres restaient dans un volet fermé. Une carte les montre ma
 
 Les valeurs ont été recalculées sans arrondir les étapes intermédiaires. Les vingt illustrations supplémentaires ont été comparées à leurs descriptions en français et en anglais. Le repère de A reste visible juste à gauche du seuil de 80 %.
 
+## L’entrée dans le cours, le 19 décembre
+
+L’auteur s’est arrêté à « Deux capteurs mesurent la vitesse de vibration à gauche et à droite de chaque moteur. » La photo se trouvait dans le premier approfondissement. Dès l’introduction, il fallait imaginer ce qui bougeait et faire la différence entre la rotation de l’axe et les vibrations du boîtier.
+
+Le schéma de titre montre maintenant la tige qui tourne, le boîtier bleu qui tremble et les deux capteurs argentés. Les flèches indiquent le sens des petits mouvements. Les deux tracés indiquent de quel côté la vibration est la plus forte. Le lecteur peut retrouver les valeurs de 4 et 2 mm/s sur le moteur A avant de suivre leur conversion en 2 et 1 dans la matrice. La référence de 2 mm/s est un choix fixe pour tous les moteurs.
+
 ## Rendu
 
 Les deux versions affichent 20 formules en MathML. Les signes de multiplication séparent les trois fractions de la règle de la chaîne. Le T en exposant et la colonne de 1 reprennent les symboles des figures.
 
-Les 20 volets sont repliés à l’ouverture. Une fois tous les volets ouverts, les 40 images se chargent et les cartes, équations et calculs détaillés tiennent à 320, 390 et 1 280 px. Captures relues à 390 et 1 280 px. En émulation d’impression, chacun des deux diaporamas compte 107 pages de 1 280 × 720 px, sans débordement. Les 20 formules restent chacune sur la même diapositive que le schéma et l’explication de la carte. Les 20 illustrations des approfondissements figurent aussi dans le diaporama.
+Le schéma du moteur est visible dès le titre de la fiche et sur la première diapositive. Les 20 volets sont repliés à l’ouverture. Une fois tous les volets ouverts, les 41 images se chargent et les cartes, équations et calculs détaillés tiennent à 320, 390 et 1 280 px. Captures relues à 390 et 1 280 px. En émulation d’impression, chacun des deux diaporamas compte 109 pages de 1 280 × 720 px, sans débordement. Les 20 formules restent chacune sur la même diapositive que le schéma et l’explication de la carte. Les 20 illustrations des approfondissements figurent aussi dans le diaporama.
