@@ -1,0 +1,624 @@
+# Draft lesson. English translation of lecon.yaml (main version, French). "Intelligent robotics" path, lesson 16.
+# Source: the path plan (todo/2026-12-19-parcours-robotique-intelligente.md) and the shared specification
+# (docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md). Facts checked on 19 December 2026 in the
+# ROS 2 documentation (sources of the ros2/ros2_documentation repository: distribution table, quality of
+# service, middleware, SROS2), on gazebosim.org and in the pages listed in sources.
+# Audience: master's or engineering students; vectors, matrices, some programming; new to robotics.
+# Scope: frames and the T_A_B notation come from lesson 1 (reperes-et-poses); planning and obstacle avoidance
+# are in lesson 12, localisation and Nav2 in lesson 15, simulation in lesson 17, human safety in lesson 13
+# (SROS2 protects the messages, not people).
+# Running-example data are simulated; figures specific to this lesson: a 640 × 480 point cloud at 5 Hz, a
+# 500 Hz control loop, a 50 ms timestamp offset. Calculations checked by a Node script outside the repository.
+# Code and commands only in enSavoirPlus. Diagrams: shared with lecon.yaml; their drawn text is in English.
+# Previous / next lesson: Localisation and navigation (localisation-et-navigation) / Gazebo and its
+# alternatives (gazebo-et-alternatives).
+titre: ROS 2
+public: superieur
+matiere: robotique
+matiereLibelle: Robotics
+sujets:
+- robotique
+ordre: 16
+langue: en
+statut: brouillon
+resume: How do you get the camera, the planner and the arm to talk to each other? Draw the ROS 2 graph of the
+  cell and find out why perception receives no point cloud.
+sources:
+- libelle: ROS 2 documentation (Jazzy), home page, consulted on 19 December 2026
+  url: https://docs.ros.org/en/jazzy/
+- libelle: ROS 2 · Distributions (release and end-of-life dates)
+  url: https://docs.ros.org/en/jazzy/Releases.html
+- libelle: ROS 2 · Lyrical Luth release notes
+  url: https://docs.ros.org/en/lyrical/Releases/Release-Lyrical-Luth.html
+- libelle: ROS 2 · About Quality of Service settings
+  url: https://docs.ros.org/en/jazzy/Concepts/Intermediate/About-Quality-of-Service-Settings.html
+- libelle: ROS 2 · About different ROS 2 middleware vendors
+  url: https://docs.ros.org/en/jazzy/Concepts/Intermediate/About-Different-Middleware-Vendors.html
+- libelle: ROS 2 · Introducing tf2
+  url: https://docs.ros.org/en/jazzy/Tutorials/Intermediate/Tf2/Introduction-To-Tf2.html
+- libelle: ROS 2 · Using Xacro to clean up a URDF file
+  url: https://docs.ros.org/en/jazzy/Tutorials/Intermediate/URDF/Using-Xacro-to-Clean-Up-a-URDF-File.html
+- libelle: ROS 2 · Setting up security (SROS2)
+  url: https://docs.ros.org/en/jazzy/Tutorials/Advanced/Security/Introducing-ros2-security.html
+- libelle: ROS 2 · Building a real-time Linux kernel (PREEMPT_RT)
+  url: https://docs.ros.org/en/jazzy/Tutorials/Miscellaneous/Building-Realtime-rt_preempt-kernel-for-ROS-2.html
+- libelle: KernelNewbies · Linux 6.12 (PREEMPT_RT merged into the mainline kernel, November 2024)
+  url: https://kernelnewbies.org/Linux_6.12
+- libelle: ROS 2 Design · Managed nodes (lifecycle)
+  url: https://design.ros2.org/articles/node_lifecycle.html
+- libelle: ROS 2 Design · ROS on DDS
+  url: https://design.ros2.org/articles/ros_on_dds.html
+- libelle: REP 103 · Standard Units of Measure and Coordinate Conventions
+  url: https://www.ros.org/reps/rep-0103.html
+- libelle: REP 105 · Coordinate Frames for Mobile Platforms
+  url: https://www.ros.org/reps/rep-0105.html
+- libelle: ros2_control · documentation
+  url: https://control.ros.org/
+- libelle: MoveIt 2 · documentation
+  url: https://moveit.picknik.ai/
+- libelle: Nav2 · documentation
+  url: https://docs.nav2.org/
+- libelle: Gazebo · Installing Gazebo with ROS (recommended versions per distribution)
+  url: https://gazebosim.org/docs/latest/ros_installation/
+- libelle: Macenski et al. · Robot Operating System 2 · Design, architecture, and uses in the wild, Science
+    Robotics 7 (66), 2022
+  url: https://doi.org/10.1126/scirobotics.abm6074
+introduction: |-
+  The washer loading cell is almost ready. The 3D camera on the wrist sees the bin. A perception program finds a washer. A planner computes a motion of the B6 arm that does not touch the machine housing. The mobile base parks in front of the opening. Each program comes from a different team. How do you get them to talk to each other without rewriting everything?
+
+  ROS 2 (Robot Operating System 2) answers this question. It is not an operating system: it is a set of libraries and tools that connect programs through messages. You know vectors, matrices and some programming. You saw frames and the T_A_B notation in lesson 1.
+
+  By the end, you will be able to draw the ROS 2 graph of the cell: nodes, topics, services, actions. You will be able to choose a quality of service, read the tf2 frame tree and diagnose a lost message. You will also be able to place ros2_control, MoveIt 2 and Nav2, and choose a distribution. All the cell data are simulated. The `ros2 …` commands appear only in the "learn more" sections.
+chapitres:
+- titre: The graph of the cell
+  introduction: |-
+    The cell runs about ten programs: camera driver, perception, planner, arm controller, navigation. Each one must receive data and send data. If each one calls the others directly, the smallest change breaks everything.
+
+    ROS 2 splits the cell into nodes linked by three ways of communicating: topics, services and actions. This chapter presents these building blocks, then the complete graph of the cell and the file that launches it.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: node
+    phrases:
+    - A node is a program that does a single job. The camera driver is a node; perception is another one.
+    - Nodes do not call each other directly. They exchange typed messages over the network, even on a single computer.
+    - You can replace a node with another one that speaks the same messages, for example a simulated camera.
+    image:
+      fichier: 01-noeud.webp
+      alt: "Three separate boxes, each with a single role, linked by message arrows. one node, one job · camera driver ·
+        perception · planner."
+      credit: originale
+    enSavoirPlus: |-
+      A node is written in C++ (rclcpp library) or in Python (rclpy). Several nodes can live in the same process: they are then called components, which avoid copying messages.
+
+      Each node has a unique name in a namespace, for example /cell/perception. Two nodes with the same name cause conflicts that are hard to diagnose.
+
+      To see the running nodes:
+
+      = ros2 node list
+      ros2 node info \
+        /cell/perception
+
+      The second command lists what the node publishes, what it listens to, and the services and actions it offers.
+  - motCle: topic
+    phrases:
+    - A topic is a named channel, for example /camera/points. One node publishes messages on it; others subscribe.
+    - The publisher does not know who listens. It sends, and each subscriber receives its own copy.
+    - A topic suits continuous streams, such as images, point clouds or joint angles.
+    image:
+      fichier: 02-topic.webp
+      alt: "The camera driver publishes on the /camera/points topic; two subscribers, perception and the recorder, each
+        receive a copy. topic: publish, subscribe · camera driver · /camera/points · perception · recorder."
+      credit: originale
+    enSavoirPlus: |-
+      Each topic has a message type, defined in an interface file. The point cloud of the 3D camera has type sensor_msgs/msg/PointCloud2; the arm angles have type sensor_msgs/msg/JointState on the /joint_states topic.
+
+      A publisher and a subscriber connect only if the name and the type are identical. A typo in the name simply creates a second, empty topic: no error is displayed.
+
+      = ros2 topic list -t
+      ros2 topic hz /camera/points
+      ros2 topic echo \
+        /joint_states
+
+      The first command shows the types, the second the actual publishing rate.
+  - motCle: service
+    phrases:
+    - A service is a question and its answer. A client sends a request; a server answers once.
+    - "Example: the task manager asks perception \"where is the next washer?\". The answer is a pose."
+    - A service suits short exchanges. The client waits for the answer, so it must not wait long.
+    image:
+      fichier: 03-service.webp
+      alt: "The task manager sends a request to the /locate_part service of perception, which returns a response
+        containing a pose. service: request, response · task manager · perception · /locate_part · request ·
+        response: pose."
+      credit: originale
+    enSavoirPlus: |-
+      A service has two message types: the request and the response. The name /locate_part and its type are specific to this cell; ROS 2 imposes no perception service.
+
+      A service can be called asynchronously: the client continues its work and reads the response later. Blocking a node while waiting for a response that never comes is a classic failure.
+
+      = ros2 service list
+      ros2 service call \
+        /locate_part \
+        cell_interfaces/srv/LocatePart \
+        "{}"
+
+      Rule of thumb: if the task lasts more than a few tenths of a second, or if you want to be able to cancel it, use an action rather than a service.
+  - motCle: action
+    phrases:
+    - An action is a long task. The client sends a goal, receives feedback during execution, then a result.
+    - The client can cancel the goal along the way. This is essential for an arm motion.
+    - MoveIt 2 and Nav2 receive their orders as actions.
+    image:
+      fichier: 04-action.webp
+      alt: "The task manager sends a goal to MoveIt 2, receives several feedback messages then a result; a cancel arrow
+        also leaves the client. action: goal, feedback, result · task manager · MoveIt 2 · goal · feedback · result ·
+        cancel."
+      credit: originale
+    enSavoirPlus: |-
+      An action combines services (send the goal, ask for the result, cancel) and a feedback topic. The server can accept or reject a goal.
+
+      In the cell, Nav2 offers the navigate_to_pose action to bring the base in front of the machine. The arm controller offers the follow_joint_trajectory action: it receives a trajectory and returns the tracking error during the motion.
+
+      = ros2 action list -t
+      ros2 action send_goal \
+        /navigate_to_pose \
+        nav2_msgs/action/NavigateToPose \
+        "{…}" --feedback
+
+      Cancelling a goal is not a safety stop. The emergency stop goes through hard-wired safety functions, outside ROS 2 (lesson 13).
+  - motCle: ROS graph
+    phrases:
+    - The ROS 2 graph shows the nodes and the links between them. It is the software wiring diagram of the cell.
+    - The camera feeds perception. The task manager asks MoveIt 2 for a motion; MoveIt 2 passes the trajectory to ros2_control, which drives the arm.
+    - In parallel, the task manager sends the docking pose to Nav2. Nav2 reads the lidar and commands the mobile base.
+    image:
+      fichier: 05-graphe.webp
+      alt: "Graph of the cell. The camera feeds perception, which informs the task manager. The task manager commands
+        MoveIt 2, then ros2_control, then the B6 arm; it also commands Nav2, which receives the lidar and drives the
+        mobile base. camera · perception · task manager · MoveIt 2 · ros2_control · B6 arm · Nav2 · lidar · mobile
+        base."
+      credit: originale
+    enSavoirPlus: |-
+      ## Links of the graph
+
+      - camera → perception: topic /camera/points (point cloud)
+      - perception → task manager: service /locate_part (washer pose)
+      - task manager → MoveIt 2: action (goal: grasp pose)
+      - MoveIt 2 → ros2_control: action follow_joint_trajectory
+      - task manager → Nav2: action navigate_to_pose
+      - lidar → Nav2: topic /scan; Nav2 → base: topic /cmd_vel
+
+      To display it on the running cell, launch rqt_graph. The task manager is often a behavior tree or a state machine.
+  - motCle: launch file
+    phrases:
+    - A launch file starts all the nodes of the cell with a single command.
+    - It gives each node its parameters, for example the camera rate or the name of the tool frame.
+    - The parameters are stored in a YAML file. Changing a setting does not require recompiling.
+    image:
+      fichier: 06-lancement.webp
+      alt: "The cell.launch.py file reads params.yaml and starts three nodes, the camera, perception and MoveIt 2, each
+        with its parameters. one launch file starts the cell · cell.launch.py · params.yaml · camera · perception ·
+        MoveIt 2."
+      credit: originale
+    enSavoirPlus: |-
+      A parameter belongs to a node. It has a name, a type and a value, for example rate: 5.0 for the camera. A node can reject an out-of-range value.
+
+      Launch files are written in Python, XML or YAML. They can include other files, remap a topic name and choose between the real robot and simulation through an argument.
+
+      = ros2 launch cell_bringup \
+        cell.launch.py \
+        use_sim:=true
+      ros2 param get /camera rate
+      ros2 param set /camera \
+        rate 2.0
+
+      Keep params.yaml in the repository, with the rest of the code: it is the only way to know which settings were running on the day of an incident.
+  questions:
+  - question: The arm controller must receive a 4 s trajectory and be able to cancel it. Topic, service or action?
+    reponse: An action. It accepts a goal, returns feedback during the motion, then a result, and it can be cancelled.
+  - question: The perception node subscribes to /camera/point, but the driver publishes on /camera/points. What
+      happens?
+    reponse: Two distinct topics exist; perception receives nothing and no error is displayed. ros2 topic list
+      reveals the typo.
+  - question: Why store parameters in a YAML file rather than in the code?
+    reponse: You change a setting without recompiling, and the versioned file keeps track of what was running.
+- titre: DDS and quality of service
+  introduction: |-
+    The nodes of the cell run on the computer of the mobile base and on the supervision workstation. They find each other without a central server. Under ROS 2, a network layer takes care of this: DDS, or Zenoh.
+
+    Not all messages have the same needs. A late image is useless, whereas a lost order is serious. Quality of service sets this trade-off. Badly set, it silently cuts a link: that is the failure of this chapter.
+  cartes:
+  - motCle: DDS middleware
+    phrases:
+    - DDS (Data Distribution Service) is the network standard under ROS 2. It discovers the nodes and carries the messages.
+    - There is no central master. Each node announces what it publishes and what it listens to, and peers find each other on their own.
+    - ROS 2 talks to DDS through an adaptation layer called RMW (ROS middleware). You can change implementation without touching the code of the nodes.
+    image:
+      fichier: 07-dds.webp
+      alt: "Two software stacks side by side, each made of rclcpp or rclpy, then rmw, then DDS or Zenoh; they discover
+        each other over the network. no master: nodes discover each other · rclcpp · rclpy · rmw · DDS or Zenoh ·
+        discovery."
+      credit: originale
+    enSavoirPlus: |-
+      ## Common implementations
+
+      - Fast DDS (eProsima): default implementation, shipped with the binary packages
+      - Cyclone DDS (Eclipse): shipped with the binary packages
+      - Connext DDS (RTI): commercial, installed separately
+      - Zenoh (Eclipse): a protocol that is not DDS, supported at the first level (Tier 1) since Kilted
+
+      The choice is made with an environment variable:
+
+      = export \
+        RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+
+      All the nodes of a cell must use the same implementation. The ROS_DOMAIN_ID variable isolates two cells on the same network.
+  - motCle: quality of service (QoS)
+    phrases:
+    - Quality of Service (QoS) is a set of settings attached to each publisher and each subscriber.
+    - Reliability chooses between "reliable", which resends a lost message, and "best effort", which never resends.
+    - Durability says whether a new subscriber receives older messages. History sets how many messages are kept in the queue.
+    image:
+      fichier: 08-qos.webp
+      alt: "Three settings of a quality of service profile and their possible values. QoS profile · reliability ·
+        reliable or best effort · durability · volatile or transient local · history · keep last 10."
+      credit: originale
+    enSavoirPlus: |-
+      By default, publishers and subscribers have: "keep last" history with depth 10, "reliable" reliability, "volatile" durability.
+
+      The predefined sensor data profile switches to "best effort" with a shorter queue: a recent reading is worth more than an old reading resent.
+
+      "Transient local" durability keeps the latest messages for a subscriber that arrives late. It is used for the robot description or a map, published only once.
+
+      The profile is written in the code. If the node's developer allowed it, it can also be redefined through a parameter file, without recompiling.
+  - motCle: point cloud bandwidth
+    phrases:
+    - "The 3D camera of the cell sends 640 × 480 points, each on 16 bytes: x, y, z and colour."
+    - "One cloud weighs 640 × 480 × 16 = 4,915,200 bytes, i.e. 4.9 MB. At 5 Hz, that makes 24.6 MB/s, about 197 Mbit/s."
+    - Resending every lost packet would add delay to an already heavy stream. Hence "best effort" for this topic.
+    formule: bandwidth = points × bytes per point × rate = 640 × 480 × 16 × 5 ≈ 24.6 MB/s
+    formuleTex: D = 640 \times 480 \times 16\ \text{B} \times 5\ \text{Hz} \approx 24.6\ \text{MB/s}
+    image:
+      fichier: 09-debit.webp
+      alt: "Calculation of the point cloud bandwidth; two bars on the same scale compare one cloud and one second of stream. point cloud bandwidth ·
+        640 × 480 points × 16 B · = 4.9 MB per cloud · × 5 Hz = 24.6 MB/s · ≈ 197 Mbit/s."
+      credit: originale
+    enSavoirPlus: |-
+      The camera figures (resolution, rate) are specific to this lesson and simulated.
+
+      = 640 × 480 = 307,200 points
+      = 307,200 × 16 B
+      = 4,915,200 B ≈ 4.9 MB
+      = 4,915,200 B × 5 Hz
+      = 24,576,000 B/s
+      ≈ 24.6 MB/s
+      = 24.6 MB/s × 8 ≈ 197 Mbit/s
+
+      This stream quickly saturates a wireless link. So process the cloud on board, on the computer of the base, and send only the pose found to the supervision workstation: a few tens of bytes.
+
+      If two nodes of the same process exchange this cloud, components and zero-copy transport avoid copying it.
+  - motCle: incompatible QoS
+    phrases:
+    - "Failure: perception receives no cloud. Yet the driver does publish, and ros2 topic hz shows 5 Hz."
+    - "Diagnosis: the driver offers \"best effort\". Perception requests \"reliable\". The subscriber demands more than the publisher offers: the link is never created."
+    - "Fix: subscribe perception with \"best effort\", using the sensor data profile."
+    image:
+      fichier: 10-qos-incompatible.webp
+      alt: "The camera driver offers best effort, perception requests reliable; the link is crossed out and no message
+        arrives. incompatible QoS · camera driver · offers best effort · perception · requests reliable · no
+        connection · 0 messages."
+      credit: originale
+    enSavoirPlus: |-
+      ROS 2 compares what the subscriber requests and what the publisher offers. The link exists only if every requested setting is no more demanding than the offer.
+
+      - publisher best effort, subscriber reliable: incompatible
+      - publisher reliable, subscriber best effort: compatible
+      - publisher volatile, subscriber transient local: incompatible
+
+      Why did ros2 topic hz see 5 Hz? The tool subscribes with a profile adapted to the publisher: it receives, perception does not.
+
+      = ros2 topic info \
+        /camera/points --verbose
+
+      This command lists each publisher and each subscriber with its reliability and durability. The node also receives a "requested incompatible QoS" event, often shown as a warning in the log.
+    exercices:
+    - type: choisir
+      consigne: For each pair, is the link established?
+      phrase: Publisher reliable, subscriber best effort.
+      choix:
+      - Link created
+      - No link
+      reponse: Link created
+      indice: Does the subscriber request more than the publisher offers?
+      explication: The subscriber accepts losses; the publisher offers better. The link works in best effort.
+    - type: choisir
+      phrase: Publisher best effort, subscriber reliable.
+      choix:
+      - Link created
+      - No link
+      reponse: No link
+      indice: Compare what is requested and what is offered.
+      explication: The subscriber demands guaranteed delivery; the publisher does not promise it.
+    - type: choisir
+      phrase: Publisher volatile, subscriber transient local.
+      choix:
+      - Link created
+      - No link
+      reponse: No link
+      indice: The subscriber requests old messages. Does the publisher keep them?
+      explication: A volatile publisher keeps nothing for late subscribers.
+    - type: choisir
+      phrase: Publisher reliable and transient local, subscriber reliable and volatile.
+      choix:
+      - Link created
+      - No link
+      reponse: Link created
+      indice: Each requested setting must be at most as demanding as the offer.
+      explication: The publisher offers more on both settings; the subscriber receives only new messages.
+  questions:
+  - question: What are the default quality of service settings of a ROS 2 publisher?
+    reponse: Keep last history with depth 10, reliable reliability, volatile durability.
+  - question: Redo the bandwidth calculation for 1,280 × 1,024 points of 16 bytes at 2 Hz.
+    reponse: 1,280 × 1,024 × 16 × 2 = 41,943,040 B/s, i.e. about 41.9 MB/s (about 336 Mbit/s).
+  - question: Which command shows the quality of service of each publisher and subscriber of a topic?
+    reponse: ros2 topic info <topic> --verbose.
+- titre: Frames and robot description
+  introduction: |-
+    Perception gives the pose of the washer in the camera frame. The arm needs this pose in its own frame. Lesson 1 showed the chain T_W_P = T_W_B · T_B_A · T_A_F · T_F_C · T_C_P.
+
+    In ROS 2, the tf2 library keeps this chain up to date. The URDF file describes the bodies and joints of the robot. This chapter connects the two.
+  cartes:
+  - motCle: tf2 tree
+    phrases:
+    - tf2 keeps all the transformations between frames in a tree. Each frame has a single parent.
+    - "The tree of the cell: map → odom → base_link → arm_base → … → flange. Under flange, two branches: tool0 (the tool) and camera → part (the washer seen). The machine hangs under map."
+    - You ask tf2 for a transformation between two frames. It composes the chain for you.
+    image:
+      fichier: 11-tf2.webp
+      alt: "Frame tree of the cell, from map at the top down to flange, which carries two branches, tool0 on one side,
+        camera then part on the other; a machine branch leaves from map. tf2 tree · map · odom · base_link · arm_base ·
+        flange · tool0 · camera · part · machine."
+      credit: originale
+    enSavoirPlus: |-
+      Each link of the tree has a publisher. Localisation publishes map → odom, odometry publishes odom → base_link (REP 105). robot_state_publisher publishes the arm links from the joint angles. Hand-eye calibration provides flange → camera, which is fixed (T_F_C from lesson 1). Perception publishes camera → part.
+
+      A fixed frame goes through /tf_static (transient local durability); a moving frame, through /tf.
+
+      = ros2 run tf2_ros tf2_echo \
+        arm_base part
+      ros2 run tf2_tools \
+        view_frames
+
+      The first command shows T_arm_base_part, that is, the pose of the washer in the frame of the arm base. A frame with two parents breaks the tree: tf2 rejects the second branch.
+  - motCle: timestamp
+    phrases:
+    - Each transformation and each message carry a time. tf2 answers for a precise time.
+    - Ask for the transformation at the time of the image, not "the latest one". Otherwise you mix two instants.
+    - "If the base moves at 0.3 m/s and you take a transformation 50 ms too recent, the error is 0.3 × 0.05 = 0.015 m, i.e. 15 mm."
+    formule: error = speed × offset = 0.3 m/s × 0.05 s = 0.015 m = 15 mm
+    image:
+      fichier: 12-horodatage.webp
+      alt: "The mobile base moves forward while the image is taken; the transformation taken 50 ms later places the
+        washer 15 mm too far. use the stamp of the data · image at t · tf at t + 50 ms · 0.3 m/s · error 15 mm."
+      credit: originale
+    enSavoirPlus: |-
+      Docking aims for ±5 mm. A 15 mm error due to the clock exceeds this budget on its own. At 1.2 m/s, it is four times larger:
+
+      = 0.3 m/s × 0.05 s = 15 mm
+      = 1.2 m/s × 0.05 s = 60 mm
+
+      Three rules avoid this trap. Use the timestamp of the message as the time of the tf2 request. Synchronise the clocks of the computers (PTP or NTP protocol). In simulation, set use_sim_time to true for all nodes: they then follow the /clock of the simulator.
+
+      If tf2 answers "extrapolation into the future", the requested transformation does not exist yet: wait for it with a timeout, instead of taking the last known one.
+  - motCle: URDF and xacro
+    phrases:
+    - URDF (Unified Robot Description Format) describes the robot in XML. It lists the bodies (links) and the joints.
+    - Each joint gives its frame, its axis, its limits and its maximum velocity. Each body has a visual shape, a collision shape and an inertia.
+    - Xacro adds macros to URDF. You write the gripper once, then you mount it on the arm.
+    image:
+      fichier: 13-urdf.webp
+      alt: "xacro turns robot.urdf.xacro into URDF; robot_state_publisher reads the URDF and /joint_states, then
+        publishes /tf. robot description · robot.urdf.xacro · xacro · URDF · robot_state_publisher · /joint_states ·
+        /tf."
+      credit: originale
+    enSavoirPlus: |-
+      For axis 3 of the B6, the URDF would say: type revolute, z axis of its frame, limits lower = −2.793 rad and upper = 2.793 rad (±160°), velocity 3.142 rad/s (180°/s). SI units, as REP 103 requires.
+
+      = xacro b6_cell.urdf.xacro > \
+        b6_cell.urdf
+      check_urdf b6_cell.urdf
+
+      The same file serves MoveIt 2 (collisions), ros2_control (driven joints), RViz (display) and the simulator. A single error spreads everywhere: check limits and masses against the manufacturer's data sheet. Gazebo's SDF format also describes the world; lesson 17 comes back to it.
+  questions:
+  - question: Which node publishes the odom → base_link transformation, and which one publishes map → odom?
+    reponse: Odometry (often a Kalman filter) publishes odom → base_link; localisation publishes map → odom.
+  - question: The base moves at 1.2 m/s. Perception uses a transformation offset by 20 ms. What error?
+    reponse: 1.2 × 0.02 = 0.024 m, i.e. 24 mm.
+  - question: Why is the flange → camera transformation published on /tf_static?
+    reponse: The camera is screwed onto the flange; hand-eye calibration gives a transformation that does not change.
+- titre: From plan to motor
+  introduction: |-
+    The pose of the washer is known in the frame of the arm. What remains is to compute a collision-free motion, turn it into setpoints for six motors, and bring the base in front of the machine.
+
+    Three building blocks handle this: MoveIt 2 plans the arm, ros2_control drives the joints, Nav2 drives the base. This chapter shows what each one receives and what it returns.
+  cartes:
+  - motCle: ros2_control
+    phrases:
+    - ros2_control connects software controllers to the hardware. It reads the encoders and writes the motor setpoints.
+    - The trajectory controller receives a joint trajectory and follows it, cycle after cycle.
+    - The hardware interface is a plugin. Replace it with the simulator's, and the rest of the cell does not see the difference.
+    image:
+      fichier: 14-ros2-control.webp
+      alt: "A trajectory arrives through the FollowJointTrajectory action at the trajectory controller, which the
+        controller manager runs at 500 Hz; the commands go to the hardware interface, which drives the B6 arm or a
+        simulator. ros2_control · FollowJointTrajectory · joint trajectory controller · controller_manager · 500 Hz ·
+        hardware interface · B6 arm · or simulator."
+      credit: originale
+    enSavoirPlus: |-
+      The controller manager (controller_manager) runs in a loop: read the hardware state, update the controllers, write the commands. Its rate is a parameter (500 Hz in this simulated cell).
+
+      The hardware interface declares what it can do for each joint: command interfaces (position, velocity or effort) and state interfaces. The arm manufacturer's driver often provides it.
+
+      = ros2 control \
+        list_controllers
+      ros2 control \
+        list_hardware_interfaces
+
+      In simulation, gz_ros2_control plays the role of the hardware interface in Gazebo. The same controller configuration file then serves both the real and the simulated arm.
+  - motCle: MoveIt 2
+    phrases:
+    - MoveIt 2 plans the motion of the arm. It receives a target pose and returns a collision-free trajectory.
+    - It maintains a planning scene with the robot, the machine housing and the bin.
+    - It checks collisions, joint limits and self-collision, then adds velocities and accelerations along the path.
+    image:
+      fichier: 15-moveit.webp
+      alt: "A target pose and the planning scene enter the planner, which checks collisions and produces a trajectory
+        going around the housing. MoveIt 2 · planning scene · goal pose · planner · collision check · trajectory."
+      credit: originale
+    enSavoirPlus: |-
+      The core of MoveIt 2 is the move_group node. It reads the URDF and an SRDF file, which declares the joint groups, the pairs of bodies that can never touch, and the rest pose.
+
+      The planners (OMPL, sampling-based; Pilz, for linear segments; others based on optimisation) are plugins: lesson 12 compares them.
+
+      Perception can add the bin and obstacles to the scene, for example with a 3D occupancy map built from the camera.
+
+      = ros2 launch \
+        b6_moveit_config \
+        demo.launch.py
+
+      The trajectory produced goes to ros2_control through the follow_joint_trajectory action.
+  - motCle: Nav2
+    phrases:
+    - Nav2 drives the mobile base from one pose to another. It receives a goal through the navigate_to_pose action.
+    - A planner draws a path on a costmap, a grid where each cell costs more near an obstacle. A controller follows this path and publishes the velocity of the base.
+    - For the final docking at ±5 mm, the camera reads the AprilTag marker of the machine and corrects the last approach.
+    image:
+      fichier: 16-nav2.webp
+      alt: "Top view: the base follows a path on a costmap up to the machine, where the final docking is done on the
+        marker. Nav2 · map · costmap · planner · controller · NavigateToPose · dock."
+      credit: originale
+    enSavoirPlus: |-
+      Nav2 chains its steps with a behavior tree: compute the path, follow it, recover if an obstacle blocks the way. The costmap inflates obstacles according to the radius of the base. Lesson 15 details localisation and maps.
+
+      The Nav2 servers are lifecycle nodes. A manager (lifecycle_manager) configures then activates them in order.
+
+      Near the operators, the maximum speed drops from 1.2 m/s to 0.3 m/s. Nav2 can apply reduced-speed zones, but the limit that protects people remains a certified safety function of the safety lidar (lesson 13).
+  questions:
+  - question: What must be changed to go from the real arm to the simulated arm in ros2_control?
+    reponse: Only the hardware interface, for example gz_ros2_control in Gazebo. The controllers and the rest of the
+      graph stay identical.
+  - question: Which file declares to MoveIt 2 the pairs of bodies that can never touch?
+    reponse: The SRDF file.
+  - question: Through which action is the pose in front of the machine sent to Nav2?
+    reponse: navigate_to_pose (type nav2_msgs/action/NavigateToPose).
+- titre: Start, keep the pace, protect, last
+  introduction: |-
+    The cell must start in the right order, keep its control loop on time, resist an intruder on the network and stay maintained for years.
+
+    ROS 2 offers for this lifecycle nodes, real-time tools, SROS2 and long-term support distributions. This chapter presents them, then helps choose the ROS 2 version of the cell.
+  cartes:
+  - motCle: lifecycle node
+    phrases:
+    - A lifecycle node goes through known states. Unconfigured, inactive, active, then finalized.
+    - A manager triggers the transitions. The arm driver is activated only once the camera and perception are ready.
+    - An inactive node keeps its configuration but does not publish. It can be deactivated then reactivated without restarting everything.
+    image:
+      fichier: 17-cycle-de-vie.webp
+      alt: "Four states linked by transitions: configure, activate, deactivate and shutdown. lifecycle node ·
+        unconfigured · inactive · active · finalized · configure · activate · deactivate · shutdown."
+      credit: originale
+    enSavoirPlus: |-
+      ## States and transitions
+
+      - configure: unconfigured → inactive (read parameters, open the hardware)
+      - activate: inactive → active (publish, command)
+      - deactivate: active → inactive
+      - cleanup: inactive → unconfigured
+      - shutdown: towards finalized
+
+      Each transition can fail and hand control back to the manager, which decides what to do.
+
+      = ros2 lifecycle get /camera
+      ros2 lifecycle set /camera \
+        activate
+
+      The Nav2 servers follow this model. For the cell, start in order: sensors, perception, controllers, then planning.
+  - motCle: real-time
+    phrases:
+    - Real-time means on time, guaranteed, not necessarily fast. Each control cycle must finish before its deadline.
+    - "The ros2_control loop runs here at 500 Hz: one deadline every 2 ms."
+    - "A missed cycle at 180°/s lets the axis move 180 × 0.002 = 0.36° without a new setpoint. At 850 mm from the axis, that is 5.3 mm."
+    formule: 0.36° = 0.00628 rad; 0.00628 × 0.85 m ≈ 5.3 mm
+    image:
+      fichier: 18-temps-reel.webp
+      alt: "Timing diagram of a 500 Hz loop with 2 ms cycles; one missed cycle is marked in red, with the angular
+        offset and the displacement at the end of the arm. real-time loop at 500 Hz · 2 ms · missed cycle · 0.36° at
+        180°/s · 5.3 mm at 850 mm."
+      credit: originale
+    enSavoirPlus: |-
+      = 180 °/s × 0.002 s = 0.36°
+      = 0.00628 rad
+      = 0.00628 rad × 0.85 m
+      ≈ 0.0053 m = 5.3 mm
+
+      ROS 2 is not real-time on its own. You need a preemptible kernel (PREEMPT_RT, part of the mainline Linux kernel since version 6.12), high-priority threads, and code with no memory allocation and no waiting inside the loop.
+
+      Planning, perception and Nav2 are not real-time. Only the ros2_control loop and the arm driver are. The manufacturer's controller often keeps its own, faster loop behind the hardware interface.
+  - motCle: SROS2
+    phrases:
+    - Without protection, any computer on the network can listen to the cell or publish on /cmd_vel.
+    - SROS2 enables DDS security. Each node receives a signed identity, called an enclave, and messages are encrypted.
+    - Access rules say which node may publish or listen to each topic. An unknown node is rejected.
+    image:
+      fichier: 19-sros2.webp
+      alt: "A keystore issues enclaves to the nodes of the cell; an unknown node is rejected. SROS2: signed and
+        encrypted · keystore · enclave /cell/perception · enclave /cell/arm · unknown node · rejected."
+      credit: originale
+    enSavoirPlus: |-
+      = ros2 security \
+        create_keystore \
+        cell_keystore
+      ros2 security \
+        create_enclave \
+        cell_keystore \
+        /cell/perception
+      export \
+        ROS_SECURITY_KEYSTORE=cell_keystore
+      export \
+        ROS_SECURITY_ENABLE=true
+      export \
+        ROS_SECURITY_STRATEGY=Enforce
+
+      The keystore contains the certificate authority. It must never stay on the robot: only each node's enclave goes there.
+
+      SROS2 protects the messages, not people. The Machinery Regulation and the safety standards (lesson 13) additionally require a cybersecurity analysis. The cell network stays isolated from the office network.
+  - motCle: distribution
+    phrases:
+    - A distribution is a frozen version of ROS 2 and its packages. A long-term support (LTS) version comes out in May of even years, for five years.
+    - "As of 19 December 2026: Humble until May 2027, Jazzy until May 2029, Lyrical until May 2031. Kilted, a short-support version, ended on 30 November 2026."
+    - For a cell that must run for years, take an LTS and check that your drivers, MoveIt 2 and Nav2 exist for it.
+    image:
+      fichier: 20-distribution.webp
+      alt: "Timeline from 2022 to 2031 with the support period of four distributions and a line marking December 2026.
+        Humble · Jazzy · Kilted · Lyrical · 2022 · 2026 · 2031 · today."
+      credit: originale
+    enSavoirPlus: |-
+      ## Official table, read on 19 December 2026
+
+      - Humble Hawksbill: released May 2022, end May 2027 (LTS, Ubuntu 22.04)
+      - Jazzy Jalisco: released May 2024, end May 2029 (LTS, Ubuntu 24.04)
+      - Kilted Kaiju: released May 2025, ended on 30 November 2026
+      - Lyrical Luth: released 22 May 2026, end May 2031 (LTS, Ubuntu 26.04)
+
+      Rolling is the continuous development branch: never for a production cell.
+
+      This lesson's choice: Jazzy for the cell. Its drivers, MoveIt 2 and Nav2 are mature, Gazebo Harmonic goes with it, and Isaac Sim recommends it (lesson 18). Lyrical, with Gazebo Jetty, is justified if all the dependencies are published for it. Humble ends in five months: do not start a project on it.
+  questions:
+  - question: The arm driver starts before perception is ready and commands an empty pose. Which mechanism avoids
+      this case?
+    reponse: Lifecycle nodes, activated in order by a manager.
+  - question: The loop goes to 1,000 Hz. How far does the axis move during a missed cycle at 180°/s?
+    reponse: 180 × 0.001 = 0.18°, i.e. about 2.7 mm at 850 mm from the axis.
+  - question: In December 2026, which LTS distributions are still maintained?
+    reponse: Humble (until May 2027), Jazzy (May 2029) and Lyrical (May 2031).
