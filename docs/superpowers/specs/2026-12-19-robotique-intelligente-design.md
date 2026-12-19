@@ -100,7 +100,12 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
     portée 850 mm, charge 5 kg, répétabilité ±0,03 mm, réducteurs harmoniques, codeurs absolus, capteurs de
     couple dans chaque articulation, vitesse articulaire maximale 180°/s ; butées : axes 1, 4, 5 et 6 à ±360°,
     axe 2 à ±180°, axe 3 à ±160° ;
-  - pince à deux doigts parallèles ; point outil (TCP) 150 mm sous la bride, sur l’axe de la bride ;
+  - géométrie du B6 (fixée par le cours 8, sans décalage) : axe 2 à 0,15 m au-dessus de A sur l’axe 1, bras
+    0,40 m (axe 2 → axe 3), avant-bras 0,35 m (axe 3 → centre du poignet), centre du poignet → bride 0,10 m ;
+    zéro du contrôleur = bras tendu à l’horizontale selon +x de A, TCP en (1,00 ; 0 ; 0,15) m ; angles positifs
+    des axes 2, 3 et 5 = le segment monte. Configuration de référence q = (0, 60, −90, 0, −60, 0)° : TCP en
+    (0,503 ; 0 ; 0,071) m dans A, outil vers le bas. Le B7 a les mêmes longueurs de bras et d’avant-bras.
+  - pince électrique à deux doigts parallèles ; point outil (TCP) 150 mm sous la bride, sur l’axe de la bride ;
   - **caméra 3D à lumière structurée** fixée sur le poignet (montage œil dans la main), plus une caméra 2D
     fixe au-dessus de la table de la machine.
 - Contre-exemples quand une leçon en a besoin : bras **B7** à sept axes (même famille, un axe de plus au
@@ -111,6 +116,11 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
   ou `tcp`), caméra C (`camera`), pièce P (`part`), machine M (`machine`). Repères à main droite, z vers le
   haut pour W, B et A ; x vers l’avant de la base mobile (REP 103). Unités SI : mètres et radians dans les
   calculs, millimètres et degrés autorisés à l’affichage en le disant.
+- Poses de référence fixées par les cours 1 et 2 (simulées) : T_W_B = (4,0 ; 2,0 ; 0) m, cap 90° ; B au sol au
+  milieu de l’essieu ; T_B_A = (0,20 ; 0 ; 0,45) m sans rotation ; machine M en (6, 5) m dans W ; pose
+  d’observation T_A_F = (0,40 ; 0 ; 0,30) m, Rx(180°) ; caméra T_F_C = (0,06 ; 0 ; 0,04) m, Rz(90°) ;
+  rondelle vue T_C_P = (0,02 ; −0,01 ; 0,36) m, Rx(180°) ; z_F sort de la bride ; T_F_T = translation
+  (0 ; 0 ; 0,150) m.
 - Notation des transformations : `T_A_B` (ou ᴬT_B dans les formules TeX) = pose du repère B exprimée dans le
   repère A ; elle transforme les coordonnées d’un point de B vers A : p_A = T_A_B · p_B. Composition :
   T_W_P = T_W_B · T_B_A · T_A_F · T_F_C · T_C_P. Garder cette notation dans tout le parcours.

@@ -1,0 +1,549 @@
+# Leçon en brouillon. Parcours « Robotique intelligente », cours 5 sur 21.
+# Cahier des charges : docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md ; plan :
+# todo/2026-12-19-parcours-robotique-intelligente.md (ligne du cours 5).
+# Sources : Lynch et Park, Modern Robotics (2017), chapitre 3 (coordonnées exponentielles, torseurs, axes de
+# vis) ; Solà et coll., micro théorie de Lie (2018) ; Zhou et coll., CVPR 2019 (représentation 6D) ; Markley et
+# coll. (2007) et Hartley et coll. (2013) pour la moyenne de rotations. Tous les chiffres du fil rouge sont
+# simulés ; chaque calcul a été vérifié par un script Node (non versionné).
+# Public : master ou école d'ingénieurs ; vecteurs, matrices, trigonométrie. Frontières : la matrice de rotation
+# et SE(3) sont posées au cours 2, le RPY et ses pièges au cours 3, le quaternion et le SLERP au cours 4. Ici :
+# axe-angle, vecteur de rotation, exp et log, torseurs et vis (présentation simple), pannes, représentation 6D,
+# tableau de choix. Le produit d'exponentielles est seulement annoncé (cours 8).
+# Schémas : SVG dessinés à la main dans schemas/, convertis par `node scripts/svg-en-webp.mjs <dossier>`.
+# Leçon précédente / suivante : Quaternions de rotation (quaternions) / Architectures de robots
+# (architectures-de-robots).
+titre: Vecteur de rotation et autres représentations
+public: superieur
+matiere: robotique
+matiereLibelle: Robotique
+sujets:
+- robotique
+ordre: 5
+langue: fr
+statut: brouillon
+resume: Quelle représentation des rotations choisir pour un contrôleur, un filtre ou un réseau de neurones ?
+  Vecteur de rotation, exponentielle et logarithme, torseurs, représentation 6D et tableau de choix.
+introduction: |-
+  La cellule de chargement des rondelles manipule des orientations partout (données simulées). L’interface montre à l’opérateur des angles RPY. Les messages ROS 2 transportent des quaternions. La chaîne de repères se calcule en matrices 4 × 4. Trois modules demandent autre chose : le contrôleur qui corrige l’orientation de la pince avant de poser une rondelle sur le plateau de la machine, le filtre qui intègre la centrale inertielle de la base mobile, et le réseau de neurones qui estime l’orientation d’une pièce vue par la caméra 3D.
+
+  Tu connais les matrices de rotation (cours 2), les angles RPY et leurs pièges (cours 3) et les quaternions (cours 4). Ce cours ajoute le vecteur de rotation, son exponentielle et son logarithme, les torseurs de Lynch et Park, et la représentation continue à six nombres utilisée en apprentissage.
+
+  À la fin, tu sauras passer d’un vecteur de rotation à une matrice et retour, calculer une petite erreur d’orientation, reconnaître trois pannes classiques et choisir la représentation de chaque module, avec les conversions à ses frontières.
+sources:
+- libelle: K. Lynch et F. Park · Modern Robotics, Mechanics, Planning, and Control, Cambridge University Press, 2017,
+    chapitre 3
+  url: https://hades.mech.northwestern.edu/index.php/Modern_Robotics
+- libelle: J. Solà, J. Deray, D. Atchuthan · A micro Lie theory for state estimation in robotics (2018)
+  url: https://arxiv.org/abs/1812.01537
+- libelle: J. Solà · Quaternion kinematics for the error-state Kalman filter (2017)
+  url: https://arxiv.org/abs/1711.02508
+- libelle: Y. Zhou, C. Barnes, J. Lu, J. Yang, H. Li · On the Continuity of Rotation Representations in Neural
+    Networks, CVPR 2019
+  url: https://arxiv.org/abs/1812.07035
+- libelle: F. L. Markley, Y. Cheng, J. L. Crassidis, Y. Oshman · Averaging Quaternions, Journal of Guidance,
+    Control, and Dynamics, 2007
+  url: https://doi.org/10.2514/1.28949
+- libelle: R. Hartley, J. Trumpf, Y. Dai, H. Li · Rotation Averaging, International Journal of Computer Vision, 2013
+  url: https://doi.org/10.1007/s11263-012-0601-0
+- libelle: B. Siciliano, L. Sciavicco, L. Villani, G. Oriolo · Robotics, Modelling, Planning and Control,
+    Springer, 2009, chapitre 2
+- libelle: SciPy · scipy.spatial.transform.Rotation
+  url: https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.transform.Rotation.html
+- libelle: OpenCV · Camera Calibration and 3D Reconstruction (Rodrigues)
+  url: https://docs.opencv.org/4.x/d9/d0c/group__calib3d.html
+chapitres:
+- titre: Trois nombres pour une rotation
+  introduction: Une rotation de l’espace a trois degrés de liberté. Les angles RPY en utilisent trois, mais avec
+    un ordre imposé et des singularités. Une autre idée donne aussi trois nombres sans ordre à retenir. Elle part
+    d’un axe et d’un angle, réunis dans un seul vecteur.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: axe-angle (axis-angle)
+    phrases:
+    - Toute rotation d’un solide autour d’un point fixe se fait autour d’un seul axe. C’est le théorème de
+      rotation d’Euler.
+    - On la décrit par un vecteur unitaire u, la direction de l’axe, et par un angle θ, en radians.
+    - Le sens suit la main droite. Le pouce pointe selon u, les doigts tournent dans le sens positif.
+    image:
+      fichier: 01-axe-angle.webp
+      alt: Un axe oblique traverse un point. Une flèche courbe tourne autour de l’axe. Textes du schéma, axis u,
+        angle θ, any rotation = one axis + one angle.
+      credit: originale
+    enSavoirPlus: |-
+      L’axe est l’ensemble des points que la rotation ne bouge pas. Dans la matrice R, c’est le vecteur propre de valeur propre 1.
+
+      = R u = u
+      = ‖u‖ = 1
+
+      Exemple du fil rouge : la pince du bras B6 tourne de 90° autour de son axe z, l’axe de la bride. Alors u = (0 ; 0 ; 1) et θ = π/2 ≈ 1,571 rad, dans le repère outil T.
+
+      Le couple (u, θ) compte quatre nombres pour trois degrés de liberté, liés par la contrainte ‖u‖ = 1. Il a aussi des doublons : (u, θ) et (−u, −θ) décrivent la même rotation. Pour θ = 0, l’axe n’est pas défini.
+  - motCle: vecteur de rotation (rotation vector)
+    phrases:
+    - Le vecteur de rotation r réunit l’axe et l’angle en un seul vecteur, r = θ u.
+    - Sa direction est l’axe. Sa longueur est l’angle en radians. Ce sont trois nombres libres, sans contrainte.
+    - Exemple, un quart de tour de la pince autour de z donne r = (0 ; 0 ; 1,571). Un tiers de cet angle, 30°,
+      donne r = (0 ; 0 ; 0,524).
+    formule: r = θ · u
+    image:
+      fichier: 02-vecteur-de-rotation.webp
+      alt: Deux flèches verticales de même direction. La courte vaut 30° et (0, 0, 0.524), la longue, trois
+        fois plus grande, vaut 90° et (0, 0, 1.571). Textes du schéma, r = θ u, 30°, 90°, (0, 0, 0.524),
+        (0, 0, 1.571), length = angle · direction = axis.
+      credit: originale
+    enSavoirPlus: |-
+      Lynch et Park l’appellent coordonnées exponentielles de la rotation (exponential coordinates). Pour le relire, ‖r‖ donne l’angle et r/‖r‖ donne l’axe. La rotation nulle est r = (0 ; 0 ; 0).
+
+      = θ = ‖r‖
+      = u = r / ‖r‖
+
+      Plusieurs outils l’utilisent. OpenCV renvoie l’orientation d’un objet vu par la caméra sous forme de vecteur de rotation, nommé rvec. SciPy propose from_rotvec et as_rotvec. Les robots d’Universal Robots expriment par défaut l’orientation de l’outil en vecteur de rotation (RX, RY, RZ). L’affichage en RPY reste possible dans l’onglet Move. Ces trois nombres surprennent les opérateurs habitués au RPY : ce ne sont pas trois angles successifs.
+  - motCle: matrice antisymétrique (skew-symmetric matrix)
+    phrases:
+    - Le produit vectoriel r × v peut s’écrire comme une matrice qui multiplie v. Cette matrice se note [r]×.
+    - Elle est antisymétrique, sa transposée vaut son opposée. Ses seuls nombres libres sont ceux de r.
+    - L’ensemble de ces matrices se note so(3). Il sert de passerelle entre le vecteur de rotation et la matrice
+      de rotation.
+    formule: "[r]× v = r × v"
+    image:
+      fichier: 03-matrice-antisymetrique.webp
+      alt: Matrice 3 × 3 avec des zéros sur la diagonale, −z, y en première ligne, z, −x en deuxième, −y, x en
+        troisième. Textes du schéma, r = (x, y, z), [r]× =, [r]× v = r × v, skew-symmetric · so(3).
+      credit: originale
+    enSavoirPlus: |-
+      Pour r = (x ; y ; z), la matrice s’écrit ligne par ligne :
+
+      = ligne 1 : (0 ; −z ; y)
+      = ligne 2 : (z ; 0 ; −x)
+      = ligne 3 : (−y ; x ; 0)
+
+      Vérifie sur un exemple, r = (0 ; 0 ; 1) et v = (1 ; 0 ; 0). La matrice donne [r]× v = (0 ; 1 ; 0), soit le produit vectoriel z × x = y.
+
+      so(3) est l’algèbre de Lie (Lie algebra) du groupe des rotations SO(3). Concrètement, c’est l’espace des vitesses angulaires. Si un repère tourne à la vitesse ω exprimée dans le repère fixe, sa matrice varie selon Ṙ = [ω]× R. L’opération inverse, qui relit les trois nombres dans la matrice, se note vee (∨).
+  - motCle: formule de Rodrigues (Rodrigues’ formula)
+    phrases:
+    - La formule de Rodrigues calcule la matrice R à partir de l’axe u et de l’angle θ.
+    - Exemple à refaire, 120° autour de la diagonale u = (1 ; 1 ; 1)/√3. Cette rotation envoie x sur y, y sur z
+      et z sur x.
+    - Chaque colonne de R est l’image d’un axe, donc R = [[0, 0, 1], [1, 0, 0], [0, 1, 0]].
+    formule: R = I + sin θ [u]× + (1 − cos θ) [u]×²
+    formuleTex: R = I + \sin\theta\,[u]_\times + (1-\cos\theta)\,[u]_\times^2
+    image:
+      fichier: 04-rodrigues.webp
+      alt: Vue le long de la diagonale (1, 1, 1), qui pointe vers le lecteur. Les axes x, y et z sont à 120° les
+        uns des autres. Trois flèches courbes vont de x à y, de y à z et de z à x. Textes du schéma, 120° about
+        (1, 1, 1), x, y, z, axis toward you · x → y → z → x.
+      credit: originale
+    enSavoirPlus: |-
+      Calcul pas à pas, avec K = [u]× et u = (1 ; 1 ; 1)/√3 :
+
+      = sin 120° = 0,866
+      = 1 − cos 120° = 1,5
+      = K² = u uᵀ − I
+      = diagonale de K² : −2/3
+      = autres termes de K² : 1/3
+
+      K est nulle sur sa diagonale. Hors de la diagonale, elle vaut ±0,577.
+
+      = R₁₁ = 1 + 1,5 × (−2/3) = 0
+      = R₂₁ = 0,866 × 0,577 + 1,5/3
+      = R₂₁ = 0,5 + 0,5 = 1
+      = R₁₂ = −0,5 + 0,5 = 0
+
+      Les autres termes suivent le même schéma. Contrôle : chaque colonne est de norme 1 et det R = 1.
+
+      Olinde Rodrigues a publié cette formule en 1840. C’est la forme fermée de l’exponentielle de matrice, présentée au chapitre suivant.
+  questions:
+  - question: Quel axe et quel angle décrit le vecteur r = (0 ; 0 ; −0,785) ?
+    reponse: Un angle de 0,785 rad, soit 45°, autour de −z. C’est une rotation de −45° autour de z.
+  - question: Pourquoi le vecteur de rotation n’a-t-il pas de contrainte, contrairement au couple axe-angle ?
+    reponse: L’angle est porté par la longueur du vecteur. Ses trois nombres sont libres, alors que l’axe-angle
+      a quatre nombres liés par ‖u‖ = 1.
+  - question: Que donne la formule de Rodrigues pour θ = 0 ?
+    reponse: R = I, car sin θ et 1 − cos θ sont nuls.
+- titre: Exponentielle, logarithme et torseurs
+  introduction: Le contrôleur de la pince compare deux orientations, la visée et la mesurée. Il lui faut une
+    erreur de trois nombres, pas une matrice de neuf. L’exponentielle et le logarithme font passer d’une matrice
+    à un vecteur de rotation, et retour. Lynch et Park étendent la même idée aux poses complètes.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: exponentielle (exponential map)
+    phrases:
+    - L’exponentielle transforme un vecteur de rotation r en matrice R = exp([r]×). La formule de Rodrigues la
+      calcule.
+    - Elle sert à intégrer une vitesse angulaire. À chaque pas Δt, le gyromètre donne ω et le repère tourne de
+      ω Δt.
+    - Exemple, ω = (0 ; 0 ; 0,5) rad/s mesurée à 100 Hz. Chaque pas tourne de 0,005 rad. En une
+      seconde, les 100 pas font 0,5 rad ≈ 28,6°.
+    formule: R(t + Δt) = R(t) · exp([ω Δt]×)
+    formuleTex: R(t+\Delta t) = R(t)\,\exp([\omega\,\Delta t]_\times)
+    image:
+      fichier: 05-exponentielle.webp
+      alt: À gauche, un plan plat avec un vecteur, l’espace so(3). À droite, une sphère marquée R, le groupe
+        SO(3). Une flèche exp va du plan à la sphère, une flèche log revient. Textes du schéma, so(3), r, 3
+        numbers, R, SO(3), R, 9 numbers, exp, log.
+      credit: originale
+    enSavoirPlus: |-
+      Le nom vient de la série exp(A) = I + A + A²/2! + A³/3! + … Pour une matrice antisymétrique, cette série se regroupe en sinus et cosinus : on retrouve Rodrigues.
+
+      Le filtre de la base mobile fait ce calcul à chaque mesure de la centrale inertielle. Le gyromètre mesure ω dans son propre repère, d’où la multiplication à droite. Une vitesse exprimée dans le repère fixe se multiplierait à gauche.
+
+      = R ← R · exp([ω Δt]×)
+      = 100 × 0,005 rad = 0,5 rad
+
+      Évite de remplacer exp par I + [ω Δt]× sur une longue durée. Cette approximation au premier ordre sort peu à peu des matrices de rotation. Si tu l’emploies, réorthonormalise (cours 2).
+  - motCle: logarithme (logarithm map)
+    phrases:
+    - Le logarithme fait l’inverse. Il relit l’angle et l’axe dans une matrice R.
+    - L’angle vient de la trace, cos θ = (trace R − 1)/2. L’axe vient de la partie antisymétrique R − Rᵀ.
+    - Sur la matrice de la carte précédente, la trace vaut 0. Donc θ = arccos(−1/2) = 120°, et l’axe vaut
+      (1 ; 1 ; 1)/√3.
+    formule: cos θ = (tr R − 1)/2 ; u = vee(R − Rᵀ)/(2 sin θ)
+    image:
+      fichier: 06-logarithme.webp
+      alt: Cinq étapes empilées et reliées par des flèches. Textes du schéma, trace R = 0, θ = arccos(−1/2) =
+        120°, R − Rᵀ → (1, 1, 1), u = (0.577, 0.577, 0.577), r = (1.209, 1.209, 1.209).
+      credit: originale
+    enSavoirPlus: |-
+      Calcul pas à pas sur R = [[0, 0, 1], [1, 0, 0], [0, 1, 0]], avec v = vee(R − Rᵀ) :
+
+      = trace R = 0 + 0 + 0 = 0
+      = θ = arccos((0 − 1)/2)
+      = θ = 2,094 rad = 120°
+      = v₁ = R₃₂ − R₂₃ = 1
+      = v₂ = R₁₃ − R₃₁ = 1
+      = v₃ = R₂₁ − R₁₂ = 1
+      = u = v/(2 sin θ) = v/1,732
+      = u = (0,577 ; 0,577 ; 0,577)
+      = r = θ u
+      = r = (1,209 ; 1,209 ; 1,209)
+
+      Le logarithme renvoie un angle entre 0 et π. Près de 0, on utilise un développement limité. Près de π, sin θ tend vers 0 et la formule devient instable (chapitre suivant). En pratique, appelle une fonction de bibliothèque testée, comme as_rotvec de SciPy.
+  - motCle: erreur d’orientation (orientation error)
+    phrases:
+    - Avant de poser la rondelle sur le plateau, le contrôleur compare l’orientation visée T* et l’orientation
+      mesurée T de l’outil. L’erreur est R_err = R_A_Tᵀ · R_A_T*.
+    - Pour une petite erreur, son logarithme se lit hors de la diagonale, r ≈ ((R₃₂ − R₂₃)/2 ; (R₁₃ − R₃₁)/2 ;
+      (R₂₁ − R₁₂)/2), sur les axes de l’outil.
+    - Ici, r_err ≈ (0,0175 ; −0,0262 ; 0) rad, soit 1,8° de basculement. D’un bord à l’autre de la rondelle de
+      30 mm, cela fait 0,95 mm de dénivelé.
+    formule: R_err = R_A_Tᵀ · R_A_T* ; r_err = log(R_err)
+    image:
+      fichier: 07-erreur-d-orientation.webp
+      alt: Deux pinces suspendues au même point de la bride. La pince visée, en pointillé, est verticale. La pince
+        mesurée est inclinée, angle exagéré six fois. Chacune tient une rondelle. Textes du schéma, 1.8° tilt
+        (drawn ×6), target T*, measured T, r_err = (0.0175, −0.0262, 0) rad, washer edge to edge, 0.95 mm.
+      credit: originale
+    enSavoirPlus: |-
+      Mesure simulée, arrondie à quatre décimales. R_err vaut, ligne par ligne, (0,9997 ; −0,0002 ; −0,0262), (−0,0002 ; 0,9998 ; −0,0175) et (0,0262 ; 0,0175 ; 0,9995).
+
+      = r_x ≈ (0,0175 + 0,0175)/2
+      = r_x ≈ 0,0175 rad
+      = r_y ≈ (−0,0262 − 0,0262)/2
+      = r_y ≈ −0,0262 rad
+      = r_z ≈ (−0,0002 + 0,0002)/2
+      = r_z ≈ 0
+      = ‖r‖ = 0,0315 rad = 1,81°
+      = 30 × sin(1,81°) = 0,95 mm
+
+      Un contrôleur proportionnel commande alors ω = K r_err. Avec K = 2 s⁻¹, l’outil tourne à 0,063 rad/s, soit 3,6°/s, vers la pose visée. L’orientation visée vient du planificateur. La mesurée vient du modèle géométrique direct appliqué aux codeurs (cours 8).
+  - motCle: torseur cinématique (twist)
+    phrases:
+    - Une pose a six degrés de liberté. Sa vitesse aussi, trois pour la rotation et trois pour la translation.
+    - Le torseur cinématique les réunit, V = (ω ; v), six nombres. C’est l’équivalent de la vitesse angulaire
+      pour une pose complète.
+    - L’ensemble des torseurs se note se(3). L’exponentielle y fait passer d’un torseur à une matrice 4 × 4 de
+      SE(3).
+    formule: V = (ω ; v)
+    image:
+      fichier: 08-torseur.webp
+      alt: Un solide traversé par un axe en pointillé. Une flèche courbe tourne autour de l’axe, une flèche droite
+        part du centre. Textes du schéma, ω (rad/s), v (m/s), twist V = (ω, v) · 6 numbers · se(3).
+      credit: originale
+    enSavoirPlus: |-
+      Lynch et Park (Modern Robotics, chapitre 3) écrivent ω en premier, puis v. Le message ROS geometry_msgs/Twist range la vitesse linéaire avant l’angulaire. Vérifie l’ordre à chaque frontière.
+
+      Attention au sens de v. Dans le torseur spatial de Lynch et Park, v n’est pas la vitesse du point outil. C’est la vitesse du point du solide qui passe à cet instant par l’origine du repère fixe. Pour la vitesse de l’outil, prends le torseur exprimé dans le repère de l’outil T, dont l’origine est le point outil (body twist).
+
+      = [V] = [[ [ω]×, v ], [0, 0]]
+      
+      exp([V] t) donne la pose après un mouvement à torseur constant pendant la durée t.
+  - motCle: axe de vis (screw axis)
+    phrases:
+    - Tout déplacement d’un solide est un vissage, une rotation autour d’un axe et une translation le long de ce
+      même axe. C’est le théorème de Chasles.
+    - L’axe de vis S = (ω ; v) se règle par un point q de l’axe et un pas h, avec v = −ω × q + h ω. Pour h = 0,
+      c’est une rotation pure.
+    - Exemple, 90° autour de la verticale qui passe par q = (0,5 ; 0 ; 0) m. L’origine arrive en (0,5 ; −0,5 ; 0)
+      m.
+    formule: v = −ω × q + h ω
+    image:
+      fichier: 09-axe-de-vis.webp
+      alt: Vue de dessus avec les axes x et y. L’axe vertical passe par q. L’origine décrit un quart de cercle
+        autour de q et arrive sous lui. Textes du schéma, x, y, q = (0.5, 0, 0), 90°, (0.5, −0.5, 0), vertical
+        axis through q · pitch h = 0, S = (0, 0, 1, 0, −0.5, 0).
+      credit: originale
+    enSavoirPlus: |-
+      Calcul pas à pas, avec ω = (0 ; 0 ; 1), h = 0 et θ = π/2 :
+
+      = ω × q = (0 ; 0,5 ; 0)
+      = v = −ω × q = (0 ; −0,5 ; 0)
+      = S = (0 ; 0 ; 1 ; 0 ; −0,5 ; 0)
+
+      L’arrivée de l’origine est p = (I θ + (1 − cos θ)[ω]× + (θ − sin θ)[ω]×²) v. Ici 1 − cos θ = 1 et θ − sin θ = 0,571.
+
+      = θ v = (0 ; −0,785 ; 0)
+      = [ω]× v = (0,5 ; 0 ; 0)
+      = [ω]×² v = (0 ; 0,5 ; 0)
+      = p = (0,5 ; −0,785 + 0,285 ; 0)
+      = p = (0,5 ; −0,5 ; 0)
+
+      p est la translation de la matrice exp([S] θ), c’est-à-dire l’arrivée de l’origine. Le pas h est la translation par radian. Visser de 10 mm en un quart de tour donne h = 10/(π/2) ≈ 6,37 mm/rad. Le modèle géométrique direct par produit d’exponentielles (cours 8) associe un axe de vis à chaque articulation. Pour une articulation rotative, h = 0.
+  questions:
+  - question: Une matrice de rotation a une trace de 2. Quel est son angle ?
+    reponse: cos θ = (2 − 1)/2 = 0,5, donc θ = 60°.
+  - question: Pourquoi multiplier à droite par exp([ω Δt]×) quand on intègre le gyromètre ?
+    reponse: Le gyromètre mesure ω dans son propre repère, qui tourne avec le robot.
+  - question: Combien de nombres compte un torseur cinématique, et lesquels ?
+    reponse: Six, les trois de la vitesse angulaire ω et les trois de la vitesse linéaire v.
+- titre: Quand le vecteur de rotation trompe
+  introduction: Le vecteur de rotation ressemble à un vecteur ordinaire. Ce n’en est pas un. On ne l’additionne
+    pas, on ne le moyenne pas, et il saute près d’un demi-tour. Voici trois pannes vues sur la cellule, avec leur
+    diagnostic.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: composition de rotations (composition)
+    phrases:
+    - Panne, un script cumule deux corrections, 90° autour de x puis 90° autour de y, en additionnant leurs
+      vecteurs. Il obtient 127° autour de (1 ; 1 ; 0)/√2.
+    - Diagnostic, la vraie composition R(r₂) · R(r₁) vaut 120° autour de (1 ; 1 ; −1)/√3. Les rotations ne
+      commutent pas, leurs vecteurs ne s’additionnent pas.
+    - Règle, compose en matrices ou en quaternions, puis reprends le logarithme. L’addition n’est exacte que pour
+      deux rotations de même axe.
+    image:
+      fichier: 10-composition.webp
+      alt: Deux flèches, r1 selon x et r2 selon y, et leur somme en diagonale barrée d’une croix rouge. Deux
+        cadres comparent la somme fausse et la vraie composition. Textes du schéma, r1, 90° about x, r2, 90°
+        about y, r1 + r2, 127° about (1, 1, 0), R(r2) · R(r1), 120° about (1, 1, −1), rotations do not add.
+      credit: originale
+    enSavoirPlus: |-
+      Vérification. Le produit R = Ry(90°) · Rx(90°) vaut, ligne par ligne, (0 ; 1 ; 0), (0 ; 0 ; −1) et (−1 ; 0 ; 0).
+
+      = trace R = 0, donc θ = 120°
+      = vee(R − Rᵀ) = (1 ; 1 ; −1)
+      = r = (1,209 ; 1,209 ; −1,209)
+      = r₁ + r₂ = (1,571 ; 1,571 ; 0)
+      = ‖r₁ + r₂‖ = 2,221 rad = 127,3°
+
+      L’écart diminue quand les rotations sont petites. C’est pourquoi un filtre peut corriger son état avec une petite erreur, à condition de la recomposer aussitôt par l’exponentielle. La formule de Baker-Campbell-Hausdorff donne le premier terme manquant, (r₂ × r₁)/2.
+  - motCle: angle proche de π (near-π angle)
+    phrases:
+    - Panne, la consigne fait tourner la pince autour de son axe. L’erreur passe de 179° à 181°. Le poignet
+      s’arrête puis repart dans l’autre sens.
+    - Diagnostic, le logarithme ramène 181° à −179°. Le vecteur d’erreur saute de (0 ; 0 ; 3,124) à
+      (0 ; 0 ; −3,124), alors que les deux rotations ne diffèrent que de 2°.
+    - Remède, garde l’erreur petite. Fais avancer la consigne par petits pas le long d’une trajectoire
+      interpolée. Ne demande jamais au contrôleur de corriger un demi-tour.
+    image:
+      fichier: 11-angle-pi.webp
+      alt: À gauche, un cercle des angles autour de z, avec 179° et 181° côte à côte. À droite, une droite de −π
+        à π où les deux vecteurs sont aux deux bouts. Textes du schéma, 2° apart, about z, 179°, 181°, −π, 0, π,
+        +3.124, −3.124, 6.25 rad apart, 179° → +3.124 · 181° → −3.124.
+      credit: originale
+    enSavoirPlus: |-
+      À θ = π, r et −r décrivent la même rotation. Le signe est arbitraire et un bruit infime le fait basculer. Sur le tracé, ‖r_err‖ reste vers 3,12 rad pendant que la composante z change de signe. C’est la signature de la panne.
+
+      La formule du logarithme devient aussi instable. Elle divise par 2 sin θ, qui vaut 0,035 à 179°. Une erreur de 0,0001 sur R devient sur l’axe :
+
+      = 0,0001/0,035 ≈ 0,003
+
+      C’est 57 fois plus qu’à 90°, où 2 sin θ = 2 :
+
+      = 2/0,035 ≈ 57
+
+      Les bonnes bibliothèques changent de formule près de π et lisent l’axe sur la diagonale de (R + I)/2. Sur la cellule, un demi-tour de la pince se planifie en articulaire, sur l’axe 6 (butées à ±360°). Le contrôleur cartésien ne suit que de petits écarts.
+  - motCle: moyenne d’orientations (rotation averaging)
+    phrases:
+    - Panne, pour lisser l’accostage, on moyenne deux lectures du lacet de la machine, données par le marqueur
+      AprilTag, +179° puis −179°. La moyenne des vecteurs de rotation donne 0°.
+    - Diagnostic, les deux mesures ne diffèrent que de 2°, autour de 180°. Le résultat est à l’opposé et ferait
+      tourner la base d’un demi-tour.
+    - Remède, moyenne les écarts à une mesure de référence, puis recompose. On trouve 180°.
+    formule: R̄ = R₁ · exp(moyenne des log(R₁ᵀ · Rᵢ))
+    image:
+      fichier: 12-moyenne.webp
+      alt: Un cercle des lacets. Deux points à +179° et −179° encadrent 180°, entouré en sarcelle. Une croix
+        rouge marque 0°, de l’autre côté. Textes du schéma, yaw of machine marker, +179°, −179°, 180°, 0°,
+        naive mean 0° · true mean 180°, naive, red cross · true, teal circle.
+      credit: originale
+    enSavoirPlus: |-
+      Calcul pas à pas, avec R₁ = Rz(179°) comme référence :
+
+      = écart 1 = log(R₁ᵀ R₁) = 0
+      = R₁ᵀ R₂ = Rz(−358°) = Rz(2°)
+      = écart 2 = (0 ; 0 ; 0,0349)
+      = moyenne = (0 ; 0 ; 0,0175)
+      = R̄ = Rz(179° + 1°) = Rz(180°)
+      
+      L’écart 2 vaut 2°, la moyenne des écarts 1°.
+
+      Si les mesures sont dispersées, recommence avec R̄ comme nouvelle référence jusqu’à ce que l’écart moyen soit nul. C’est la moyenne de Karcher. Autre méthode courante, la moyenne de quaternions de Markley : elle prend le vecteur propre principal de la somme des q qᵀ, ce qui la rend insensible au signe de chaque q. Hartley et coll. comparent ces méthodes.
+  questions:
+  - question: Deux mesures de lacet valent 170° et −170°. Que donnent la moyenne naïve et la bonne moyenne ?
+    reponse: La moyenne naïve donne 0°. La bonne moyenne donne 180°.
+  - question: Quelle signature trahit la panne près de π ?
+    reponse: La norme de l’erreur reste vers 3,1 rad pendant que son axe change de signe. Le poignet change de
+      sens sans raison.
+  - question: Quand peut-on additionner deux vecteurs de rotation ?
+    reponse: Exactement quand ils ont le même axe. Approximativement quand ils sont petits, en recomposant aussitôt.
+- titre: Choisir la représentation
+  introduction: Le réseau de neurones de la caméra 3D doit sortir l’orientation d’une pièce. Le vecteur de
+    rotation, les angles RPY et même le quaternion le gênent, pour une raison de continuité. On termine par le
+    tableau qui fixe la représentation de chaque module de la cellule.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: discontinuité (discontinuity)
+    phrases:
+    - Un réseau de neurones est une fonction continue. Des entrées voisines donnent des sorties voisines.
+    - Or une pièce qui passe de 179° à 181° fait sauter son vecteur de rotation de +3,124 à −3,124. Le réseau
+      doit imiter ce saut, et se trompe autour.
+    - Zhou et coll. (CVPR 2019) montrent que toute représentation en quatre nombres ou moins a un tel saut,
+      quaternion compris. Il en faut au moins cinq.
+    image:
+      fichier: 13-discontinuite.webp
+      alt: Courbes en fonction de l’angle de rotation autour de z, de 0 à 360°. Le vecteur de rotation monte puis
+        saute à 180°, en rouge. Le cosinus d’une colonne de la représentation 6D varie sans saut, en sarcelle.
+        Textes du schéma, rotation about z, angle 0 → 360°, rotation vector, jump, 180°, 6D (cos θ), smooth.
+      credit: originale
+    enSavoirPlus: |-
+      Pour le quaternion, le saut vient de q et −q. Pour n’avoir qu’une sortie par rotation, on impose par exemple w ≥ 0. Deux rotations voisines de part et d’autre de w = 0 reçoivent alors des quaternions opposés.
+
+      L’article ne dit pas que ces représentations sont fausses. Elles restent parfaites pour stocker et calculer. Le problème vient de la régression, quand le réseau doit produire directement la représentation. Les auteurs mesurent alors des erreurs maximales bien plus grandes avec les angles d’Euler, le quaternion et l’axe-angle qu’avec leur représentation à six nombres, notamment pour estimer la pose d’un nuage de points.
+
+      Référence : Y. Zhou, C. Barnes, J. Lu, J. Yang, H. Li, On the Continuity of Rotation Representations in Neural Networks, CVPR 2019.
+  - motCle: représentation 6D (6D representation)
+    phrases:
+    - Le réseau sort six nombres, deux vecteurs a₁ et a₂. On en tire une matrice de rotation par Gram-Schmidt.
+    - b₁ est a₁ normalisé. b₂ est a₂ privé de sa composante selon b₁, puis normalisé. b₃ = b₁ × b₂, et R =
+      [b₁ b₂ b₃].
+    - Exemple, a₁ = (1 ; 1 ; 0) et a₂ = (0 ; 1 ; 1) donnent b₃ = (0,577 ; −0,577 ; 0,577).
+    image:
+      fichier: 14-representation-6d.webp
+      alt: Deux vecteurs gris a1 et a2, non perpendiculaires. Le vecteur rouge b1 suit a1, le vecteur sarcelle
+        b2 lui est perpendiculaire du côté de a2, le vecteur bleu b3 complète le repère. Textes du schéma,
+        network output, 6 numbers, a1, a2, b1, b2, b3 = b1 × b2, R = [b1 b2 b3].
+      credit: originale
+    enSavoirPlus: |-
+      Calcul pas à pas :
+
+      = b₁ = (1 ; 1 ; 0)/√2
+      = b₁ = (0,707 ; 0,707 ; 0)
+      = b₁ · a₂ = 0,707
+      = w = a₂ − 0,707 b₁
+      = w = (−0,5 ; 0,5 ; 1)
+      = ‖w‖ = 1,225
+      = b₂ = w/‖w‖
+      = b₂ = (−0,408 ; 0,408 ; 0,816)
+      = b₃ = b₁ × b₂
+      = b₃ = (0,577 ; −0,577 ; 0,577)
+
+      Contrôle : trois vecteurs unitaires, orthogonaux deux à deux, et det R = 1. Dans l’autre sens, une matrice donne simplement ses deux premières colonnes. Le réseau peut sortir n’importe quels a₁ et a₂, pourvu qu’ils ne soient pas parallèles. Pendant l’entraînement, on compare la matrice reconstruite à la vraie, par exemple par l’écart quadratique entre leurs termes.
+  - motCle: tableau de choix (comparison table)
+    phrases:
+    - Aucune représentation ne gagne partout. Le tableau compare la taille, la lisibilité, les sauts, l’unicité
+      et l’interpolation.
+    - La matrice n’a ni saut ni doublon, mais neuf nombres liés. Le RPY se lit bien mais saute. Le quaternion
+      interpole le mieux, avec le doublon q et −q.
+    - Le vecteur de rotation est minimal et convient aux petits écarts. La représentation 6D est faite pour les
+      réseaux de neurones.
+    image:
+      fichier: 15-tableau-de-choix.webp
+      alt: "Tableau à cinq lignes et cinq colonnes, avec des pastilles. Matrice, 9 nombres, lecture mauvaise,
+        pas de saut bon, unicité bonne, interpolation limitée. RPY, 3, lecture bonne, le reste mauvais.
+        Quaternion, 4, lecture mauvaise, pas de saut bon, unicité limitée, interpolation bonne. Vecteur de
+        rotation, 3, tout limité. 6D, 6, lecture mauvaise, pas de saut bon, unicité bonne, interpolation
+        limitée. Textes du schéma, size, read, no jump, unique, interp., matrix, RPY, quaternion, rot. vector,
+        6D, good, limited, bad."
+      credit: originale
+    enSavoirPlus: |-
+      Coût d’une composition de deux rotations :
+
+      - matrice: 27 multiplications et 18 additions
+      - quaternion: 16 multiplications et 12 additions, plus une normalisation de temps en temps
+      - vecteur, RPY, 6D: pas de composition directe, il faut convertir
+
+      Pour tourner un point, la matrice reste la moins chère, avec 9 multiplications et 6 additions.
+
+      Interpolation : SLERP sur les quaternions (cours 4), ou R(s) = R₀ · exp(s · log(R₀ᵀ R₁)) avec le vecteur de rotation. Les deux suivent le même chemin, le plus court. Le RPY interpolé ne le suit pas (cours 3).
+  - motCle: conversion aux frontières (boundary conversion)
+    phrases:
+    - Chaque module garde sa représentation. L’opérateur lit du RPY en degrés, la chaîne de repères se calcule en
+      matrices 4 × 4, les messages ROS 2 portent des quaternions.
+    - Le contrôleur de la pince et le filtre de la base travaillent sur de petits vecteurs de rotation. Le
+      réseau de la caméra 3D sort une représentation 6D.
+    - On convertit une seule fois, à la frontière d’un module, avec une fonction testée. On écrit la convention
+      dans l’interface.
+    image:
+      fichier: 16-conversion-aux-frontieres.webp
+      alt: Cinq usages reliés chacun à une représentation. Textes du schéma, display, input → RPY in degrees, pose
+        chain → 4 × 4 matrix, ROS 2 messages → quaternion, controller, filter → rotation vector, neural network
+        → 6D.
+      credit: originale
+    enSavoirPlus: |-
+      Un chemin sur la cellule. Le réseau sort six nombres pour l’orientation d’une pièce P dans le repère caméra C. Gram-Schmidt donne R_C_P, assemblée en T_C_P. La chaîne T_A_P = T_A_F · T_F_C · T_C_P se calcule en matrices. Le planificateur reçoit un quaternion (x, y, z, w) dans un message ROS 2. Le contrôleur calcule son erreur en vecteur de rotation. L’interface affiche le RPY en degrés.
+
+      Contrôles aux frontières :
+
+      - quaternion: norme proche de 1
+      - matrice: det R = 1 et colonnes orthonormées
+      - unités: degrés ou radians écrits dans le nom du champ
+      - ordre: test aller-retour sur des rotations connues, dont une de 180°
+    exercices:
+    - type: choisir
+      consigne: Choisis la représentation adaptée à chaque module.
+      phrase: Le réseau qui estime l’orientation d’une pièce vue par la caméra 3D sort…
+      choix:
+      - des angles RPY
+      - un quaternion
+      - une représentation 6D
+      reponse: une représentation 6D
+      indice: Cherche la représentation continue.
+    - type: choisir
+      phrase: L’opérateur saisit l’orientation d’un point de passage sur l’interface en…
+      choix:
+      - RPY en degrés
+      - vecteur de rotation
+      - quaternion
+      reponse: RPY en degrés
+      indice: Qui lit et qui saisit ?
+    - type: choisir
+      phrase: Le contrôleur exprime la petite erreur entre l’orientation visée et l’orientation mesurée en…
+      choix:
+      - vecteur de rotation
+      - angles RPY
+      - matrice 3 × 3
+      reponse: vecteur de rotation
+      indice: Trois nombres, sans singularité près de zéro.
+    - type: choisir
+      phrase: Pour composer T_A_F · T_F_C · T_C_P, on utilise…
+      choix:
+      - des matrices 4 × 4
+      - des vecteurs de rotation additionnés
+      - des angles RPY
+      reponse: des matrices 4 × 4
+      indice: Relis la carte sur la composition.
+  questions:
+  - question: Pourquoi un quaternion contraint à w ≥ 0 reste-t-il discontinu ?
+    reponse: Autour de w = 0, deux rotations voisines reçoivent des quaternions opposés.
+  - question: "Exercice final. R_err = [[0,9992, 0,0174, 0,0349], [−0,0174, 0,9998, −0,0003], [−0,0349, −0,0003,
+      0,9994]], sur les axes de l’outil. La rondelle est tenue à plat, son axe sur z outil. Calcule r_err, le
+      basculement qui gêne la pose à plat et le dénivelé d’un bord à l’autre."
+    reponse: "r_err ≈ (0 ; 0,0349 ; −0,0174) rad. La composante z, −1°, fait tourner la rondelle sur elle-même :
+      sans effet, car elle est ronde. Le basculement vient de x et y, 0,0349 rad, soit 2,0°. Dénivelé : 30 ×
+      sin 2° ≈ 1,05 mm."
+  - question: Quelle représentation pour la sortie d’un réseau, pour l’affichage et pour l’erreur du contrôleur ?
+    reponse: La représentation 6D, le RPY en degrés et le vecteur de rotation.
