@@ -28,3 +28,16 @@ posées, sauts de sujet non expliqués, explications importantes absentes. Diffi
 
 Trois questions ajoutées : la couche dense qui manque la fissure ailleurs, le compte de paramètres d’une
 seconde couche (4 640), l’empilement sans activation. Mêmes changements dans la version anglaise.
+
+## Illustrations ajoutées à la demande de l’auteur (2026-12-19)
+
+L’auteur a demandé plus d’illustrations, y compris dans l’introduction, pour fixer les idées. Huit visuels
+ajoutés, chacun regardé avant intégration :
+
+- Générés par Codex : la camionnette de voirie et sa caméra en tête de leçon ; la fissure qui se déplace entre
+  deux images et sa réponse qui se déplace d’autant (exemple de la carte « partage des poids ») ; la réponse d’un
+  filtre de bord sur une vraie photo (exemple de la carte de caractéristiques) ; le pas en deux dimensions, 64
+  puis 16 positions (exemple de la carte du pas) ; le champ réceptif sur une fourche (volet du champ réceptif) ;
+  ce que reconnaissent les couches successives (exemple de la carte de synthèse).
+- Dessinés en SVG, parce que les valeurs doivent être exactes : le remplissage, avec le faux bord −3 créé par le
+  zéro ajouté, désormais expliqué dans le texte ; la courbe de ReLU.
