@@ -116,6 +116,11 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
   ou `tcp`), caméra C (`camera`), pièce P (`part`), machine M (`machine`). Repères à main droite, z vers le
   haut pour W, B et A ; x vers l’avant de la base mobile (REP 103). Unités SI : mètres et radians dans les
   calculs, millimètres et degrés autorisés à l’affichage en le disant.
+- Dépose dans la machine : une fois la base accostée, l’axe 1 du bras est à 400 mm du carter, donc le plateau
+  est à 750 mm de l’axe 1 (et à 0,95 m du centre de la base). Une dépose outil vertical y mettrait le centre du
+  poignet à 750 mm, bras tendu (singularité du coude) : la pince **entre à l’horizontale** par l’ouverture,
+  rondelle tenue à plat, centre du poignet vers 500 mm. Tous les cours suivent ce choix.
+- Freinage de la base : 1,0 m/s² après 0,1 s de réaction, soit 0,84 m d’arrêt à 1,2 m/s et 0,075 m à 0,3 m/s.
 - Poses de référence fixées par les cours 1 et 2 (simulées) : T_W_B = (4,0 ; 2,0 ; 0) m, cap 90° ; B au sol au
   milieu de l’essieu ; T_B_A = (0,20 ; 0 ; 0,45) m sans rotation ; machine M en (6, 5) m dans W ; pose
   d’observation T_A_F = (0,40 ; 0 ; 0,30) m, Rx(180°) ; caméra T_F_C = (0,06 ; 0 ; 0,04) m, Rz(90°) ;

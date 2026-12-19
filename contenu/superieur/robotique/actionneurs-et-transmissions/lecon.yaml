@@ -1,0 +1,564 @@
+# Leçon en brouillon. Cours 7 du parcours « Robotique intelligente » (partie B, architectures et mécanique).
+# Source : plan validé par l'auteur le 19 décembre 2026 (todo/2026-12-19-parcours-robotique-intelligente.md) et
+# cahier des charges commun (docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md) : bras B6 de
+# 850 mm, 5 kg, ±0,03 mm, réducteurs harmoniques, codeurs absolus, capteurs de couple, 180°/s. Faits
+# techniques : Siciliano et coll. (actionneurs et capteurs), Lynch et Park, Pratt et Williamson (1995), Wensing
+# et coll. (2017), documentations Harmonic Drive et Nabtesco.
+# Chiffres propres à cette leçon, tous simulés : rapport 100 et rendement 0,7 du réducteur de l'axe 2,
+# rigidité en torsion de 20 000 N·m/rad, jeu de 1 arcmin pour l'exemple, seuil de collision de 4 N·m, écart de
+# 0,30 mm entre les deux sens d'approche (panne), boucles à 16, 4 et 1 kHz, inertie moteur de 1e-5 kg·m².
+# Public : master ou école d'ingénieurs. Frontières : le choix de l'architecture est au cours 6, le modèle
+# géométrique au cours 8, la commande en effort et la sécurité normative au cours 13, l'identification des
+# paramètres pour le jumeau numérique au cours 19.
+# Schémas : SVG dessinés à la main dans schemas/, convertis par `node scripts/svg-en-webp.mjs <dossier>`.
+# Leçon précédente / suivante : Architectures de robots (architectures-de-robots) / Modèle géométrique direct
+# (modele-geometrique-direct).
+titre: Actionneurs et transmissions
+public: superieur
+matiere: robotique
+matiereLibelle: Robotique
+sujets:
+- robotique
+ordre: 7
+langue: fr
+statut: brouillon
+resume: Pourquoi le bras ne revient-il pas exactement au même point avec une charge ? Moteur, réducteur, jeu,
+  rigidité, codeurs, freins, capteurs de couple et boucles de commande, avec les calculs sur l'axe 2 du B6.
+sources:
+- libelle: B. Siciliano, L. Sciavicco, L. Villani, G. Oriolo · Robotics. Modelling, Planning and Control, Springer,
+    2009, chapitre sur les actionneurs et les capteurs
+  url: https://doi.org/10.1007/978-1-84628-642-1
+- libelle: K. M. Lynch, F. C. Park · Modern Robotics. Mechanics, Planning, and Control, Cambridge University Press, 2017
+  url: https://hades.mech.northwestern.edu/index.php/Modern_Robotics
+- libelle: G. A. Pratt, M. M. Williamson · Series Elastic Actuators, IEEE/RSJ IROS 1995, vol. 1, p. 399-406
+  url: https://doi.org/10.1109/IROS.1995.525827
+- libelle: P. M. Wensing et coll. · Proprioceptive Actuator Design in the MIT Cheetah, IEEE Transactions on Robotics
+    33(3), 2017
+  url: https://doi.org/10.1109/TRO.2016.2640183
+- libelle: Harmonic Drive SE · Harmonic Drive strain wave gear (glossaire)
+  url: https://harmonicdrive.de/en/glossary/harmonic-driver-strain-wave-gear
+- libelle: Nabtesco · Cycloidal gears
+  url: https://www.nabtesco.de/en/technology/cycloidal-gears
+- libelle: ISO 9283:1998 · Manipulating industrial robots. Performance criteria and related test methods
+  url: https://www.iso.org/standard/22244.html
+introduction: |-
+  Le bras B6 de la cellule simulée annonce une répétabilité de ±0,03 mm. Pourtant, quand on le programme à vide puis qu'on lui fait porter une charge, la pince arrive plus bas, d'environ un à deux millimètres. Le robot n'est pas en panne : c'est la mécanique de ses articulations qui parle.
+
+  Tu connais la pose, les repères et le bras B6 des cours précédents, ainsi que les bases de mécanique : couple, vitesse angulaire, puissance. Ce cours ouvre une articulation : moteur, réducteur, codeurs, frein, capteur de couple, et les boucles qui les commandent. Tu sauras calculer le couple que demande une charge, l'effet d'un rapport de réduction, l'erreur au point outil due à un jeu ou à une rigidité finie, et diagnostiquer une perte de précision. Les valeurs de réducteur et de rigidité sont simulées, mais de l'ordre de celles d'un vrai cobot.
+chapitres:
+- titre: Du courant au couple
+  introduction: |-
+    Chaque articulation du B6 contient un moteur électrique. Il transforme un courant en couple. Mais un moteur tourne vite et pousse peu, alors que l'épaule d'un bras tourne lentement et doit tenir un couple élevé.
+
+    Ce chapitre décrit le moteur et calcule ce que l'axe 2 doit tenir. Il montre aussi ce qui limite le couple : la chaleur.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: moteur sans balais (brushless motor)
+    phrases:
+    - "Le rotor porte des aimants permanents. Le stator, fixe, porte les bobines."
+    - "Le variateur alimente les bobines tour à tour, au bon moment, pour faire tourner le champ magnétique. Les aimants le suivent."
+    - "Pas de balais ni de collecteur : rien ne frotte pour amener le courant. Le moteur s'use peu et chauffe surtout dans les bobines fixes, faciles à refroidir."
+    image:
+      fichier: 01-moteur-sans-balais.webp
+      alt: "Coupe d'un moteur : six bobines ocre sur l'anneau extérieur (stator coils), un rotor central à deux pôles N et S (rotor magnets). Un variateur (drive) qui switches the coils. En bas : no brushes, no wear contact. Titre : brushless motor · cross-section."
+      credit: originale
+    enSavoirPlus: |-
+      Pour commuter les bobines au bon moment, le variateur doit connaître l'angle du rotor : il le lit sur le codeur côté moteur. Les variateurs de robot utilisent en général une commande vectorielle (field oriented control), qui règle le courant pour que le champ du stator reste perpendiculaire à celui des aimants. Le couple est alors proportionnel au courant :
+
+      = τ_moteur = K_t · I
+
+      K_t est la constante de couple, en N·m/A.
+
+      Exemple simulé : avec K_t = 0,1 N·m/A, un courant de 6 A donne 0,6 N·m. C'est peu : il faudra un réducteur.
+
+      Dans un cobot, le moteur, le réducteur, les codeurs, le frein et souvent le variateur sont réunis dans un module d'articulation compact.
+  - motCle: couple statique (static torque)
+    phrases:
+    - "Bras tendu à l'horizontale, 5 kg à 850 mm de l'axe 2 : le poids crée un couple τ = m · g · d."
+    - "τ = 5 × 9,81 × 0,85 ≈ 41,7 N·m. C'est le couple que l'épaule doit tenir, bras immobile, pour la seule charge."
+    - "On néglige ici la masse des segments du bras. Ils pèsent aussi : le couple réel est plus grand."
+    formule: τ = m · g · d
+    formuleTex: \tau = m \, g \, d
+    image:
+      fichier: 02-couple-statique.webp
+      alt: "Un segment horizontal part de l'axe 2. Au bout, une masse de 5 kg et une flèche rouge m g vers le bas. Cote d = 0.85 m. Une flèche courbe verte τ autour de l'axe. Calcul : τ = m · g · d, = 5 × 9.81 × 0.85, ≈ 41.7 N·m. Titre : static torque on axis 2."
+      credit: originale
+    enSavoirPlus: |-
+      Refais le calcul :
+
+      = τ = m · g · d
+      = τ = 5 × 9,81 × 0,85
+      = τ ≈ 41,69 N·m
+
+      Arrondi : 41,7 N·m, avec m en kg, g en m/s² et d en m. Ce chiffre ne compte que la charge, pas les segments. C'est le cas le plus défavorable pour la charge : bras tendu à l'horizontale, à portée maximale. Bras replié ou vertical, la distance horizontale d diminue et le couple aussi.
+
+      En mouvement, il faut ajouter le couple d'accélération (inertie × accélération angulaire) et le frottement. Le modèle dynamique complet, τ = M(q)·q̈ + C(q, q̇)·q̇ + g(q), regroupe ces termes : g(q) est le couple de gravité que l'on vient de calculer pour la charge seule. Le contrôleur du robot le calcule en continu pour compenser la gravité.
+  - motCle: échauffement (heating)
+    phrases:
+    - "Le courant chauffe les bobines : pertes = R · I². Le couple est proportionnel au courant, donc la chaleur croît comme le carré du couple."
+    - "Deux fois plus de couple, quatre fois plus de chaleur."
+    - "Le couple continu est celui que le moteur tient sans surchauffer. Le couple crête n'est permis que quelques secondes."
+    image:
+      fichier: 03-echauffement.webp
+      alt: "Courbe en parabole des pertes (losses) en fonction du couple (torque). Un point vert × 1 dans la zone continuous, un point rouge au double du couple, quatre fois plus haut : 2 × torque → 4 × heat. À droite, en ocre : peak: seconds. En bas : copper losses = R · I², I ∝ torque. Titre : heat grows with torque squared."
+      credit: originale
+    enSavoirPlus: |-
+      Les pertes Joule dans le cuivre :
+
+      = P = R · I²
+      = I = τ / K_t
+      = P = R · τ² / K_t²
+
+      Si τ double, P est multipliée par 2² = 4.
+
+      La chaleur s'évacue lentement : un moteur a une constante de temps thermique de plusieurs minutes. Il peut donc dépasser son couple continu pendant une accélération courte, à condition de redescendre ensuite. Le variateur surveille une température estimée ou mesurée et réduit le couple disponible si elle monte trop.
+
+      Conséquence pratique : un cycle qui accélère fort à chaque rondelle peut faire chauffer l'axe 2 au fil d'une heure, puis déclencher une limitation. On vérifie donc le couple efficace (moyenne quadratique) sur le cycle complet, pas seulement le couple maximal.
+  questions:
+  - question: Quel couple la charge de 5 kg demande-t-elle à l'axe 2 quand elle est à 0,60 m de l'axe, à l'horizontale ?
+    reponse: τ = 5 × 9,81 × 0,60 ≈ 29,4 N·m.
+  - question: Pourquoi un moteur sans balais a-t-il besoin d'un codeur ?
+    reponse: Le variateur doit connaître l'angle du rotor pour alimenter les bonnes bobines au bon moment.
+  - question: Le couple demandé passe de 20 à 30 N·m. Par combien sont multipliées les pertes dans le cuivre ?
+    reponse: Par (30 ÷ 20)² = 2,25.
+- titre: Le réducteur
+  introduction: |-
+    Le moteur tourne à quelques milliers de tours par minute avec moins d'un newton-mètre. L'épaule tourne à quelques dizaines de tours par minute avec des dizaines de newtons-mètres. Le réducteur fait la conversion.
+
+    Ce chapitre calcule l'effet d'un rapport de réduction, puis compare les trois familles de réducteurs des robots : harmonique, cycloïdal et planétaire. Il finit par le rendement et la réversibilité.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: rapport de réduction (gear ratio)
+    phrases:
+    - "Un réducteur de rapport N divise la vitesse par N et multiplie le couple par N, moins les pertes du rendement η."
+    - "Axe 2 du B6, N = 100 et η = 0,7 (valeurs simulées) : pour 41,7 N·m en sortie, le moteur fournit 41,7 ÷ (100 × 0,7) ≈ 0,60 N·m."
+    - "Pour 180°/s en sortie, soit 30 tr/min, le moteur tourne à 3000 tr/min."
+    formule: τ_sortie = N · η · τ_moteur ; ω_sortie = ω_moteur / N
+    formuleTex: \tau_{s} = N \, \eta \, \tau_{m}, \qquad \omega_{s} = \frac{\omega_{m}}{N}
+    image:
+      fichier: 04-rapport-de-reduction.webp
+      alt: "Trois blocs : motor, N = 100, joint. Sous le moteur : 3000 rpm et 0.60 N·m. Sous l'articulation : 30 rpm et 41.7 N·m. En bas : speed ÷ N · torque × N × η. Titre : gear ratio N = 100, efficiency 0.7."
+      credit: originale
+    enSavoirPlus: |-
+      Refais le calcul du couple moteur, avec puis sans pertes :
+
+      = 41,7 ÷ (100 × 0,7)
+      = ≈ 0,596 N·m
+      = 41,7 ÷ 100 ≈ 0,417 N·m
+
+      Puis la vitesse du moteur :
+
+      = 180°/s = 0,5 tr/s
+      = 0,5 tr/s = 30 tr/min
+      = 30 × 100 = 3000 tr/min
+
+      La puissance se conserve, aux pertes près : P = τ · ω. Un grand rapport permet un petit moteur rapide, léger et bon marché.
+
+      Mais le rapport a trois prix. Le frottement du réducteur, multiplié par N quand on le voit depuis la sortie, rend l'articulation difficile à pousser à la main. L'inertie du moteur, vue de la sortie, est multipliée par N² (chapitre 5). Et le jeu et la souplesse du réducteur se retrouvent au point outil (chapitre 3).
+  - motCle: réducteur harmonique (strain wave gear)
+    phrases:
+    - "Trois pièces : un générateur d'onde elliptique, une couronne flexible à denture extérieure (flexspline) et une couronne rigide à denture intérieure (circular spline)."
+    - "L'ellipse déforme la couronne flexible, qui engrène sur la couronne rigide en deux zones. Elle a deux dents de moins."
+    - "À chaque tour du générateur, elle recule de deux dents : avec 200 et 202 dents, rapport = 200 ÷ 2 = 100."
+    image:
+      fichier: 05-harmonique.webp
+      alt: "Vue de face : couronne extérieure dentée (circular spline, 202 teeth, fixed), anneau vert elliptique (flexspline, 200 teeth, output), ellipse ocre au centre (wave generator, input). En bas : ratio = 200 / (202 − 200) = 100. Titre : strain wave gear."
+      credit: originale
+    enSavoirPlus: |-
+      Avec la couronne rigide fixe, la couronne flexible sort en sens inverse de l'entrée. Z_f est le nombre de dents de la couronne flexible, Z_r celui de la couronne rigide :
+
+      = N = Z_f ÷ (Z_r − Z_f)
+      = N = 200 ÷ (202 − 200)
+      = N = 100
+
+      Atouts : grand rapport en un seul étage (de 30 à 160 dans les gammes standard), compact, léger, axe creux possible pour les câbles, jeu quasi nul car de nombreuses dents sont en prise en même temps. C'est le réducteur le plus courant dans les cobots, dont le B6.
+
+      Revers : la couronne flexible est, par construction, souple en torsion. Sa rigidité est plus faible que celle d'un cycloïdal et non linéaire : faible près de zéro, plus forte sous charge. Le rendement varie avec la vitesse, la charge et la température. Et la couronne flexible travaille en fatigue : on respecte ses couples limites.
+  - motCle: réducteur cycloïdal (cycloidal drive)
+    phrases:
+    - "Un disque à lobes, monté sur un excentrique, roule à l'intérieur d'une couronne de rouleaux. Il a un lobe de moins que de rouleaux."
+    - "Chaque tour de l'excentrique fait avancer le disque d'un lobe : on obtient un grand rapport."
+    - "Beaucoup de lobes sont en contact à la fois : le réducteur est raide et encaisse bien les chocs. On le trouve dans les axes des gros robots industriels."
+    image:
+      fichier: 06-cycloidal.webp
+      alt: "Un disque à lobes bleu (lobed disc) à l'intérieur d'une couronne de rouleaux (pin ring), avec un excentrique ocre au centre (eccentric input). En bas : stiff, takes shocks, little backlash. Titre : cycloidal drive."
+      credit: originale
+    enSavoirPlus: |-
+      Pour un étage cycloïdal simple, avec n lobes sur le disque et n + 1 rouleaux fixes :
+
+      = rapport = n
+
+      Exemple : 15 lobes et 16 rouleaux donnent un rapport 15.
+
+      Le mouvement excentrique du disque est récupéré par des doigts qui traversent des trous du disque. Les réducteurs de précision de robot, comme la série RV de Nabtesco, ajoutent un premier étage à engrenages et intègrent les roulements principaux de l'articulation. Le fabricant annonce une perte par hystérésis inférieure à 1 arcmin.
+
+      Comparé au réducteur harmonique : plus raide, plus tolérant aux chocs, mais plus lourd et plus encombrant. On le choisit pour les épaules et les coudes des robots qui portent des dizaines ou des centaines de kilos.
+  - motCle: réducteur planétaire (planetary gear)
+    phrases:
+    - "Un pignon central, le soleil, entraîne trois satellites qui roulent dans une couronne fixe. Le porte-satellites sort lentement."
+    - "Bon rendement, faible coût, rapport modéré par étage. On empile des étages pour augmenter le rapport."
+    - "Défaut pour un bras précis : un jeu de quelques minutes d'arc dans les versions courantes."
+    formule: rapport = 1 + Z_couronne / Z_soleil
+    image:
+      fichier: 07-planetaire.webp
+      alt: "Un soleil ocre au centre (sun, input), trois satellites bleus reliés par un triangle vert (carrier, output), une couronne à denture intérieure (ring, fixed). En bas : efficient, a few arcmin of backlash. Titre : planetary gear."
+      credit: originale
+    enSavoirPlus: |-
+      Soleil en entrée, couronne fixe, porte-satellites en sortie :
+
+      = N = 1 + Z_cour ÷ Z_sol
+
+      Exemple : soleil de 12 dents, couronne de 48.
+
+      = N = 1 + 48 ÷ 12 = 5
+
+      Pour atteindre 100 avec un seul type d'étage, il en faudrait trois (5 × 5 × 4) : chaque étage ajoute du jeu, de la masse et des pertes.
+
+      Le planétaire est partout dans les petits robots mobiles, les axes de roues et les actionneurs à faible rapport des robots à pattes (chapitre 5). Pour la base différentielle de la cellule, il convient très bien : un jeu de quelques minutes d'arc à la roue ne gêne pas, car la position de la base est corrigée par la localisation.
+  - motCle: rendement et réversibilité (efficiency and backdrivability)
+    phrases:
+    - "Le rendement η est le rapport entre la puissance de sortie et la puissance d'entrée. Le reste part en frottement et en chaleur."
+    - "Un réducteur réversible peut être entraîné depuis la sortie : on peut pousser le bras à la main. Les réducteurs harmonique et planétaire le sont."
+    - "Une vis sans fin à petit angle est irréversible : elle tient seule sa charge, mais on ne peut pas la pousser."
+    image:
+      fichier: 08-rendement-reversibilite.webp
+      alt: "Deux cases. À gauche, en vert : harmonic, double flèche, backdrivable. À droite, en rouge : worm gear, flèche dans un seul sens barrée au retour, self-locking. En bas : η = output power / input power et, en ocre : backdrivable arm falls: add a brake. Titre : efficiency and backdriving."
+      credit: originale
+    enSavoirPlus: |-
+      Le frottement d'un réducteur a deux parts : une part sèche, à peu près constante (frottement de Coulomb), et une part visqueuse, qui croît avec la vitesse. Il change avec la température de la graisse : un bras froid, le matin, est plus dur.
+
+      La réversibilité a deux conséquences opposées.
+
+      - avantage: on peut guider le bras à la main, et un choc remonte jusqu'au moteur, donc se détecte ;
+      - inconvénient: sans courant, le bras tombe sous son propre poids.
+
+      D'où le frein de chaque articulation (chapitre 4). Une transmission irréversible tient seule sa charge, mais un choc ne remonte pas au moteur : il casse quelque chose. C'est pourquoi on ne l'utilise pas dans un cobot.
+  questions:
+  - question: Un réducteur de rapport 120 reçoit 3600 tr/min. À quelle vitesse tourne la sortie ?
+    reponse: 3600 ÷ 120 = 30 tr/min.
+  - question: Une couronne flexible a 160 dents et la couronne rigide 162. Quel est le rapport du réducteur harmonique ?
+    reponse: 160 ÷ (162 − 160) = 80.
+  - question: Pourquoi un bras à réducteurs réversibles a-t-il besoin de freins ?
+    reponse: "Sans courant, rien ne retient la charge : le bras tomberait sous son propre poids."
+- titre: Jeu et flexion
+  introduction: |-
+    On revient à la question du cours : pourquoi le bras ne revient-il pas au même point avec une charge ? Deux défauts du réducteur répondent : le jeu, un petit battement entre les dents, et la rigidité finie, qui laisse l'articulation se tordre sous le couple.
+
+    Ce chapitre chiffre les deux au point outil, montre comment les distinguer par un essai simple, puis te donne un calcul à refaire seul.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: jeu (backlash)
+    phrases:
+    - "Le jeu est l'espace libre entre les dents. La sortie peut tourner un peu sans que le moteur bouge."
+    - "Il se mesure en minutes d'arc : 1 arcmin = 1/60 de degré ≈ 0,00029 rad."
+    - "À 850 mm de l'axe, 1 arcmin de jeu donne 0,00029 × 850 ≈ 0,25 mm au TCP. Huit fois la répétabilité annoncée."
+    image:
+      fichier: 09-jeu.webp
+      alt: "À gauche, deux dents grises qui descendent et une dent bleue qui monte entre elles, appuyée sur la dent de gauche ; à sa droite, un espace marqué d'une flèche rouge : gap. À droite, un segment tourne autour d'une articulation, écart de 1 arcmin avec la ligne en pointillé, × 850 mm. En bas : = 0.25 mm at the TCP. Mention : angle exaggerated. Titre : backlash."
+      credit: originale
+    enSavoirPlus: |-
+      Refais le calcul (petit angle : arc ≈ rayon × angle) :
+
+      = 1 arcmin = π ÷ (180 × 60)
+      = ≈ 2,909 × 10⁻⁴ rad
+      = 2,909 × 10⁻⁴ × 850 mm
+      = ≈ 0,247 mm
+
+      Le jeu ne se voit que lorsque le couple change de signe. Tant que la gravité appuie toujours dans le même sens, les dents restent en contact du même côté et le jeu ne joue pas. Il apparaît quand le bras passe au-dessus de l'axe et que la gravité s'inverse, ou quand une accélération dépasse la gravité.
+
+      Le réducteur harmonique a un jeu quasi nul. Un planétaire courant en a quelques minutes d'arc. Le jeu grandit avec l'usure : c'est un bon indicateur de vieillissement.
+  - motCle: rigidité et flexion sous charge (stiffness and deflection)
+    phrases:
+    - "Une articulation se tord sous le couple comme un ressort : θ = τ / k. Pour l'axe 2, k = 20 000 N·m/rad (valeur simulée)."
+    - "Avec 41,7 N·m : θ ≈ 0,0021 rad, soit 0,12°. Au bout du bras : 0,85 × 0,0021 ≈ 1,8 mm vers le bas."
+    - "Voilà la réponse : avec 5 kg, la pince descend de près de 2 mm de plus qu'à vide. La répétabilité, mesurée à charge constante, ne voit pas cet écart."
+    formule: θ = τ / k ; δ ≈ d · θ
+    formuleTex: \theta = \frac{\tau}{k}, \qquad \delta \approx d \, \theta
+    image:
+      fichier: 10-flexion.webp
+      alt: "Un segment part de l'axe 2 et descend sous une masse de 5 kg ; la position à vide est en pointillé vert ; une flèche rouge δ mesure la descente. Calcul : k = 20 000 N·m/rad, θ = τ / k = 41.7 / 20 000 = 0.12°, δ = 0.85 × θ ≈ 1.8 mm. Mention : bend exaggerated. Titre : stiffness: the arm bends under load."
+      credit: originale
+    enSavoirPlus: |-
+      Refais le calcul :
+
+      = θ = 41,69 ÷ 20 000
+      = θ ≈ 2,08 × 10⁻³ rad
+      = θ ≈ 0,119°
+      = δ = 850 mm × 2,08 × 10⁻³
+      = δ ≈ 1,77 mm
+
+      Ce chiffre ne compte que la charge et l'axe 2. Les autres axes, les segments eux-mêmes et les roulements fléchissent aussi : l'erreur totale est plus grande.
+
+      Trois parades. Mesurer l'angle réel après le réducteur (codeur côté sortie, chapitre 4). Compenser par un modèle : le contrôleur connaît la charge déclarée et la rigidité, et corrige la consigne. Ou apprendre le point en charge, avec la vraie pince et la vraie pièce. D'où la règle : déclare toujours au contrôleur la masse et le centre de masse de l'outil.
+  - motCle: diagnostic par approche bidirectionnelle (bidirectional test)
+    phrases:
+    - "Panne : deux ans après sa mise en service, le B6 dépose les rondelles un peu à gauche ou un peu à droite selon le geste précédent."
+    - "Essai : on vise dix fois le même point en arrivant par la gauche, puis dix fois par la droite. Chaque groupe est serré à 0,03 mm, mais les deux groupes sont à 0,30 mm l'un de l'autre."
+    - "Un écart qui dépend du sens d'arrivée, c'est du jeu. Cause probable : réducteur usé ou accouplement desserré."
+    image:
+      fichier: 11-panne-jeu.webp
+      alt: "Une ligne horizontale. Une flèche verte arrive de la gauche (from left) vers un groupe de points verts ; une flèche ocre arrive de la droite (from right) vers un groupe de points ocre. Entre les deux groupes : 0.30 mm. Textes : each side: spread 0.03 mm, gap between sides = backlash, worn gear or loose coupling. Titre : test: approach from both sides."
+      credit: originale
+    enSavoirPlus: |-
+      L'ISO 9283 prévoit justement de mesurer la variation de la pose atteinte selon la direction d'approche. Ici, 0,30 mm à 850 mm de l'axe correspondent à :
+
+      = 0,30 ÷ 850
+      = ≈ 3,5 × 10⁻⁴ rad
+      = ≈ 1,2 arcmin
+
+      Pour trouver l'axe fautif, on refait l'essai en ne bougeant qu'un axe à la fois. Un bras à double codeur aide beaucoup : l'écart entre codeur moteur et codeur sortie, au changement de sens, montre directement le jeu de chaque axe.
+
+      Une flexion pure, elle, ne dépend pas du sens d'arrivée mais de la charge : on la teste en comparant à vide et en charge. Jeu et flexion se distinguent donc par deux essais différents. Dans tous les cas, on ne remplace pas une pièce avant d'avoir mesuré.
+  - motCle: exercice (worked problem)
+    phrases:
+    - "Le B6 porte 2 kg à 0,60 m de l'axe 2, bras à l'horizontale. Rigidité de l'axe : 20 000 N·m/rad. Réducteur : N = 100, η = 0,7."
+    - "Calcule le couple de la charge, la descente de la charge due à l'axe 2, et le couple que doit fournir le moteur."
+    image:
+      fichier: 12-exercice.webp
+      alt: "Un segment horizontal porte 2 kg à 0.60 m de l'axe. À droite : k = 20 000 N·m/rad. Questions : τ = ?, δ at the load = ?, motor torque with N = 100, η = 0.7 ?, g = 9.81 m/s². Titre : your turn."
+      credit: originale
+    enSavoirPlus: |-
+      Corrigé :
+
+      = τ = 2 × 9,81 × 0,60
+      = τ ≈ 11,77 N·m
+      = θ = 11,77 ÷ 20 000
+      = θ ≈ 5,89 × 10⁻⁴ rad
+      = δ = 600 × 5,89 × 10⁻⁴
+      = δ ≈ 0,35 mm
+      = τ_m = 11,77 ÷ 70
+      = τ_m ≈ 0,168 N·m
+
+      Ici 70 = N × η = 100 × 0,7.
+
+      Compare avec le cas de 5 kg à 0,85 m : le couple est divisé par environ 3,5 et la descente par 5. La descente dépend du produit de la masse par le carré de la distance : δ = m · g · d² ÷ k. Doubler la distance quadruple l'erreur.
+    exercices:
+    - type: ecrire
+      consigne: Couple dû à la charge sur l'axe 2, arrondi au dixième.
+      phrase: τ = ___ N·m
+      reponse:
+      - '11,8'
+      - '11.8'
+      - '11,77'
+      - '11.77'
+      indice: Multiplie la masse, g et la distance en mètres.
+    - type: ecrire
+      consigne: Descente de la charge due à la flexion de l'axe 2, en millimètres, arrondie au centième.
+      phrase: δ = ___ mm
+      reponse:
+      - '0,35'
+      - '0.35'
+      indice: Divise le couple par la rigidité pour avoir l'angle en radians, puis multiplie par 600 mm.
+    - type: ecrire
+      consigne: Couple moteur, en N·m, arrondi au centième.
+      phrase: τ_moteur = ___ N·m
+      reponse:
+      - '0,17'
+      - '0.17'
+      - '0,168'
+      - '0.168'
+      indice: Divise le couple de sortie par le produit du rapport et du rendement.
+  questions:
+  - question: Un réducteur a 3 arcmin de jeu. Quelle erreur cela donne-t-il à 850 mm de l'axe ?
+    reponse: 3 × 2,909 × 10⁻⁴ × 850 ≈ 0,74 mm.
+  - question: Le bras dépose 1,8 mm trop bas avec 5 kg et juste à vide. Jeu ou flexion ?
+    reponse: Flexion. L'écart dépend de la charge, pas du sens d'arrivée.
+  - question: Pourquoi la répétabilité de ±0,03 mm ne contredit-elle pas une descente de 1,8 mm en charge ?
+    reponse: La répétabilité se mesure à charge constante. La descente est un écart systématique entre deux charges
+      différentes, donc une erreur d'exactitude.
+- titre: Mesurer et retenir
+  introduction: |-
+    Pour commander une articulation, il faut connaître son angle, savoir la bloquer quand le courant manque et, pour un cobot, sentir les efforts. Codeurs, frein et capteur de couple s'en chargent.
+
+    Ce chapitre explique ce que mesure chacun, où il est placé, et ce que sa position change. La place du codeur décide de ce que le robot voit de la flexion.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: codeur absolu et incrémental (absolute and incremental encoder)
+    phrases:
+    - "Un codeur incrémental compte des traits qui défilent. Il donne un déplacement depuis la mise sous tension : il faut une prise d'origine."
+    - "Un codeur absolu lit un code différent pour chaque angle. Il connaît la position dès l'allumage."
+    - "Le B6 a des codeurs absolus : pas de prise d'origine au démarrage, ce qui compte quand le bras démarre près de la machine."
+    image:
+      fichier: 13-codeur.webp
+      alt: "Deux disques. À gauche, un disque à traits réguliers bleus : incremental, counts steps. À droite, un disque à trois pistes concentriques de secteurs colorés : absolute, reads the angle. Titre : encoders."
+      credit: originale
+    enSavoirPlus: |-
+      Un codeur absolu à n bits distingue 2ⁿ positions par tour. Exemple : 17 bits côté moteur donnent 131 072 positions par tour moteur. Avec un rapport 100, positions par tour de sortie, puis plus petit angle vu :
+
+      = 131 072 × 100
+      = 13 107 200 positions
+      = 2π ÷ 13 107 200
+      = ≈ 4,8 × 10⁻⁷ rad
+
+      À 850 mm de l'axe, cela fait environ 0,4 µm. La résolution n'est donc pas la limite ici : le jeu et la flexion pèsent des centaines de fois plus.
+
+      Un codeur côté moteur fait 100 tours quand l'articulation en fait un : il doit compter les tours. Les codeurs multitours le font par un mécanisme interne, une mémoire secourue par pile ou un capteur qui ne demande pas d'énergie. Une pile vide, et le robot perd son zéro : il faut le refaire avec la procédure du constructeur.
+  - motCle: codeur côté moteur et côté sortie (motor-side and output-side encoders)
+    phrases:
+    - "Le codeur côté moteur est placé avant le réducteur. Son angle, divisé par N, donne l'angle de l'articulation sans le jeu ni la torsion du réducteur."
+    - "Le codeur côté sortie est placé après. Il voit l'angle réel de l'articulation."
+    - "Avec les deux, la différence donne la torsion et le jeu. Sous 5 kg, le codeur moteur dit « angle atteint », le codeur sortie voit 0,12° de moins."
+    image:
+      fichier: 14-double-codeur.webp
+      alt: "Chaîne : motor, gear, un ressort ocre (backlash, flex), link. Un codeur vert au-dessus du moteur (encoder 1) et un autre au-dessus du segment (encoder 2). Textes : θ2 − θ1 / N = deflection, only encoder 2 sees the real joint. Titre : motor-side and output-side encoders."
+      credit: originale
+    enSavoirPlus: |-
+      Avec θ₁ l'angle lu côté moteur et θ₂ l'angle lu côté sortie :
+
+      = torsion = θ₂ − θ₁ / N
+
+      Exemple de la cellule : θ₁ / N = 30,000° et θ₂ = 29,881°.
+
+      = 29,881 − 30,000
+      = −0,119°
+
+      La sortie est en retard de 0,119° : c'est la flexion calculée au chapitre 3.
+
+      Pourquoi ne pas commander directement sur le codeur côté sortie ? Parce que le ressort du réducteur se trouve alors dans la boucle : une boucle rapide sur un système souple oscille. On garde en général la boucle de vitesse sur le codeur moteur, rapide et précis, et l'on utilise le codeur de sortie pour corriger la position finale, estimer le couple ou vérifier la cohérence. Deux codeurs indépendants servent aussi aux fonctions de sécurité : un désaccord entre eux arrête le robot.
+  - motCle: frein de maintien (holding brake)
+    phrases:
+    - "Chaque articulation a un frein à manque de courant : un ressort serre le frein, un électroaimant le desserre."
+    - "Courant coupé, panne ou arrêt d'urgence : le ressort serre, le bras reste en place."
+    - "Le frein tient une position. Il n'est pas fait pour freiner souvent un bras lancé : ses arrêts d'urgence en mouvement sont limités en nombre."
+    image:
+      fichier: 15-frein.webp
+      alt: "Un arbre bleu vertical (shaft) entre deux garnitures grises. Un ressort ocre pousse la garniture : spring closes. Une bobine verte (coil) : power opens. En bas, en rouge : power lost → arm held. Titre : holding brake."
+      credit: originale
+    enSavoirPlus: |-
+      Le principe à manque de courant est dit sûr par défaut : la perte d'énergie mène à l'état sûr, bras immobile. Le même principe se retrouve dans les ascenseurs et les freins de camion.
+
+      Le frein est en général placé côté moteur, avant le réducteur : il n'a ainsi qu'à tenir le couple divisé par N. Pour l'axe 2, plus une marge :
+
+      = 41,7 ÷ 100 ≈ 0,42 N·m
+
+      Conséquence de cette position : si le réducteur casse, le frein ne retient plus rien. Les procédures de maintenance imposent donc de soutenir le bras avant d'ouvrir une articulation. Pour dégager une personne coincée, les cobots offrent une façon de desserrer les freins à la main : à connaître avant le premier essai (cours 13).
+  - motCle: capteur de couple (torque sensor)
+    phrases:
+    - "Un capteur de couple, placé à la sortie de l'articulation, mesure l'effort transmis par la déformation d'une pièce munie de jauges."
+    - "Le contrôleur compare ce couple au couple attendu par le modèle. Attendu 41,7 N·m, mesuré 47,0 : l'écart de 5,3 N·m dépasse le seuil de 4 N·m. Contact probable : arrêt."
+    - "Le même capteur permet le guidage à la main et les tâches en effort : insérer, appuyer, suivre une surface."
+    image:
+      fichier: 16-capteur-couple.webp
+      alt: "Graphique du couple (N·m) dans le temps (time). Ligne verte : expected 41.7. Ligne ocre en pointillé : threshold +4. La courbe rouge mesurée monte brusquement : measured 47.0. En bas : gap 5.3 N·m > 4 N·m → stop. Titre : torque sensor: expected vs measured."
+      credit: originale
+    enSavoirPlus: |-
+      Sans capteur, on peut estimer le couple par le courant du moteur : τ ≈ N · η · K_t · I. Mais le frottement du réducteur, variable avec la température, brouille cette estimation. Mesurer après le réducteur supprime ce terme : la détection devient plus fine.
+
+      Ordre de grandeur de l'effort au contact, si le contact a lieu en bout de bras, perpendiculairement :
+
+      = F ≈ Δτ ÷ d
+      = F ≈ 5,3 ÷ 0,85 ≈ 6,2 N
+
+      Le seuil est un compromis. Trop bas, chaque accélération imprévue arrête le robot. Trop haut, un contact appuie fort avant d'être détecté. Le modèle doit connaître la vraie masse de l'outil : une charge mal déclarée crée un écart permanent, donc de fausses alarmes ou un seuil qu'on relâche. Ce que la détection doit garantir pour les personnes est traité au cours 13.
+  questions:
+  - question: Pourquoi un codeur côté moteur ne voit-il pas la flexion du réducteur ?
+    reponse: Il est placé avant le réducteur. La torsion se produit après lui.
+  - question: Que fait le frein d'une articulation quand le courant est coupé ?
+    reponse: Le ressort le serre et retient le bras en position.
+  - question: Le couple attendu est 30,0 N·m, le mesuré 32,5 N·m, le seuil 4 N·m. Le robot s'arrête-t-il ?
+    reponse: Non. L'écart de 2,5 N·m reste sous le seuil.
+- titre: Commander, et d'autres façons d'actionner
+  introduction: |-
+    Un moteur, un réducteur et des capteurs ne font pas encore une articulation qui suit une consigne. Il faut des boucles de commande, emboîtées et de vitesses différentes.
+
+    Ce chapitre décrit ces boucles, puis deux familles d'actionneurs qui choisissent la souplesse plutôt que la raideur : l'actionneur élastique et l'entraînement quasi direct. Il termine par les actionneurs hydrauliques et pneumatiques.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: boucles imbriquées (cascaded loops)
+    phrases:
+    - "La boucle de position compare l'angle voulu à l'angle mesuré et demande une vitesse. La boucle de vitesse demande un courant. La boucle de courant règle la tension du moteur."
+    - "Chaque boucle est plus rapide que celle qui l'entoure. Exemple simulé : courant à 16 kHz, vitesse à 4 kHz, position à 1 kHz."
+    - "On règle de l'intérieur vers l'extérieur : courant d'abord, position en dernier."
+    image:
+      fichier: 17-boucles.webp
+      alt: "Trois cadres emboîtés : position · 1 kHz à l'extérieur en bleu, velocity · 4 kHz au milieu en vert, current 16 kHz à l'intérieur en ocre, qui contient le moteur (motor). En bas : example values · inner loop is fastest. Titre : cascaded control loops."
+      credit: originale
+    enSavoirPlus: |-
+      Pourquoi emboîter ? Chaque boucle corrige rapidement une perturbation de son niveau avant qu'elle n'atteigne le suivant. Une chute de tension de la batterie est corrigée par la boucle de courant. Un frottement qui change est corrigé par la boucle de vitesse.
+
+      La boucle externe ne peut être bien réglée que si l'interne est assez rapide pour paraître instantanée. D'où un rapport de plusieurs fois entre les fréquences.
+
+      On ajoute souvent des termes d'anticipation (feedforward). Le contrôleur calcule le couple de gravité et d'accélération à partir du modèle et l'injecte directement dans la boucle de courant. Les correcteurs n'ont plus qu'à corriger le petit écart restant : le suivi de trajectoire devient plus précis.
+
+      Dans ROS 2, ros2_control parle en général à la boucle de position ou de vitesse du variateur (cours 16).
+  - motCle: actionneur élastique en série (series elastic actuator)
+    phrases:
+    - "On place volontairement un ressort entre le réducteur et la charge."
+    - "En mesurant la torsion du ressort, on connaît le couple : τ = k · Δθ. Le ressort amortit aussi les chocs."
+    - "Prix à payer : l'articulation devient souple. Elle est moins précise en position et moins rapide."
+    formule: τ = k · Δθ
+    image:
+      fichier: 18-actionneur-elastique.webp
+      alt: "Chaîne : motor, gear, un ressort ocre (spring k), load. Textes : τ = k · Δθ, measure the twist, get the torque et, en rouge : absorbs shocks, but softer. Titre : series elastic actuator."
+      credit: originale
+    enSavoirPlus: |-
+      Pratt et Williamson ont décrit cet actionneur en 1995. Le ressort transforme une mesure de position, facile et précise, en mesure de couple. Il filtre aussi les chocs : le pic d'effort qui remonte vers les dents du réducteur est réduit.
+
+      Exemple simulé : un ressort de 500 N·m/rad tordu de 0,02 rad transmet :
+
+      = τ = 500 × 0,02 = 10 N·m
+
+      L'actionneur élastique convient aux robots qui touchent leur environnement : exosquelettes, robots à pattes, certains robots de service. Pour la cellule, on veut déposer au dixième de millimètre près : le B6 garde des articulations raides et mesure le couple par un capteur dédié. Le capteur de couple est d'ailleurs lui-même une pièce élastique, mais très raide.
+  - motCle: entraînement quasi direct (quasi direct drive)
+    phrases:
+    - "Un gros moteur plat et un petit rapport, de l'ordre de 6 à 10, au lieu d'un petit moteur et d'un rapport 100."
+    - "L'inertie du moteur, vue de la sortie, est multipliée par N² : × 10 000 pour N = 100, × 36 pour N = 6."
+    - "Avec un petit rapport, la sortie se pousse facilement et le courant du moteur dit directement l'effort au contact. C'est l'actionneur des robots à pattes rapides."
+    formule: J_vue = N² · J_moteur
+    image:
+      fichier: 19-quasi-direct.webp
+      alt: "Deux cases. À gauche, petit moteur bleu, N = 100, × 10 000, hard to backdrive. À droite, gros moteur vert, N = 6, × 36, feels contact. En bas : quasi direct drive: big motor, small ratio. Titre : reflected inertia grows with N²."
+      credit: originale
+    enSavoirPlus: |-
+      L'inertie vue de la sortie :
+
+      = J_vue = N² · J_moteur
+
+      Avec J_moteur = 1 × 10⁻⁵ kg·m² (valeur simulée), pour N = 100 puis N = 6 :
+
+      = 10 000 × 10⁻⁵ = 0,1 kg·m²
+      = 36 × 10⁻⁵
+      = 3,6 × 10⁻⁴ kg·m²
+
+      Lors d'un choc, cette inertie doit être arrêtée par la structure : avec N = 100, le moteur lancé agit comme un volant d'inertie. Avec N = 6, le choc remonte au moteur, qui cède. Wensing et coll. ont décrit ce choix pour le robot MIT Cheetah (2017) : le courant mesuré sert de capteur d'effort, sans capteur de couple.
+
+      Le revers : pour le même couple, il faut un moteur bien plus gros, qui chauffe plus à l'arrêt. Tenir une charge longtemps à bras tendu, comme le fait le B6, lui convient mal.
+  - motCle: hydraulique et pneumatique (fluid power)
+    phrases:
+    - "Un vérin hydraulique pousse avec de l'huile sous forte pression. Il donne des efforts énormes dans un petit volume : engins de chantier, presses, gros manipulateurs."
+    - "Un vérin pneumatique pousse avec de l'air comprimé. Simple et bon marché, il équipe beaucoup de pinces et les ventouses."
+    - "L'air se comprime : un vérin pneumatique s'arrête mal entre deux butées. Les bras robotisés d'aujourd'hui sont surtout électriques."
+    image:
+      fichier: 20-hydraulique-pneumatique.webp
+      alt: "Deux cases. À gauche, un vérin bleu : hydraulic, huge force, oil, leaks. À droite, un vérin clair : pneumatic, cheap grippers, springy, hard to stop. En bas : robot arms today: mostly electric. Titre : fluid power."
+      credit: originale
+    enSavoirPlus: |-
+      L'effort d'un vérin vaut la pression multipliée par la surface du piston :
+
+      = F = p · S
+
+      Vérin de 50 mm de diamètre :
+
+      = S = π × 0,025²
+      = S ≈ 1,96 × 10⁻³ m²
+
+      Air à 6 bar (6 × 10⁵ Pa), puis huile à 200 bar (2 × 10⁷ Pa) :
+
+      = F ≈ 1180 N
+      = F ≈ 39 300 N
+
+      L'hydraulique demande une pompe, des flexibles et un entretien, avec un risque de fuite. Elle a longtemps équipé des robots à pattes de recherche, pour sa puissance dans un petit volume ; l'électrique l'a souvent remplacée.
+
+      Pour la cellule, la pince à doigts parallèles pourrait être pneumatique ou électrique. Une pince électrique contrôle sa force et sa course, et évite de tirer une ligne d'air jusqu'à une base mobile : on la préfère ici.
+  questions:
+  - question: Dans quel ordre règle-t-on les boucles de courant, de vitesse et de position ?
+    reponse: "De l'intérieur vers l'extérieur : courant, puis vitesse, puis position."
+  - question: Par combien l'inertie du moteur vue de la sortie est-elle multipliée avec un rapport 50 ?
+    reponse: Par 50² = 2500.
+  - question: Pourquoi un actionneur élastique en série facilite-t-il la mesure du couple ?
+    reponse: Le couple est proportionnel à la torsion du ressort, qu'on mesure par deux angles.

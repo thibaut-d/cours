@@ -1,0 +1,483 @@
+# Leçon en brouillon. Cours 6 du parcours « Robotique intelligente » (partie B, architectures et mécanique).
+# Source : plan validé par l'auteur le 19 décembre 2026 (todo/2026-12-19-parcours-robotique-intelligente.md) et
+# cahier des charges commun (docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md), dont le fil
+# rouge chiffré est repris sans changement : base différentielle, bras B6, contre-exemples B7, SCARA S4,
+# palettiseur. Faits techniques : Siciliano et coll., Lynch et Park, Siegwart et coll., ISO 9283.
+# Chiffres propres à cette leçon, tous simulés : axe 1 du bras à 400 mm du carter à l'accostage, robot de type
+# voiture d'empattement 0,8 m braquant à 30°, pose estimée sans marqueur à ±20 mm (panne du chapitre 4).
+# Public : master ou école d'ingénieurs ; vecteurs, matrices, trigonométrie. Frontières : les actionneurs et
+# réducteurs sont au cours 7, le nombre d'axes (4, 5, 6 ou 7) au cours 9, la sécurité normative au cours 13, la
+# localisation et l'accostage au cours 15. Ici, on choisit seulement l'architecture.
+# Schémas : SVG dessinés à la main dans schemas/, convertis par `node scripts/svg-en-webp.mjs <dossier>`.
+# Leçon précédente / suivante : Vecteur de rotation et autres représentations (vecteur-de-rotation) /
+# Actionneurs et transmissions (actionneurs-et-transmissions).
+titre: Architectures de robots
+public: superieur
+matiere: robotique
+matiereLibelle: Robotique
+sujets:
+- robotique
+ordre: 6
+langue: fr
+statut: brouillon
+resume: Bras série, SCARA, portique, delta, cobot, base différentielle, mecanum, robot à pattes ou drone ? Choisis
+  l'architecture de la cellule de chargement à partir de son cahier des charges, et distingue précision et
+  répétabilité.
+sources:
+- libelle: B. Siciliano, L. Sciavicco, L. Villani, G. Oriolo · Robotics. Modelling, Planning and Control, Springer, 2009
+  url: https://doi.org/10.1007/978-1-84628-642-1
+- libelle: K. M. Lynch, F. C. Park · Modern Robotics. Mechanics, Planning, and Control, Cambridge University Press, 2017
+  url: https://hades.mech.northwestern.edu/index.php/Modern_Robotics
+- libelle: R. Siegwart, I. R. Nourbakhsh, D. Scaramuzza · Introduction to Autonomous Mobile Robots, 2e édition, MIT
+    Press, 2011
+- libelle: ISO 9283:1998 · Manipulating industrial robots. Performance criteria and related test methods
+  url: https://www.iso.org/standard/22244.html
+- libelle: ROS · REP 103 Standard Units of Measure and Coordinate Conventions
+  url: https://www.ros.org/reps/rep-0103.html
+introduction: |-
+  L'atelier simulé du parcours fabrique des rondelles d'acier de 30 mm. Elles arrivent en vrac dans des bacs. Un robot doit les prendre une à une et les charger dans la machine de contrôle visuel, toutes les 6 s, dans une allée où passent deux opérateurs. Avant de calculer la moindre trajectoire, il faut choisir quel robot acheter.
+
+  Tu connais les repères, les poses et les représentations des rotations des cours 1 à 5. Ici, pas de nouvelle formule difficile : on compare des familles de robots. Tu sauras lire un cahier des charges, distinguer précision et répétabilité, situer chaque architecture de bras et de robot mobile, et justifier le choix de la cellule : une base différentielle qui porte le bras collaboratif B6. Toutes les données de la cellule sont simulées.
+chapitres:
+- titre: Lire le cahier des charges
+  introduction: |-
+    On ne choisit pas un robot sur catalogue. On part de la tâche : quoi prendre, où le poser, à quelle cadence, avec quelle tolérance, à côté de qui. Ces exigences éliminent vite des familles entières.
+
+    Ce chapitre traduit la cellule de chargement en chiffres. Il sépare deux notions que les fiches techniques mélangent souvent : précision et répétabilité.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: cahier des charges (requirements)
+    phrases:
+    - "Le cahier des charges décrit la tâche, pas le robot. Il fixe les pièces, les lieux, la cadence et l'entourage."
+    - "Pour la cellule : rondelles de 30 mm et 11 g, bacs de 400 × 300 × 150 mm, ouverture de 300 × 250 mm dans le carter, une rondelle toutes les 6 s, une allée de 1,5 m avec deux opérateurs."
+    image:
+      fichier: 01-cahier-des-charges.webp
+      alt: "Cinq lignes illustrées. Une rondelle : washer 30 mm · 11 g. Un bac : bin 400 × 300 × 150 mm. Une machine percée d'une ouverture : opening 300 × 250 mm. Une horloge : one washer every 6 s. Un personnage : aisle 1.5 m · 2 operators. Titre : cell requirements."
+      credit: originale
+    enSavoirPlus: |-
+      Un bon cahier des charges sépare ce qui est imposé de ce qui est souhaité. Imposé ici : la machine existe, son ouverture mesure 300 mm de large et 250 mm de haut, et son plateau de dépose est 350 mm derrière. Souhaité : la cadence de 6 s.
+
+      Il nomme aussi les grandeurs qui décideront du robot :
+
+      - espace de travail: où l'outil doit aller ;
+      - charge utile: ce que le poignet porte ;
+      - cadence: combien de cycles par heure ;
+      - tolérance: l'écart admis à la dépose ;
+      - environnement: sol, allées, personnes, poussière.
+
+      Chaque ligne élimine des architectures. La suite du chapitre les prend une par une.
+  - motCle: espace de travail (workspace)
+    phrases:
+    - "L'espace de travail est l'ensemble des points que l'outil peut atteindre. Pour un bras série, c'est à peu près une sphère creuse centrée sur l'épaule."
+    - "Quand la base est accostée, l'axe 1 du B6 se trouve à 400 mm du carter (valeur simulée). Le plateau est 350 mm plus loin, soit à 750 mm de l'axe 1. C'est sous la portée de 850 mm, avec 100 mm de marge."
+    image:
+      fichier: 02-espace-de-travail.webp
+      alt: "Vue de dessus. Le pied du bras A est au centre d'un disque en pointillé : reach 850 mm. Un mur de machine (machine wall) percé d'une ouverture est à 400 mm de A. Le plateau est 350 mm derrière le mur : plate at 750 mm, margin 100 mm. Titre : top view · first check."
+      credit: originale
+    enSavoirPlus: |-
+      Ce premier contrôle est volontairement grossier. Il se fait en vue de dessus et ignore la hauteur, l'orientation de la pince et le carter.
+
+      Distance de l'axe 1 au plateau, puis marge :
+
+      = 400 + 350 = 750 mm
+      = 850 − 750 = 100 mm
+
+      La portée annoncée par un constructeur est en général mesurée jusqu'au centre du poignet ou jusqu'à la bride, bras tendu. Avec la pince, le point outil (TCP) est 150 mm sous la bride. Une pose peut donc être dans la sphère et rester inatteignable avec l'orientation voulue. On distingue l'espace atteignable (au moins une orientation) et l'espace dextre (toutes les orientations). Le modèle géométrique (cours 8) et les limites articulaires (cours 11) feront le contrôle complet.
+  - motCle: charge utile (payload)
+    phrases:
+    - "La charge utile est la masse que le poignet peut porter. Elle compte la pince, ses doigts et la pièce."
+    - "Une rondelle pèse 11 g, la pince bien plus. Le B6 accepte 5 kg : la marge est large."
+    - "Le centre de masse compte aussi. Plus il est loin de la bride, plus le couple demandé aux axes du poignet augmente."
+    image:
+      fichier: 03-charge-utile.webp
+      alt: "Une bride (flange) porte une grosse pince (gripper) à deux doigts qui tient une petite rondelle (washer 11 g). Une flèche rouge vers le bas : mass + offset of its centre. À gauche : all counted. Titre : rated payload 5 kg."
+      credit: originale
+    enSavoirPlus: |-
+      Les fiches techniques donnent la charge nominale avec un diagramme : la masse admise baisse quand son centre s'éloigne de la bride. La raison est mécanique. Un poids m à une distance d de l'axe crée un couple m · g · d que le moteur doit tenir.
+
+      Exemple : 1 kg à 0,10 m de l'axe.
+
+      = couple = m · g · d
+      = 1 × 9,81 × 0,10
+      = ≈ 0,98 N·m
+
+      Dans un bras série, chaque axe porte tous les segments qui le suivent. L'axe 2, l'épaule, est donc le plus chargé. Le cours 7 calcule son couple avec 5 kg au bout du bras tendu.
+
+      Pour la cellule, ce n'est pas la charge qui dimensionne le bras : c'est la portée, l'entrée dans la machine et le travail près des personnes.
+  - motCle: cadence (cycle time)
+    phrases:
+    - "La cadence fixe le temps disponible pour un cycle : prendre, sortir du bac, entrer dans la machine, déposer, revenir."
+    - "Une rondelle toutes les 6 s fait 3600 ÷ 6 = 600 rondelles par heure. Un bac d'environ 500 pièces dure 500 × 6 = 3000 s, soit 50 min."
+    image:
+      fichier: 04-cadence.webp
+      alt: "Trois cases reliées par des flèches : 6 s / washer, 600 / hour, 500 / bin. Elles mènent à une case foncée : ≈ 50 min per bin. En bas : 3600 / 6 = 600 · 500 × 6 s = 3000 s. Titre : cycle time sets the pace."
+      credit: originale
+    enSavoirPlus: |-
+      Refais le calcul. Rondelles par heure, puis durée d'un bac :
+
+      = 3600 s ÷ 6 s = 600
+      = 500 × 6 s = 3000 s
+      = 3000 s = 50 min
+
+      Ces 50 min sont utiles pour la base mobile. Elle doit aller chercher un nouveau bac environ une fois par heure. Pendant ce trajet, le bras ne charge rien : soit la cadence moyenne baisse, soit on prévoit un second bac sur la base.
+
+      La cadence fixe aussi la vitesse utile. Les robots delta et SCARA tiennent des cycles bien plus courts qu'un bras collaboratif. Ici, 6 s laissent le temps à un cobot, même ralenti près des opérateurs.
+  - motCle: précision et répétabilité (accuracy and repeatability)
+    phrases:
+    - "La répétabilité mesure la dispersion : le robot revient-il au même endroit quand on lui redemande le même point ? Le B6 annonce ±0,03 mm."
+    - "La précision, ou exactitude, mesure l'écart moyen entre le point demandé et le point atteint. Elle est souvent bien moins bonne que la répétabilité."
+    - "Un robot peut donc être très répétable et mal placé, toujours au même mauvais endroit."
+    image:
+      fichier: 05-precision-repetabilite.webp
+      alt: "Une cible. Six points bleus serrés, décalés du centre, entourés d'un petit cercle : repeatability = spread. Une flèche rouge va du centre au groupe : accuracy = mean offset. En bas : B6 repeatability ±0.03 mm. Titre : accuracy vs repeatability."
+      credit: originale
+    enSavoirPlus: |-
+      La norme ISO 9283 définit les deux mesures. On envoie le robot n fois vers la même pose, depuis la même direction. On calcule le barycentre des points atteints.
+
+      - exactitude de pose: distance entre la pose commandée et ce barycentre ;
+      - répétabilité de pose: rayon de la sphère qui contient les points autour du barycentre (moyenne des écarts plus trois écarts-types).
+
+      Les fiches techniques donnent presque toujours la répétabilité, rarement l'exactitude. L'exactitude dépend du modèle géométrique (longueurs réelles des segments, zéros des codeurs), de la flexion sous charge et de la température. Un étalonnage la corrige en partie.
+
+      Pour un geste appris en montrant le point au robot, la répétabilité suffit. Pour un point calculé par une caméra, c'est l'exactitude qui compte.
+  questions:
+  - question: Le plateau est à 750 mm de l'axe 1 et le bras a 850 mm de portée. Est-ce suffisant pour conclure que le
+      bras peut déposer la rondelle ?
+    reponse: Non. C'est un premier contrôle en vue de dessus. Il faut encore vérifier la hauteur, l'orientation de la
+      pince, le TCP 150 mm sous la bride et le passage dans l'ouverture.
+  - question: Combien de rondelles par heure à une cadence de 6 s ?
+    reponse: 3600 ÷ 6 = 600 rondelles par heure.
+  - question: Un robot revient toujours à 0,5 mm du point demandé, avec une dispersion de 0,02 mm. Qu'est-ce qui est
+      bon, qu'est-ce qui est mauvais ?
+    reponse: La répétabilité est bonne (0,02 mm). La précision est mauvaise (écart moyen de 0,5 mm).
+- titre: Les bras fixes
+  introduction: |-
+    Un bras manipulateur est une chaîne de segments reliés par des articulations. Selon le type et l'agencement de ces articulations, rotatives ou prismatiques, en série ou en parallèle, on obtient des familles très différentes.
+
+    Ce chapitre passe en revue les cinq familles que tu rencontreras en usine. Pour chacune : ce qu'elle fait bien, ce qu'elle ne sait pas faire, et si elle convient à la cellule.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: bras anthropomorphe (articulated arm)
+    phrases:
+    - "Le bras anthropomorphe aligne six articulations rotatives en série : base, épaule, coude, puis un poignet à trois axes."
+    - "Il atteint un grand volume depuis une petite embase et oriente l'outil dans presque toutes les directions. Il peut donc entrer de biais dans une ouverture."
+    - "C'est l'architecture du B6."
+    image:
+      fichier: 06-bras-anthropomorphe.webp
+      alt: "Bras vu de côté sur son embase : base · axis 1, puis shoulder, elbow et spherical wrist, terminé par un outil. En vert : large reach, small footprint. Titre : 6 rotary joints in series."
+      credit: originale
+    enSavoirPlus: |-
+      Les trois premiers axes placent le poignet ; les trois derniers orientent l'outil. Dans le B6, les axes 4, 5 et 6 sont concourants : c'est un poignet sphérique. Ce découplage simplifie le modèle inverse (cours 10).
+
+      Le revers de la chaîne série : chaque axe porte tous les suivants. Les erreurs s'additionnent du pied jusqu'à l'outil, et la rigidité baisse quand le bras s'étend. C'est pourquoi la répétabilité d'un bras série est bonne mais son exactitude plus faible.
+
+      Un bras à sept axes, comme le contre-exemple B7, ajoute un axe au coude. Il peut alors bouger le coude sans bouger l'outil, utile pour contourner un obstacle. Le cours 9 compare quatre, cinq, six et sept axes.
+  - motCle: robot SCARA
+    phrases:
+    - "Le SCARA S4 a deux axes rotatifs verticaux, un axe vertical de translation et une rotation de l'outil autour de la verticale. Quatre axes en tout."
+    - "Il est très rapide et rigide dans le plan horizontal. Mais l'outil reste vertical : il ne peut pas s'incliner."
+    - "Pour prendre des rondelles posées de travers dans un bac en vrac, il faut incliner la pince : le S4 ne convient pas."
+    image:
+      fichier: 07-scara.webp
+      alt: "Un SCARA vu de côté : colonne, deux bras horizontaux, 2 vertical axes en pointillé, un axe vertical z au bout. Légende : tool stays vertical. Une croix rouge et : fast in the plane, cannot tilt. Titre : SCARA S4 · 4 axes."
+      credit: originale
+    enSavoirPlus: |-
+      SCARA signifie Selective Compliance Assembly Robot Arm : bras d'assemblage à souplesse sélective. Le bras est un peu souple dans le plan horizontal et très raide à la verticale. C'est idéal pour enfoncer une pièce dans un trou : le bras se recentre seul.
+
+      Quatre axes donnent x, y, z et une rotation autour de z. Il manque les deux inclinaisons. Une rondelle posée à plat sur un convoyeur se prend très bien. Une rondelle inclinée de 30° dans un tas, non.
+
+      Le SCARA brille dans l'assemblage électronique, le vissage et le tri sur table, avec des cycles souvent inférieurs à la seconde. Le palettiseur à quatre axes suit la même logique pour de grosses charges : poser des cartons à plat.
+  - motCle: robot cartésien et portique (gantry)
+    phrases:
+    - "Le robot cartésien a trois axes de translation, x, y et z. Monté sur un cadre au-dessus de la zone de travail, on l'appelle portique."
+    - "Il est simple à commander, précis et peut couvrir de grandes surfaces. Mais son cadre entoure le travail."
+    - "Il ne peut pas rouler dans l'allée ni entrer de côté dans la machine."
+    image:
+      fichier: 08-portique.webp
+      alt: "Un portique : deux poteaux, une poutre, un chariot et un axe vertical. Flèches x en rouge, y en vert, z en bleu. Sous le portique : work area. En bas : precise, but the frame surrounds the work. Titre : gantry · 3 linear axes."
+      credit: originale
+    enSavoirPlus: |-
+      Chaque axe d'un robot cartésien commande une seule coordonnée. Le modèle géométrique est trivial : la position de l'outil est la valeur des trois axes, à des décalages près. Aucune singularité, pas de changement de configuration.
+
+      L'exactitude dépend surtout de la rectitude et de l'équerrage des guidages. Les portiques servent à charger des machines-outils, à découper, à imprimer en 3D ou à déposer de la colle sur de grandes pièces.
+
+      Leur défaut pour la cellule : le cadre doit enjamber la zone de travail. Pour atteindre le plateau derrière l'ouverture, il faudrait un axe horizontal qui traverse le carter. On ajoute parfois un poignet rotatif à un portique, mais on retrouve alors la complexité d'un bras.
+  - motCle: robot parallèle delta (delta robot)
+    phrases:
+    - "Le robot delta relie une base fixe à une petite plateforme par trois bras en parallélogramme. Les trois moteurs restent sur la base."
+    - "Les bras sont très légers : il atteint des accélérations énormes. La plateforme reste parallèle à la base."
+    - "Son espace de travail est un petit dôme sous la base. Il trie sur convoyeur, il n'entre pas dans une machine."
+    image:
+      fichier: 09-delta.webp
+      alt: "Une base triangulaire au-dessus, trois bras (light, fast) prolongés par des parallélogrammes verts qui portent une petite plateforme. En dessous, un dôme en pointillé ocre : small dome. En bas : tool stays parallel to the base. Titre : delta · 3 parallel arms."
+      credit: originale
+    enSavoirPlus: |-
+      Dans un robot parallèle, plusieurs chaînes relient la base à l'outil en même temps. Les erreurs ne s'additionnent pas comme dans une chaîne série : la structure est rigide et légère. Le delta a été inventé à l'EPFL par l'équipe de Reymond Clavel, au milieu des années 1980.
+
+      Les parallélogrammes bloquent les rotations : la plateforme ne fait que translater. Un quatrième moteur, relié par un arbre télescopique, ajoute souvent une rotation autour de la verticale.
+
+      Usages typiques : emballage alimentaire, tri de pièces légères sur convoyeur, à plusieurs prises par seconde. Pour la cellule, le dôme est trop petit et l'outil ne s'incline pas.
+
+      Autre robot parallèle connu : l'hexapode de Gough-Stewart, six vérins entre deux plateaux, utilisé dans les simulateurs de vol.
+  - motCle: robot collaboratif (cobot)
+    phrases:
+    - "Un cobot est un bras conçu pour travailler près des personnes. Il est léger et arrondi. Ses articulations mesurent souvent le couple, comme celles du B6."
+    - "Il détecte un contact et s'arrête. Il limite sa force et sa vitesse près des opérateurs."
+    - "En échange, il est plus lent et porte moins qu'un bras industriel de même taille. Le B6 est un cobot à six axes."
+    image:
+      fichier: 10-cobot.webp
+      alt: "Un bras vert aux formes arrondies (rounded, light), trois articulations entourées de pointillés ocre : torque sensing joints. À droite, un opérateur. En bas : limited force and speed near people. Titre : collaborative robot."
+      credit: originale
+    enSavoirPlus: |-
+      Un capteur de couple dans chaque articulation permet de comparer le couple mesuré au couple attendu par le modèle du bras. Un écart signale un contact (cours 7).
+
+      Attention à un raccourci fréquent. Le robot seul n'est pas « sûr ». Les normes de sécurité évaluent l'application collaborative entière : la pince, la pièce, les arêtes de la machine, la vitesse et la place des personnes. Une pince à doigts pointus sur un cobot peut blesser. Le cours 13 traite cette évaluation.
+
+      Pour la cellule, le cobot se justifie par l'allée partagée avec deux opérateurs : pas de cage autour d'un robot qui se déplace.
+  questions:
+  - question: Pourquoi le SCARA S4 ne convient-il pas pour prendre les rondelles dans le bac en vrac ?
+    reponse: Son outil reste vertical. Il ne peut pas incliner la pince pour prendre une rondelle posée de travers.
+  - question: Quel avantage mécanique donne la structure parallèle d'un delta ?
+    reponse: Les moteurs restent sur la base et les bras sont légers et rigides, d'où de très fortes accélérations.
+  - question: Un cobot est-il sûr par lui-même ?
+    reponse: Non. On évalue l'application entière, pince, pièce, vitesse et environnement compris.
+- titre: Les robots mobiles
+  introduction: |-
+    La machine et le stock de bacs sont à plusieurs mètres l'un de l'autre. Un bras fixe ne suffit pas : il faut une base qui roule, marche ou vole.
+
+    La façon dont une base se déplace décide de ce qu'elle peut faire dans une allée de 1,5 m : tourner sur place, glisser de côté, ou manœuvrer comme une voiture. Ce chapitre compare les cinq familles.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: entraînement différentiel (differential drive)
+    phrases:
+    - "Deux roues motrices sur un même axe, plus des roulettes folles. Même vitesse : la base avance. Vitesses opposées : elle tourne sur place."
+    - "Elle ne peut pas glisser de côté. Pour se décaler, elle doit tourner, avancer, puis tourner encore."
+    - "C'est la base de la cellule : roues de 200 mm, entraxe de 500 mm."
+    formule: v = r (ωR + ωL) / 2 ; ω = r (ωR − ωL) / L
+    formuleTex: v = \frac{r(\omega_R + \omega_L)}{2}, \qquad \omega = \frac{r(\omega_R - \omega_L)}{L}
+    image:
+      fichier: 11-differentiel.webp
+      alt: "Base vue de dessus avec deux roues latérales et une roulette folle. La roue droite va plus vite que la gauche. Axe x rouge vers l'avant. Cote L = 500 mm. Formules : v = r (ωR + ωL) / 2, ω = r (ωR − ωL) / L, r = 100 mm. Flèche en pointillé barrée : no sideways move. Titre : differential drive · top view."
+      credit: originale
+    enSavoirPlus: |-
+      Avec r = 0,1 m le rayon des roues et L = 0,5 m l'entraxe. Tout droit à 1,2 m/s, chaque roue tourne à :
+
+      = ωR = ωL = 1,2 ÷ 0,1
+      = 12 rad/s ≈ 115 tr/min
+
+      Sur place, roues à +0,3 et −0,3 m/s, la base tourne à :
+
+      = ω = (0,3 + 0,3) ÷ 0,5
+      = 1,2 rad/s ≈ 69°/s
+
+      La base est dite non holonome : sa vitesse est toujours dirigée selon son axe x (REP 103). Elle atteint pourtant n'importe quelle pose, mais par une suite de manœuvres.
+
+      Ses atouts : mécanique simple, deux moteurs seulement, odométrie fiable sur sol lisse, rotation sur place. Son défaut pour l'accostage : corriger un décalage latéral de quelques millimètres demande une manœuvre. Le bras, ou la caméra du cours 15, prend le relais.
+  - motCle: roues mecanum (mecanum wheels)
+    phrases:
+    - "Une roue mecanum porte des rouleaux libres inclinés à 45°. Avec quatre roues pilotées séparément, la base avance, glisse de côté ou tourne, dans n'importe quelle combinaison."
+    - "C'est une base omnidirectionnelle : idéale pour se recaler de quelques millimètres devant une machine."
+    - "Revers : les rouleaux glissent. L'odométrie est moins fiable et le sol doit être propre et plat."
+    image:
+      fichier: 12-mecanum.webp
+      alt: "Base vue de dessus avec quatre roues dont les rouleaux bleus sont inclinés en diagonale (rollers at 45°). Une flèche verte vers la droite : sideways. À droite, en rouge : slip. Titre : mecanum wheels · top view."
+      credit: originale
+    enSavoirPlus: |-
+      La roue mecanum a été inventée en Suède en 1973 par Bengt Ilon, ingénieur de la société Mecanum AB. Chaque roue pousse le sol selon la direction des rouleaux en contact. En combinant les sens de rotation des quatre roues, les composantes s'annulent ou s'ajoutent.
+
+      - quatre roues dans le même sens: la base avance ;
+      - roues d'une diagonale contre l'autre: la base glisse de côté ;
+      - côté gauche contre côté droit: la base tourne sur place.
+
+      Une base holonome peut suivre n'importe quelle vitesse dans le plan sans manœuvre. Autres solutions omnidirectionnelles : roues omni à rouleaux à 90°, roues directrices motorisées. Les rouleaux transmettent des vibrations au bras et s'encrassent : pour la cellule, on garde la base différentielle et on laisse le bras corriger les derniers millimètres.
+  - motCle: direction Ackermann (car-like steering)
+    phrases:
+    - "Un robot de type voiture a des roues avant qui braquent. Il ne tourne pas sur place : il décrit un cercle de rayon minimal R."
+    - "Avec un empattement de 0,8 m et un braquage de 30°, R ≈ 1,4 m. Un demi-tour demande environ 2R = 2,8 m."
+    - "Dans l'allée de 1,5 m de la cellule, il devrait manœuvrer en plusieurs fois : exclu."
+    formule: R = empattement / tan δ
+    image:
+      fichier: 13-ackermann.webp
+      alt: "Vue de dessus d'une allée (aisle 1.5 m). Un véhicule aux roues avant braquées suit un arc rouge en pointillé qui touche le mur. Textes : R = wheelbase / tan δ ≈ 1.4 m, U-turn needs ≈ 2 R = 2.8 m, no turning on the spot. Titre : car-like steering · top view."
+      credit: originale
+    enSavoirPlus: |-
+      La géométrie d'Ackermann braque la roue intérieure plus que la roue extérieure, pour que toutes les roues tournent autour d'un même centre, sur le prolongement de l'essieu arrière.
+
+      R est le rayon suivi par le milieu de l'essieu arrière :
+
+      = R = empattement ÷ tan δ
+      = R = 0,8 ÷ tan 30°
+      = R = 0,8 ÷ 0,577
+      = R ≈ 1,39 m
+
+      L'empattement de 0,8 m et le braquage de 30° sont un exemple simulé. Ce type de robot est stable à grande vitesse et convient à l'extérieur : chariots autonomes, navettes, véhicules agricoles. Ses trajectoires doivent respecter une courbure maximale : la planification utilise des courbes de Dubins ou de Reeds-Shepp, qui enchaînent arcs de rayon R et segments droits.
+  - motCle: robots à pattes et humanoïdes (legged robots, humanoids)
+    phrases:
+    - "Des pattes franchissent marches, rails et sols encombrés, là où les roues bloquent."
+    - "Un humanoïde reprend la forme humaine pour utiliser des lieux et des outils faits pour l'humain."
+    - "Prix à payer : équilibre à commander en permanence, risque de chute, plus d'énergie et de moteurs. Sur le sol plat de l'atelier, les roues gagnent."
+    image:
+      fichier: 14-pattes.webp
+      alt: "À gauche, un robot quadrupède bleu monte des marches : steps, rough ground. À droite, un humanoïde vert debout : humanoid. En bas, en rouge : balance, falls, energy. Titre : legs and humanoids."
+      credit: originale
+    enSavoirPlus: |-
+      Un robot est statiquement stable si la projection de son centre de masse reste dans son polygone d'appui, la surface entre ses points de contact au sol. Un quadrupède qui lève une patte à la fois peut rester statiquement stable ; en course, il ne l'est plus et doit être stabilisé en permanence par la commande. Un humanoïde, sur deux pieds, a un polygone d'appui minuscule.
+
+      Ces robots demandent des actionneurs rapides et réversibles, capables de sentir le sol : c'est l'entraînement quasi direct du cours 7.
+
+      Pour la cellule, aucun obstacle ne justifie des pattes. Un humanoïde reste une piste de recherche active pour les tâches très variées ; pour une tâche répétée sur sol plat, une base à roues est plus simple, moins chère et plus facile à rendre sûre.
+  - motCle: drone (multirotor)
+    phrases:
+    - "Un drone multirotor tient en l'air par la poussée de ses hélices. Il survole tout et ne se soucie pas du sol."
+    - "Mais il vole peu de temps et porte peu. Il ne peut pas emporter un bras de plusieurs dizaines de kilos."
+    - "En atelier, il sert à l'inspection ou à l'inventaire, pas au chargement de machine."
+    image:
+      fichier: 15-drone.webp
+      alt: "Drone quadrirotor vu de dessus, quatre hélices vertes autour d'un corps bleu. Légendes : inspection, flies over. En bas, en rouge : short flight, small payload. Titre : multirotor drone."
+      credit: originale
+    enSavoirPlus: |-
+      En vol stationnaire, la poussée totale doit égaler le poids. Toute masse ajoutée coûte de la puissance pendant tout le vol, alors qu'une base à roues ne dépense presque rien pour porter une charge immobile. C'est pourquoi l'autonomie d'un multirotor se compte en minutes.
+
+      Un drone en intérieur pose aussi des questions de sécurité (hélices, chute) et de localisation, sans GNSS sous un toit.
+
+      Les manipulateurs aériens, drones équipés d'un petit bras, existent en recherche pour des contacts légers en hauteur : inspection d'un ouvrage, pose d'un capteur. Ils restent loin de la cadence et de la précision demandées ici.
+  questions:
+  - question: La base différentielle de la cellule roule à 1,2 m/s. À quelle vitesse angulaire tournent ses roues de
+      200 mm ?
+    reponse: ω = v ÷ r = 1,2 ÷ 0,1 = 12 rad/s, soit environ 115 tr/min.
+  - question: Pourquoi dit-on que la base différentielle est non holonome ?
+    reponse: Elle ne peut pas se déplacer latéralement. Sa vitesse est toujours dirigée selon son axe x.
+  - question: Quel avantage aurait une base mecanum pour l'accostage, et quel défaut ?
+    reponse: Elle peut se décaler de côté sans manœuvre. Mais ses rouleaux glissent, ce qui dégrade l'odométrie, et
+      transmettent des vibrations.
+- titre: Le manipulateur mobile
+  introduction: |-
+    La cellule combine les deux mondes : une base mobile porte un bras. On gagne un espace de travail aussi grand que l'atelier. On perd en précision : la base ne s'arrête jamais exactement au même endroit.
+
+    Ce chapitre chiffre cette perte, montre une panne typique et son diagnostic, puis rassemble le choix de l'architecture.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: manipulateur mobile (mobile manipulator)
+    phrases:
+    - "Un manipulateur mobile est un bras monté sur une base mobile. La base va de poste en poste ; le bras travaille à l'arrêt."
+    - "La chaîne des repères s'allonge : monde W, base B, base du bras A, bride F, outil T."
+    - "La base B porte aussi le bac, le lidar de sécurité et la batterie."
+    image:
+      fichier: 16-manipulateur-mobile.webp
+      alt: "Vue de côté : une base à roues (base B) porte un bras bleu (arm A) qui atteint une machine (machine M) percée d'une ouverture. En bas : the base docks, then the arm works. Titre : mobile manipulator."
+      credit: originale
+    enSavoirPlus: |-
+      La pose de l'outil dans le monde est une composition :
+
+      = T_W_T = T_W_B · T_B_A
+      =   · T_A_F · T_F_T
+
+      T_B_A est fixe : il se mesure une fois au montage. T_A_F vient des codeurs du bras. T_W_B vient de la localisation de la base (cours 15) : c'est le terme le moins sûr.
+
+      On peut aussi bouger base et bras en même temps : c'est la manipulation mobile coordonnée. Elle demande de commander ensemble tous les axes, roues comprises. La cellule fait plus simple : la base s'arrête, se freine, puis le bras travaille. La base pèse lourd sur la sécurité : un bras en mouvement sur une base qui roule fait deux sources de danger à surveiller.
+  - motCle: erreur d'accostage (docking error)
+    phrases:
+    - "Après correction par le marqueur AprilTag, la base s'arrête à ±5 mm et ±0,5° près. L'erreur d'angle grandit avec la distance."
+    - "Au bout du bras, à 850 mm, 0,5° donnent 850 × tan 0,5° ≈ 7,4 mm. Au pire, 5 + 7,4 = 12,4 mm."
+    - "C'est plus de quatre cents fois la répétabilité du bras. Le bras doit donc se recaler sur la machine avant de déposer."
+    image:
+      fichier: 17-erreurs-empilees.webp
+      alt: "Vue de dessus. Depuis le pied du bras, une ligne verte en pointillé de 850 mm (position prévue) et une ligne bleue tournée de 0.5°. L'écart en bout est une flèche rouge : 850 × tan 0.5° = 7.4 mm. En haut : docking ±5 mm, ±0.5°. En bas : worst case 5 + 7.4 = 12.4 mm, angle exaggerated. Titre : docking error at the arm tip."
+      credit: originale
+    enSavoirPlus: |-
+      Refais le calcul :
+
+      = tan 0,5° ≈ 0,00873
+      = 850 × 0,00873 ≈ 7,4 mm
+
+      Au pire, les deux erreurs s'ajoutent. On compare ensuite à la répétabilité :
+
+      = 5 + 7,4 = 12,4 mm
+      = 12,4 ÷ 0,03 ≈ 413
+
+      Comment rattraper ces 12 mm ? Deux solutions classiques. La caméra 2D fixe au-dessus de la table de la machine, ou la caméra du poignet, mesure la pose réelle de la machine M par rapport au bras A après l'accostage. On corrige alors T_A_M avant chaque série de dépôts. Ou bien la pince touche une butée de référence et en déduit le décalage.
+
+      Ce calcul montre une règle générale : sur un manipulateur mobile, l'exactitude est limitée par la base et la mesure, pas par le bras.
+  - motCle: diagnostic d'une dépose ratée (troubleshooting)
+    phrases:
+    - "Panne : une rondelle sur vingt tombe à côté du plateau. Le bras est-il en cause ?"
+    - "Test 1 : sans bouger la base, on répète dix fois la dépose. Dispersion de 0,03 mm : le bras est sain."
+    - "Test 2 : on réaccoste dix fois. Le décalage change à chaque fois. Cause : la pose de la base n'est pas corrigée après certains accostages."
+    image:
+      fichier: 18-panne-depose.webp
+      alt: "Deux cibles. À gauche, en vert : same docking, trois points serrés au centre, spread 0.03 mm. À droite, en rouge : each new docking, quatre points dispersés, offset changes. En bas : cause: the base, not the arm ; fix: measure the tag, correct the pose. Titre : misplaced washer: who is to blame?"
+      credit: originale
+    enSavoirPlus: |-
+      La méthode consiste à isoler un maillon de la chaîne T_W_T à la fois. Le test 1 fige T_W_B et ne fait varier que le bras. Le test 2 fait varier T_W_B.
+
+      Dans ce scénario simulé, le journal montre la cause : quand un opérateur masque le marqueur AprilTag pendant l'accostage, la caméra ne le lit pas. Le logiciel dépose alors avec la pose estimée par l'odométrie et le lidar, à ±20 mm près, au lieu de la pose corrigée.
+
+      Correction : refuser de déposer tant que le marqueur n'a pas été lu après l'arrêt, et le signaler. Une mesure absente doit bloquer, jamais être remplacée en silence par une estimation moins précise.
+  - motCle: choix de l'architecture (architecture selection)
+    phrases:
+    - "Le robot doit-il se déplacer ? Oui pour la cellule : manipulateur mobile."
+    - "L'outil doit-il s'incliner ? Oui pour le vrac : bras à six axes. Sinon, SCARA ou delta suffisent."
+    - "Puis on vérifie portée, charge, cadence, exactitude et cohabitation. Choix de la cellule : base différentielle et cobot B6."
+    image:
+      fichier: 19-choix.webp
+      alt: "Arbre de décision. must travel? yes vers mobile manipulator ; no vers tool must tilt? ; de là, no vers SCARA, delta et yes vers 6-axis arm. En bas : then: reach, payload, cycle, accuracy."
+      credit: originale
+    enSavoirPlus: |-
+      Récapitulatif pour la cellule :
+
+      - déplacement: stock et machine éloignés, d'où une base mobile ;
+      - sol: plat, intérieur, d'où des roues ; allée de 1,5 m, d'où une rotation sur place, donc différentielle ;
+      - orientation: rondelles en vrac et entrée de biais, d'où six axes ;
+      - personnes: deux opérateurs dans l'allée, d'où un cobot à capteurs de couple ;
+      - exactitude: limitée par l'accostage, rattrapée par la caméra.
+
+      Le B7 à sept axes serait utile si le carter gênait le coude : le cours 12 en reparle. Un SCARA ou un delta fixe deviendrait le bon choix si les rondelles arrivaient à plat sur un convoyeur au pied de la machine.
+    exercices:
+    - type: choisir
+      consigne: Choisis l'architecture la mieux adaptée.
+      phrase: Trier des biscuits de 20 g posés à plat sur un convoyeur, deux par seconde.
+      choix:
+      - robot delta
+      - manipulateur mobile
+      - portique
+      reponse: robot delta
+      indice: Pièces légères, à plat, cadence très élevée, zone de travail petite.
+    - type: choisir
+      consigne: Choisis l'architecture la mieux adaptée.
+      phrase: Visser des vis verticales dans des boîtiers posés sur une table, à cadence élevée.
+      choix:
+      - SCARA
+      - drone
+      - robot à pattes
+      reponse: SCARA
+      indice: L'outil reste vertical et le travail se fait dans un plan horizontal.
+    - type: choisir
+      consigne: Choisis l'architecture la mieux adaptée.
+      phrase: Inspecter des vannes dans une usine avec escaliers et caillebotis.
+      choix:
+      - robot à pattes
+      - base différentielle
+      - portique
+      reponse: robot à pattes
+      indice: Le sol n'est pas plat et il faut franchir des marches.
+    - type: choisir
+      consigne: Choisis l'architecture la mieux adaptée.
+      phrase: Découper de grandes plaques de 3 × 2 m posées à plat, au millimètre près.
+      choix:
+      - portique
+      - SCARA
+      - drone
+      reponse: portique
+      indice: Grande surface, outil vertical, exactitude simple à obtenir avec des axes linéaires.
+  questions:
+  - question: La base s'arrête avec une erreur d'angle de 0,5°. Quel écart cela fait-il à 600 mm du pied du bras ?
+    reponse: 600 × tan 0,5° ≈ 5,2 mm.
+  - question: Une dépose est ratée. Quel test montre que le bras lui-même est sain ?
+    reponse: Répéter la dépose sans bouger la base. Si la dispersion reste de l'ordre de la répétabilité, le bras est
+      hors de cause.
+  - question: Pourquoi choisir une base différentielle plutôt qu'Ackermann pour la cellule ?
+    reponse: Elle tourne sur place. Un robot de type voiture ne peut pas faire demi-tour dans une allée de 1,5 m.

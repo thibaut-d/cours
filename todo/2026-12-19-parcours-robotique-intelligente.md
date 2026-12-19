@@ -89,7 +89,7 @@ Les données sont simulées et annoncées comme telles.
 
 | N° | Cours | Question de départ | Contenu | Ce que le lecteur doit savoir justifier |
 | --- | --- | --- | --- | --- |
-| 13 | Sécurité humaine | Peut-on retirer la barrière autour du bras ? | Appréciation du risque (ISO 12100). ISO 10218-1 et -2 de 2025, qui intègrent les applications collaboratives : arrêt contrôlé de sécurité, guidage manuel, surveillance de vitesse et de distance, limitation de puissance et de force. Distances de sécurité (ISO 13855), fonctions de sécurité et niveaux de performance (ISO 13849), arrêts d’urgence. Robots mobiles (ISO 3691-4). Règlement européen « machines » 2023/1230. Pourquoi une détection par IA ne suffit pas comme fonction de sécurité. Cybersécurité. | Dire quel mode collaboratif convient à la cellule et ce qu’il faut prouver avant de retirer une protection. |
+| 13 | Sécurité humaine | Peut-on retirer la barrière autour du bras ? | Appréciation du risque (ISO 12100). ISO 10218-1 et -2 de 2025, qui intègrent les applications collaboratives : guidage manuel, surveillance de vitesse et de distance, limitation de puissance et de force (l’ancien arrêt contrôlé de sécurité devient la fonction « immobilisation surveillée »). Distances de sécurité (ISO 13855), fonctions de sécurité et niveaux de performance (ISO 13849), arrêts d’urgence. Robots mobiles (ISO 3691-4). Règlement européen « machines » 2023/1230. Pourquoi une détection par IA ne suffit pas comme fonction de sécurité. Cybersécurité. | Dire quel mode collaboratif convient à la cellule et ce qu’il faut prouver avant de retirer une protection. |
 
 ### Partie E — Percevoir et se localiser
 
