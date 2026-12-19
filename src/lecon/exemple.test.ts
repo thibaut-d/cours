@@ -18,6 +18,15 @@ function lecon(cas?: unknown) {
 }
 
 describe('exemples illustrés', () => {
+  it('ouvre sur la situation avant le schéma et le calcul dans les deux langues', () => {
+    const cours = lecon({ ...exemple, avant: true });
+    expect(aligner(cours, lecon(exemple))).toEqual([expect.stringContaining('ordre de l’exemple')]);
+    const carte = cours.chapitres[0]!.cartes[0]!;
+    carte.formule = '2 + 2 = 4';
+    const { plan } = donneesDiapositives(cours, 'vision', url => ({ url, largeur: 712, hauteur: 534 }));
+    expect(plan[2]).toMatchObject({ type: 'carte', rang: 1, situation: true, carte: { motCle: exemple.titre, image: exemple.image } });
+    expect(plan[3]).toMatchObject({ type: 'carte', rang: 1, carte: { motCle: 'boîte', formule: carte.formule } });
+  });
   it('exige une mise en situation, une explication et une illustration disponible', () => {
     expect(() => lecon({ ...exemple, phrases: ['Sans réponse.'] })).toThrow();
     expect(() => lecon({ ...exemple, image: { aGenerer: 'dessin', alt: 'A' } })).toThrow();

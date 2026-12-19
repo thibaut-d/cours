@@ -111,6 +111,7 @@ export function aligner(principale: Lecon, traduction: Lecon): string[] {
       }
       comparerImage(lieu, a.image, b.image, messages);
       comparerImage(`${lieu}, exemple`, a.exemple?.image, b.exemple?.image, messages);
+      if (a.exemple && b.exemple && a.exemple.avant !== b.exemple.avant) messages.push(`${lieu} : ordre de l’exemple différent`);
       comparerImage(`${lieu}, en savoir plus`, a.enSavoirPlusImage, b.enSavoirPlusImage, messages);
     });
   }

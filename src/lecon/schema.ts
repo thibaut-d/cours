@@ -92,6 +92,8 @@ const carte = z
     }).optional(),
     // Un cas résolu dans la fiche. La première phrase expose la situation avant le dessin.
     exemple: z.object({
+      // Une situation à observer avant de présenter la notion et son schéma.
+      avant: z.literal(true).optional(),
       titre: texte,
       phrases: z.array(texte).min(2),
       image: imageFichier,

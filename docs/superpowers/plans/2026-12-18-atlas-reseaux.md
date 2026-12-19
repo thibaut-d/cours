@@ -38,6 +38,14 @@ Ces quatorze lots sont intégrés aux deux langues de la même leçon. Chaque ex
 - [x] Examiner indépendamment les traductions et les 104 vues. Vérifier les égalités, les limites et le contraste.
 - [ ] Faire valider les deux langues par l’auteur.
 
+## Montrer les situations avant le calcul
+
+- [x] Relire les vingt entrées de chapitre, les changements de tâche et les six décisions.
+- [x] Illustrer les indices à observer et les décrire dans les deux langues.
+- [x] Placer les situations avant le calcul dans la fiche, la lecture audio et les exports.
+- [x] Faire relire séparément les trente exemples, leurs images et leur articulation avec le modèle.
+- [ ] Recueillir le retour de l’auteur sur le parcours illustré.
+
 ## Reprise
 
 Lire TODO.md et le contrat du dépôt. Vérifier git status et la visibilité des brouillons avant de lancer pnpm apercu. Garder les identifiants des cartes pour les liens et la progression. Pour chaque lot, compléter les sources, les deux YAML, les figures, les calculs et leurs tests. Rejouer le contrôle de fin décrit dans AGENTS.md. Consigner ce qui a réellement été vérifié et réserver la validation éditoriale à l’auteur.

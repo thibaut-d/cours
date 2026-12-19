@@ -108,6 +108,7 @@ export type Diapositive = AvecNotes &
     // diapositives « suite-carte » qui suivent.
     | {
         type: 'carte';
+        situation?: true;
         carte: CarteLecon;
         rang: number;
         total: number;
@@ -702,7 +703,12 @@ function diapositivesCarte(carte: CarteLecon, rang: number, total: number, ratio
   if (carte.exemple) {
     const { titre, phrases, image } = carte.exemple;
     const cas = { motCle: titre, image, phrases: phrases.slice(0, 1), points: phrases.slice(1) };
-    sorties.push(...pagesCarte(cas, rang, total, ratios));
+    const pages = pagesCarte(cas, rang, total, ratios);
+    if (carte.exemple.avant) {
+      for (const page of pages) if (page.type === 'carte') page.situation = true;
+      sorties.unshift(...pages);
+    }
+    else sorties.push(...pages);
   }
   if (carte.enSavoirPlus) {
     const img = carte.enSavoirPlusImage;

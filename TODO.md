@@ -58,6 +58,8 @@ d’anomalies et mise en production. Les 102 identifiants arXiv et les 13 DOI on
 
 ## Atlas interactif des réseaux de neurones (2026-12-18)
 
+- Le 19 décembre, les vingt chapitres partent de [30 situations illustrées](docs/relectures/2026-12-19-atlas-situations.md) en français et en anglais, dont les six décisions finales. Quatorze situations offrent des vues interactives avant les calculs. La version imprimable conserve la photo et la question.
+
 - Le 19 décembre, après le retour de l’auteur, l’ouverture montre le poste de mesure. Les deux faisceaux visent un même point de la feuille. Le lecteur peut intervertir les valeurs sur les capteurs, puis ouvrir la règle graduée pour vérifier l’écart. Les vingt introductions de chapitre et vingt et une cartes ont été reprises dans les deux langues. [Relecture de l’ouverture et des exemples](docs/relectures/2026-12-19-atlas-ouverture.md).
 - [Atlas en français](contenu/superieur/data-sciences/atlas-reseaux-neurones/lecon.yaml) et [en anglais](contenu/superieur/data-sciences/atlas-reseaux-neurones/lecon.en.yaml) en brouillon, ordre 61. Vingt chapitres, 116 cartes illustrées par langue, 26 questions interactives et 23 questions de révision. Six décisions finales sur des données simulées.
 - Carte de 101 repères et 114 relations, frise des publications, comparateur, choix par contrainte et glossaire. Progression par chapitre conservée sur l’appareil, sans score. Les sept simulations complémentaires (RNN, LSTM, résidus, messages, espace latent, GAN, bruit) sont des modèles réduits, sans entraînement distant.

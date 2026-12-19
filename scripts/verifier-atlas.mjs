@@ -18,6 +18,29 @@ try {
     );
     const atlas = page.locator('#atlas');
     await expect(atlas).toBeVisible();
+    const situations = page.locator('.chapitre .situation');
+    await expect(situations).toHaveCount(30);
+    await expect(page.locator('.chapitre:has(.situation)')).toHaveCount(20);
+    await expect(page.locator('#chapitre-20 ~ .carte .situation')).toHaveCount(6);
+    expect(await situations.evaluateAll(elements => elements.every(s => {
+      const carte = s.closest('.carte');
+      const figure = carte.querySelector(':scope > .illustration');
+      const image = s.querySelector('img');
+      return image?.alt && figure && (s.compareDocumentPosition(figure) & Node.DOCUMENT_POSITION_FOLLOWING)
+        && carte.dataset.texte.includes(s.querySelector('h3').textContent);
+    }))).toBe(true);
+    const observations = page.locator('[data-vues]');
+    await expect(observations).toHaveCount(14);
+    for (const observation of await observations.all()) {
+      const boutons = observation.getByRole('button');
+      const etat = observation.getByRole('status');
+      for (let i = (await boutons.count()) - 1; i >= 0; i--) {
+        const bouton = boutons.nth(i);
+        await bouton.press('Enter');
+        await expect(bouton).toHaveAttribute('aria-pressed', 'true');
+        await expect(etat).toHaveText(await bouton.getAttribute('data-description'));
+      }
+    }
     const mesures = atlas.locator('[data-mesures]');
     const image = mesures.locator('img');
     await expect(image).toBeVisible();

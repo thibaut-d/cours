@@ -4,6 +4,9 @@ Voir [cahier des charges](../superpowers/specs/2026-12-18-atlas-reseaux-design.m
 
 ## Où intervenir
 
+- L’ouverture de chaque chapitre se trouve dans le champ `exemple` de sa première carte. Avec `avant: true`, la première phrase pose la situation, puis viennent la photo, la question et enfin la carte technique. Ce choix suit aussi la carte quand on y arrive par un lien direct. Les six cartes du dernier chapitre ouvrent chacune sur leur scène. Les exemples sans cette option suivent la notion comme auparavant.
+- Pour changer une photo, vérifier la position des repères dans `src/atlas/Observer.astro` et les effets dans `src/atlas/atlas.css`. Le script de calcul des schémas ne produit pas les photos `scene-*.webp`. Le texte et la photo d’origine doivent se suffire sans les commandes, notamment en impression.
+
 - La fiche et les exports lisent les deux YAML dans contenu/superieur/data-sciences/atlas-reseaux-neurones. Identifiants identiques et stables. Le site l’affiche sous /cours/superieur/data-sciences/atlas-reseaux-neurones/ et /cours/en/superieur/data-sciences/atlas-reseaux-neurones/.
 - Fiche.astro sélectionne cette ouverture par le slug et fournit les expériences en enfants de Carte.astro. La page conserve les réglages, la lecture audio, les exercices, le sommaire bilingue et la dernière position. Les chapitres cochés emploient des clés locales communes aux deux langues.
 - Dans src/atlas, Atlas.astro et navigation.ts gèrent les modes. reperes.ts contient les repères initiaux. parcours.ts les complète avec les profils des cartes, contrôle les clés de lecture et précise les filiations. Les cas simulés ne datent pas des découvertes. Dans le glossaire, les définitions de glossaire.ts ou la première phrase de la carte donnent le contexte. Pour un ajout, renseigner la base du chapitre et vérifier les deux traductions.
