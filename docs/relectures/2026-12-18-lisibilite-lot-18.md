@@ -203,3 +203,68 @@ Corrigé :
 - Anglais, carte « load spike » : « let 3 leave per second » devient « send 3 cases out per second ».
 
 `pnpm valider` : 0 erreur ; sur cette leçon, seuls les avertissements anciens de longueur des lignes de formule.
+
+## Décisions appliquées le 19 décembre
+
+Chaque correction est faite dans `lecon.yaml` et `lecon.en.yaml`.
+
+- **F1 et F2, fil rouge.** L’introduction de la leçon dit maintenant d’où vient le pool et pourquoi la v2.14
+  le touche : « L’API commandes (route /commandes) appelle le service de paiement, qui ouvre ses connexions vers
+  sa base dans un pool. La version v2.14 de l’API commandes, déployée à 14 h 02, embarquait aussi la
+  configuration du service de paiement : elle a réduit ce pool de 40 à 10 connexions. Quand le pool est saturé,
+  les requêtes attendent une connexion, et la passerelle coupe au bout de 30 s. » Aucune autre carte ne citait
+  la v2.14 ; les notes de version fictives (« le pool passe de 40 à 10 connexions »…) ne changent pas.
+- **Lettres A et B.** Notes A/B et workers A/B gardés. Les scénarios A/B du chapitre 9 deviennent « scénario à
+  deux crédits » et « scénario à un crédit » (*two-credit scenario*, *one-credit scenario*) dans le complément
+  et les trois exercices. Schéma 57 : les en-têtes « scenario A · 2 credits » et « scenario B · 1 credit »
+  deviennent « 2 credits » et « 1 credit » ; SVG modifié, WebP régénéré et regardé ; texte alternatif mis à jour
+  dans les deux langues. Le complément dit « où le worker B publiait à t = 7 » pour lever le doute.
+- **Quota et pointe de charge.** Troisième phrase visible de la carte « pointe de charge » : « Ce calcul laisse
+  de côté le quota d’une requête par seconde de la carte précédente. Avec ce quota, 1 dossier au plus repart par
+  seconde. La file grossirait plus vite et ne se viderait jamais. » Le complément chiffre : 5 − 1 = 4 dossiers
+  par seconde pendant le pic, soit 240 dossiers, puis 2 − 1 = 1 par seconde après. Calculs refaits ; les
+  calculs à 3 sorties par seconde (120, 120 s, 40 s, 3 × 12 = 36) restent justes dans leur hypothèse.
+- **Épreuve finale et barème.** La carte s’appelle « exercice de synthèse » (*synthesis exercise*) ; le nom du
+  fichier image ne change pas. Elle commence par « Un exercice de synthèse pour clore le parcours, à faire seul.
+  Son énoncé est cette carte, avec les cinq dossiers de la démonstration. » Le barème devient une grille de
+  vérification : « Pour vérifier ta réponse, voici une grille sur dix points. Une réponse complète explique la
+  chronologie (3 points), s’appuie sur les preuves des tests (2 points), calcule les coûts (2 points) et donne
+  les conditions de déploiement et de retour arrière (3 points). » Aucun fichier à télécharger.
+- **« Échéance » et « date limite ».** Un seul mot en français, « échéance », pour ce champ : liste des champs
+  du dossier, complément du dossier (« échéance: l’heure absolue à laquelle l’enquête doit être finie »), bail
+  (min(heure de prise + 5 s, échéance)), exercices et indices du bail, prise à l’échéance, dossier en attente
+  dont l’échéance est passée, exercice du chapitre 9. Plus aucune « date limite » dans la leçon. En anglais,
+  *deadline* partout ; « the absolute due time » devient « the absolute time by which the investigation must be
+  finished ».
+
+`pnpm valider` : aucune erreur sur cette leçon (les 20 erreurs du dépôt concernent d’autres leçons, images
+70 à 75) ; sur cette leçon, seuls les avertissements anciens de longueur des lignes de formule. Seul WebP
+modifié : `57-epreuve-finale.webp`.
+
+### Vérification des décisions
+
+Relecture indépendante des corrections ci-dessus, dans `lecon.yaml` et `lecon.en.yaml`.
+
+- **Calculs refaits.** Sans quota : (5 − 3) × 60 = 120 dossiers sur la minute du pic, puis 3 − 2 = 1 dossier par
+  seconde, soit 120 s pour vider la file ; le dernier arrivé attend 120 / 3 = 40 s, plus que les 12 s permises.
+  Avec le quota de la carte « vrai plafond » (un appel par demande, une requête par seconde) : 5 − 1 = 4 par
+  seconde, soit 240 dossiers en 60 s, puis 2 − 1 = 1 par seconde : la file ne se vide jamais. Tout est juste.
+- **Ordre du complément « pointe de charge ».** La phrase sur le quota (240 dossiers) coupait le raisonnement à
+  3 sorties par seconde, juste avant « servis à 3 par seconde ». Elle forme maintenant un paragraphe à part, à
+  la fin : « Avec le quota, 1 dossier au plus repart par seconde. La file gagnerait 5 − 1 = 4 dossiers par
+  seconde pendant la minute du pic, soit 240 dossiers, puis encore 2 − 1 = 1 par seconde après. » La phrase
+  « Les 120 s sont le temps que met la file à se vider » passe avant le dernier dossier, pour que « il
+  expirera » renvoie bien à ce dossier.
+- **Capacité d’attente.** Le calcul 3 × 12 = 36 restait juste dans son hypothèse, mais le lecteur venait
+  d’apprendre que le quota ne laisse sortir qu’un dossier par seconde. Ajout : « Avec le quota d’une requête par
+  seconde, 1 seul dossier repart par seconde : la limite tombe à 1 × 12 = 12 dossiers. »
+- **Contrôlé sans changement.** F1/F2 dans l’introduction ; plus aucun « scénario A/B », ni « épreuve », ni
+  « barème », ni « date limite » ; en anglais, *deadline* seul (« time limit » ne sert qu’à définir le mot, comme
+  « limite de temps » en français) ; carte « exercice de synthèse » claire ; schéma 57 lisible, en-têtes
+  « 2 credits » et « 1 credit », sans débordement ; mêmes sens dans les deux langues.
+- **Reste ouvert.** Le générateur `scripts/schemas/industrialiser-des-systemes-agentiques.mjs` (ligne 471)
+  écrit encore « scenario A » et « scenario B » : relancé, il rétablirait l’ancien schéma 57. À corriger hors de
+  cette relecture.
+
+`pnpm valider` : aucune erreur sur cette leçon, seuls les avertissements anciens de longueur des lignes de
+formule.

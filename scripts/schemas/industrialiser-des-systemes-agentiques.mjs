@@ -468,7 +468,7 @@ D['56-trois-compteurs'] = [
   B(460, 220, 320, 120, '3 values', 'teal', 34),
 ];
 D['57-epreuve-finale'] = [
-  B(20, 30, 360, 100, ['scenario A', '2 credits'], 'dark', 30), B(420, 30, 360, 100, ['scenario B', '1 credit'], 'dark', 30),
+  B(20, 30, 360, 100, '2 credits', 'dark', 30), B(420, 30, 360, 100, '1 credit', 'dark', 30),
   B(20, 180, 360, 140, ['worker 2 takes', 'attempt 2'], 'grey', 30), B(420, 180, 360, 140, ['take fails', 'at t = 5'], 'orange', 30),
   B(20, 380, 360, 140, ['worker 2', 'publishes t = 6'], 'teal', 30), B(420, 380, 360, 140, ['nobody', 'publishes'], 'orange', 30),
   OK(200, 555, 24), KO(600, 555, 24), L(400, 20, 400, 580, LINE, 4),
