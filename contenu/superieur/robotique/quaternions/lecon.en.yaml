@@ -1,0 +1,531 @@
+# Draft lesson. English translation of lecon.yaml (main version, French). "Intelligent robotics" path, course 4
+# of 21.
+# Shared specification: docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md; plan:
+# todo/2026-12-19-parcours-robotique-intelligente.md.
+# Sources: Lynch and Park (Modern Robotics, appendix on other representations of rotations); Shoemake (1985) for
+# SLERP; Solà (2017) and Sommer et al. (2018) for the Hamilton and JPL conventions; ROS 2 definitions
+# (geometry_msgs/Quaternion, tf2 Quaternion.hpp), Eigen and SciPy documentation for the component order.
+# All calculations (products, vector rotations, SLERP, sign, distances, operation counts) were checked by a Node
+# script outside the repository.
+# Audience: master's or engineering school; vectors, matrices, trigonometry; new to robotics.
+# Scope: the rotation matrix is in "Homogeneous transformation matrices", RPY angles and their traps in "Euler
+# angles and RPY"; axis-angle appears here only as the definition of the quaternion; the rotation vector, the
+# exponential and the logarithm are in course 5.
+# Shared notation: q = (w, x, y, z), Hamilton convention; ROS stores (x, y, z, w). RPY = Rz(ψ)·Ry(θ)·Rx(φ).
+# Cell data are simulated.
+# Diagrams: shared with lecon.yaml; their drawn text is in English.
+# Previous / next lesson: Euler angles and RPY (angles-euler-rpy) / Rotation vector and other representations
+# (vecteur-de-rotation).
+titre: Rotation quaternions
+public: superieur
+matiere: robotique
+matiereLibelle: Robotics
+sujets:
+- robotique
+ordre: 4
+langue: en
+statut: brouillon
+resume: How do you store, compose and interpolate thousands of orientations? The unit quaternion, its product, its
+  cost, SLERP, sign choice and the component-order traps between ROS, Eigen and SciPy.
+sources:
+- libelle: K. Lynch and F. Park, Modern Robotics, Mechanics, Planning, and Control, Cambridge University Press, 2017,
+    appendix B (unit quaternions)
+  url: https://hades.mech.northwestern.edu/index.php/Modern_Robotics
+- libelle: K. Shoemake, Animating rotation with quaternion curves, SIGGRAPH 1985
+  url: https://doi.org/10.1145/325165.325242
+- libelle: J. Solà, Quaternion kinematics for the error-state Kalman filter, 2017
+  url: https://arxiv.org/abs/1711.02508
+- libelle: H. Sommer, I. Gilitschenski, M. Bloesch, S. Weiss, R. Siegwart and J. Nieto, Why and How to Avoid the
+    Flipped Quaternion Multiplication, 2018
+  url: https://arxiv.org/abs/1801.07478
+- libelle: ROS 2, definition of the geometry_msgs/Quaternion message
+  url: https://github.com/ros2/common_interfaces/blob/rolling/geometry_msgs/msg/Quaternion.msg
+- libelle: tf2 source code (ROS 2), Quaternion.hpp
+  url: https://github.com/ros2/geometry2/blob/rolling/tf2/include/tf2/LinearMath/Quaternion.hpp
+- libelle: Eigen, documentation of the Quaternion class
+  url: https://libeigen.gitlab.io/eigen/docs-nightly/classEigen_1_1Quaternion.html
+- libelle: SciPy, scipy.spatial.transform.Rotation.from_quat
+  url: https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.transform.Rotation.from_quat.html
+- libelle: ROS REP 103, Standard Units of Measure and Coordinate Conventions
+  url: https://www.ros.org/reps/rep-0103.html
+introduction: |-
+  In the simulated workshop of this path, the 3D camera on the wrist estimates the pose of the washers in a bin, about 500 parts. At each cycle, the planner composes a chain of frames, from the map down to the part, then turns the gripper from the pick in the bin to the entry into the machine. It needs a representation of orientations that is compact, free of singularities, and easy to compose and interpolate.
+
+  You know rotation matrices and RPY angles, with their traps (previous courses). This course presents the unit quaternion, the representation ROS uses in its messages.
+
+  By the end, you will be able to compose two rotations with the Hamilton product, rotate a vector, compare the cost of a quaternion with that of a matrix, interpolate with SLERP while choosing the right sign, and detect a swapped component order. All the cell data are simulated.
+chapitres:
+- titre: Four numbers for one rotation
+  introduction: A rotation matrix stores nine numbers for three degrees of freedom. RPY angles store three, but they
+    have a singularity. The unit quaternion is a four-number compromise with no singularity. This chapter defines it
+    and shows its two peculiarities, the half angle and the double sign.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: unit quaternion
+    phrases:
+    - A quaternion q = (w, x, y, z) has a scalar part w and a vector part (x, y, z).
+    - "To describe a rotation, it must be a unit quaternion: w² + x² + y² + z² = 1."
+    - "Four numbers minus one constraint: three degrees of freedom remain, as for an orientation. And there is no
+      singularity."
+    formule: w² + x² + y² + z² = 1
+    image:
+      fichier: 01-quaternion-unitaire.webp
+      alt: >-
+        Four boxes: w in ochre, the scalar part, then x, y and z in blue, the vector part. Below, a teal box holds
+        the norm condition. q = (w, x, y, z) · w · x · y · z · scalar · vector · w² + x² + y² + z² = 1 · 4 numbers −
+        1 rule = 3 degrees of freedom.
+      credit: originale
+    enSavoirPlus: |-
+      A quaternion is also written q = w + x i + y j + z k. William Rowan Hamilton described them in 1843, with the rule:
+
+      = i² = j² = k² = i j k = −1
+
+      Unit quaternions form the unit sphere of a four-dimensional space. Each point of this sphere is a rotation. No orientation has a degenerate representation on it: no gimbal lock.
+
+      This path writes q = (w, x, y, z) and follows the Hamilton convention. ROS stores the same numbers in the order (x, y, z, w): chapter 4 shows the failures this causes.
+  - motCle: axis-angle
+    phrases:
+    - Every rotation turns by an angle θ about a unit axis u.
+    - "The quaternion follows: w = cos(θ/2) and (x, y, z) = sin(θ/2) · u."
+    - "Calculation: to enter the machine, the gripper turns by 90° about y. q = (cos 45°; 0; sin 45°; 0) = (0.707;
+      0; 0.707; 0)."
+    formule: q = (cos(θ/2), sin(θ/2) · u)
+    formuleTex: q = \left(\cos\tfrac{\theta}{2},\ \sin\tfrac{\theta}{2}\,\mathbf{u}\right)
+    image:
+      fichier: 02-axe-angle.webp
+      alt: >-
+        A frame with a thick ochre axis u along y, surrounded by a rotation arrow θ. On the right, a box gives the
+        two formulas. At the bottom, a teal box gives the example of 90° about y. axis u, angle θ · u · θ · w =
+        cos(θ/2) · (x, y, z) = · sin(θ/2) · u · 90° about y → · (0.707, 0, 0.707, 0).
+      credit: originale
+    enSavoirPlus: |-
+      Reverse reading, from a quaternion to the axis and angle:
+
+      = θ = 2 · acos(w)
+      = u = (x, y, z) / sin(θ/2)
+
+      With q = (0.707; 0; 0.707; 0): θ = 2 · acos(0.707) = 90°, u = (0; 1; 0). This is the RPY orientation (0°, 90°, 0°) of the previous course, the gimbal-lock one. Here there is no problem: the quaternion is perfectly defined.
+
+      If θ = 0, sin(θ/2) = 0 and the axis is undefined. That is normal: a zero rotation has no axis. Libraries then return an arbitrary axis.
+  - motCle: q and −q (double cover)
+    phrases:
+    - q and −q describe the same rotation.
+    - "Reason: turning by θ + 360° is the same as turning by θ. But the half angle grows by 180°, which changes the
+      sign of all four components."
+    - "Example: 30° about z gives (0.966; 0; 0; 0.259). 390° gives (−0.966; 0; 0; −0.259)."
+    image:
+      fichier: 03-double-couverture.webp
+      alt: >-
+        A circle stands for the unit sphere. Two diametrically opposite points, q in teal and −q in ochre, are joined
+        by a dashed line through the centre. Their arrows lead to the same box. unit sphere: opposite points · q · −q
+        · same rotation · 30° about z: (0.966, 0, 0, 0.259) · 390° about z: (−0.966, 0, 0, −0.259).
+      credit: originale
+    enSavoirPlus: |-
+      Unit quaternions are said to cover rotations twice (double cover). The sign disappears when a vector is rotated, because q appears twice in the formula (card 6).
+
+      Practical consequences:
+
+      - equality: two orientations are equal if |q1 · q2| ≈ 1, not if q1 ≈ q2
+      - interpolation: the sign must be chosen before interpolating (chapter 3)
+      - unique form: many programs enforce w ≥ 0 to store a canonical form
+
+      This double sign is not a defect to fix. It is the price of a representation without singularity.
+  - motCle: conjugate
+    phrases:
+    - The conjugate q* = (w, −x, −y, −z) undoes the rotation of q.
+    - "For a unit quaternion, it is the inverse: q ⊗ q* = (1, 0, 0, 0), the identity."
+    - "It is the equivalent of the transpose of a rotation matrix: no inverse to compute, just three sign changes."
+    formule: q* = (w, −x, −y, −z)
+    image:
+      fichier: 04-conjugue.webp
+      alt: >-
+        Two boxes, start and rotated orientation. A teal arrow q goes from the first to the second, an ochre arrow q*
+        comes back. Below, an ochre box gives the product with the conjugate. q* = (w, −x, −y, −z) · start · rotated
+        · q · q* · q ⊗ q* = (1, 0, 0, 0) · like Rᵀ: just 3 sign flips.
+      credit: originale
+    enSavoirPlus: |-
+      Inverting a pose T_A_B gives T_B_A (course 2). For the orientation alone, it is the conjugate:
+
+      = q_B_A = q_A_B*
+
+      Example: q_A_B = (0.707; 0; 0.707; 0), that is 90° about y. Then q_B_A = (0.707; 0; −0.707; 0), that is −90° about y.
+
+      For a non-unit quaternion, the inverse is q* / |q|². If some code needs this division, it has often forgotten to normalise (card 8).
+  questions:
+  - question: Which quaternion represents a rotation of 90° about y?
+    reponse: (0.707; 0; 0.707; 0), because cos 45° = sin 45° = 0.707.
+  - question: Is q = (0.5; 0.5; 0.5; 0.5) a rotation? Which one?
+    reponse: Yes, its norm is 1. θ = 2 · acos(0.5) = 120°, about the axis (0.577; 0.577; 0.577).
+  - question: Why do q and −q give the same rotation?
+    reponse: The quaternion contains the half angle. Adding 360° to θ adds 180° to the half angle and changes all
+      signs, without changing the rotation.
+- titre: Composing and rotating
+  introduction: The camera sees the washer; the gripper must orient itself to pick it. The orientations of the frame
+    chain must be chained, then vectors must be rotated. This chapter gives the Hamilton product, the rotation of a
+    vector, the cost compared with matrices, and renormalisation.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: hamilton product
+    phrases:
+    - "Composing two rotations means multiplying their quaternions. The order is the same as for matrices: q_W_P =
+      q_W_C ⊗ q_C_P, and RPY gives qz(ψ) ⊗ qy(θ) ⊗ qx(φ)."
+    - "Calculation: qz(30°) ⊗ qx(180°) = (0.966; 0; 0; 0.259) ⊗ (0; 1; 0; 0) = (0; 0.966; 0.259; 0). This is the
+      gripper facing down, turned by 30°."
+    - "The product does not commute: qx(180°) ⊗ qz(30°) = (0; 0.966; −0.259; 0), an orientation 60° away from the
+      right one."
+    formule: (w1, v1) ⊗ (w2, v2) = (w1 w2 − v1 · v2, w1 v2 + w2 v1 + v1 × v2)
+    formuleTex: (w_1,\mathbf{v}_1)\otimes(w_2,\mathbf{v}_2)=(w_1w_2-\mathbf{v}_1\cdot\mathbf{v}_2,\ w_1\mathbf{v}_2+w_2\mathbf{v}_1+\mathbf{v}_1\times\mathbf{v}_2)
+    image:
+      fichier: 05-produit-hamilton.webp
+      alt: >-
+        Two boxes side by side, the quaternion of 30° about z in blue and that of 180° about x in red. An arrow goes
+        down to the result in teal. At the bottom, in red, the product in reversed order. qz(30°) ⊗ qx(180°) ·
+        (0.966, 0, 0, 0.259) · (0, 1, 0, 0) · (0, 0.966, 0.259, 0) · gripper down, turned 30° · qx(180°) ⊗ qz(30°) =
+        · (0, 0.966, −0.259, 0): 60° off.
+      credit: originale
+    enSavoirPlus: |-
+      Detail of the calculation, with w1 = 0.966, v1 = (0; 0; 0.259), w2 = 0, v2 = (1; 0; 0):
+
+      = w = w1 w2 − v1 · v2 = 0
+      = w1 v2 = (0.966; 0; 0)
+      = v1 × v2 = (0; 0.259; 0)
+      = q = (0; 0.966; 0.259; 0)
+
+      This is the quaternion of the RPY orientation (180°, 0°, 30°). The cross product v1 × v2 is the only term that changes sign when the order is reversed: it is what makes the product non-commutative.
+
+      The gap between the two results comes from the formula of chapter 3: 2 · acos(|q · q'|) = 2 · acos(0.866) = 60°.
+  - motCle: rotating a vector
+    phrases:
+    - To rotate a vector v, write it as a pure quaternion (0, v), then compute q ⊗ (0, v) ⊗ q*.
+    - "Calculation: with q = (0; 0.966; 0.259; 0), the tool's z axis (0; 0; 1) becomes (0; 0; −1). The gripper
+      points down."
+    - "The tool's x axis becomes (0.866; 0.5; 0): the same matrix as with the RPY angles (180°, 0°, 30°)."
+    formule: v' = q ⊗ (0, v) ⊗ q*
+    formuleTex: (0,\mathbf{v}') = q \otimes (0,\mathbf{v}) \otimes q^*
+    image:
+      fichier: 06-rotation-vecteur.webp
+      alt: >-
+        On the left, a blue arrow pointing up, the tool's z axis before rotation. An arrow marked q leads to the
+        right, where the same blue arrow points down. tool z · (0, 0, 1) · q · (0, 0, −1) · points down · base z up ·
+        same as RPY (180°, 0°, 30°) · v' = q ⊗ (0, v) ⊗ q*.
+      credit: originale
+    enSavoirPlus: |-
+      Expanded form, faster, with q = (w, u):
+
+      = t = 2 · (u × v)
+      = v' = v + w · t + u × t
+
+      Check with v = (0; 0; 1), w = 0 and u = (0.966; 0.259; 0):
+
+      = u × v = (0.259; −0.966; 0)
+      = t = (0.518; −1.932; 0)
+      = u × t = (0; 0; −2.000)
+      = v' = (0; 0; 1) + u × t
+      = v' = (0; 0; −1)
+
+      The term w · t is zero, because w = 0 for a rotation of 180°.
+  - motCle: computational cost
+    phrases:
+    - "Storing: 4 numbers for a quaternion, 9 for a matrix."
+    - "Composing two rotations: 16 multiplications and 12 additions with quaternions, 27 and 18 with matrices."
+    - "Rotating a point: 9 multiplications and 6 additions with a matrix, 15 and 15 with a quaternion. For thousands
+      of points, first convert the quaternion into a matrix."
+    image:
+      fichier: 07-cout-calcul.webp
+      alt: >-
+        Table with three rows and two columns, matrix in ochre and quaternion in teal. Storing: 9 numbers against 4.
+        Composing two rotations: 27 multiplications and 18 additions against 16 and 12. Rotating a point: 9
+        multiplications and 6 additions against 15 and 15. matrix · quaternion · store · compose two · rotate a point
+        · 9 numbers · 27 mul, 18 add · 9 mul, 6 add · 4 numbers · 16 mul, 12 add · 15 mul, 15 add · many points:
+        convert q to a matrix first.
+      credit: originale
+    enSavoirPlus: |-
+      The counts, redone by hand and checked by a script:
+
+      = matrix × matrix:
+        9 terms × 3 products = 27
+      = quaternion ⊗ quaternion:
+        4 terms × 4 products = 16
+      = quaternion → matrix:
+        12 products
+
+      To rotate a point, the count applies to the expanded form of card 6: two cross products (6 multiplications each), w · t (3), and the factor 2 computed by additions. Total: 15 multiplications and 15 additions. Computing q ⊗ (0, v) ⊗ q* as written costs much more.
+
+      In the cell, the chain T_W_B · T_B_A · T_A_F · T_F_C · T_C_P requires 4 products of orientations: 108 multiplications with matrices, 64 with quaternions.
+
+      The gain exists, but it is modest. The decisive advantage of the quaternion lies elsewhere: 4 numbers, a single constraint that is easy to restore, a clean interpolation. For the point cloud of the 3D camera, thousands of points per image, the matrix remains the right form.
+  - motCle: normalisation
+    phrases:
+    - "Rounding errors add up: after thousands of compositions, the norm of q drifts away from 1."
+    - "A non-unit quaternion distorts the vectors it rotates. Divide it by its norm: 4 squares, one square root, 4
+      divisions."
+    - "Calculation: (0.700; 0; 0.710; 0) has a norm of 0.997. Divided by 0.997, it becomes (0.702; 0; 0.712; 0)."
+    formule: q ← q / |q|
+    image:
+      fichier: 08-normalisation.webp
+      alt: >-
+        A red box holds a quaternion of norm 0.997. An arrow marked "divided by the norm" goes down to a teal box with
+        the corrected quaternion, of norm 1. Below, a remark about matrices. rounding drift · (0.700, 0, 0.710, 0) ·
+        norm 0.997 · ÷ norm · (0.702, 0, 0.712, 0) · norm 1.000 · matrix: re-orthogonalize · 3 columns, much
+        costlier.
+      credit: originale
+    enSavoirPlus: |-
+      = |q|² = 0.700² + 0.710²
+      = |q|² = 0.9941
+      = |q| = 0.997
+
+      Effect of forgetting it: applied with q*, the formula q ⊗ (0, v) ⊗ q* multiplies lengths by |q|² = 0.994. Over the 850 mm reach of the arm, the error reaches 5 mm.
+
+      For a matrix, drift breaks the orthogonality of three columns. It must be re-orthonormalised, by Gram-Schmidt or by a singular value decomposition (course 2), which costs much more. The quaternion has a single constraint, its norm. Rule: normalise after each repeated composition and at each reading from an external source.
+  questions:
+  - question: In which order do you compose q_W_C and q_C_P to obtain q_W_P?
+    reponse: q_W_P = q_W_C ⊗ q_C_P, in the same order as matrices.
+  - question: How many multiplications does composing two rotations cost, with quaternions and with matrices?
+    reponse: 16 with quaternions, 27 with matrices.
+  - question: Why convert the quaternion into a matrix before rotating a point cloud?
+    reponse: A matrix rotates a point in 9 multiplications, against 15 for a quaternion. The conversion, 12
+      multiplications, is done only once.
+- titre: Interpolating an orientation
+  introduction: Between the pick in the bin and the entry into the machine, the gripper must turn smoothly, along the
+    shortest path. The previous course showed how interpolation in RPY angles fails. Quaternions offer SLERP,
+    provided the right sign is chosen.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: slerp (spherical linear interpolation)
+    phrases:
+    - "SLERP follows the great arc of the unit sphere between q0 and q1: a rotation about a fixed axis, at constant
+      speed."
+    - "Calculation: halfway between the identity and 90° about y, SLERP gives 45° about y, that is (0.924; 0; 0.383;
+      0)."
+    - It is the shortest motion between two orientations, with no singularity.
+    formule: slerp(q0, q1, t) = [sin((1−t)Ω) q0 + sin(tΩ) q1] / sin Ω, with cos Ω = q0 · q1
+    formuleTex: \mathrm{slerp}(q_0,q_1,t)=\frac{\sin((1-t)\Omega)\,q_0+\sin(t\Omega)\,q_1}{\sin\Omega}
+    image:
+      fichier: 09-slerp.webp
+      alt: >-
+        A teal arrowed arc links q0 on the left to q1 on the right; an ochre point marks the middle, at the top of the
+        arc. A dashed chord joins the two ends. q0: identity · (1, 0, 0, 0) · q1: 90° about y · (0.707, 0, 0.707, 0)
+        · t = 0.5: 45° about y · (0.924, 0, 0.383, 0) · great arc, constant speed.
+      credit: originale
+    enSavoirPlus: |-
+      Calculation with q0 = (1; 0; 0; 0) and q1 = (0.707; 0; 0.707; 0):
+
+      = cos Ω = q0 · q1 = 0.707
+      = Ω = 45°
+      = k = sin 22.5° / sin 45°
+      = k = 0.541
+      = q = k · (q0 + q1)
+      = q = (0.924; 0; 0.383; 0)
+
+      Ω is half the rotation angle between the two orientations. A cheaper variant is NLERP: linear interpolation followed by normalisation. It follows the same arc, but at non-constant speed. When Ω is very small, sin Ω tends to 0: libraries then switch to normalised linear interpolation. K. Shoemake introduced SLERP in 1985 for computer animation.
+  - motCle: sign choice
+    phrases:
+    - "Failure: to go from a heading of 170° to −170° about z, SLERP turns the gripper by 340°."
+    - "Diagnosis: q1 = (0.087; 0; 0; 0.996) and q2 = (0.087; 0; 0; −0.996). Their dot product is −0.985. It is
+      negative: SLERP takes the long path."
+    - "Remedy: if q1 · q2 < 0, replace q2 by −q2. SLERP then turns by 20°."
+    image:
+      fichier: 10-choix-signe.webp
+      alt: >-
+        A dotted circle. q1 is at the top; q2, in red, almost opposite, at the bottom; −q2, in teal, right next to q1.
+        A long red arc goes from q1 to q2; a short teal arrow goes from q1 to −q2. q1 · q2 · −q2 · q1 · q2 = −0.985 <
+        0 · no flip: · 340° · flip q2: · 20°.
+      credit: originale
+    enSavoirPlus: |-
+      = q1 · q2 = 0.0872² − 0.9962²
+      = q1 · q2 = −0.985
+      = Ω = acos(−0.985) = 170°
+      = rotation: 2Ω = 340°
+
+      = q1 · (−q2) = 0.985
+      = Ω = 10°, rotation: 20°
+
+      Some libraries perform this test inside their SLERP, others do not: read the documentation, or do it yourself.
+
+      This is the wrist-turn failure of the previous course in another form. Two different writings stand for the same orientation, and the interpolator does not know it. The same rule applies to an average of quaternions: align all signs on the first one before adding them up.
+  - motCle: angular distance
+    phrases:
+    - "The angle between two orientations can be read directly: θ = 2 · acos(|q1 · q2|)."
+    - "The absolute value takes care of the double cover: q and −q are 0° apart."
+    - "Calculation: at docking, the heading measured with the AprilTag is 0.3° from the set point. |q1 · q2| =
+      cos(0.15°) = 0.9999966, so θ = 0.30°. That is within the ±0.5° limit: accepted."
+    formule: θ = 2 · acos(|q1 · q2|)
+    formuleTex: \theta = 2\arccos\lvert q_1\cdot q_2\rvert
+    image:
+      fichier: 11-ecart-angulaire.webp
+      alt: >-
+        Two grey boxes, measured heading and target heading. Below, the value of the dot product, then an arrow to a
+        teal box giving the gap. measured · heading · target · heading · |q1 · q2| = 0.9999966 · θ = 0.30° · limit
+        ±0.5°: docking accepted · θ = 2 · acos(|q1 · q2|).
+      credit: originale
+    enSavoirPlus: |-
+      This is the right equality test between two orientations, and the right error indicator for a controller or a repeatability test.
+
+      Mind the precision: near 0°, acos is ill-conditioned. The value 0.9999966 keeps only a few useful digits. It is then better to go through the error quaternion:
+
+      = (w, v) = q1* ⊗ q2
+      = w = 0.9999966
+      = v = (0; 0; 0.0026)
+      = θ = 2 · atan2(|v|, |w|)
+      = θ = 0.30°
+
+      This formula stays accurate for small angles as well as large ones.
+  questions:
+  - question: What does SLERP give between the identity and 90° about y, at t = 0.5?
+    reponse: 45° about y, that is (0.924; 0; 0.383; 0).
+  - question: What should you check before interpolating between two quaternions?
+    reponse: The sign of their dot product. If it is negative, replace the second one by its opposite.
+  - question: What angle separates (0.707; 0; 0.707; 0) and (−0.707; 0; −0.707; 0)?
+    reponse: 0°. They are q and −q, hence the same orientation, because |q1 · q2| = 1.
+- titre: Convention traps
+  introduction: The quaternion is safe, but it travels between ROS, the camera, the planner and computing libraries.
+    Each one stores its four numbers in its own way, and two multiplication rules coexist. This chapter shows the
+    resulting failures, and how to detect them.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: component order
+    phrases:
+    - ROS stores a quaternion in the order (x, y, z, w). This course and many books write (w, x, y, z).
+    - "Failure: the set point is the identity. ROS sends (0, 0, 0, 1). A node reads it as (w, x, y, z): w = 0, z =
+      1. The gripper turns by 180° about z."
+    - "Diagnosis: send the identity and look at the gripper. Or check which component equals 1."
+    image:
+      fichier: 12-ordre-composantes.webp
+      alt: >-
+        At the top, a teal box with the identity quaternion in ROS order, an arrow, then a red box that reads it in
+        the other order. At the bottom, two grippers seen from above: in teal, fingers up; in red, the same gripper
+        turned half a turn. ROS (x, y, z, w) · (0, 0, 0, 1) · read as (w, x, y, z) · w = 0, z = 1 · identity · 180°
+        about z · test: send the identity and look.
+      credit: originale
+    enSavoirPlus: |-
+      A sneakier trap: RPY (0°, 90°, 0°), the gripper facing forward, is written (0.707; 0; 0.707; 0) in (w, x, y, z) and (0; 0.707; 0; 0.707) in ROS order.
+
+      Wrongly read as (w, x, y, z), this second quaternion is a rotation of 180° about the axis (0.707; 0; 0.707). The tool's z axis still points forward: the approach looks right. But the tool's x and y axes are reversed: the fingers are flipped.
+
+      A test that only looks at the approach axis sees nothing. Test all three axes, with a rotation that has no symmetry.
+  - motCle: library conventions
+    phrases:
+    - "ROS: the geometry_msgs/Quaternion message and tf2::Quaternion store (x, y, z, w). The message defaults to (0, 0,
+      0, 1)."
+    - "Eigen: the constructor Quaternion(w, x, y, z) takes w first, but coeffs() returns (x, y, z, w)."
+    - "SciPy: from_quat expects (x, y, z, w) by default. The option scalar_first=True accepts (w, x, y, z)."
+    image:
+      fichier: 13-bibliotheques.webp
+      alt: >-
+        Table of four rows: library on the left, component order in blue on the right. ROS and tf2: x, y, z, w. Eigen
+        constructor: w, x, y, z. Eigen coeffs(): x, y, z, w. SciPy from_quat: x, y, z, w by default. library · order
+        · ROS msg, tf2 · Eigen constructor · Eigen coeffs() · SciPy from_quat · x, y, z, w · w, x, y, z · x, y, z, w ·
+        x, y, z, w (default) · four floats: no type error, ever.
+      credit: originale
+    enSavoirPlus: |-
+      Every boundary between two libraries can swap the order without any type error: four real numbers remain four real numbers.
+
+      Simple rules:
+
+      - names: read the fields by name (q.w, q.x) rather than by position
+      - variables: write the order in the name, for example q_xyzw
+      - tests: at each boundary, a test with 90° about y
+
+      Other tools, such as game engines or simulators, have their own conventions. Check them in their documentation before connecting them to the cell.
+  - motCle: hamilton or jpl
+    phrases:
+    - "Two multiplication rules coexist. Hamilton: i j = k. JPL: i j = −k."
+    - "The JPL product amounts to the Hamilton product taken in reverse order: a ⊙ b = b ⊗ a."
+    - Mixing the two reverses the order of compositions. In the cell, qz(30°) and qx(180°) composed the wrong way
+      round give a gripper 60° away from the right orientation.
+    formule: a ⊙ b = b ⊗ a
+    image:
+      fichier: 14-hamilton-jpl.webp
+      alt: >-
+        Two boxes: Hamilton in teal, JPL in ochre, with their multiplication rule. In the centre, the relation
+        between the two products. At the bottom, a red box compares the two results of the same product. Hamilton · i
+        j = k · JPL · i j = −k · a ⊙ b = b ⊗ a · JPL product = Hamilton product, order flipped · qz(90°) ⊗ qx(90°) ·
+        Hamilton: (0.5, 0.5, 0.5, 0.5) · flipped: (0.5, 0.5, −0.5, 0.5).
+      credit: originale
+    enSavoirPlus: |-
+      The JPL convention is named after NASA's Jet Propulsion Laboratory. It appears in part of the literature on attitude estimation and inertial navigation. This path follows the Hamilton convention.
+
+      Sommer et al. (2018) explain the origin of the confusion, give methods to recognise the convention of a formula or a piece of code, and recommend abandoning the flipped product.
+
+      Diagnostic test, to run with the suspect code:
+
+      = qz(90°) ⊗ qx(90°)
+
+      Expected result, Hamilton product:
+
+      = (0.5; 0.5; 0.5; 0.5)
+
+      Result of the flipped product:
+
+      = (0.5; 0.5; −0.5; 0.5)
+  - motCle: checks
+    phrases:
+    - Normalise q after each update and at each reading from an external source.
+    - Before interpolating, averaging or comparing, use |q1 · q2| or flip the sign.
+    - At each boundary, test a known rotation without symmetry, and write down the component order.
+    image:
+      fichier: 15-controles.webp
+      alt: >-
+        A list of four boxes ticked in teal under the title. quaternion checks · norm = 1 after each update · q1 · q2
+        ≥ 0 before slerp · known-rotation test at boundaries · write the order: q_wxyz.
+      credit: originale
+    enSavoirPlus: |-
+      The course in a few lines, for a Python node receiving ROS orientations:
+
+      = q = np.array(
+            [m.w, m.x, m.y, m.z])
+        q = q / np.linalg.norm(q)
+        if np.dot(q, q_prev) < 0:
+            q = -q
+        n = np.linalg.norm(q)
+        assert abs(n - 1) < 1e-9
+
+      The np.dot test keeps signs consistent from one measurement to the next. A filter or a neural network then sees no sign jump. The next course presents the rotation vector, useful for small orientation errors, controllers and learning.
+    exercices:
+    - type: ecrire
+      consigne: Calculate, then type the number only.
+      phrase: Quaternion of 60° about z, in (w, x, y, z) = (0.866; 0; 0; ___).
+      reponse:
+      - '0.5'
+      - '0,5'
+      - '0.500'
+      indice: The z component equals sin(θ/2).
+      explication: sin(30°) = 0.5.
+    - type: ecrire
+      phrase: Two orientations have |q1 · q2| = 0.5. They are ___° apart.
+      reponse: '120'
+      indice: θ = 2 · acos(|q1 · q2|).
+      explication: acos(0.5) = 60°, so θ = 120°.
+    - type: ecrire
+      phrase: A chain of 5 orientations requires 4 products, that is ___ multiplications with quaternions.
+      reponse: '64'
+      indice: A Hamilton product costs 16 multiplications.
+      explication: 4 × 16 = 64, against 4 × 27 = 108 with matrices.
+    - type: choisir
+      phrase: q1 · q2 = −0.6. Before SLERP, you…
+      choix:
+      - keep q2
+      - replace q2 by −q2
+      reponse: replace q2 by −q2
+      indice: A negative dot product signals the long path.
+      explication: −q2 describes the same orientation, and q1 · (−q2) = 0.6 > 0.
+    - type: choisir
+      phrase: ROS publishes (x, y, z, w) = (0; 0; 0.707; 0.707). In (w, x, y, z), it is…
+      choix:
+      - (0; 0; 0.707; 0.707)
+      - (0.707; 0; 0; 0.707)
+      reponse: (0.707; 0; 0; 0.707)
+      indice: The last number in ROS is w.
+      explication: w = 0.707 and z = 0.707, that is 90° about z.
+  questions:
+  - question: A node receives (0, 0, 0, 1) from ROS and reads it as (w, x, y, z). Which rotation does it apply?
+    reponse: 180° about z, instead of the identity.
+  - question: What does coeffs() return for an Eigen quaternion built with Quaternion(w, x, y, z)?
+    reponse: The components in the order (x, y, z, w).
+  - question: How do you recognise code that uses the flipped (JPL) product?
+    reponse: Compose qz(90°) ⊗ qx(90°). The Hamilton product gives (0.5; 0.5; 0.5; 0.5), the flipped product (0.5;
+      0.5; −0.5; 0.5).

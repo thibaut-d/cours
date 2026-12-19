@@ -1,0 +1,538 @@
+# Leçon en brouillon. Parcours « Robotique intelligente », cours 3 sur 21.
+# Cahier des charges commun : docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md ; plan :
+# todo/2026-12-19-parcours-robotique-intelligente.md.
+# Sources : Lynch et Park (Modern Robotics, annexe sur les autres représentations des rotations), Siciliano et
+# coll., Corke ; REP 103 ; code source de tf2 (Quaternion.hpp) ; documentation SciPy (from_euler) ; documentation
+# du capteur rc_cube (Basler) pour les formats KUKA et FANUC. Tous les calculs ont été vérifiés par un script Node
+# hors du dépôt.
+# Public : master ou école d'ingénieurs ; vecteurs, matrices, trigonométrie ; découvre la robotique.
+# Frontières : la matrice de rotation et sa composition sont dans « Matrices de transformation homogènes » ; le
+# quaternion, la SLERP et le choix du signe dans « Quaternions de rotation » ; le vecteur de rotation dans le
+# cours 5. Ici : conventions d'angles, blocage de cardan, sauts, moyennes, interpolation, règles d'usage.
+# Notation commune : RPY = roulis φ autour de x, tangage θ autour de y, lacet ψ autour de z, axes fixes,
+# R = Rz(ψ) · Ry(θ) · Rx(φ). Données de la cellule simulées.
+# Schémas : SVG dessinés à la main dans schemas/, convertis par `node scripts/svg-en-webp.mjs <dossier>`.
+# Leçon précédente / suivante : Matrices de transformation homogènes (matrices-de-transformation) /
+# Quaternions de rotation (quaternions).
+titre: "Angles d’Euler : lisibles mais dangereux"
+public: superieur
+matiere: robotique
+matiereLibelle: Robotique
+sujets:
+- robotique
+ordre: 3
+langue: fr
+statut: brouillon
+resume: Pourquoi l’opérateur lit-il « 0, 90, 0 » et pourquoi le poignet fait-il un tour sur lui-même ? Les angles
+  d’Euler et RPY, leurs conventions, le blocage de cardan, et les règles pour s’en servir sans danger.
+sources:
+- libelle: K. Lynch et F. Park, Modern Robotics, Mechanics, Planning, and Control, Cambridge University Press, 2017,
+    annexe B (autres représentations des rotations)
+  url: https://hades.mech.northwestern.edu/index.php/Modern_Robotics
+- libelle: B. Siciliano, L. Sciavicco, L. Villani et G. Oriolo, Robotics, Modelling, Planning and Control, Springer,
+    2009, chapitre 2 (angles d’Euler, roulis-tangage-lacet)
+- libelle: P. Corke, Robotics, Vision and Control, Springer (représentation de l’orientation en 3D)
+- libelle: ROS REP 103, Standard Units of Measure and Coordinate Conventions
+  url: https://www.ros.org/reps/rep-0103.html
+- libelle: Code source de tf2 (ROS 2), Quaternion.hpp, fonctions setRPY et setEuler
+  url: https://github.com/ros2/geometry2/blob/rolling/tf2/include/tf2/LinearMath/Quaternion.hpp
+- libelle: SciPy, scipy.spatial.transform.Rotation.from_euler
+  url: https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.transform.Rotation.from_euler.html
+- libelle: Basler, documentation rc_cube, format de pose KUKA XYZ-ABC
+  url: https://docs.baslerweb.com/stereovisard/rc_cube/en/pose_format_kuka
+- libelle: Basler, documentation rc_cube, format de pose FANUC XYZ-WPR
+  url: https://docs.baslerweb.com/stereovisard/rc_cube/en/pose_format_fanuc
+introduction: |-
+  Dans l’atelier simulé du parcours, un manipulateur mobile charge des rondelles d’acier dans une machine de contrôle visuel. Sur le pupitre, l’opérateur règle l’orientation de la pince avec trois angles en degrés. Quand la pince entre à l’horizontale dans l’ouverture de la machine, il lit « 0, 90, 0 ». Et hier, entre deux points appris, le poignet a fait presque un tour complet pour une correction de 20°.
+
+  Tu connais les matrices de rotation et leur composition (cours précédent). Tu découvres ici les angles d’Euler, et en particulier la convention roulis, tangage, lacet (RPY) de ROS. Ils sont lisibles, mais ils cachent des pièges : douze ordres d’axes, deux lectures, une singularité à 90° de tangage, des sauts à ±180°.
+
+  À la fin, tu sauras convertir des angles en matrice sans perdre la convention, reconnaître le blocage de cardan, expliquer le tour complet du poignet et refuser d’interpoler ou de moyenner des angles d’Euler. Toutes les données de la cellule sont simulées.
+chapitres:
+- titre: Trois angles pour une orientation
+  introduction: Sur le pupitre de la cellule, l’opérateur règle l’orientation de la pince avec trois angles. C’est
+    lisible, car chaque angle a un nom et un axe. Mais trois nombres ne suffisent pas. Il faut aussi savoir dans quel
+    ordre et autour de quels axes on tourne. Ce chapitre définit ces angles et la matrice qu’ils produisent.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: angles d’euler (Euler angles)
+    phrases:
+    - Une orientation se décrit par trois rotations successives autour d’axes de coordonnées.
+    - Les trois angles de ces rotations sont les angles d’Euler. Trois nombres suffisent, car une orientation a
+      trois degrés de liberté.
+    - "Exemple de la cellule : 180° autour de x, 0° autour de y, puis 30° autour de z. La pince regarde vers le bas,
+      tournée de 30°."
+    image:
+      fichier: 01-trois-angles.webp
+      alt: >-
+        Trois cadres en ligne reliés par des flèches : rotation 1 autour de x de 180° en rouge, rotation 2 autour
+        de y de 0° en sarcelle, rotation 3 autour de z de 30° en bleu. Une flèche descend vers un cadre résultat :
+        une seule orientation, pince vers le bas, tournée de 30°. 3 angles, 3 rotations in turn · 1 · about x ·
+        180° · 2 · about y · 0° · 3 · about z · 30° · one orientation: · gripper down, turned 30°.
+      credit: originale
+    enSavoirPlus: |-
+      Une matrice de rotation contient neuf nombres. Six contraintes les lient : trois colonnes de norme 1, orthogonales deux à deux. Il reste trois degrés de liberté. Trois angles suffisent donc, à condition de fixer l’ordre des axes et la façon de les lire.
+
+      Chaque rotation élémentaire a une matrice simple :
+
+      = Rx(φ) =
+        [1 0 0]
+        [0 cos φ −sin φ]
+        [0 sin φ cos φ]
+
+      = Ry(θ) =
+        [cos θ 0 sin θ]
+        [0 1 0]
+        [−sin θ 0 cos θ]
+
+      = Rz(ψ) =
+        [cos ψ −sin ψ 0]
+        [sin ψ cos ψ 0]
+        [0 0 1]
+
+      L’orientation est le produit de ces trois matrices. La suite du cours montre que l’ordre de ce produit et sa lecture sont la source de presque toutes les pannes.
+  - motCle: roulis, tangage, lacet (roll, pitch, yaw)
+    phrases:
+    - Le roulis φ tourne autour de x, le tangage θ autour de y, le lacet ψ autour de z.
+    - "Les noms viennent des navires et des avions. Pour la base mobile, x pointe vers l’avant : le lacet est son
+      cap."
+    - "On écrit le triplet dans cet ordre : (roulis, tangage, lacet), d’où le sigle RPY."
+    image:
+      fichier: 02-roulis-tangage-lacet.webp
+      alt: >-
+        Repère à trois axes : x rouge vers l’avant gauche, y sarcelle vers la droite, z bleu vers le haut. Une
+        flèche circulaire de la même couleur entoure chaque axe. roll · x · pitch · y · yaw · z · base: x forward,
+        yaw = heading.
+      credit: originale
+    enSavoirPlus: |-
+      Le sens positif suit la règle de la main droite : le pouce sur l’axe, les doigts donnent le sens de rotation. Pour la base mobile, x pointe vers l’avant, y vers la gauche et z vers le haut (REP 103). Un lacet de +30° fait donc tourner la base vers sa gauche, vue de dessus.
+
+      Une base qui roule sur un sol plat a un roulis et un tangage presque nuls. Sa pose plane se résume à (x, y, lacet). Le bras, lui, oriente la pince dans toutes les directions : il a besoin des trois angles.
+
+      Attention : roulis, tangage et lacet sont des noms d’angles, pas une convention complète. Il faut encore dire l’ordre des rotations et si les axes sont fixes ou mobiles. C’est l’objet de la carte suivante.
+  - motCle: axes fixes ou axes mobiles (extrinsic, intrinsic)
+    phrases:
+    - "Lecture en axes fixes : on tourne autour de x, puis de y, puis de z du repère de départ."
+    - "Lecture en axes mobiles : on tourne autour de z, puis du nouvel axe y', puis du nouvel axe x''. L’ordre est
+      inversé."
+    - Les deux lectures donnent la même matrice. C’est la convention RPY de ROS et de l’URDF.
+    formule: R = Rz(ψ) · Ry(θ) · Rx(φ)
+    formuleTex: R = R_z(\psi)\,R_y(\theta)\,R_x(\varphi)
+    image:
+      fichier: 03-axes-fixes-mobiles.webp
+      alt: >-
+        Deux panneaux séparés par un signe égal. À gauche, axes fixes : d’abord x par le roulis, puis y par le
+        tangage, puis z par le lacet. À droite, en bleu, axes mobiles : d’abord z par le lacet, puis y' par le
+        tangage, puis x'' par le roulis. En bas, un cadre sarcelle : même matrice. fixed axes · 1 · x by roll · 2 ·
+        y by pitch · 3 · z by yaw · = · moving axes · 1 · z by yaw · 2 · y' by pitch · 3 · x'' by roll · same
+        matrix: Rz · Ry · Rx.
+      credit: originale
+    enSavoirPlus: |-
+      Une rotation extrinsèque tourne autour d’un axe fixe du repère de départ. Une rotation intrinsèque tourne autour d’un axe du repère qui tourne.
+
+      Pourquoi les deux lectures coïncident : une rotation autour d’un axe fixe se multiplie à gauche, une rotation autour d’un axe mobile se multiplie à droite.
+
+      = axes fixes :
+        R = Rz(ψ) · (Ry(θ) · Rx(φ))
+      = axes mobiles :
+        R = (Rz(ψ) · Ry(θ)) · Rx(φ)
+
+      Le produit est le même ; seule la lecture change. Dans tf2, la bibliothèque des repères de ROS 2, setRPY(roll, pitch, yaw) est documentée comme « fixed axis RPY ». Dans un fichier URDF, l’attribut rpy d’un élément origin suit la même convention, en radians.
+  - motCle: matrice rpy
+    phrases:
+    - "Calcul : roulis 180°, tangage 0°, lacet 30°. C’est la pince qui saisit une rondelle par le dessus."
+    - Les colonnes de R sont les axes de l’outil T vus depuis la base du bras.
+    - "z_T = (0 ; 0 ; −1) : l’axe d’approche pointe vers le bas. x_T = (0,866 ; 0,5 ; 0) : les doigts sont tournés
+      de 30°."
+    formule: R = Rz(30°) · Ry(0°) · Rx(180°)
+    formuleTex: R = R_z(30^\circ)\,R_y(0^\circ)\,R_x(180^\circ)
+    image:
+      fichier: 04-matrice-rpy.webp
+      alt: >-
+        Une matrice trois par trois entre crochets. Première colonne en rouge : 0,866, 0,500, 0, étiquetée x_T.
+        Deuxième colonne en sarcelle : 0,500, −0,866, 0, étiquetée y_T. Troisième colonne en bleu : 0, 0, −1,
+        étiquetée z_T. RPY (180°, 0°, 30°) · 0.866 · 0.500 · 0 · 0.500 · −0.866 · 0 · 0 · 0 · −1 · x_T · y_T · z_T ·
+        z_T = (0, 0, −1): points down.
+      credit: originale
+    enSavoirPlus: |-
+      ## Étapes
+
+      = Rx(180°) =
+        [1 0 0]
+        [0 −1 0]
+        [0 0 −1]
+
+      = Rz(30°) =
+        [0,866 −0,5 0]
+        [0,5 0,866 0]
+        [0 0 1]
+
+      = R = Rz(30°) · Rx(180°) =
+        [0,866 0,5 0]
+        [0,5 −0,866 0]
+        [0 0 −1]
+
+      Avec un tangage nul, Ry(0°) est l’identité. Vérifie : chaque colonne a une norme 1 et le déterminant vaut +1. La colonne 3 est l’axe z de l’outil : il pointe vers le bas, vers la rondelle. Les colonnes 1 et 2 restent dans le plan horizontal.
+
+      Refais le calcul avec un lacet de −30° : seuls les deux termes 0,5 changent de signe.
+  - motCle: douze ordres d’axes
+    phrases:
+    - Il existe douze ordres d’axes. Six utilisent trois axes différents, comme xyz (angles de Tait-Bryan). Six
+      répètent le premier axe, comme zxz (angles d’Euler propres).
+    - Chaque ordre se lit en axes fixes ou en axes mobiles. La REP 103 de ROS compte ainsi 24 conventions « valides ».
+    - Trois nombres seuls ne disent rien. Il faut aussi l’ordre, la lecture et l’unité.
+    image:
+      fichier: 05-conventions.webp
+      alt: >-
+        Deux bandeaux. En sarcelle, les six ordres à trois axes différents : xyz, xzy, yxz, yzx, zxy, zyx. En gris,
+        les six ordres qui répètent le premier axe : xyx, xzx, yxy, yzy, zxz, zyz. Dessous, en ocre et en bleu, deux
+        lignes de conclusion. 12 axis orders · Tait-Bryan: 3 different axes · xyz xzy yxz yzx zxy zyx · proper
+        Euler: first axis repeated · xyx xzx yxy yzy zxz zyz · × fixed or moving axes = 24 names · ROS RPY = x, y, z
+        on fixed axes.
+      credit: originale
+    enSavoirPlus: |-
+      Pourquoi douze : le premier axe se choisit parmi trois. Le deuxième doit différer du premier, soit deux choix. Le troisième doit différer du deuxième, soit encore deux choix.
+
+      = 3 × 2 × 2 = 12 ordres
+      = 12 × 2 lectures = 24 noms
+
+      Les angles d’Euler propres (zxz, zyz) servent en mécanique classique, par exemple pour la précession et la nutation d’une toupie. En robotique, on rencontre surtout les angles de Tait-Bryan, dont RPY.
+
+      Une suite en axes fixes se lit aussi comme la suite inverse en axes mobiles. Les 24 noms ne donnent donc que 12 formules de matrice distinctes. C’est ce qui piège : deux logiciels peuvent écrire « XYZ » et désigner deux matrices différentes. La REP 103 décourage pour cette raison les angles d’Euler. Elle préfère, dans l’ordre, le quaternion, la matrice de rotation, puis le roulis-tangage-lacet en axes fixes.
+  questions:
+  - question: Quelle matrice correspond au RPY de ROS ?
+    reponse: R = Rz(lacet) · Ry(tangage) · Rx(roulis). Elle se lit en axes fixes x, puis y, puis z, ou en axes
+      mobiles z, puis y', puis x''.
+  - question: Pourquoi trois angles suffisent-ils pour décrire une orientation ?
+    reponse: Une matrice de rotation a neuf nombres liés par six contraintes. Il reste trois degrés de liberté.
+  - question: Combien d’ordres d’axes existe-t-il ? Combien de conventions la REP 103 compte-t-elle ?
+    reponse: Douze ordres d’axes, et 24 conventions, car chaque ordre se lit en axes fixes ou en axes mobiles.
+- titre: Le blocage de cardan
+  introduction: Pour charger la machine, la pince entre à l’horizontale dans l’ouverture du carter. Le pupitre affiche
+    alors « 0, 90, 0 ». Cette orientation tombe exactement sur la singularité des angles RPY. Ce chapitre montre ce
+    qui s’y passe, et pourquoi le voisinage de cette orientation est aussi dangereux que l’orientation elle-même.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: blocage de cardan (gimbal lock)
+    phrases:
+    - "Avec un tangage de 90°, l’axe z de l’outil devient horizontal : la pince entre droit dans la machine. RPY =
+      (0°, 90°, 0°)."
+    - À ce tangage, l’axe du roulis et l’axe du lacet sont alignés sur la verticale. Les deux angles font tourner
+      autour de la même droite.
+    - La description perd un degré de liberté. Les trois angles ne décrivent plus que deux rotations distinctes.
+    image:
+      fichier: 06-blocage-de-cardan.webp
+      alt: >-
+        Vue de côté. Un axe vertical en pointillés porte deux flèches de rotation : en haut le lacet autour de z,
+        en bleu, en bas le roulis autour de x'', en rouge. Au milieu, un bloc noir représente la bride ; une flèche
+        bleue horizontale, l’axe z de l’outil, entre dans l’ouverture du carter de la machine, à droite. pitch =
+        90°: two axes on one line · yaw · z · roll · x'' · tool z · machine · opening · one rotation lost.
+      credit: originale
+    enSavoirPlus: |-
+      Calcul : Ry(90°) envoie l’axe z de l’outil, (0 ; 0 ; 1), sur (1 ; 0 ; 0), l’axe x de la base. La pince pointe vers l’avant.
+
+      = Ry(90°) =
+        [0 0 1]
+        [0 1 0]
+        [−1 0 0]
+
+      En lecture en axes mobiles (z, y', x''), le dernier axe x'' est l’image de x par Ry(90°) : (0 ; 0 ; −1), la verticale. Le lacet tourne autour de z, le roulis autour de −z : c’est la même droite.
+
+      Le nom vient des cardans, les anneaux imbriqués d’un gyroscope : quand deux anneaux s’alignent, ils tournent autour du même axe. Le bras, lui, n’est pas bloqué. Il peut tourner la pince autour de n’importe quel axe. Seule la description en angles est en défaut.
+  - motCle: angles non uniques
+    phrases:
+    - À tangage +90°, la matrice ne dépend que de la différence roulis − lacet.
+    - (0°, 90°, 0°) et (30°, 90°, 30°) donnent la même orientation. Le contrôleur peut afficher l’un, l’opérateur
+      saisir l’autre.
+    - À tangage −90°, c’est la somme roulis + lacet qui compte.
+    formule: R(φ, 90°, ψ) = [0 sin(φ−ψ) cos(φ−ψ) ; 0 cos(φ−ψ) −sin(φ−ψ) ; −1 0 0]
+    image:
+      fichier: 07-meme-orientation.webp
+      alt: >-
+        Deux cadres à gauche, (0°, 90°, 0°) et (30°, 90°, 30°), envoient chacun une flèche vers un même repère
+        d’outil à droite : x_T rouge vers le bas, y_T sarcelle vers la droite, z_T bleu vers l’avant. two triples,
+        one orientation · (0°, 90°, 0°) · (30°, 90°, 30°) · x_T · y_T · z_T · only roll − yaw counts.
+      credit: originale
+    enSavoirPlus: |-
+      Vérifie avec φ = 10° et ψ = 50°, donc φ − ψ = −40° :
+
+      = r12 = sin(−40°) = −0,643
+      = r13 = cos(−40°) = 0,766
+      = R =
+        [0 −0,643 0,766]
+        [0 0,766 0,643]
+        [−1 0 0]
+
+      Toute paire (φ, ψ) de même différence donne cette matrice : il y en a une infinité.
+
+      Comparer deux orientations en comparant leurs angles est donc faux près de la singularité. Le contrôle juste compare les matrices, ou les quaternions. (0°, 90°, 0°) et (30°, 90°, 30°) sont à 0° l’une de l’autre, alors que leurs angles diffèrent de 30° sur deux composantes.
+  - motCle: conversion inverse
+    phrases:
+    - "Pour lire les angles dans une matrice, on utilise : tangage = asin(−r31), roulis = atan2(r32, r33), lacet =
+      atan2(r21, r11)."
+    - À tangage 90°, r32, r33, r21 et r11 valent 0. atan2(0, 0) n’a pas de sens.
+    - Chaque bibliothèque choisit alors une réponse, souvent en mettant l’un des deux angles à 0. Deux logiciels
+      peuvent afficher deux triplets différents pour la même pose.
+    image:
+      fichier: 08-conversion-inverse.webp
+      alt: >-
+        Un cadre gris contient les trois formules de conversion d’une matrice en angles. Dessous, un cadre rouge
+        indique qu’à tangage 90° les quatre termes utiles sont nuls et pose la question atan2(0, 0). matrix → RPY ·
+        pitch = asin(−r31) · roll = atan2(r32, r33) · yaw = atan2(r21, r11) · pitch 90°: r32 = r33 = r21 = r11 = 0 ·
+        atan2(0, 0) = ?
+      credit: originale
+    enSavoirPlus: |-
+      Les formules viennent des termes de la matrice générale :
+
+      = r31 = −sin θ
+      = r32 = cos θ sin φ
+      = r33 = cos θ cos φ
+      = r21 = sin ψ cos θ
+      = r11 = cos ψ cos θ
+
+      Quand cos θ s’approche de 0, roulis et lacet s’obtiennent en divisant presque zéro par presque zéro : le bruit numérique décide.
+
+      Avec asin, le tangage revient toujours entre −90° et +90°. Une orientation saisie comme (20°, 120°, 40°) revient comme (−160°, 60°, −140°) : même matrice, autre triplet. L’aller-retour angles → matrice → angles ne rend donc pas toujours les angles de départ, même loin de la singularité. Seule la matrice se conserve.
+  - motCle: voisinage de la singularité
+    phrases:
+    - Près de 90° de tangage, une petite rotation de l’outil change beaucoup les angles.
+    - À tangage 89°, tourner la pince de 1° autour de l’axe x de la base fait passer roulis et lacet de 0° à 45°.
+    - "Les vitesses explosent aussi. Pour tourner à 10°/s autour de x, le roulis doit varier de 58°/s à 80° de
+      tangage, et de 573°/s à 89°."
+    formule: dφ/dt = ωx / cos θ
+    formuleTex: \dot\varphi = \frac{\omega_x}{\cos\theta}
+    image:
+      fichier: 09-voisinage.webp
+      alt: >-
+        Courbe ocre de la vitesse de roulis en fonction du tangage, de 0° à 90°. Elle reste basse, monte à 58°/s à
+        80°, puis s’envole à 573°/s à 89°, contre une ligne rouge pointillée à 90°. 80°: 58°/s · 89°: 573°/s · roll
+        rate · 0° · 90° · pitch · for 10°/s about x.
+      credit: originale
+    enSavoirPlus: |-
+      Pour une rotation pure autour de l’axe x de la base, avec roulis et lacet nuls au départ, les dérivées des angles valent :
+
+      = dφ/dt = ωx / cos θ
+      = dψ/dt = ωx · tan θ
+      = 10 / cos 80° = 57,6°/s
+      = 10 / cos 89° = 573°/s
+
+      À θ = 90°, la division par zéro est le blocage de cardan. Un régulateur ou un filtre qui travaille sur les angles RPY voit des vitesses folles pour un mouvement lent. Il sature, oscille ou rejette la mesure. C’est pourquoi les estimateurs d’orientation des centrales inertielles (cours 15) intègrent un quaternion, et non trois angles.
+  questions:
+  - question: À quel tangage les angles RPY sont-ils singuliers ?
+    reponse: À +90° et à −90°. L’axe du roulis et celui du lacet sont alors alignés.
+  - question: Le contrôleur affiche (30°, 90°, 30°), le pupitre (0°, 90°, 0°). Les orientations diffèrent-elles ?
+    reponse: Non. À tangage +90°, seule la différence roulis − lacet compte, et elle vaut 0° dans les deux cas.
+  - question: Pourquoi le voisinage de 90° est-il dangereux, et pas seulement 90° ?
+    reponse: Les dérivées des angles varient comme 1 / cos(tangage). À 89°, tourner à 10°/s demande 573°/s de
+      roulis.
+- titre: Sauts, moyennes et interpolations
+  introduction: Hier, entre deux points appris au pupitre, le poignet du bras a fait presque un tour complet avant de
+    saisir la rondelle. L’orientation de départ et celle d’arrivée ne différaient pourtant que de 20°. Ce chapitre
+    explique cette panne, et deux erreurs voisines, la moyenne d’angles et l’ordre implicite.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: saut à ±180° (wrap-around)
+    phrases:
+    - Un angle est ramené entre −180° et +180°. Tourner de 179° à 181° fait passer la valeur de 179° à −179°.
+    - La rotation réelle vaut 2°. Le nombre, lui, saute de 358°.
+    - Un filtre, une dérivée ou un seuil qui lit ce nombre voit un saut énorme qui n’existe pas.
+    formule: Δ = ((ψ2 − ψ1 + 180°) mod 360°) − 180°
+    image:
+      fichier: 10-saut-180.webp
+      alt: >-
+        À gauche, un cadran : deux points presque confondus à gauche du cercle, 179° et −179°, séparés par une
+        rotation réelle de 2°. À droite, une droite graduée verticale : 179° en haut, 0° au milieu, −179° en bas, et
+        une longue flèche rouge qui descend de l’un à l’autre. 179° · −179° · real turn: 2° · 179° · 0° · −179° ·
+        jump: 358°.
+      credit: originale
+    enSavoirPlus: |-
+      Tout calcul sur une différence d’angles doit la ramener dans ]−180° ; 180°] :
+
+      = d = ψ2 − ψ1 + 180°
+      = Δ = (d mod 360°) − 180°
+
+      = d = −179 − 179 + 180 = −178
+      = −178 mod 360 = 182
+      = Δ = 182 − 180 = 2°
+
+      Attention au langage. En Python, l’opérateur % renvoie un résultat du signe du diviseur : −178 % 360 = 182. En C et en C++, fmod garde le signe du dividende : fmod(−178, 360) = −178, et la formule donne un faux résultat.
+
+      Sur la base mobile, le cap estimé passe souvent par ±180°. Un régulateur de cap qui oublie ce rebouclage fait faire un tour complet au robot pour corriger 2°.
+  - motCle: moyenne d’angles
+    phrases:
+    - Deux mesures de lacet donnent 179° et −179°. La moyenne arithmétique vaut 0°.
+    - C’est la direction opposée ! La vraie moyenne vaut 180°.
+    - Pour moyenner des angles, on moyenne les vecteurs (cos ψ, sin ψ), puis on reprend l’angle avec atan2.
+    formule: ψ moyen = atan2(Σ sin ψi, Σ cos ψi)
+    image:
+      fichier: 11-moyenne.webp
+      alt: >-
+        Un cadran avec deux points presque confondus à gauche, 179° et −179°. Une flèche rouge part du centre vers
+        la droite, une flèche sarcelle vers la gauche. 179° · −179° · naive mean: 0° · circular mean: 180°.
+      credit: originale
+    enSavoirPlus: |-
+      Calcul de la moyenne circulaire :
+
+      = Σ sin = 0,0175 − 0,0175 = 0
+      = Σ cos = 2 × cos 179°
+      = Σ cos = −1,9997
+      = atan2(0 ; −1,9997) = 180°
+
+      Cette moyenne circulaire convient pour un seul angle, comme le cap de la base. Pour une orientation complète, elle ne suffit pas : la moyenne des roulis, celle des tangages et celle des lacets ne donnent pas l’orientation moyenne.
+
+      Pour moyenner des orientations, par exemple dix estimations de la pose d’une rondelle par la caméra, on moyenne des quaternions ou des matrices, puis on renormalise (cours suivant).
+  - motCle: interpolation en angles
+    phrases:
+    - "Panne : le point A a un lacet de 170°, le point B un lacet de −170°. Le contrôleur interpole les angles. Le
+      poignet tourne de 340°."
+    - "Diagnostic : la trajectoire en angles passe par 0°. Le chemin court ne fait que 20°, en passant par 180°."
+    - "Remède : interpoler la rotation elle-même (quaternion, cours suivant), ou ramener l’écart entre −180° et
+      +180° avant d’interpoler."
+    image:
+      fichier: 12-interpolation.webp
+      alt: >-
+        Un cadran avec un point à 170° et un point à −170°, tous deux à gauche. Un grand arc rouge part de 170°,
+        fait le tour par la droite en passant par 0° et revient à −170°. Un petit arc sarcelle relie directement les
+        deux points par la gauche. yaw 170° → −170° · 170° · −170° · angles: 340° · through 0° · shortest: 20°.
+      credit: originale
+    enSavoirPlus: |-
+      Pourquoi le bras a pu le faire : l’axe 6 du B6 tourne de −360° à +360°. La trajectoire était réalisable, sans alarme, mais absurde. À 180°/s, 340° prennent environ 1,9 s, contre 0,11 s pour 20°, et le faisceau de câbles de la pince s’enroule.
+
+      Même sans rebouclage, interpoler des angles d’Euler ne suit pas le chemin le plus court entre deux orientations. Exemple vérifié : de (0°, 0°, 0°) à (90°, 90°, 0°), la rotation totale vaut 120°. Le milieu en angles, (45°, 45°, 0°), est à 62,8° de chaque extrémité, au lieu de 60°. Le mouvement fait un détour, et son axe de rotation change en route.
+  - motCle: ordre implicite
+    phrases:
+    - Les mêmes trois nombres changent de sens d’un logiciel à l’autre. Avec SciPy, 'xyz' en minuscules signifie axes
+      fixes, 'XYZ' en majuscules axes mobiles.
+    - Avec (10°, 20°, 30°), ces deux lectures donnent deux orientations à 12° l’une de l’autre.
+    - "Les constructeurs diffèrent aussi. D’après Basler, la même pince vers le bas s’écrit A, B, C = 30°, 0°, 180°
+      chez KUKA et W, P, R = 180°, 0°, 30° chez FANUC."
+    image:
+      fichier: 13-ordre-implicite.webp
+      alt: >-
+        En haut, deux cadres gris : SciPy 'xyz' et SciPy 'XYZ', avec les mêmes angles, à 12° l’un de l’autre. En
+        bas, deux cadres sarcelle : KUKA A, B, C et FANUC W, P, R, avec les angles dans un ordre inversé, pour la
+        même orientation. SciPy 'xyz' · (10°, 20°, 30°) · SciPy 'XYZ' · (10°, 20°, 30°) · 12° apart · KUKA A, B, C ·
+        30°, 0°, 180° · FANUC W, P, R · 180°, 0°, 30° · same orientation.
+      credit: originale
+    enSavoirPlus: |-
+      D’après la documentation du capteur rc_cube de Basler, qui exporte des poses vers ces deux contrôleurs : A, B, C tournent autour de z, y, x et W, P, R autour de x, y, z. Les deux formats calculent pourtant Rz · Ry · Rx. Seul l’ordre d’affichage diffère. Recopier les trois nombres d’un pupitre à l’autre dans l’ordre affiché donne une orientation à 172° de la bonne.
+
+      Autre piège, vérifié dans le code de tf2 : setRPY(roll, pitch, yaw) suit le RPY en axes fixes, mais setEuler(yaw, pitch, roll) est documentée avec un lacet autour de y, un tangage autour de x et un roulis autour de z.
+
+      = Rotation.from_euler(
+            'xyz', [r, p, y],
+            degrees=True)
+
+      Cette ligne SciPy correspond au RPY de ROS. Lis toujours la documentation avant de convertir.
+  questions:
+  - question: Le lacet mesuré passe de 179° à −179°. De combien la base a-t-elle tourné ?
+    reponse: De 2°, pas de 358°.
+  - question: Quelle est la moyenne circulaire de 170° et de −150° ?
+    reponse: −170°, soit 190°. La moyenne arithmétique, 10°, pointe dans la direction opposée.
+  - question: Pourquoi le poignet a-t-il tourné de 340° au lieu de 20° ?
+    reponse: Le contrôleur a interpolé le lacet de 170° à −170° en passant par 0°. Il fallait interpoler la rotation,
+      par le chemin court.
+- titre: Garder les angles pour les humains
+  introduction: Les angles d’Euler restent utiles. Un opérateur lit « tangage 90° » plus vite qu’une matrice. La règle
+    est de les réserver à l’affichage et à la saisie, et de vérifier chaque conversion.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: affichage et saisie
+    phrases:
+    - "Garde les angles RPY pour l’humain : affichage au pupitre, saisie d’une consigne, fichier de configuration
+      lisible."
+    - À l’intérieur du logiciel, stocke, compose et interpole des quaternions ou des matrices.
+    - "Convertis une seule fois, à la frontière. Écris la convention à côté des nombres : ordre, axes fixes ou
+      mobiles, degrés ou radians."
+    image:
+      fichier: 14-affichage.webp
+      alt: >-
+        Trois cadres reliés par des doubles flèches. À gauche, l’opérateur, avec des angles RPY en degrés. Au milieu,
+        en ocre, la frontière, où l’on convertit et étiquette. À droite, en sarcelle, l’intérieur du logiciel, avec
+        un quaternion ou une matrice. angles for people only · operator · RPY · in degrees · boundary · convert · +
+        label · inside · quaternion · or matrix · label = order, axes, units.
+      credit: originale
+    enSavoirPlus: |-
+      Exemple d’étiquette complète dans un fichier de configuration de la cellule :
+
+      = tcp_rpy_deg:
+          [180.0, 0.0, 30.0]
+        # roulis x, tangage y,
+        # lacet z ; axes fixes ;
+        # R = Rz·Ry·Rx
+
+      Le nom du champ donne l’unité, le commentaire donne l’ordre et la lecture. Dans un fichier URDF, la convention est fixée par le format et l’unité est le radian : 30° s’écrivent 0.5236.
+
+      Pour la base mobile, le lacet seul reste une bonne représentation du cap, à condition de ramener les écarts dans ]−180° ; 180°]. Évite enfin de montrer à l’opérateur une pose proche de ±90° de tangage : affiche plutôt la direction de l’axe d’approche, par exemple « pince vers l’avant ».
+  - motCle: tests de conversion
+    phrases:
+    - Teste l’aller-retour angles → matrice → angles en comparant les matrices, pas les angles.
+    - "Ajoute les cas pièges : tangage +90° et −90°, lacet juste au-dessous de +180° et juste au-dessus de −180°."
+    - Vérifie que chaque fichier et chaque écran indique l’ordre, les axes et l’unité.
+    image:
+      fichier: 15-tests.webp
+      alt: >-
+        Une liste de quatre cases cochées en sarcelle sous le titre. conversion tests · round trip: compare matrices ·
+        pitch +90° and −90° · yaw near +180° and −180° · label: order, axes, units.
+      credit: originale
+    enSavoirPlus: |-
+      Un test d’aller-retour qui compare les angles échoue à tort à la singularité. Compare plutôt l’angle entre les deux matrices :
+
+      = t = trace(R1ᵀ · R2)
+      = θ = acos((t − 1) / 2)
+
+      Le test passe si θ reste sous un seuil, par exemple 10⁻⁶ rad. Avec SciPy :
+
+      = r1 = Rotation.from_euler(
+            'xyz', [180, 0, 30],
+            degrees=True)
+        r2 = Rotation.from_matrix(R)
+        e = r1.inv() * r2
+        ok = e.magnitude() < 1e-6
+
+      Tire aussi des orientations au hasard avec Rotation.random() : des milliers de tirages trouvent les cas que personne n’a pensé à écrire.
+    exercices:
+    - type: ecrire
+      consigne: Calcule, puis écris le nombre seul.
+      phrase: À tangage +90°, le triplet (50°, 90°, 20°) donne la même orientation que (___°, 90°, 0°).
+      reponse: '30'
+      indice: À tangage +90°, seule la différence roulis − lacet compte.
+      explication: 50° − 20° = 30°, et 30° − 0° = 30°.
+    - type: ecrire
+      phrase: Lacet de départ 160°, lacet d’arrivée −160°. Le chemin court fait ___°.
+      reponse: '40'
+      indice: Ramène la différence entre −180° et +180°.
+      explication: −160 − 160 = −320°, soit +40° une fois ramené dans ]−180° ; 180°].
+    - type: ecrire
+      phrase: À 89° de tangage, pour tourner à 10°/s autour de x, le roulis varie d’environ ___°/s.
+      reponse: '573'
+      indice: Divise la vitesse par le cosinus du tangage.
+      explication: 10 / cos 89° = 573°/s.
+    - type: choisir
+      phrase: Pour interpoler l’orientation de la pince entre deux points appris, tu utilises…
+      choix:
+      - les angles RPY
+      - un quaternion (SLERP)
+      reponse: un quaternion (SLERP)
+      indice: Lequel suit le chemin le plus court sans saut à ±180° ?
+      explication: Interpoler des angles fait des détours et peut faire un tour complet.
+    - type: choisir
+      phrase: Pour savoir si deux orientations sont égales, tu compares…
+      choix:
+      - leurs triplets d’angles
+      - leurs matrices de rotation
+      reponse: leurs matrices de rotation
+      indice: Pense à (0°, 90°, 0°) et (30°, 90°, 30°).
+      explication: Deux triplets différents peuvent donner la même matrice.
+  questions:
+  - question: Où les angles d’Euler ont-ils leur place dans le logiciel de la cellule ?
+    reponse: À la frontière avec l’humain, pour l’affichage et la saisie. Jamais pour stocker, composer ou interpoler.
+  - question: Quelles informations doivent accompagner un triplet d’angles ?
+    reponse: L’ordre des axes, la lecture (axes fixes ou mobiles) et l’unité (degrés ou radians).
+  - question: Comment tester une conversion d’angles ?
+    reponse: Par un aller-retour qui compare les matrices par l’angle qui les sépare, avec les cas de tangage ±90° et
+      de lacet proche de ±180°, et des tirages au hasard.
