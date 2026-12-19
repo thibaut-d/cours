@@ -1,0 +1,427 @@
+# Leçon en brouillon. Parcours « Robotique intelligente », cours 11 sur 21.
+# Sources : K. Lynch et F. Park, Modern Robotics (2017), chapitre 6 (modèle inverse) ; Siciliano et coll.
+# (2009) ; spécification URDF (élément limit et safety_controller) ; documentation MoveIt 2 (solveurs KDL et
+# TRAC-IK, respect des butées de l'URDF), dépôt TRAC-IK, pages consultées le 19 décembre 2026.
+# Cahier des charges commun : docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md.
+# Public : master ou école d'ingénieurs. Le lecteur a vu le modèle direct (cours 8), les huit solutions du B6
+# (cours 9), la jacobienne et les singularités (cours 10).
+# Géométrie du B6 reprise du cours 8 : épaule 0,15 m au-dessus de A, bras 0,40 m, avant-bras 0,35 m jusqu'au
+# centre du poignet, poignet-bride 0,10 m, TCP 0,15 m sous la bride ; zéro = bras tendu.
+# Frontières : l'espace dextre est calculé au cours 8 (ici seulement rappelé) ; les collisions et la
+# planification au cours 12 ; les singularités au cours 10.
+# Chiffre propre à la leçon (simulé, annoncé) : le câble de la pince limite l'axe 6 à ±270°.
+# Calculs vérifiés par un script Node (dossier temporaire de session, non versionné).
+# Schémas : SVG dessinés à la main dans schemas/, convertis par `node scripts/svg-en-webp.mjs <dossier>`.
+# Leçon précédente / suivante : Piloter les articulations ou piloter l'outil (pilotage-articulaire-ou-cartesien) /
+# Planifier et éviter les obstacles (planification-evitement-obstacles).
+titre: Limites articulaires et atteignabilité
+public: superieur
+matiere: robotique
+matiereLibelle: Robotique
+sujets:
+- robotique
+ordre: 11
+langue: fr
+statut: brouillon
+resume: La pose est dans l’espace de travail, pourquoi le robot refuse-t-il ? Butées, axes multitours, câbles,
+  orientations atteignables, choix de la branche du modèle inverse et diagnostic d’un refus.
+sources:
+- libelle: K. Lynch et F. Park, Modern Robotics. Mechanics, Planning, and Control, Cambridge University Press,
+    2017, chapitre 6
+  url: https://hades.mech.northwestern.edu/index.php/Modern_Robotics
+- libelle: B. Siciliano, L. Sciavicco, L. Villani et G. Oriolo, Robotics. Modelling, Planning and Control,
+    Springer, 2009
+  url: https://doi.org/10.1007/978-1-84628-642-1
+- libelle: ROS · URDF, élément joint (limit, safety_controller)
+  url: https://wiki.ros.org/urdf/XML/joint
+- libelle: MoveIt 2 · Kinematics Configuration (KDL, TRAC-IK, respect des butées)
+  url: https://moveit.picknik.ai/main/doc/examples/kinematics_configuration/kinematics_configuration_tutorial.html
+- libelle: TRAC-IK, dépôt officiel (TRACLabs)
+  url: https://github.com/traclabs/trac_ik
+- libelle: P. Beeson et B. Ames, TRAC-IK. An Open-Source Library for Improved Solving of Generic Inverse
+    Kinematics, IEEE-RAS Humanoids, Séoul, 2015, p. 928-935
+  url: https://doi.org/10.1109/HUMANOIDS.2015.7363472
+introduction: |-
+  Le manipulateur mobile est garé devant la machine de contrôle visuel. Le programmeur demande au B6 de poser la pince à la verticale, au-dessus du plateau de dépose, à 0,80 m de l’épaule. La fiche du bras annonce une portée de 850 mm. Le point est donc dans l’espace de travail. Pourtant, le logiciel répond « pas de solution ». Toutes les données sont simulées.
+
+  Tu connais le modèle direct du B6 (cours 8), ses huit solutions pour une même pose (cours 9), la jacobienne et les singularités (cours 10). Ce cours ajoute les limites réelles : les butées des axes, les tours permis, les câbles de l’outil, et le lien entre la position visée et les orientations possibles.
+
+  À la fin, tu sauras expliquer un refus de mouvement dans le bon ordre : portée, butées, câbles, collisions. Tu sauras choisir, parmi les solutions du modèle inverse, celle qui reste loin des butées et qui garde la trajectoire continue. Tu sauras aussi recentrer un axe qui s’enroule au fil des cycles.
+chapitres:
+- titre: Butées, tours et câbles
+  introduction: Un angle articulaire n’est pas libre. Chaque axe a des butées mécaniques, et le logiciel en fixe
+    d’autres un peu avant. Certains axes peuvent faire plus d’un tour, ce qui donne deux valeurs pour une même
+    position. Enfin, les câbles de l’outil s’enroulent et imposent leur propre limite.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: butée (joint limit)
+    phrases:
+    - "Une butée est l’angle maximal qu’un axe peut atteindre. Sur le B6 : axes 1, 4, 5 et 6 à ±360°, axe 2 à ±180°, axe 3 à ±160°."
+    - La butée mécanique arrête physiquement l’axe. La limite logicielle est placée avant, pour ne jamais la toucher.
+    - Le modèle inverse doit rejeter toute solution qui dépasse une limite logicielle.
+    image:
+      fichier: 01-butee.webp
+      alt: "Cadran de l’axe 3. L’arc sarcelle va de −160° à +160°, l’arc rouge interdit est à l’arrière. Deux traits noirs marquent les butées mécaniques, un peu au-delà. Une aiguille bleue indique l’angle actuel. Textes : axis 3: allowed range, +160°, −160°, teal: allowed, red: forbidden, black: stops, software limit before the stop."
+      credit: originale
+    enSavoirPlus: |-
+      Dans la description URDF du bras, chaque articulation rotative porte un élément limit :
+
+      = <limit lower="-2.7925" upper="2.7925" velocity="3.1416" effort="..."/>
+
+      Ici, ±2,7925 rad = ±160° pour l’axe 3, et 3,1416 rad/s = 180°/s. L’élément facultatif safety_controller ajoute des limites douces, plus étroites, où un contrôleur de sécurité commence à limiter la position.
+
+      Le solveur KDL de MoveIt 2 respecte les limites de l’URDF, et ses limites douces si elles existent. Les limites logicielles se règlent aussi sur le contrôleur du constructeur.
+
+      Pourquoi garder de la marge ? Un axe qui arrive en butée à pleine vitesse sollicite fortement le réducteur. Et un capteur ou un frein peut avoir besoin de quelques degrés pour réagir.
+  - motCle: axe multitour (multi-turn joint)
+    phrases:
+    - L’axe 6 du B6 va de −360° à +360°. Il peut faire deux tours complets d’une butée à l’autre.
+    - "Une même position de l’axe s’écrit alors de deux façons. Par exemple 170° et −190°, car −190 + 360 = 170."
+    - Le modèle inverse donne un angle entre −180° et 180°. Le programme doit choisir lui-même la valeur à envoyer.
+    image:
+      fichier: 02-axe-multitour.webp
+      alt: "Cadran de l’axe 6. Un arc sarcelle part de 0° et tourne de 170° dans le sens direct. Un arc ocre part de 0° et tourne de 190° dans l’autre sens. Les deux arrivent sur la même aiguille bleue. Textes : axis 6: ±360°, two values, 0°, 170°, −190°, same position."
+      credit: originale
+    enSavoirPlus: |-
+      Les fonctions comme atan2 renvoient un angle dans ]−180° ; 180°]. Pour un axe à ±360°, chaque angle a deux représentants dans la plage, sauf aux bords.
+
+      = candidats : θ, θ + 360°, θ − 360°
+      = gardés s’ils sont dans [−360° ; 360°]
+
+      Le choix change le mouvement. Si l’axe 6 est à 150°, aller à 170° fait tourner l’axe de 20°. Aller à −190° le fait tourner de 340° : la pince fait presque un tour, avec sa rondelle.
+
+      Règle simple : prends le représentant le plus proche de l’angle actuel, s’il respecte les limites. Sur le B6, les axes 1, 4, 5 et 6 sont concernés. Un bras qui accepte plusieurs tours sur l’axe 1 peut aussi tourner dans le mauvais sens autour de sa base.
+  - motCle: enroulement des câbles (cable wrap)
+    phrases:
+    - Le câble de la pince électrique descend le long du bras jusqu’à l’outil. Chaque tour de l’axe 6 l’enroule autour du poignet.
+    - Dans la cellule, ce câble supporte ±270° sur l’axe 6. Le robot accepte ±360°, mais le câble casserait avant.
+    - La limite logicielle de l’axe 6 doit donc être réglée à ±270°, la plus petite des deux.
+    image:
+      fichier: 03-enroulement-cables.webp
+      alt: "Deux barres horizontales de −360° à +360°. La barre bleue du robot couvre tout. La barre ocre du câble de la pince s’arrête à −270° et +270° ; les bouts restants sont rouges. Textes : axis 6: the cable decides, robot: ±360°, gripper cable: ±270°, −360°, −270°, 0°, +270°, +360°, red: robot can, cable cannot."
+      credit: originale
+    enSavoirPlus: |-
+      Le chiffre de ±270° est propre à cette cellule simulée. Il dépend du câble, de sa boucle de réserve et des colliers qui le tiennent.
+
+      Le même problème touche les tuyaux d’air d’une pince pneumatique et le câble d’une caméra au poignet, comme la caméra 3D du B6. Certains bras font passer les câbles à l’intérieur des axes ou utilisent un joint tournant (collecteur tournant) : l’axe peut alors tourner sans limite de câble.
+
+      Une limite de câble n’est pas une butée mécanique. Rien n’arrête physiquement l’axe à 270°. Si la limite logicielle est mal réglée, le premier signe est souvent un câble arraché ou une connexion intermittente, pas une erreur du robot. Mets-la dans la description du bras et dans le contrôleur.
+  - motCle: recentrage (unwinding)
+    phrases:
+    - "Panne simulée : le programme tourne l’axe 6 de +90° à chaque cycle, sans revenir. Après trois cycles, il est à 270°. Le quatrième est refusé."
+    - Recentrer, c’est ramener l’axe vers 0° pendant un moment libre, par exemple pendant le transit de la base.
+    - On peut aussi profiter d’une symétrie de la pince. Une pince à deux doigts donne la même prise après un demi-tour.
+    image:
+      fichier: 04-recentrage.webp
+      alt: "Barre de 0° à 270° pour l’axe 6. Trois points sarcelle à 90°, 180° et 270°, numérotés 1, 2, 3. Un quatrième cercle rouge, au-delà de 270°, est refusé. Une flèche bleue revient vers 0°. Textes : +90° per cycle on axis 6, 1, 2, 3, 4: refused, 0°, 270°, rewind during transit, or use the 180° symmetry."
+      credit: originale
+    enSavoirPlus: |-
+      Le défaut vient d’un programme écrit en angles relatifs : « tourne de 90° de plus ». Chaque cycle ajoute 90°.
+
+      = cycles 1, 2, 3 : 90°, 180°, 270°
+      = cycle 4 : 360°, refusé
+
+      Trois corrections, de la plus simple à la plus robuste :
+
+      - recentrage: en transit, ramener l’axe 6 au représentant le plus proche de 0°
+      - symétrie: une pince à deux doigts parallèles serre pareil à θ et à θ + 180°, on choisit la valeur la plus proche de 0°
+      - absolu: calculer l’angle cible à partir de la pose voulue, jamais en cumulant
+
+      La rondelle est ronde : vue de l’outil, toute rotation autour de son axe convient. Seule la pince ou l’environnement, comme les parois du bac, impose une contrainte.
+  questions:
+  - question: Pourquoi placer la limite logicielle avant la butée mécanique ?
+    reponse: Pour que l’axe ne touche jamais la butée, ce qui abîmerait le réducteur, et laisser de la marge pour freiner.
+  - question: L’axe 6 est à 100°. Le modèle inverse donne −170°. Quelle valeur envoyer, avec une limite de ±270° ?
+    reponse: "190°, car −170 + 360 = 190. L’axe tourne de 90° au lieu de 270°, et 190° reste dans ±270°."
+  - question: Pourquoi la limite de l’axe 6 est-elle ±270° dans la cellule, alors que le robot accepte ±360° ?
+    reponse: Le câble de la pince ne supporte que ±270°. La limite à retenir est la plus petite des deux.
+- titre: Position et orientations atteignables
+  introduction: L’espace de travail d’une fiche technique décrit des positions. Mais une pose a aussi une
+    orientation. Loin de l’épaule, le bras ne peut atteindre un point qu’avec certaines orientations de l’outil.
+    Le centre du poignet permet de le calculer simplement.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: centre du poignet (wrist center)
+    phrases:
+    - Sur le B6, les axes 4, 5 et 6 se coupent en un point, le centre du poignet. Sa position ne dépend que des axes 1, 2 et 3.
+    - "Il est à 0,10 m de la bride, et le point outil (TCP) est 0,15 m plus loin. Soit 0,25 m entre le TCP et le centre du poignet, le long de l’axe de l’outil."
+    - Pour une pose voulue, on recule de 0,25 m le long de l’outil. On obtient le point que le bras doit atteindre.
+    formule: p_poignet = p_TCP − 0,25 · z_outil
+    image:
+      fichier: 05-centre-poignet.webp
+      alt: "Pince verticale. En haut le centre du poignet, bleu, puis la bride à 100 mm, puis les deux doigts et le TCP rouge 150 mm plus bas. Textes : wrist center, flange, TCP, 100 mm, 150 mm, 250 mm, from TCP to wrist."
+      credit: originale
+    enSavoirPlus: |-
+      Avec la notation du parcours, z_outil est la troisième colonne de la rotation de T_A_T : l’axe de l’outil exprimé dans le repère A.
+
+      = p_poignet = p_TCP − 0,25 · z_outil
+      = outil vers le bas : z_outil = (0 ; 0 ; −1)
+      = p_poignet = p_TCP + (0 ; 0 ; 0,25) m
+
+      Cette découpe est celle des solutions analytiques des bras à poignet sphérique (cours 9 et 10). La position du centre du poignet fixe les axes 1, 2 et 3. L’orientation de l’outil fixe ensuite les axes 4, 5 et 6.
+
+      Elle donne surtout un test rapide. Si le centre du poignet est hors de portée des trois premiers axes, aucune solution n’existe, quelles que soient les butées.
+  - motCle: orientations atteignables (reachable orientations)
+    phrases:
+    - Le centre du poignet doit rester à moins de 0,40 + 0,35 = 0,75 m de l’épaule. C’est le bras tendu.
+    - "Si le TCP est à 0,90 m de l’épaule, l’outil doit pointer vers l’extérieur, à moins de 46° de la direction épaule-TCP."
+    - Plus le TCP est loin, plus ce cône se referme. À 1,00 m, il ne reste qu’une orientation, l’outil dans le prolongement du bras.
+    image:
+      fichier: 06-orientations-atteignables.webp
+      alt: "Vue dans un plan vertical. L’épaule à gauche, l’arc en pointillés bleus de portée du poignet à 0,75 m. Le TCP rouge est à 0,90 m. Trois outils partent du TCP vers des centres de poignet : un dans l’axe, deux à ±46°, posés sur l’arc. Textes : at 0.90 m: tool must point outward, shoulder, wrist reach 0.75 m, TCP, cone ±46°, TCP at 0.90 m."
+      credit: originale
+    enSavoirPlus: |-
+      Note D la distance épaule-TCP et α l’angle entre l’outil et la direction épaule-TCP. Le triangle épaule, TCP, centre du poignet donne :
+
+      = |p_poignet|² = D² − 2 · D · 0,25 · cos α + 0,25²
+      = condition : |p_poignet| ≤ 0,75 m
+      = cos α ≥ (D² + 0,0625 − 0,5625) / (0,5 · D)
+      = D = 0,90 m : cos α ≥ 0,689, soit α ≤ 46,5°
+      = D = 1,00 m : cos α ≥ 1, soit α = 0°
+
+      La fiche technique annonce 850 mm : c’est la bride, bras tendu, mesurée depuis l’axe 2 (cours 8). Avec la pince, le TCP va jusqu’à 1,00 m, mais dans une seule orientation. Un point dans l’espace de travail n’est donc pas atteignable avec n’importe quelle orientation.
+  - motCle: marge de portée (reach margin)
+    phrases:
+    - "Le bras peut atteindre un centre de poignet jusqu’à 0,75 m. Mais près de cette limite, le coude est presque tendu."
+    - "À 0,74 m, le coude n’est plié que de 19°. C’est près de la singularité du coude : la moindre ligne droite vers l’extérieur demande des vitesses énormes."
+    - On vise donc une marge. Par exemple un centre de poignet à 0,70 m au plus, coude plié de 42°.
+    formule: cos θ3 = (r² − 0,40² − 0,35²) / (2 × 0,40 × 0,35)
+    image:
+      fichier: 07-marge-portee.webp
+      alt: "Courbe de l’angle de pliage du coude en fonction de la distance du centre du poignet à l’épaule, de 0,40 à 0,75 m. Elle tombe à 0 à 0,75 m. Points à 0,65 m (60°), 0,70 m (42°) et 0,74 m (19°). Bande rouge entre 0,70 et 0,75 m. Textes : elbow bend vs wrist-center distance, elbow bend (axis 3), 0.65 m: 60°, 0.70 m: 42°, 0.74 m: 19°, 0.40 m, 0.75 m, wrist center from shoulder."
+      credit: originale
+    enSavoirPlus: |-
+      Avec le zéro du B6 au bras tendu, le pliage du coude est |θ3|. La loi des cosinus donne, pour une distance r entre l’épaule et le centre du poignet :
+
+      = r = 0,65 m : cos θ3 = 0,500, soit 60,0°
+      = r = 0,70 m : cos θ3 = 0,741, soit 42,2°
+      = r = 0,74 m : cos θ3 = 0,947, soit 18,8°
+      = r = 0,75 m : θ3 = 0°, bras tendu
+
+      La courbe plonge près de 0,75 m : quelques millimètres de plus coûtent beaucoup de pliage. C’est pourquoi une pose « atteignable de justesse » pose problème en pratique.
+
+      Le seuil de 0,70 m est un choix de conception pour cette leçon, pas une norme. Pour toutes les orientations, le cours 8 a montré que le TCP doit rester entre 0,30 et 0,50 m de l’épaule : c’est l’espace dextre.
+  questions:
+  - question: Pourquoi calcule-t-on le centre du poignet avant tout le reste ?
+    reponse: Sa position ne dépend que des axes 1, 2 et 3. S’il est hors de portée, aucune solution n’existe, quelle que soit la branche.
+  - question: Le TCP est à 1,00 m de l’épaule. Quelles orientations de l’outil restent possibles ?
+    reponse: Une seule, l’outil dans le prolongement de la direction épaule-TCP, bras tendu.
+  - question: Le centre du poignet est à 0,65 m de l’épaule. De combien le coude est-il plié ?
+    reponse: "cos θ3 = (0,4225 − 0,16 − 0,1225) / 0,28 = 0,5, soit 60°."
+- titre: Choisir la branche du modèle inverse
+  introduction: Pour une pose atteignable, le B6 a jusqu’à huit solutions, et chacune peut avoir plusieurs
+    représentants à cause des axes multitours. Il faut en choisir une. Le bon choix reste loin des butées et
+    garde la trajectoire continue. Un solveur numérique, lui, ne choisit pas vraiment, sa graine le fait pour lui.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: branche (IK branch)
+    phrases:
+    - "Une branche est une famille de solutions du modèle inverse : épaule avant ou arrière, coude haut ou bas, poignet retourné ou non."
+    - Ces trois choix donnent 2 × 2 × 2 = 8 branches pour le B6. Certaines sortent des butées et sont éliminées.
+    - Le programme doit fixer la branche, au lieu de laisser le solveur la choisir au hasard.
+    image:
+      fichier: 08-branches.webp
+      alt: "Tableau de trois lignes : épaule (front, back), coude (up, down), poignet (no flip, flip), avec deux cases par ligne. Textes : 2 × 2 × 2 = 8 branches, shoulder, front, back, elbow, up, down, wrist, no flip, flip."
+      credit: originale
+    enSavoirPlus: |-
+      Le poignet retourné se reconnaît à une identité simple, pour un poignet sphérique :
+
+      = (θ4, θ5, θ6)
+      = et (θ4 + 180°, −θ5, θ6 + 180°)
+      = donnent la même orientation
+
+      Pour les axes à ±360°, chaque angle a en plus deux représentants. Le nombre de jeux d’angles candidats dépasse donc vite huit.
+
+      Les contrôleurs industriels enregistrent souvent la configuration avec chaque point, sous forme de drapeaux ou d’indices. Les solveurs analytiques, comme ceux générés par IKFast, renvoient toutes les branches. Un solveur numérique comme KDL en renvoie une seule.
+
+      Pour la cellule, une branche convient à tous les points du cycle : épaule avant, coude haut pour passer au-dessus du carter, poignet non retourné. On la garde du bac jusqu’au plateau.
+  - motCle: marge aux butées (joint limit margin)
+    phrases:
+    - La marge d’un axe est la distance entre son angle et la limite la plus proche. La marge d’une solution est la plus petite de ses six marges.
+    - "Solution A : son axe le plus serré est l’axe 6, à 250°, soit 20° avant la limite du câble. Solution B, poignet retourné : l’axe 6 passe à 70°, et l’axe le plus serré devient l’axe 3, à 120°, avec 40° de marge."
+    - On garde la solution dont la plus petite marge est la plus grande. Ici, B.
+    formule: marge = min sur i de (limite_i − |θ_i|)
+    image:
+      fichier: 09-marge.webp
+      alt: "Deux jauges. En rouge, la solution A, axe 6 à 250° sur ±270°, marge de 20°. En sarcelle, la solution B, axe 3 à 120° sur ±160°, marge de 40°. Encadré sarcelle : choisir B. Textes : keep the largest margin, A: axis 6 = 250° (cable ±270°), margin 20°, B: axis 3 = 120° (±160°), margin 40°, choose B."
+      credit: originale
+    enSavoirPlus: |-
+      Valeurs simulées, en degrés, pour une même pose. B est le poignet retourné de A :
+
+      = A = (10 ; −60 ; 120 ; 0 ; 45 ; 250)
+      = B = (10 ; −60 ; 120 ; 180 ; −45 ; 70)
+      = marges de A : 350, 120, 40, 360, 315, 20, soit 20°
+      = marges de B : 350, 120, 40, 180, 315, 200, soit 40°
+
+      Les limites utilisées sont ±360°, ±180°, ±160°, ±360°, ±360° et ±270° (câble).
+
+      La marge peut aussi être normalisée par la plage de l’axe : 20° sur 540° ne pèse pas comme 40° sur 320°. Un critère plus complet ajoute la distance aux singularités et le chemin depuis la position actuelle. Le dépôt de TRAC-IK cite par exemple la distance et la manipulabilité comme critères pour choisir la meilleure solution.
+  - motCle: continuité (continuity)
+    phrases:
+    - Le long d’une ligne droite, chaque point doit garder la même branche que le précédent.
+    - "Points tous les 10 mm à 0,25 m/s : 40 ms entre deux points. À 180°/s, un axe ne peut pas bouger de plus de 7,2° entre deux points."
+    - Un écart de 180° sur l’axe 4 trahit un saut de branche. La trajectoire doit être rejetée, pas exécutée.
+    formule: Δθ max = 180°/s × 0,010 m / 0,25 m/s = 7,2°
+    image:
+      fichier: 10-continuite.webp
+      alt: "Graphe de l’angle de l’axe 4 le long d’une ligne droite, un point tous les 10 mm. Il monte doucement, saute de 180° en pointillés rouges, puis repart. Textes : axis 4 along a straight line, angle, jump 180°: reject, one point every 10 mm, allowed: 7.2° per point."
+      credit: originale
+    enSavoirPlus: |-
+      Calcul du seuil :
+
+      = durée entre deux points = 0,010 / 0,25 = 0,04 s
+      = Δθ max = 180 × 0,04 = 7,2°
+
+      Un solveur numérique part en général de la solution du point précédent, ce qui favorise la continuité. Mais près d’une singularité ou d’une butée, il peut sauter sur une autre branche. Un solveur analytique rend toutes les branches : il faut alors garder, à chaque point, celle qui est la plus proche du point précédent.
+
+      MoveIt 2 propose un contrôle de ce type pour ses trajectoires cartésiennes, un seuil de saut articulaire (jump threshold). Au premier saut trop grand, le chemin est tronqué et la fonction renvoie la part réalisée. Les versions récentes remplacent ce seuil par une précision cartésienne (CartesianPrecision) ; vérifie la documentation de ta version.
+  - motCle: graine (seed)
+    phrases:
+    - La graine est le jeu d’angles d’où part un solveur numérique. Il converge en général vers la solution la plus proche.
+    - "Avec le bras plan du cours 10 : graine (0° ; 90°), il trouve le coude en bas. Graine (30° ; −40°), il trouve le coude en haut."
+    - Donne donc comme graine la position actuelle du robot, ou une posture de référence de la branche voulue.
+    image:
+      fichier: 11-graine.webp
+      alt: "Plan des angles θ1 et θ2. Depuis la graine 1, un chemin bleu mène à la solution coude en bas. Depuis la graine 2, un chemin sarcelle mène à la solution coude en haut. Textes : the seed picks the solution, seed 1, seed 2, elbow down, elbow up, θ1, θ2."
+      credit: originale
+    enSavoirPlus: |-
+      Itérations de Newton refaites par script, vers le point (0,6 ; 0,2) m :
+
+      = graine 1 : (0 ; 90) → (−28,65 ; 90,00)
+      = → (−19,60 ; 76,56) → (−19,33 ; 75,53)
+      = graine 2 : (30 ; −40) → (63,48 ; −92,83)
+      = → (57,07 ; −76,87) → (56,20 ; −75,53)
+
+      Une quatrième itération donne ±75,52°, la valeur exacte.
+
+      Avec une graine aléatoire, le résultat change d’un appel à l’autre. Le bras peut alors changer de configuration entre deux cycles identiques.
+
+      Près des butées, la méthode de Newton marche mal, comme le note le dépôt de TRAC-IK. TRAC-IK lance en parallèle une méthode de Newton avec relances aléatoires et une optimisation sous contraintes. Par défaut, il garde la première qui réussit. D’autres modes cherchent la meilleure solution selon la distance à la graine ou la manipulabilité. Dans MoveIt 2, KDL relance aussi depuis des graines aléatoires, dans une limite de temps.
+  questions:
+  - question: Combien de branches a le modèle inverse du B6 pour une pose atteignable, au plus ?
+    reponse: Huit, soit 2 × 2 × 2 (épaule, coude, poignet), avant de compter les représentants des axes multitours.
+  - question: Comment choisir entre deux solutions valides ?
+    reponse: Prendre celle dont la plus petite marge aux butées est la plus grande, en tenant compte aussi de la proximité de la position actuelle.
+  - question: Points tous les 5 mm, 0,25 m/s, 180°/s. Quel saut maximal entre deux points ?
+    reponse: "0,005 / 0,25 = 0,02 s, donc 180 × 0,02 = 3,6°."
+- titre: Diagnostiquer un refus
+  introduction: Revenons au refus du début. Le point est à 0,80 m de l’épaule, la fiche annonce 850 mm, et pourtant
+    le solveur ne trouve rien. Une méthode en quatre questions, toujours dans le même ordre, trouve la cause sans
+    tâtonner. Puis on choisit la correction.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: refus de mouvement
+    phrases:
+    - "Panne simulée : TCP à 0,80 m de l’épaule, à la hauteur de l’épaule, pince verticale vers le bas. Réponse : « pas de solution »."
+    - "Le centre du poignet est 0,25 m au-dessus du TCP. Sa distance à l’épaule vaut √(0,80² + 0,25²) = 0,838 m."
+    - C’est plus que 0,75 m. Aucune branche ne peut atteindre ce point avec cette orientation.
+    formule: r = √(0,80² + 0,25²) = 0,838 m > 0,75 m
+    image:
+      fichier: 12-panne-refus.webp
+      alt: "Vue de côté. La base mobile à gauche, l’épaule au-dessus. Au-dessus du plateau, la pince verticale ; son centre de poignet rouge est hors de l’arc bleu de portée. Le TCP est à 0,80 m. Textes : failure: IK found no solution, wrist center 0.838 m, reach 0.75 m, 0.80 m."
+      credit: originale
+    enSavoirPlus: |-
+      L’opérateur a comparé 0,80 m à la portée de 850 mm. Mais cette portée concerne la bride, bras tendu et dans le prolongement. Ici, deux choses changent : l’outil ajoute 0,15 m, et il est vertical au lieu d’être dans le prolongement.
+
+      = outil vertical, TCP à hauteur d’épaule :
+      = D max = √(0,75² − 0,25²) = 0,707 m
+
+      Au-delà de 0,707 m, la pince verticale est hors d’atteinte, quelle que soit la branche. Le message « pas de solution » est donc correct.
+
+      Les solveurs ne disent pas pourquoi ils échouent. Un solveur numérique s’arrête à la fin de son temps de calcul, avec le même message qu’en cas de butée ou de mauvaise graine. C’est au programmeur de trouver la cause.
+  - motCle: diagnostic d’un refus
+    phrases:
+    - "1. Le centre du poignet est-il à portée ? 2. Les angles respectent-ils les butées ? 3. Et les limites de câble ? 4. Y a-t-il une collision ?"
+    - "On s’arrête à la première réponse négative. Ici, dès la question 1 : 0,838 m > 0,75 m."
+    - Cet ordre va du plus simple au plus coûteux. Le premier test tient en une ligne de calcul.
+    image:
+      fichier: 13-diagnostic.webp
+      alt: "Liste de quatre questions numérotées. La première est encadrée de rouge avec une croix. En bas, en rouge, le résultat. Textes : check in this order, 1. wrist center within reach?, 2. joint limits?, 3. cable limits?, 4. collisions?, 0.838 m > 0.75 m: stop here."
+      credit: originale
+    enSavoirPlus: |-
+      Ce qu’il faut regarder à chaque étape :
+
+      - portée: distance épaule-centre du poignet, entre 0,14 et 0,75 m pour le B6 (0,05 m sans la butée de ±160° de l’axe 3)
+      - butées: les huit branches calculées sans limites, puis la marge de chaque axe
+      - câbles: l’axe 6 avec ses représentants, comparés à ±270°
+      - collisions: la solution retenue dans la scène de planification (cours 12)
+
+      Pour l’étape 2, un solveur analytique est précieux : il montre que la pose est atteignable mais que chaque branche dépasse une butée. Un solveur numérique ne fait pas la différence.
+
+      Garde une trace de la réponse à chaque question. Un refus documenté se corrige vite ; un refus contourné par essais revient au cycle suivant.
+  - motCle: corriger un refus
+    phrases:
+    - "Première correction : avancer la base mobile de 0,20 m. Le TCP est à 0,60 m, le centre du poignet à 0,650 m, coude plié de 60°."
+    - "Autre correction, si la dépose le tolère : incliner l’outil vers l’extérieur. À 0,80 m, il faut au moins 20,5° d’inclinaison."
+    - Corrige la cause trouvée. Augmenter le temps de calcul du solveur ne sert à rien ici.
+    image:
+      fichier: 14-solutions.webp
+      alt: "Même vue de côté. La base a avancé : le TCP est à 0,60 m et le centre du poignet sarcelle est dans l’arc bleu de portée. Textes : fix: base 0.20 m closer, wrist center 0.650 m, reach 0.75 m, 0.60 m, or tilt the tool."
+      credit: originale
+    enSavoirPlus: |-
+      Calculs, avec les formules du chapitre 2 :
+
+      = base avancée : r = √(0,60² + 0,25²)
+      = r = 0,650 m, marge de 100 mm
+      = coude : cos θ3 = (0,4225 − 0,2825) / 0,28 = 0,5, soit 60°
+      = outil incliné à D = 0,80 m :
+      = cos α ≥ (0,64 + 0,0625 − 0,5625) / 0,40
+      = cos α ≥ 0,35
+      = α ≤ 69,5°
+      = inclinaison ≥ 90 − 69,5 = 20,5°
+
+      L’inclinaison mettrait le centre du poignet pile sur la limite de 0,75 m, coude tendu, donc près de la singularité du coude. Avancer la base est plus sûr.
+
+      Avec un manipulateur mobile, la position de stationnement fait partie du réglage du bras. On la choisit pour que tous les points du cycle aient une marge de portée, puis on la vérifie à l’accostage (cours 15).
+  - motCle: exercice de synthèse
+    phrases:
+    - "L’axe 6 est à 200°. La pose suivante demande −100° modulo 360°. La pince à deux doigts accepte aussi un demi-tour. Limite du câble : ±270°."
+    - Liste les valeurs possibles. Choisis la plus proche, puis celle qui a la plus grande marge.
+    image:
+      fichier: 15-exercice.webp
+      alt: "Barre de −270° à +270° pour l’axe 6, bornée de rouge. Une flèche bleue indique 200°. Trois points ocre à −100°, 80° et 260°. Textes : exercise: which axis 6 value?, −270°, +270°, now 200°, −100°, 80°, 260°, gripper symmetric every 180°."
+      credit: originale
+    enSavoirPlus: |-
+      Corrigé. Les candidats sont −100° + k × 180°, gardés s’ils sont dans ±270° :
+
+      = −100° : déplacement 300°, marge 170°
+      = 80° : déplacement 120°, marge 190°
+      = 260° : déplacement 60°, marge 10°
+
+      Les valeurs −280° et 440° sont hors limites. Le plus proche est 260°, mais il ne laisse que 10° : le cycle suivant risque d’être refusé. Le choix raisonnable est 80° : 120° de rotation, la plus grande marge.
+
+      Ce compromis entre déplacement court et marge revient souvent. Un critère simple est de refuser toute solution sous une marge minimale, par exemple 30°, puis de prendre la plus proche parmi les autres.
+    exercices:
+    - type: ecrire
+      consigne: Réponds en degrés, sans le signe °.
+      phrase: "La valeur la plus proche de 200° est ___°."
+      reponse:
+      - "260"
+      indice: Ajoute ou retire 180° à −100° jusqu’à trouver toutes les valeurs dans ±270°, puis compare-les à 200°.
+      explication: 260 − 200 = 60°, contre 120° pour 80° et 300° pour −100°.
+    - type: ecrire
+      phrase: "La marge de 260° par rapport à la limite du câble vaut ___°."
+      reponse:
+      - "10"
+      indice: Soustrais la valeur absolue de l’angle à 270°.
+      explication: 270 − 260 = 10°.
+    - type: choisir
+      phrase: Quelle valeur garder, avec une marge minimale de 30° ?
+      choix:
+      - −100°
+      - 80°
+      - 260°
+      reponse: 80°
+      indice: Élimine d’abord les valeurs sous 30° de marge, puis prends la plus proche de 200°.
+      explication: 260° est éliminé (10°). Entre 80° (120° de rotation) et −100° (300°), 80° est plus proche.
+  questions:
+  - question: Une pince verticale, TCP à la hauteur de l’épaule. Jusqu’à quelle distance de l’épaule le B6 peut-il la placer ?
+    reponse: "√(0,75² − 0,25²) ≈ 0,707 m."
+  - question: Pourquoi augmenter le temps de calcul du solveur ne corrige-t-il pas le refus du début ?
+    reponse: Aucune solution n’existe, car le centre du poignet est hors de portée. Chercher plus longtemps ne la crée pas.
+  - question: Dans quel ordre vérifier un refus de mouvement ?
+    reponse: Portée du centre du poignet, butées, limites de câble, puis collisions.

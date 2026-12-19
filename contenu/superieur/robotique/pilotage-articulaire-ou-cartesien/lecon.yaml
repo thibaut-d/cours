@@ -1,0 +1,514 @@
+# Leçon en brouillon. Parcours « Robotique intelligente », cours 10 sur 21.
+# Sources : K. Lynch et F. Park, Modern Robotics (2017), chapitres 5 (cinématique des vitesses), 6 (modèle
+# inverse) et 9 (génération de trajectoires) ; Siciliano et coll. (2009) ; Yoshikawa (1985) pour la
+# manipulabilité ; Buss (2004) pour la pseudo-inverse et les moindres carrés amortis ; documentation MoveIt 2
+# (planificateur Pilz PTP, LIN, CIRC ; solveurs KDL et TRAC-IK ; paramétrage temporel), pages consultées le
+# 19 décembre 2026. Cahier des charges commun : docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md.
+# Public : master ou école d'ingénieurs ; vecteurs, matrices, trigonométrie, dérivées. Le lecteur a vu les
+# repères, les rotations et le modèle géométrique direct.
+# Frontières : le modèle direct et Denavit-Hartenberg sont au cours 8 ; le nombre de solutions et la redondance
+# au cours 9 ; les butées, les axes multitours et le choix de la branche au cours 11 ; l'évitement d'obstacles
+# et le paramétrage temporel d'un chemin quelconque au cours 12.
+# Chiffres propres à la leçon (simulés, annoncés) : bras plan à deux axes de 0,40 m + 0,40 m ; accélération
+# articulaire 360°/s² et à-coup 1 440°/s³ dans l'exemple de profil ; vitesse outil 0,25 m/s.
+# Calculs vérifiés par un script Node (dossier temporaire de session, non versionné).
+# Schémas : SVG dessinés à la main dans schemas/, convertis par `node scripts/svg-en-webp.mjs <dossier>`.
+# Leçon précédente / suivante : Moins, six ou plus de six degrés de liberté (degres-de-liberte) /
+# Limites articulaires et atteignabilité (limites-articulaires).
+titre: Piloter les articulations ou piloter l’outil
+public: superieur
+matiere: robotique
+matiereLibelle: Robotique
+sujets:
+- robotique
+ordre: 10
+langue: fr
+statut: brouillon
+resume: Pourquoi le même déplacement prend-il deux chemins différents ? Mouvement articulaire ou ligne droite,
+  modèle inverse, jacobienne, singularités et profils de vitesse.
+sources:
+- libelle: K. Lynch et F. Park, Modern Robotics. Mechanics, Planning, and Control, Cambridge University Press,
+    2017, chapitres 5, 6 et 9
+  url: https://hades.mech.northwestern.edu/index.php/Modern_Robotics
+- libelle: B. Siciliano, L. Sciavicco, L. Villani et G. Oriolo, Robotics. Modelling, Planning and Control,
+    Springer, 2009
+  url: https://doi.org/10.1007/978-1-84628-642-1
+- libelle: T. Yoshikawa, Manipulability of Robotic Mechanisms, The International Journal of Robotics Research,
+    1985
+  url: https://doi.org/10.1177/027836498500400201
+- libelle: S. Buss, Introduction to Inverse Kinematics with Jacobian Transpose, Pseudoinverse and Damped Least
+    Squares methods, article de synthèse non publié, université de Californie à San Diego, 2004, révisé en 2009
+  url: https://mathweb.ucsd.edu/~sbuss/ResearchWeb/ikmethods/iksurvey.pdf
+- libelle: MoveIt 2 · Pilz Industrial Motion Planner (PTP, LIN, CIRC)
+  url: https://moveit.picknik.ai/main/doc/how_to_guides/pilz_industrial_motion_planner/pilz_industrial_motion_planner.html
+- libelle: MoveIt 2 · Kinematics Configuration (KDL, TRAC-IK)
+  url: https://moveit.picknik.ai/main/doc/examples/kinematics_configuration/kinematics_configuration_tutorial.html
+- libelle: MoveIt 2 · Time Parameterization
+  url: https://moveit.picknik.ai/main/doc/examples/time_parameterization/time_parameterization_tutorial.html
+- libelle: TRAC-IK, dépôt officiel (TRACLabs)
+  url: https://github.com/traclabs/trac_ik
+introduction: |-
+  Le bras B6 du manipulateur mobile prend une rondelle dans le bac, puis la dépose dans la machine de contrôle visuel. Il entre par une ouverture de 300 mm de large. Le programmeur enregistre deux points, A et B. Il lance le mouvement une fois en mode « articulaire », puis une fois en mode « ligne droite ». La pince ne prend pas le même chemin. En ligne droite, le bras s’arrête même parfois au milieu, avec un message de vitesse articulaire dépassée. Toutes les données sont simulées.
+
+  Tu connais les repères, les matrices de rotation et le modèle géométrique direct : les six angles donnent la pose de l’outil. Ce cours fait le chemin inverse. Tu vas calculer les angles qui placent l’outil à une pose voulue, de façon exacte puis par itérations. Tu vas construire la jacobienne, qui relie les vitesses des articulations à la vitesse de l’outil. Elle te dira où le bras perd une direction de mouvement : les singularités.
+
+  À la fin, tu sauras prédire où une ligne droite traverse une singularité, chiffrer la vitesse articulaire qu’elle demande et la comparer aux 180°/s du B6. Tu sauras choisir entre pilotage articulaire et pilotage cartésien, et choisir un profil de vitesse. Les calculs utilisent un bras plan d’école à deux axes, avec deux segments égaux de 0,40 m. Il ressemble à l’épaule et au coude du B6 vus de côté, mais ses longueurs sont choisies pour simplifier les calculs : le B6 a un bras de 0,40 m et un avant-bras de 0,35 m (cours 8).
+chapitres:
+- titre: Deux chemins de A à B
+  introduction: Un contrôleur de robot connaît deux grands modes de déplacement. Le premier interpole les angles
+    des articulations. Le second interpole la pose de l’outil. Les deux arrivent au même point B, mais pas par le
+    même chemin. Ce chapitre montre la différence sur un bras plan et dit quand choisir l’un ou l’autre.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: mouvement articulaire (point to point, PTP)
+    phrases:
+    - Le contrôleur calcule les angles de départ et d’arrivée de chaque axe. Il fait varier chaque angle de façon régulière entre les deux.
+    - Tous les axes partent et arrivent ensemble. L’axe qui a le plus de chemin fixe la durée, les autres ralentissent.
+    - L’outil suit alors une courbe. On ne choisit pas sa forme.
+    image:
+      fichier: 01-point-a-point.webp
+      alt: "Bras plan à deux segments. Ses positions en A et en B sont en gris clair, une position intermédiaire en sarcelle. L’outil suit une courbe de A vers B. Textes : point to point (PTP), each joint interpolated, curved tool path, A, B."
+      credit: originale
+    enSavoirPlus: |-
+      Pour un mouvement articulaire, le contrôleur n’a besoin du modèle inverse qu’une fois, au point B. Ensuite, il interpole les angles. Si s va de 0 à 1 :
+
+      = q(s) = q_A + s · (q_B − q_A)
+
+      C’est le mouvement le plus rapide et le plus sûr pour les axes. Aucun axe ne dépasse sa vitesse, et le bras ne traverse jamais une singularité par surprise.
+
+      Le synchronisme se calcule ainsi. L’axe 1 doit tourner de 180° et l’axe 2 de 45°. À 180°/s, l’axe 1 a besoin d’au moins 1 s. L’axe 2 reçoit alors la même durée et tourne quatre fois moins vite.
+
+      Dans MoveIt 2, le planificateur industriel Pilz appelle ce mode PTP. Les constructeurs emploient aussi les noms MoveJ ou PTP.
+  - motCle: mouvement cartésien (linear, LIN)
+    phrases:
+    - Le contrôleur interpole la pose de l’outil. La pince suit une ligne droite de A à B.
+    - À chaque pas, il calcule les angles qui placent l’outil sur la ligne. Il utilise pour cela le modèle inverse.
+    - C’est le mode des approches précises, quand l’outil doit entrer droit dans une ouverture.
+    image:
+      fichier: 02-ligne-droite.webp
+      alt: "Le même bras plan va de A à B en ligne droite. Trois positions intermédiaires du bras, en ocre clair, placent l’outil sur la droite. Textes : straight line (LIN), inverse model at every step, A, B."
+      credit: originale
+    enSavoirPlus: |-
+      La position de l’outil varie de façon linéaire. L’orientation est interpolée à part, par exemple avec un SLERP entre les deux quaternions (cours 4).
+
+      = p(s) = p_A + s · (p_B − p_A)
+
+      Le contrôleur échantillonne la ligne, par exemple tous les quelques millimètres ou à chaque cycle de commande. Pour chaque point, il résout le modèle inverse en partant des angles du point précédent. Il vérifie ensuite que chaque axe reste sous sa vitesse et son accélération maximales.
+
+      Le Pilz Industrial Motion Planner de MoveIt 2 appelle ce mode LIN. Il calcule un profil de vitesse trapézoïdal dans l’espace cartésien, avec des limites de vitesse cartésiennes. Il existe aussi CIRC, un arc de cercle défini par un centre ou par un point intermédiaire.
+  - motCle: deux chemins différents
+    phrases:
+    - "Bras plan de 0,40 m + 0,40 m. A = (0,6 ; 0,2) m et B = (0,2 ; 0,6) m. Les deux points sont à 0,632 m de l’épaule."
+    - "Le coude vaut 75,52° en A comme en B. En mouvement articulaire, il ne bouge pas : seule l’épaule tourne. L’outil suit un arc de cercle centré sur l’épaule."
+    - "À mi-course, l’arc passe en (0,447 ; 0,447) m. La ligne droite passe en (0,4 ; 0,4) m. L’écart est de 67 mm."
+    formule: "écart = 0,632 − 0,4 × √2 ≈ 0,067 m"
+    image:
+      fichier: 03-deux-chemins.webp
+      alt: "De A à B, l’arc en sarcelle et la corde en ocre. Leurs milieux sont reliés par un trait rouge de 67 mm, sur la diagonale issue de l’épaule. Textes : same A and B, two paths, A, B, 67 mm, PTP: arc, LIN: chord."
+      credit: originale
+    enSavoirPlus: |-
+      Refais le calcul. Modèle inverse en A (coude en bas) :
+
+      = x² + y² = 0,36 + 0,04 = 0,40
+      = 2 · L² = 0,32
+      = cos θ2 = 0,08 / 0,32 = 0,25
+      = θ2 = 75,52° ; θ1 = −19,33°
+
+      En B, par symétrie : θ1 = 33,80° et θ2 = 75,52°. À mi-course articulaire, θ1 = 7,24° et θ2 = 75,52°. Le modèle direct donne (0,447 ; 0,447) m, à 0,632 m de l’épaule. Le milieu de la corde est à 0,4 × √2 = 0,566 m. L’écart vaut 67 mm.
+
+      Cet écart compte. Une pince qui sort de 67 mm de la ligne prévue peut toucher le bord d’un bac ou le carter de la machine. Le chemin d’un mouvement articulaire n’est pas une ligne droite : vérifie-le en simulation (cours 12).
+  - motCle: choisir le mode
+    phrases:
+    - Pour aller du bac à l’entrée de la machine, utilise un mouvement articulaire. Il est rapide et ne traverse pas de singularité.
+    - Pour entrer dans l’ouverture de 300 mm, passe en ligne droite. Le chemin est alors connu et vérifiable.
+    - La règle courante est donc articulaire en transit, cartésien près des obstacles et de la pièce.
+    image:
+      fichier: 04-choisir.webp
+      alt: "Le chemin part du bac (bin), monte en pointillés sarcelle (PTP) puis entre dans le carter de la machine par une ouverture de 300 mm, en flèche ocre droite (LIN). Textes : transit PTP, approach LIN, machine, 300 mm, bin, PTP, LIN."
+      credit: originale
+    enSavoirPlus: |-
+      Un cycle de chargement typique enchaîne :
+
+      - transit: articulaire, au-dessus de la zone dégagée
+      - approche: ligne droite jusqu’au point de saisie ou de dépose
+      - retrait: ligne droite dans l’autre sens, sur la même droite
+
+      Le point de passage entre les deux modes s’appelle souvent point d’approche. Il se place à quelques centimètres devant l’ouverture, dans l’axe.
+
+      Le pilotage cartésien a un coût. Il demande le modèle inverse à chaque pas. Il peut traverser une singularité ou une butée, que le mode articulaire aurait évitée. Un planificateur de collisions (cours 12) produit d’ailleurs souvent des chemins articulaires quelconques, ni droits ni simples. Les deux modes ne s’opposent donc pas : on les combine.
+  questions:
+  - question: En mouvement articulaire, quel axe fixe la durée du mouvement ?
+    reponse: Celui qui doit parcourir le plus d’angle par rapport à sa vitesse maximale. Les autres ralentissent pour arriver en même temps.
+  - question: "Dans l’exemple, pourquoi l’outil suit-il un arc de cercle en mouvement articulaire ?"
+    reponse: "Le coude vaut 75,52° en A comme en B : il ne bouge pas. Seule l’épaule tourne, donc l’outil reste à 0,632 m d’elle."
+  - question: Quel mode choisir pour entrer dans l’ouverture de la machine ?
+    reponse: La ligne droite (LIN), car son chemin est connu et peut être vérifié contre le carter.
+- titre: Le modèle inverse
+  introduction: |-
+    Le modèle direct donne la pose de l’outil à partir des angles. Pour piloter l’outil, il faut l’inverse : trouver les angles qui donnent une pose voulue. Ce problème peut avoir zéro, une ou plusieurs solutions. On le résout par une formule quand l’architecture s’y prête, sinon par itérations.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: modèle inverse (inverse kinematics)
+    phrases:
+    - Le modèle inverse calcule les angles des articulations à partir de la pose voulue de l’outil.
+    - Le modèle direct donne toujours une seule réponse. L’inverse peut en donner zéro, une, plusieurs ou une infinité.
+    - Zéro si la pose est hors d’atteinte. Plusieurs pour un bras à six axes. Une infinité pour un bras redondant à sept axes.
+    image:
+      fichier: 05-modele-inverse.webp
+      alt: "Deux boîtes, angles articulaires et pose de l’outil. Une flèche bleue va des angles vers la pose, une flèche ocre revient. Textes : joint angles, tool pose, forward, one answer, inverse, 0, 1, several or infinitely many."
+      credit: originale
+    enSavoirPlus: |-
+      Le modèle direct s’écrit avec la notation du parcours :
+
+      = T_A_T = f(q), q = (q1, …, q6)
+
+      Le modèle inverse cherche q tel que f(q) = T_A_T voulue. La fonction f mélange des sinus et des cosinus : il n’existe pas de formule générale pour l’inverser.
+
+      Deux familles de méthodes existent. Les méthodes analytiques donnent toutes les solutions exactes par des formules. Elles demandent une architecture favorable, comme le poignet sphérique du B6. Les méthodes numériques partent d’une estimation et la corrigent pas à pas. Elles marchent pour tout bras, mais trouvent une seule solution, en général la plus proche du départ.
+
+      Le B6 a jusqu’à huit solutions pour une même pose (cours 9). Le choix entre elles est l’objet du cours 11.
+  - motCle: solution analytique (closed form)
+    phrases:
+    - "Pour le bras plan de 0,40 m + 0,40 m, la loi des cosinus donne l’angle du coude en une ligne."
+    - "Pour atteindre (0,6 ; 0,2) m : cos θ2 = 0,25, donc θ2 = +75,52° ou −75,52°."
+    - Les deux signes donnent deux solutions exactes, coude en bas et coude en haut. La formule les donne toutes les deux, sans itération.
+    formule: cos θ2 = (x² + y² − L1² − L2²) / (2 · L1 · L2)
+    formuleTex: \cos\theta_2 = \dfrac{x^2 + y^2 - L_1^2 - L_2^2}{2 L_1 L_2}
+    image:
+      fichier: 06-solution-analytique.webp
+      alt: "Deux postures du bras plan atteignent le même point cerclé de rouge : coude en haut en sarcelle, coude en bas en bleu. Textes : two exact solutions, θ2 = ±75.5°, L1 = L2 = 0.40 m, elbow up, elbow down, (0.6, 0.2) m."
+      credit: originale
+    enSavoirPlus: |-
+      L’angle de l’épaule se déduit ensuite :
+
+      = θ1 = atan2(y, x) − atan2(L2 · sin θ2, L1 + L2 · cos θ2)
+      = coude en bas : θ1 = 18,43° − 37,76° = −19,33°
+      = coude en haut : θ1 = 18,43° + 37,76° = 56,20°
+
+      Si |cos θ2| > 1, le point est hors d’atteinte : aucune solution. Si cos θ2 = 1, le bras est tendu et les deux solutions se confondent.
+
+      Pour un bras à six axes à poignet sphérique, la méthode se découpe. On calcule le centre du poignet, puis les trois premiers angles par la géométrie, puis les trois angles du poignet à partir de l’orientation. Des générateurs produisent ce code pour un bras donné, comme IKFast, issu d’OpenRAVE et utilisable avec MoveIt. La solution analytique est rapide et donne toutes les branches.
+  - motCle: solution numérique (Newton-Raphson)
+    phrases:
+    - On part d’angles de départ, la graine (seed). On calcule l’erreur entre la pose obtenue et la pose voulue.
+    - La jacobienne J, matrice des dérivées de la position de l’outil par rapport aux angles (chapitre 3), donne la correction qui annule cette erreur au premier ordre. On recommence jusqu’à une erreur assez petite.
+    - "Départ (0° ; 90°), but (0,6 ; 0,2) m : l’erreur passe de 283 mm à 70 mm, 5,2 mm puis 0,04 mm en trois pas."
+    formule: Δq = J(q)⁻¹ · e
+    formuleTex: \Delta q = J(q)^{-1}\, e
+    image:
+      fichier: 07-newton.webp
+      alt: "Histogramme en échelle logarithmique de l’erreur en millimètres à chaque itération : 283, 70, 5.2 puis 0.04. Textes : Newton: error per iteration, mm, log scale, iteration 0 · 1 · 2 · 3, 283, 70, 5.2, 0.04."
+      credit: originale
+    enSavoirPlus: |-
+      Les itérations, refaites avec un script :
+
+      = q0 = (0° ; 90°), erreur 282,8 mm
+      = q1 = (−28,65° ; 90,00°), erreur 70,2 mm
+      = q2 = (−19,60° ; 76,56°), erreur 5,2 mm
+      = q3 = (−19,33° ; 75,53°), erreur 0,04 mm
+
+      La méthode converge vers la solution coude en bas, car la graine avait déjà le coude en bas. Une autre graine peut donner l’autre solution, ou ne pas converger.
+
+      Dans MoveIt 2, le solveur par défaut enveloppe le solveur numérique de la bibliothèque Orocos KDL. Il respecte les butées de l’URDF et relance la recherche depuis des graines aléatoires si elle échoue, dans une limite de temps. Le dépôt de TRAC-IK note que la méthode de Newton marche mal en présence de butées. TRAC-IK lui ajoute une seconde méthode, une optimisation sous contraintes.
+  - motCle: moindres carrés amortis (damped least squares)
+    phrases:
+    - Près d’une singularité, la jacobienne est presque non inversible. La correction de Newton devient énorme pour une petite erreur.
+    - Les moindres carrés amortis ajoutent un terme λ qui limite la taille du pas. On accepte de corriger l’erreur moins vite.
+    - "Coude à 5°, erreur de 10 mm : Newton, avec l’inverse de J (ou sa pseudo-inverse), demande −32,8° au coude en un pas. L’amortissement λ = 0,05 m n’en demande que −2,9°."
+    formule: Δq = Jᵀ · (J · Jᵀ + λ² · I)⁻¹ · e
+    formuleTex: \Delta q = J^{\mathsf T} \left(J J^{\mathsf T} + \lambda^2 I\right)^{-1} e
+    image:
+      fichier: 08-moindres-carres-amortis.webp
+      alt: "Deux encadrés. Rouge : la pseudo-inverse demande 16.4° à l’épaule et −32.8° au coude. Sarcelle : les moindres carrés amortis avec λ = 0.05 m demandent 1.45° et −2.92°. Textes : one step for 10 mm, elbow at 5°, pseudo-inverse, shoulder 16.4° · elbow −32.8°, damped least squares, λ = 0.05 m, shoulder 1.45° · elbow −2.92°, 0.9 mm now, the rest later."
+      credit: originale
+    enSavoirPlus: |-
+      La pseudo-inverse de Moore-Penrose J⁺ généralise l’inverse aux jacobiennes non carrées, par exemple pour un bras à sept axes :
+
+      = J⁺ = Jᵀ · (J · Jᵀ)⁻¹
+
+      Pour un bras carré non singulier, J⁺ = J⁻¹. Le calcul de la carte prend θ1 = 0, θ2 = 5° et une erreur de 10 mm le long du bras.
+
+      Avec λ = 0,05 m, le pas ne corrige que 0,9 mm de l’erreur, au premier ordre. Les itérations suivantes font le reste, sans à-coup. Loin des singularités, λ² est petit devant J · Jᵀ et le résultat est presque celui de Newton.
+
+      Le choix de λ est un compromis : trop grand, la convergence est lente et l’outil traîne ; trop petit, les pas redeviennent violents. Buss (2004) compare ces méthodes et la transposée de la jacobienne.
+  questions:
+  - question: Combien de solutions a le modèle inverse du bras plan pour le point (0,6 ; 0,2) m ?
+    reponse: "Deux : θ2 = ±75,52°, avec θ1 = −19,33° (coude en bas) ou 56,20° (coude en haut)."
+  - question: Quelle solution trouve une méthode numérique ?
+    reponse: Une seule, en général la plus proche de la graine. Une autre graine peut donner une autre solution, ou un échec.
+  - question: Que se passe-t-il si cos θ2 calculé vaut 1,2 ?
+    reponse: Le point est hors d’atteinte, plus loin que le bras tendu. Il n’y a aucune solution.
+- titre: Jacobienne et singularités
+  introduction: Le pilotage cartésien demande une vitesse à l’outil. Le contrôleur doit la traduire en vitesses
+    articulaires. La jacobienne fait ce lien. Quand elle perd son rang, le bras ne peut plus bouger dans une
+    direction, et les vitesses articulaires demandées explosent. C’est une singularité.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: jacobienne (Jacobian)
+    phrases:
+    - La jacobienne J est la matrice qui donne la vitesse de l’outil à partir des vitesses des articulations.
+    - Chaque colonne est la vitesse que donne une articulation seule, tournant à 1 rad/s.
+    - Pour piloter l’outil, le contrôleur résout le système inverse. Il trouve les vitesses articulaires qui donnent la vitesse voulue.
+    formule: v = J(q) · q̇
+    formuleTex: v = J(q)\,\dot q
+    image:
+      fichier: 09-jacobienne.webp
+      alt: "Le bras plan en position A. À l’outil partent deux flèches. La sarcelle est perpendiculaire à la droite épaule-outil, l’ocre à la droite coude-outil. Textes : v = J · dq/dt, column 1: joint 1, column 2: joint 2."
+      credit: originale
+    enSavoirPlus: |-
+      Pour le bras plan, avec s1 = sin θ1, c1 = cos θ1, s12 = sin(θ1 + θ2) et c12 = cos(θ1 + θ2) :
+
+      = J = [ −L1·s1 − L2·s12   −L2·s12 ]
+      = [ L1·c1 + L2·c12   L2·c12 ]
+      = det J = L1 · L2 · sin θ2
+
+      Une rotation de l’épaule fait tourner tout le bras : l’outil se déplace perpendiculairement à la droite épaule-outil. Une rotation du coude ne fait tourner que l’avant-bras.
+
+      Pour un bras à six axes, J est une matrice 6 × 6. Ses trois premières lignes donnent la vitesse linéaire de l’outil, les trois dernières sa vitesse angulaire. Elle dépend de q : il faut la recalculer à chaque pose. Lynch et Park la construisent colonne par colonne à partir des axes de rotation, au chapitre 5.
+  - motCle: singularité (singularity)
+    phrases:
+    - "Une singularité est une posture où la jacobienne n’est plus inversible : son rang baisse. L’outil ne peut plus bouger dans une direction."
+    - "Bras tendu, le coude ne peut plus éloigner l’outil. Coude à 5°, pour éloigner l’outil à 0,25 m/s le long du bras, le coude doit tourner à 821°/s."
+    - Le B6 est limité à 180°/s. Sous 23° de pliage du coude, cette vitesse n’est plus tenable.
+    formule: θ̇2 = v / (L · sin(θ2 / 2))
+    formuleTex: \dot\theta_2 = \dfrac{v}{L \sin(\theta_2/2)}
+    image:
+      fichier: 10-singularite.webp
+      alt: "Le bras plan presque tendu, coude plié de 5°. Une flèche rouge prolonge le bras. Encadré rouge. Textes : arm almost stretched, θ2 = 5°, 0.25 m/s, elbow needs 821°/s, limit 180°/s."
+      credit: originale
+    enSavoirPlus: |-
+      Avec deux segments égaux L, la distance épaule-outil vaut :
+
+      = r = 2 · L · cos(θ2 / 2)
+      = ṙ = −L · sin(θ2 / 2) · θ̇2
+      = θ̇2 = 0,25 / (0,40 × sin 2,5°)
+      = θ̇2 = 14,33 rad/s ≈ 821°/s
+      = det J = 0,16 × sin 5° ≈ 0,0139 m²
+
+      L’épaule doit en plus tourner à 410°/s. Pour ne pas dépasser 180°/s, soit π rad/s :
+
+      = sin(θ2 / 2) ≥ 0,25 / (0,40 × π)
+      = θ2 ≥ 22,95°
+
+      C’est la singularité de coude, au bord de l’espace de travail. Sur le B6, elle apparaît bras tendu, axe 3 à 0°. Le repli complet, à 180°, est exclu par la butée de ±160° de l’axe 3. La vitesse demandée tend vers l’infini quand θ2 tend vers 0.
+  - motCle: singularité d’épaule (shoulder singularity)
+    phrases:
+    - Sur un bras à six axes, elle apparaît quand le centre du poignet passe près de l’axe 1, l’axe vertical de la base.
+    - "Si le poignet passe à la distance d de l’axe 1 à la vitesse v, l’axe 1 doit tourner à v / d."
+    - "À 0,25 m/s et 180°/s, il faut d ≥ 0,25 / π ≈ 79,6 mm, soit 80 mm. Plus près, la ligne droite est impossible à cette vitesse."
+    formule: θ̇1 = v / d
+    formuleTex: \dot\theta_1 = \dfrac{v}{d}
+    image:
+      fichier: 11-singularite-epaule.webp
+      alt: "Vue de dessus. Le centre du poignet suit une flèche ocre qui passe à la distance d de l’axe 1, point bleu. Textes : top view: passing near axis 1, axis 1, wrist center, v, d, axis 1 speed = v / d, v = 0.25 m/s: d ≥ 80 mm."
+      credit: originale
+    enSavoirPlus: |-
+      Au point le plus proche, toute la vitesse du poignet est perpendiculaire au rayon. L’angle de l’axe 1 varie donc à v / d.
+
+      = d = 50 mm : 0,25 / 0,05 = 5 rad/s ≈ 286°/s
+      = d = 80 mm : 0,25 / 0,08 = 3,1 rad/s ≈ 179°/s
+      = d → 0 : vitesse infinie
+
+      Quand le poignet est exactement sur l’axe 1, tourner l’axe 1 ne déplace plus le poignet : la jacobienne perd un rang. L’orientation de la base devient indéterminée.
+
+      Cette singularité est à l’intérieur de l’espace de travail, pas à son bord. Elle surprend donc plus souvent. Pour l’éviter, on décale les points de passage pour que la ligne droite ne passe pas au-dessus de la base du bras.
+  - motCle: singularité de poignet (wrist singularity)
+    phrases:
+    - Sur le poignet sphérique du B6, elle apparaît quand l’axe 5 est proche de 0°. L’outil est alors dans le prolongement de l’avant-bras, et les axes 4 et 6 presque alignés.
+    - Ils font presque la même rotation. Pour tourner l’outil autour d’une direction perpendiculaire, ils doivent tourner très vite, en sens opposés.
+    - "Axe 5 à 5°, rotation de l’outil à 20°/s : les axes 4 et 6 doivent tourner à environ 229°/s."
+    formule: θ̇4 ≈ θ̇6 ≈ ω / sin θ5
+    formuleTex: '|\dot\theta_4| \approx |\dot\theta_6| \approx \dfrac{\omega}{\sin\theta_5}'
+    image:
+      fichier: 12-singularite-poignet.webp
+      alt: "Poignet schématique : un cylindre bleu (axe 4), une rotule sarcelle (axe 5) et un cylindre ocre (axe 6) incliné de 5°. Les axes 4 et 6 sont presque alignés. Textes : wrist: axes 4 and 6 almost aligned, axis 4, axis 5, axis 6, 5°, 20°/s at the tool, axes 4 and 6: 229°/s each."
+      credit: originale
+    enSavoirPlus: |-
+      Le poignet sphérique se comporte comme des angles d’Euler ZYZ : axe 4, axe 5, axe 6. À θ5 = 0, il retrouve le blocage de cardan du cours 3.
+
+      Pour une vitesse angulaire ω perpendiculaire aux axes 4 et 5 :
+
+      = θ̇6 ≈ ω / sin θ5 = 20 / sin 5° ≈ 229°/s
+      = θ̇4 ≈ −θ̇6 · cos θ5 ≈ −229°/s
+
+      Le calcul numérique avec la jacobienne du poignet donne 229,5°/s et −228,6°/s.
+
+      C’est la singularité la plus fréquente en pratique. Une pince qui pointe vers le bas avec l’avant-bras vertical, pointé vers le bas, met souvent l’axe 5 près de 0°. Pour l’éviter, on incline un peu l’outil quand la tâche le permet, ou on modifie le montage de la pince.
+  - motCle: manipulabilité (manipulability)
+    phrases:
+    - La manipulabilité mesure la facilité de l’outil à bouger dans toutes les directions. Elle vaut 0 à une singularité.
+    - "Pour le bras plan, elle vaut L1 · L2 · |sin θ2| : 0,160 m² coude à 90°, 0,014 m² coude à 5°."
+    - On la surveille le long d’une trajectoire. Une chute annonce une singularité avant qu’elle arrive.
+    formule: w = √det(J · Jᵀ)
+    formuleTex: w = \sqrt{\det\left(J J^{\mathsf T}\right)}
+    image:
+      fichier: 13-manipulabilite.webp
+      alt: "Courbe en cloche de la manipulabilité selon l’angle du coude, de 0 à 180°. Maximum sarcelle à 90°, point rouge presque nul à 5°. Textes : manipulability w = L1 · L2 · |sin θ2|, 0.160 m² at 90°, 0.014 at 5°, elbow angle θ2 (0 to 180°)."
+      credit: originale
+    enSavoirPlus: |-
+      Yoshikawa a proposé cette mesure en 1985. Pour une jacobienne carrée, elle vaut la valeur absolue du déterminant.
+
+      = w = |det J| = 0,16 × |sin θ2| m²
+
+      Une image aide. Les vitesses articulaires de norme 1 donnent, à l’outil, un ellipsoïde de vitesses. Ses axes sont les valeurs singulières de J. La manipulabilité est proportionnelle à son volume. Près d’une singularité, l’ellipsoïde s’aplatit : une direction disparaît.
+
+      Le rapport entre la plus grande et la plus petite valeur singulière, le conditionnement, est un autre indicateur. Il ne dépend pas de la taille du bras.
+
+      Usage pratique : fixe un seuil, par exemple 10 % du maximum, et ralentis ou replanifie la trajectoire quand w passe dessous.
+  - motCle: arrêt en pleine ligne droite
+    phrases:
+    - "Panne simulée : le bras fait une ligne droite à 0,25 m/s au-dessus du bac. À mi-chemin, il s’arrête avec le message « limite de vitesse de l’axe 1 »."
+    - "Diagnostic : la ligne fait passer le centre du poignet à 50 mm de l’axe 1. Il faudrait 0,25 / 0,05 = 5 rad/s, soit 286°/s."
+    - "Correction : décaler le passage à plus de 80 mm de l’axe, ralentir, ou faire ce transit en mouvement articulaire."
+    image:
+      fichier: 14-panne-arret.webp
+      alt: "Courbe de vitesse de l’axe 1 en fonction du temps. Elle monte de plus en plus vite et touche la limite en pointillés rouges, où un point rouge marque l’arrêt. Textes : failure: LIN stops near a singularity, axis 1 speed, 180°/s limit, protective stop, time."
+      credit: originale
+    enSavoirPlus: |-
+      Méthode de diagnostic, dans l’ordre :
+
+      - journal: quel axe a déclenché l’arrêt, et à quel instant
+      - trajectoire: rejoue-la en simulation et trace les vitesses articulaires
+      - manipulabilité: elle doit chuter juste avant l’arrêt
+      - géométrie: mesure la distance entre le centre du poignet et l’axe 1, ou l’angle de l’axe 5, ou le pliage du coude
+
+      Les trois singularités du bras se reconnaissent ainsi : axe 1 pour l’épaule, axes 4 et 6 pour le poignet, axes 2 et 3 pour le coude.
+
+      Certains contrôleurs ne s’arrêtent pas mais ralentissent la trajectoire. L’outil quitte alors l’horaire prévu, ce qui peut casser une synchronisation avec un convoyeur. L’arrêt est donc un signal utile : le chemin demandé n’est pas réalisable à cette vitesse.
+  questions:
+  - question: Que vaut le déterminant de la jacobienne du bras plan, et quand s’annule-t-il ?
+    reponse: L1 · L2 · sin θ2. Il s’annule quand θ2 = 0° (bras tendu) ou 180° (bras replié).
+  - question: À quelle distance minimale de l’axe 1 doit passer le poignet pour 0,25 m/s avec 180°/s ?
+    reponse: d = 0,25 / π ≈ 0,080 m, soit 80 mm.
+  - question: Quels axes signalent une singularité de poignet ?
+    reponse: L’axe 5 proche de 0°, avec les axes 4 et 6 qui tournent très vite en sens opposés.
+  - question: Pourquoi surveiller la manipulabilité ?
+    reponse: Elle chute avant une singularité. On peut ralentir ou replanifier avant que les vitesses articulaires explosent.
+- titre: Configurations et profils de vitesse
+  introduction: |-
+    Deux questions restent. Le bras peut-il passer d’une posture à une autre pendant une ligne droite ? Et comment le contrôleur répartit-il la vitesse dans le temps ? Ce chapitre traite le changement de configuration, puis les profils trapézoïdal et en S. Il se termine par un exercice.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: changement de configuration
+    phrases:
+    - Une même pose peut être atteinte coude en haut ou coude en bas, poignet retourné ou non. Ce sont des configurations.
+    - Pour passer de l’une à l’autre, le bras doit traverser une singularité, par exemple le bras tendu pour le coude.
+    - Une ligne droite ne peut donc pas changer de configuration. On le fait en mouvement articulaire, loin des obstacles.
+    image:
+      fichier: 15-changement-configuration.webp
+      alt: "Le bras plan atteint le même point coude en haut, en sarcelle, et coude en bas, en bleu. Encadré rouge. Textes : same tool point, two configurations, elbow up, elbow down, switch only through θ2 = 0, joint move."
+      credit: originale
+    enSavoirPlus: |-
+      Pour le bras plan, coude en haut veut dire θ2 < 0, coude en bas θ2 > 0. Passer de l’un à l’autre en continu fait passer θ2 par 0 : le bras tendu, singulier.
+
+      Le B6 a trois choix binaires indépendants :
+
+      - épaule: avant ou arrière
+      - coude: haut ou bas
+      - poignet: retourné ou non, selon le signe de l’axe 5
+
+      Cela fait jusqu’à huit configurations pour une pose (cours 9).
+
+      Les contrôleurs industriels mémorisent la configuration avec chaque point enregistré. Un mouvement linéaire vers un point de configuration différente est refusé. Les branches et leur choix sont détaillés au cours 11.
+  - motCle: profil trapézoïdal (trapezoidal profile)
+    phrases:
+    - La vitesse monte à accélération constante, reste à son maximum, puis redescend. Son graphe est un trapèze.
+    - "Exemple : rotation de 180° à 180°/s maximum et 360°/s² d’accélération. La montée dure 0,5 s et couvre 45°."
+    - "La descente aussi. Il reste 90° à vitesse constante, soit 0,5 s. Total : 1,5 s."
+    image:
+      fichier: 16-profil-trapeze.webp
+      alt: "Graphe de la vitesse en fonction du temps : montée jusqu’à 180°/s en 0,5 s, palier jusqu’à 1,0 s, descente jusqu’à 1,5 s. Textes : trapezoidal profile, 180° move, 180°/s, a = 360°/s², 0.5 s, 1.0 s, 1.5 s."
+      credit: originale
+    enSavoirPlus: |-
+      L’aire sous la courbe est l’angle parcouru :
+
+      = t_acc = v_max / a = 180 / 360 = 0,5 s
+      = angle de montée = v_max · t_acc / 2 = 45°
+      = palier = (180 − 2 × 45) / 180 = 0,5 s
+      = durée = 0,5 + 0,5 + 0,5 = 1,5 s
+
+      Si le mouvement est court, la vitesse maximale n’est jamais atteinte. Le trapèze devient un triangle : sous 90° ici.
+
+      Le planificateur Pilz de MoveIt 2 utilise ce profil, en articulaire pour PTP et en cartésien pour LIN. Son défaut : l’accélération saute d’un coup de 0 à 360°/s². Cet à-coup excite les vibrations du bras et de la charge.
+  - motCle: profil en S (jerk-limited profile)
+    phrases:
+    - L’à-coup (jerk) est la dérivée de l’accélération. Le profil en S le limite pour que l’accélération monte progressivement.
+    - Les coins du trapèze s’arrondissent. Le bras vibre moins et la pièce glisse moins dans la pince.
+    - "Même rotation de 180°, à-coup limité à 1 440°/s³ : 1,75 s au lieu de 1,5 s."
+    image:
+      fichier: 17-profil-en-s.webp
+      alt: "Le trapèze en pointillés et la courbe en S en sarcelle, aux coins arrondis, qui finit plus tard. Textes : S-curve: jerk limited, 180°/s, trapezoid, S-curve, 1.5 s, 1.75 s."
+      credit: originale
+    enSavoirPlus: |-
+      La montée en S a trois phases :
+
+      = à-coup positif : 360 / 1 440 = 0,25 s
+      = accélération constante :
+      = (180 − 360 × 0,25) / 360 = 0,25 s
+      = à-coup négatif : 0,25 s
+      = montée : 0,75 s pour 180 × 0,75 / 2 = 67,5°
+
+      La descente est symétrique. Il reste 180 − 135 = 45° de palier, soit 0,25 s. Total : 1,75 s.
+
+      Le profil en S coûte 0,25 s ici. En échange, la rondelle de 11 g ne glisse pas et le bras ne vibre pas à l’arrivée.
+
+      Dans MoveIt 2, le paramétrage temporel par défaut (TOTG) ne gère pas l’à-coup. La documentation propose de lisser ensuite avec Ruckig, qui respecte des limites d’à-coup déclarées dans joint_limits.yaml.
+  - motCle: exercice de synthèse
+    phrases:
+    - Une ligne droite fait passer le centre du poignet à 60 mm de l’axe 1, à 0,25 m/s. L’axe 1 est limité à 180°/s.
+    - Calcule la vitesse demandée à l’axe 1. Puis la vitesse maximale de l’outil sur cette ligne.
+    image:
+      fichier: 18-exercice.webp
+      alt: "Vue de dessus. La flèche ocre du centre du poignet passe à 60 mm de l’axe 1, point bleu. Textes : exercise: is this path feasible?, axis 1, wrist center, 0.25 m/s, 60 mm, axis 1 speed?, limit 180°/s."
+      credit: originale
+    enSavoirPlus: |-
+      Corrigé :
+
+      = axe 1 : 0,25 / 0,06 = 4,17 rad/s ≈ 239°/s
+      = outil au plus : π × 0,06 ≈ 0,188 m/s
+
+      La ligne demande 239°/s, plus que 180°/s : elle est refusée. Trois corrections possibles. Réduire la vitesse sous 0,19 m/s. Décaler les points pour passer à plus de 80 mm de l’axe 1. Ou faire ce transit en mouvement articulaire, si rien ne gêne.
+    exercices:
+    - type: ecrire
+      consigne: Arrondis au degré par seconde.
+      phrase: "La vitesse demandée à l’axe 1 vaut ___ °/s."
+      reponse:
+      - "239"
+      - "238,7"
+      - "238.7"
+      indice: Divise la vitesse du poignet par la distance à l’axe, en mètres. Tu obtiens des radians par seconde à convertir.
+      explication: 0,25 / 0,06 = 4,17 rad/s, soit 4,17 × 180 / π ≈ 239°/s.
+    - type: choisir
+      phrase: Le mouvement peut-il se faire à 0,25 m/s ?
+      choix:
+      - Oui
+      - Non
+      reponse: Non
+      indice: Compare la vitesse calculée à la vitesse maximale de l’axe.
+      explication: 239°/s dépasse les 180°/s du B6.
+    - type: ecrire
+      consigne: Arrondis au centième de mètre par seconde.
+      phrase: "La vitesse maximale de l’outil sur cette ligne vaut ___ m/s."
+      reponse:
+      - "0,19"
+      - "0.19"
+      indice: Multiplie la vitesse maximale de l’axe, en radians par seconde, par la distance.
+      explication: π × 0,06 ≈ 0,188 m/s.
+    - type: ecrire
+      consigne: Arrondis au millimètre.
+      phrase: "Pour garder 0,25 m/s, le poignet doit passer à au moins ___ mm de l’axe 1."
+      reponse:
+      - "80"
+      indice: Isole d dans la formule de la vitesse de l’axe 1.
+      explication: d = 0,25 / π ≈ 0,0796 m, soit 80 mm.
+  questions:
+  - question: Pourquoi une ligne droite ne peut-elle pas passer de coude en haut à coude en bas ?
+    reponse: Il faudrait passer par le bras tendu, une singularité. On change de configuration en mouvement articulaire.
+  - question: Combien de temps dure une rotation de 90° avec 180°/s et 360°/s² en profil trapézoïdal ?
+    reponse: "1 s. La montée et la descente couvrent chacune 45° en 0,5 s ; il ne reste pas de palier : le profil est un triangle."
+  - question: Que gagne-t-on avec un profil en S, et que perd-on ?
+    reponse: On évite les sauts d’accélération, donc les vibrations et le glissement de la pièce. Le mouvement dure un peu plus longtemps.
