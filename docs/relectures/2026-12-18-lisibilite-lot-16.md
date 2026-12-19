@@ -164,3 +164,70 @@ Corrigé :
   lignes rebalancées dans les deux langues.
 
 `pnpm valider` : 0 erreur ; pour cette leçon, seulement les avertissements anciens (lignes de formule longues).
+
+## Décisions appliquées le 19 décembre
+
+Les textes des documents du dossier (carte « dossier d’enquête » : DEP, N13, N14, PAS, R1, R2, R3, PRIVE) ne
+sont pas modifiés : les calculs d’idf, de cosinus, de RRF et les traces de la fiche de faits restent valables.
+
+### F1 et F2 (fil rouge commun) — point 2 de l’auteur
+
+- **Introduction, F1** : ajout après la question « Ce pool est l’ensemble des connexions que le service de
+  paiement ouvre vers sa base de données. L’API commandes appelle le service de paiement ; quand le pool est
+  plein, la requête attend qu’une connexion se libère. »
+- **Introduction, F2** (premier emploi du lien entre la v2.14 et le pool) : « note de version annonçant un pool
+  de paiement réduit de 40 à 10 connexions (ce déploiement embarquait aussi la configuration du service de
+  paiement) ».
+- **Carte « graphe de preuves »** : « Le chemin rejoint l’API commandes, le composant que la v2.14 a modifié
+  [DEP]. » devient « Le chemin rejoint l’API commandes, dont le déploiement v2.14 [DEP] a changé la
+  configuration du pool du service de paiement [N14]. » Le complément ajoute : « La conclusion sur la v2.14
+  s’appuie sur deux relations de plus, sourcées elles aussi : la v2.14 réduit le pool du paiement [N14], et elle
+  est déployée à 14 h 02 [DEP]. » Le schéma 36 (chemin R1 → paiement ← API commandes) reste juste.
+
+### Cas de test de la carte « question sans réponse » — point 1 de l’auteur
+
+- Texte : « N14 retirée donne inconnu, aucune source de la bonne version, car N13 reste mais porte la v2.13.
+  N13 et N14 retirées donnent inconnu, aucune note de version. »
+- Complément : « Le deuxième cas teste le filtre de version autant que l’abstention : N13 reste dans le dossier
+  et contient « 40 connexions »… Le troisième cas ne laisse aucune note de version : il teste l’abstention
+  seule. Si le deuxième échoue et le troisième passe, le défaut vient du filtre de version, pas de la règle
+  d’abstention. »
+- Comportement de l’agent vérifié avec la trace « N14 retirée » de la fiche de faits : les deux essais ramènent
+  [R1, R3, PAS] (N13 écartée par le filtre v2.14), valeur et source vides. Les cartes « abstention »,
+  « invalidation » et la question du chapitre 6 (« taille du pool inconnue, aucune source ») restent justes. Avec
+  N13 et N14 retirées, le dossier filtré est le même, donc la même trace.
+- Schéma 48 redessiné : « N14 present → 10 », « N14 removed → unknown » (wrong version), « N13 and N14 removed
+  → unknown » (no release note) ; texte alternatif mis à jour dans les deux langues.
+
+### Horaire de l’exemple d’expiration — point 3 de l’auteur
+
+- Carte « expiration » : « Si N14 change à 14 h 10 et que l’entrée expire à 15 h 00 » devient « Si N14 change
+  le lendemain à 8 h 10 et que l’entrée expire à 9 h 00 » ; les cinquante minutes sont inchangées. Horaire
+  choisi hors de l’incident et distinct de l’exercice (9 h 20 → 10 h 00, 40 minutes), pour que les deux
+  réponses ne se confondent pas.
+- Schéma 45 : libellés « source changed 8:10 » et « expiry 9:00 » ; texte alternatif mis à jour dans les deux
+  langues.
+
+`pnpm valider` : aucune erreur pour cette leçon ; seulement les avertissements anciens (titre de 7 mots, lignes
+de formule longues), sans avertissement nouveau.
+
+### Vérification des décisions
+
+Relecture indépendante du 19 décembre, sur le diff de la leçon et les schémas 45 et 48 régénérés.
+
+- **Documents du dossier** : les textes de DEP, N13, N14, PAS, R1, R2, R3 et PRIVE sont inchangés ; les calculs
+  et les traces de la fiche de faits restent valables.
+- **Carte « graphe de preuves »** : conclusion juste. [DEP] établit que la v2.14 de l’API commandes est déployée
+  à 14 h 02 ; [N14] établit que la v2.14 fait passer le pool du paiement de 40 à 10 ; [R1] et [PAS] fondent le
+  chemin. Le schéma 36 reste juste.
+- **Carte « question sans réponse »** : les trois cas sont distincts (N14 présente ; N14 retirée avec N13 qui
+  reste ; N13 et N14 retirées). Petite correction : le texte attribuait au deuxième cas la réponse « inconnu,
+  aucune source de la bonne version », alors que l’agent répond partout ailleurs « taille du pool inconnue,
+  aucune source » (cartes « abstention », « invalidation », question du chapitre 6, trace « N14 retirée » de la
+  fiche de faits). Le texte devient « N14 retirée donne inconnu, aucune source. N13 reste, mais porte la v2.13,
+  et le filtre de version l’écarte. N13 et N14 retirées donnent la même réponse, sans aucune note de version
+  dans le dossier. » ; texte alternatif ajusté dans les deux langues. Les annotations du schéma (« wrong
+  version », « no release note ») expliquent la raison et restent justes.
+- **Carte « expiration »** : 8 h 10 → 9 h 00, cinquante minutes, cohérent dans le texte, l’alt et le schéma ;
+  distinct de l’exercice (9 h 20 → 10 h 00, 40 minutes).
+- **Langues** : français et anglais de même sens après correction. Schémas 45 et 48 lisibles, sans débordement.
