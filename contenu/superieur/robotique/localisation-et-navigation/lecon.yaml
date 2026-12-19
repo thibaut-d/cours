@@ -1,0 +1,533 @@
+# Leçon en brouillon.
+# Source : plan du parcours « Robotique intelligente » (todo/2026-12-19-parcours-robotique-intelligente.md,
+# cours 15) et cahier des charges commun (docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md),
+# qui fixe le fil rouge chiffré et les notations. Faits techniques : Thrun, Burgard et Fox (Probabilistic
+# Robotics), REP 105, documentations Nav2, robot_localization, slam_toolbox, AprilTag, articles listés dans
+# sources. Toutes les données du fil rouge sont simulées.
+# Public : master ou école d’ingénieurs ; vecteurs, matrices, trigonométrie, probabilités de base.
+# Frontières : repères et transformations aux cours 1 et 2, capteurs (lidar, caméras) au cours 14, sécurité des
+# personnes et scanner de sécurité au cours 13, graphe ROS 2 et tf2 au cours 16. Ici : estimer la pose de la
+# base mobile, la fusionner, naviguer et accoster.
+# Chiffres propres à cette leçon (ajoutés au fil rouge, simulés) : base de 800 × 600 mm ; codeurs de 4 096
+# points par tour de roue ; biais d’accéléromètre 0,01 m/s², biais de gyroscope 0,005 °/s ; marqueur AprilTag
+# de 100 mm de côté, lu par une caméra de focale 900 px ; décélération de freinage 1,0 m/s² et temps de
+# réaction 0,1 s. À l’accostage, le plateau de la machine est à 0,95 m du centre de la base :
+# 0,20 m jusqu’à l’axe 1 du bras (T_B_A), 0,40 m de l’axe 1 au carter (cours 6), 0,35 m du carter au plateau.
+# Schémas : SVG dessinés à la main dans schemas/, convertis par `node scripts/svg-en-webp.mjs <dossier>`.
+# Leçon précédente / suivante : Capteurs et perception (capteurs-et-perception) / ROS 2 (ros-2).
+titre: Localisation et navigation
+public: superieur
+matiere: robotique
+matiereLibelle: Robotique
+sujets:
+- robotique
+ordre: 15
+langue: fr
+statut: brouillon
+resume: Comment le robot mobile sait-il où il est dans l’atelier ? Explique une dérive, choisis les capteurs à
+  fusionner et chiffre la précision d’accostage devant la machine.
+sources:
+- libelle: Thrun, Burgard et Fox · Probabilistic Robotics, MIT Press (2005)
+- libelle: ROS · REP 105 Coordinate Frames for Mobile Platforms
+  url: https://www.ros.org/reps/rep-0105.html
+- libelle: ROS · REP 103 Standard Units of Measure and Coordinate Conventions
+  url: https://www.ros.org/reps/rep-0103.html
+- libelle: Borenstein et Feng · Measurement and correction of systematic odometry errors in mobile robots (UMBmark),
+    IEEE Transactions on Robotics and Automation (1996)
+  url: https://doi.org/10.1109/70.544770
+- libelle: Kalman · A New Approach to Linear Filtering and Prediction Problems, Journal of Basic Engineering (1960)
+  url: https://doi.org/10.1115/1.3662552
+- libelle: Moore et Stouch · A Generalized Extended Kalman Filter Implementation for the Robot Operating System,
+    IAS-13 (2014) ; paquet robot_localization
+  url: https://github.com/cra-ros-pkg/robot_localization
+- libelle: Documentation robot_localization
+  url: https://docs.ros.org/en/noetic/api/robot_localization/html/index.html
+- libelle: Macenski et Jambrecic · SLAM Toolbox, SLAM for the dynamic world, Journal of Open Source Software (2021)
+  url: https://doi.org/10.21105/joss.02783
+- libelle: Campos et al. · ORB-SLAM3, An Accurate Open-Source Library for Visual, Visual-Inertial, and Multimap SLAM,
+    IEEE Transactions on Robotics (2021)
+  url: https://doi.org/10.1109/TRO.2021.3075644
+- libelle: ESA Navipedia · Real Time Kinematics
+  url: https://gssc.esa.int/navipedia/index.php/Real_Time_Kinematics
+- libelle: Olson · AprilTag, A robust and flexible visual fiducial system, ICRA (2011) ; bibliothèque AprilTag
+  url: https://april.eecs.umich.edu/software/apriltag
+- libelle: Dépôt de la bibliothèque AprilTag 3
+  url: https://github.com/AprilRobotics/apriltag
+- libelle: Documentation Nav2
+  url: https://docs.nav2.org/
+- libelle: Nav2 · Inflation Layer (paramètres inflation_radius et cost_scaling_factor)
+  url: https://docs.nav2.org/rolling/configuration_and_development/configuration_guide/core_servers/costmap_2d/costmap_plugins/inflation/
+- libelle: Nav2 · Docking Server
+  url: https://docs.nav2.org/rolling/configuration_and_development/configuration_guide/core_servers/configuring_docking_server/
+- libelle: Nav2 · AMCL
+  url: https://docs.nav2.org/rolling/configuration_and_development/configuration_guide/others/configuring_amcl/
+introduction: |-
+  Le manipulateur mobile va chercher un bac de rondelles au stock, traverse l’allée de 1,5 m où travaillent deux opérateurs, puis s’arrête devant la machine de contrôle visuel. Là, le bras doit poser chaque rondelle sur un plateau situé 350 mm derrière une ouverture de 300 mm. Il faut donc que la base sache où elle est, à quelques millimètres près à l’arrivée.
+
+  Tu connais les repères, la notation T_A_B et les capteurs du cours 14. La base est à entraînement différentiel : deux roues motrices de 200 mm de diamètre, entraxe de 500 mm. Elle porte des codeurs de roues, une centrale inertielle, un lidar 2D à l’avant et une caméra qui lit un marqueur AprilTag collé sur la machine.
+
+  À la fin, tu sauras calculer une pose par odométrie, expliquer une dérive, régler une fusion de capteurs, choisir une méthode de localisation et chiffrer la précision d’accostage. Toutes les données sont simulées.
+chapitres:
+- titre: L’odométrie des roues
+  introduction: |-
+    Le moyen le plus simple de suivre la base est de compter les tours de ses roues. C’est l’odométrie. Elle est rapide, continue et ne dépend pas de l’environnement.
+
+    Mais elle accumule ses erreurs. Ce chapitre montre comment la calculer, pourquoi elle dérive, et comment la ranger dans les repères ROS.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: repères map, odom et base_link
+    phrases:
+    - base_link est attaché à la base. odom suit l’odométrie, sans saut, mais dérive. map est fixe dans l’atelier.
+    - La chaîne est map → odom → base_link. L’odométrie publie odom → base_link ; la localisation publie map → odom.
+    - Quand la localisation se corrige, c’est map → odom qui saute. La trajectoire dans odom reste lisse.
+    formule: T_map_base = T_map_odom · T_odom_base
+    image:
+      fichier: 01-reperes.webp
+      alt: "Trois repères emboîtés : map fixe dans l’atelier, odom légèrement décalé et tourné, base_link sur la base. Une flèche map vers odom est marquée localisation, une flèche odom vers base_link est marquée odométrie. Les décalages sont agrandis, le dessin n’est pas à l’échelle. Texte du schéma : not to scale, map, odom, base_link, localisation, odometry, (2.08, 0.52) m."
+      credit: originale
+    enSavoirPlus: |-
+      La REP 105 fixe ces conventions pour les robots mobiles ROS. Exemple simulé en 2D : la localisation publie map → odom = (0,10 m ; −0,05 m ; 2°). L’odométrie donne odom → base_link = (2,00 m ; 0,50 m ; 0°).
+
+      = x = 0,10 + 2,00 cos 2° − 0,50 sin 2° = 2,081 m
+      = y = −0,05 + 2,00 sin 2° + 0,50 cos 2° = 0,520 m
+      = cap = 2° + 0° = 2°
+
+      Pourquoi deux repères ? Un contrôleur qui suit une trajectoire courte a besoin d’une pose continue : il travaille dans odom. Le planificateur qui vise la machine a besoin d’une pose juste dans l’atelier : il travaille dans map. Chaque transformation a un seul éditeur ; deux nœuds qui publient map → odom se contredisent.
+  - motCle: odométrie différentielle (differential drive odometry)
+    phrases:
+    - Chaque roue parcourt s = π · D · tours. La base avance de la moyenne des deux, et tourne de leur différence divisée par l’entraxe.
+    - "Roue droite 2,0 tours, roue gauche 1,8 tour : s_D = 1,257 m, s_G = 1,131 m."
+    - La base avance de 1,194 m et tourne de 0,251 rad, soit 14,4°.
+    formule: Δs = (s_D + s_G) ÷ 2 ; Δθ = (s_D − s_G) ÷ L
+    formuleTex: \Delta s = \frac{s_D + s_G}{2}, \quad \Delta\theta = \frac{s_D - s_G}{L}
+    image:
+      fichier: 02-odometrie.webp
+      alt: "Vue de dessus de la base différentielle, entraxe 500 mm, qui suit un arc vers la gauche. La roue droite parcourt 1,257 m, la gauche 1,131 m ; la base avance de 1,194 m et tourne de 14,4°. Texte du schéma : L = 0.50 m, D = 0.20 m, s_R = 1.257 m, s_L = 1.131 m, Δs = 1.194 m, Δθ = 14.4°."
+      credit: originale
+    enSavoirPlus: |-
+      Avec D = 0,200 m et L = 0,500 m :
+
+      = s_D = π × 0,2 × 2,0 = 1,2566 m
+      = s_G = π × 0,2 × 1,8 = 1,1310 m
+      = Δs = 1,1938 m
+      = Δθ = 0,1257 ÷ 0,5 = 0,2513 rad
+      = x += Δs cos(θ + Δθ/2) = 1,184 m
+      = y += Δs sin(θ + Δθ/2) = 0,150 m
+
+      Le calcul prend le cap moyen de l’intervalle. Sur un arc exact de rayon Δs ÷ Δθ = 4,75 m, on obtient (1,181 ; 0,149) m : l’écart reste de quelques millimètres. En pratique on répète ce calcul à chaque période, par exemple 50 fois par seconde, sur de petits pas. Un codeur de 4 096 points par tour mesure 0,153 mm de roue par point.
+    exercices:
+    - type: ecrire
+      consigne: Roue droite 1,5 tour, roue gauche 1,4 tour. De combien la base avance-t-elle, en mètres arrondis au millième ?
+      phrase: Δs ≈ ___ m
+      reponse:
+      - 0,911
+      - '0.911'
+      indice: Fais la moyenne des tours, puis multiplie par π × 0,2.
+      explication: π × 0,2 × 1,45 = 0,911 m.
+    - type: ecrire
+      consigne: Pour les mêmes tours, de combien de degrés tourne-t-elle, arrondis au dixième ?
+      phrase: Δθ ≈ ___°
+      reponse:
+      - 7,2
+      - '7.2'
+      indice: La différence de 0,1 tour vaut π × 0,2 × 0,1 m ; divise par l’entraxe, puis convertis en degrés.
+      explication: 0,0628 ÷ 0,5 = 0,1257 rad = 7,2°.
+    - type: ecrire
+      consigne: Les roues tournent de +0,5 et −0,5 tour. De combien de degrés la base pivote-t-elle sur place ?
+      phrase: Δθ = ___°
+      reponse:
+      - '72'
+      indice: Les deux roues font la même distance en sens opposés.
+      explication: (0,314 + 0,314) ÷ 0,5 = 1,257 rad = 72° ; Δs = 0.
+  - motCle: erreur de diamètre de roue
+    phrases:
+    - Si les deux roues sont 1 % plus grandes que prévu, la distance est sous-estimée de 1 % ; 0,20 m sur 20 m.
+    - Si une seule roue est 1 % plus grande, le robot croit aller droit mais tourne. Après 10 m, son cap a tourné de 11,5°.
+    - "L’écart latéral atteint alors 1,0 m. Le cap dérive avec la distance, donc l’écart latéral grandit comme son carré."
+    image:
+      fichier: 03-diametre.webp
+      alt: "Le robot croit suivre une ligne droite de 10 m. En réalité il suit un arc qui s’écarte vers la gauche et finit 1,0 m à côté, avec un cap tourné de 11,5°. Texte du schéma : odometry: straight 10 m, real path, right wheel +1 %, 11.5°, 1.0 m."
+      credit: originale
+    enSavoirPlus: |-
+      Roue droite réelle 202 mm, roue gauche 200 mm, même nombre de tours. L’odométrie croit avoir parcouru 10 m tout droit.
+
+      = s_G = 10,00 m
+      = s_D = 10,10 m
+      = Δθ = 0,10 ÷ 0,5 = 0,200 rad = 11,5°
+      = rayon = 10,05 ÷ 0,2 = 50,25 m
+      = écart = 50,25 × (1 − cos 0,2)
+      = écart = 1,00 m
+
+      Après 5 m, l’écart n’est que de 0,25 m : doubler la distance quadruple l’écart. Une usure inégale des bandages, une pression différente ou une charge décentrée suffit. La méthode UMBmark de Borenstein et Feng (1996) mesure ces erreurs en faisant parcourir au robot un carré dans les deux sens, puis corrige le rapport des diamètres et l’entraxe effectif.
+  - motCle: glissement des roues
+    phrases:
+    - "Panne : sur une flaque d’huile, l’odométrie annonce 2 m d’avance. Le lidar voit le mur au même endroit."
+    - "Diagnostic : les roues ont patiné. Leurs tours ne correspondent plus à un déplacement."
+    - "Remède : comparer l’odométrie à d’autres capteurs, gyroscope et lidar, au lieu de la croire seule."
+    image:
+      fichier: 04-glissement.webp
+      alt: "La base patine sur une flaque. Les roues tournent, l’odométrie annonce 2 m, mais la distance mesurée par le lidar jusqu’au mur ne change pas. Texte du schéma : oil, wheels spin, odometry: +2 m, lidar: 0 m, slip."
+      credit: originale
+    enSavoirPlus: |-
+      L’odométrie suppose que la roue roule sans glisser. Patinage à l’accélération, glissement au freinage, dérapage en virage, bosse ou seuil de porte : chaque cas casse cette hypothèse.
+
+      ## Signes à surveiller
+
+      - lidar: la distance aux murs ne suit pas l’avance annoncée
+      - gyroscope: la vitesse de lacet mesurée diffère de celle déduite des roues
+      - courant moteur: il chute quand la roue tourne dans le vide
+
+      Un filtre de fusion peut rejeter une mesure trop éloignée de la prédiction, à condition de régler ce seuil (le chapitre suivant). Limiter l’accélération dans la commande réduit aussi le patinage : c’est un réglage de la navigation, pas de la localisation.
+  questions:
+  - question: Quel nœud publie la transformation map → odom ?
+    reponse: Le nœud de localisation (AMCL, SLAM ou un filtre global). L’odométrie publie odom → base_link.
+  - question: Les deux roues font 3 tours. Quelle distance la base parcourt-elle ?
+    reponse: π × 0,2 × 3 = 1,885 m, en ligne droite.
+  - question: Une seule roue est 1 % trop grande. L’écart latéral vaut 0,25 m après 5 m. Combien après 10 m ?
+    reponse: Environ 1,0 m. L’écart grandit à peu près comme le carré de la distance.
+- titre: Centrale inertielle et fusion
+  introduction: |-
+    La centrale inertielle ne dépend pas du sol : elle ne patine pas. Mais elle mesure des accélérations et des vitesses de rotation, pas une position. Il faut intégrer, et chaque intégration amplifie les erreurs.
+
+    Ce chapitre chiffre cette dérive, puis montre comment un filtre de Kalman combine des capteurs imparfaits pour faire mieux que chacun d’eux.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: centrale inertielle (IMU)
+    phrases:
+    - Une centrale inertielle contient trois accéléromètres et trois gyroscopes, souvent un magnétomètre.
+    - Les gyroscopes mesurent la vitesse de rotation. Les accéléromètres mesurent l’accélération, gravité comprise.
+    - Sur la base, le gyroscope de lacet est le plus utile. Le magnétomètre est faussé par l’acier de l’atelier.
+    image:
+      fichier: 05-imu.webp
+      alt: "Un boîtier de centrale inertielle avec ses trois axes x, y, z. Des flèches de rotation autour des axes figurent les gyroscopes. Une flèche à part montre la gravité, vers le bas. Texte du schéma : IMU, gyro: ω, accel: a − g, x, y, z, g."
+      credit: originale
+    enSavoirPlus: |-
+      Un accéléromètre au repos sur une table indique 9,81 m/s² vers le haut : il mesure la force spécifique, c’est-à-dire l’accélération moins la gravité. Pour obtenir l’accélération du robot, il faut retirer la gravité, donc connaître l’inclinaison.
+
+      Les centrales des robots mobiles sont des composants MEMS bon marché. Leurs défauts : un biais, valeur fausse constante ou lente ; un bruit ; un facteur d’échelle ; une sensibilité à la température.
+
+      En ROS, le message sensor_msgs/Imu porte l’orientation, la vitesse angulaire et l’accélération, chacune avec sa matrice de covariance. Le repère de la centrale doit être déclaré dans l’URDF : une centrale montée à l’envers donne un lacet de signe opposé.
+  - motCle: dérive de la double intégration
+    phrases:
+    - La position vient de l’accélération intégrée deux fois. Un biais b constant donne une erreur ½ · b · t².
+    - Avec b = 0,01 m/s², l’erreur vaut 0,5 m après 10 s et 18 m après une minute.
+    - Le gyroscope n’est intégré qu’une fois. Un biais de 0,005 °/s donne 0,3° après une minute.
+    formule: erreur de position = ½ · b · t²
+    formuleTex: e(t) = \tfrac{1}{2}\, b\, t^2
+    image:
+      fichier: 06-derive.webp
+      alt: "Graphique de l’erreur en fonction du temps : une parabole qui monte à 0,5 m à 10 s, puis 18 m à 60 s pour la position, et une droite presque plate pour le cap. Texte du schéma : b = 0.01 m/s², ½ b t², 0.5 m at 10 s, 18 m at 60 s, heading: linear."
+      credit: originale
+    enSavoirPlus: |-
+      = v(t) = b · t
+      = x(t) = ½ · b · t²
+      = t = 10 s : ½ × 0,01 × 100 = 0,5 m
+      = t = 60 s : ½ × 0,01 × 3 600 = 18 m
+
+      Une inclinaison mal connue produit le même effet. Une erreur de 0,1° laisse une part de gravité de 9,81 × sin 0,1° = 0,017 m/s² dans l’accélération horizontale : 0,86 m d’erreur après 10 s.
+
+      Pour le cap, une seule intégration : 0,005 °/s × 60 s = 0,3°. C’est pourquoi on garde le gyroscope pour le lacet et l’accéléromètre pour l’inclinaison, mais jamais la double intégration seule pour la position d’un robot au sol.
+  - motCle: filtre de Kalman étendu (EKF)
+    phrases:
+    - Le filtre prédit la pose avec un modèle de mouvement, puis la corrige avec chaque mesure.
+    - P est la variance de la prédiction, R celle de la mesure. La correction vaut K fois l’écart, avec K = P ÷ (P + R).
+    - "Prédiction 5,00 m (σ = 0,2 m), mesure 5,10 m (σ = 0,1 m) : K = 0,8, estimation 5,08 m, σ = 0,09 m."
+    formule: x⁺ = x⁻ + K (z − x⁻) ; K = P ÷ (P + R)
+    formuleTex: x^{+} = x^{-} + K\,(z - x^{-}), \quad K = \frac{P}{P+R}
+    image:
+      fichier: 07-kalman.webp
+      alt: "Trois courbes en cloche sur un axe de position. La prédiction, large, centrée à 5,00 m ; la mesure, plus étroite, à 5,10 m ; l’estimation, la plus étroite, à 5,08 m. Texte du schéma : prediction 5.00 m, σ = 0.2, measurement 5.10 m, σ = 0.1, estimate 5.08 m, σ = 0.09, K = 0.8."
+      credit: originale
+    enSavoirPlus: |-
+      En une dimension, P est la variance de la prédiction et R celle de la mesure :
+
+      = P = 0,2² = 0,04
+      = R = 0,1² = 0,01
+      = K = 0,04 ÷ 0,05 = 0,8
+      = x⁺ = 5,00 + 0,8 × 0,10 = 5,08 m
+      = P⁺ = (1 − 0,8) × 0,04 = 0,008
+      = σ = 0,089 m
+
+      L’estimation est plus sûre que chaque source. Le filtre de Kalman (1960) est optimal pour des modèles linéaires et des bruits gaussiens. La version étendue (EKF) linéarise le modèle non linéaire de la base, ici les cosinus et sinus du cap, autour de l’estimation courante. Thrun, Burgard et Fox (2005) détaillent ces filtres et leurs variantes.
+  - motCle: fusion avec robot_localization
+    phrases:
+    - Le paquet robot_localization fournit un EKF pour ROS. On choisit, capteur par capteur, les grandeurs à fusionner.
+    - "Panne : pendant un glissement, le filtre suit les roues et ignore le gyroscope. Les messages d’odométrie avaient une covariance nulle."
+    - "Diagnostic : covariance nulle veut dire « certitude absolue ». Donne des covariances réalistes, et fusionne les vitesses des roues plutôt que leur pose."
+    image:
+      fichier: 08-fusion.webp
+      alt: "Schéma de fusion : les codeurs fournissent vx et la vitesse de lacet, la centrale fournit la vitesse de lacet ; les deux entrent dans l’EKF, qui publie odom vers base_link. Un panneau rouge signale une covariance nulle. Texte du schéma : wheel odometry: vx, vyaw, IMU: vyaw, EKF, odom → base_link, covariance = 0 ?"
+      credit: originale
+    enSavoirPlus: |-
+      La configuration de robot_localization liste, pour chaque source, un vecteur de 15 booléens : position, orientation, vitesses linéaires et angulaires, accélérations. On choisit ce que chaque capteur mesure vraiment.
+
+      ## Montage courant
+
+      - premier filtre: roues (vx, vitesse de lacet) et gyroscope (vitesse de lacet), publie odom → base_link
+      - second filtre: les mêmes entrées plus une source absolue (AMCL, tag), publie map → odom
+
+      Fusionner deux fois la même information, par exemple la pose et la vitesse issues des mêmes codeurs, rend le filtre trop confiant. Vérifie les covariances avec ros2 topic echo sur le topic d’odométrie avant d’accuser le filtre. La documentation du paquet décrit ces paramètres.
+  questions:
+  - question: Avec un biais de 0,02 m/s², quelle erreur de position après 5 s ?
+    reponse: ½ × 0,02 × 25 = 0,25 m.
+  - question: Pourquoi utiliser le gyroscope pour le cap, mais pas l’accéléromètre pour la position ?
+    reponse: Le cap ne demande qu’une intégration (erreur linéaire), la position deux (erreur quadratique).
+  - question: P = 0,09 et R = 0,01. Que vaut K ? À qui le filtre fait-il le plus confiance ?
+    reponse: K = 0,09 ÷ 0,10 = 0,9. Le filtre suit surtout la mesure, beaucoup plus précise que la prédiction.
+- titre: Cartographier et se localiser
+  introduction: |-
+    L’odométrie fusionnée dérive toujours, même lentement. Pour l’arrêter, il faut reconnaître l’environnement : murs, poteaux, machines. Le robot doit construire une carte, puis s’y situer.
+
+    Ce chapitre présente le SLAM lidar et visuel, la fermeture de boucle, puis la localisation dans une carte connue.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: SLAM (simultaneous localization and mapping)
+    phrases:
+    - Le SLAM construit la carte et estime la pose en même temps. Chacune aide l’autre.
+    - Le SLAM lidar 2D aligne chaque balayage sur les précédents (scan matching), puis remplit une grille d’occupation.
+    - Dans ROS 2, slam_toolbox est l’outil courant. La carte se fait une fois, en conduisant le robot à la main.
+    image:
+      fichier: 09-slam.webp
+      alt: "Une grille d’occupation de l’atelier en construction : cases noires pour les murs, blanches pour l’espace libre, grises pour l’inconnu. La trajectoire du robot traverse la grille, avec des balayages lidar superposés. Texte du schéma : occupancy grid, occupied, free, unknown, scan matching, 5 cm cells."
+      credit: originale
+    enSavoirPlus: |-
+      Une grille d’occupation découpe l’atelier en cases, par exemple de 5 cm. Chaque case porte une probabilité d’être occupée. Les rayons du lidar libèrent les cases traversées et occupent la case du point d’impact.
+
+      slam_toolbox (Macenski et Jambrecic, 2021) aligne les balayages, les range dans un graphe de poses qu’il optimise, et propose plusieurs modes : cartographie, localisation dans une carte enregistrée, mise à jour de la carte au fil du temps.
+
+      Un lidar 2D ne voit qu’un plan. Une table, une fourche de chariot ou un bac posé en hauteur peuvent lui échapper. La carte de localisation n’est donc pas toute la carte des obstacles : le chapitre 5 y revient.
+  - motCle: fermeture de boucle (loop closure)
+    phrases:
+    - En faisant le tour de l’atelier, l’erreur s’accumule. Au retour au départ, la carte ne se referme pas.
+    - Le robot reconnaît un lieu déjà vu. Il ajoute une contrainte entre les deux poses.
+    - L’optimisation du graphe répartit l’écart sur toute la boucle. Dans ROS, map → odom saute alors d’un coup.
+    image:
+      fichier: 10-boucle.webp
+      alt: "À gauche, une boucle de 80 m qui ne se referme pas : le point d’arrivée est 0,8 m à côté du départ (écart agrandi pour être visible). À droite, la boucle refermée après ajout d’une contrainte entre les deux poses. Texte du schéma : before, 80 m loop, gap 0.8 m, loop closure, after."
+      credit: originale
+    enSavoirPlus: |-
+      Avec une dérive de 1 % de la distance (valeur simulée), une boucle de 80 m laisse un écart de 0,8 m.
+
+      = écart ≈ 0,01 × 80 = 0,8 m
+
+      Un graphe de poses relie les poses successives par les mesures d’odométrie et de scan matching. La fermeture ajoute une arête entre la pose d’arrivée et celle du départ. Un optimiseur par moindres carrés déplace alors toutes les poses pour satisfaire au mieux toutes les arêtes.
+
+      Danger : une fausse fermeture. Deux allées identiques, deux rayonnages pareils, et le robot croit être ailleurs. La carte se tord. Les outils exigent un bon score d’alignement avant d’accepter une fermeture ; un atelier répétitif demande de les régler plus sévèrement.
+  - motCle: SLAM visuel (visual SLAM)
+    phrases:
+    - Le SLAM visuel suit des points caractéristiques d’image d’une vue à l’autre, et les place en 3D.
+    - Il est moins cher qu’un lidar et ne se limite pas à un plan horizontal. Mais il souffre des murs nus, des reflets et du noir.
+    - Avec une centrale inertielle (SLAM visuel-inertiel), il résiste mieux aux mouvements rapides.
+    image:
+      fichier: 11-slam-visuel.webp
+      alt: "Une caméra qui avance devant un mur couvert d’affiches : des points caractéristiques sont suivis d’une image à l’autre. Un mur blanc nu, à côté, ne donne aucun point. Texte du schéma : camera, features, tracked, blank wall: no features, + IMU."
+      credit: originale
+    enSavoirPlus: |-
+      ORB-SLAM3 (Campos et al., 2021) est une référence ouverte. Il fonctionne avec une caméra seule, deux caméras, une caméra de profondeur, avec ou sans centrale inertielle, et gère plusieurs cartes.
+
+      Une caméra seule ne connaît pas l’échelle : une scène deux fois plus grande vue deux fois plus loin donne la même image. La stéréo, la profondeur ou la centrale inertielle fournissent cette échelle.
+
+      Dans un atelier, les personnes qui passent et les chariots déplacés créent de faux repères. Les méthodes rejettent une partie de ces points, mais un lieu très changeant reste difficile. Pour la base du fil rouge, le lidar suffit à la localisation ; la caméra sert surtout à l’accostage.
+  - motCle: localisation dans une carte connue (AMCL)
+    phrases:
+    - Une fois la carte faite, on ne refait pas de SLAM. AMCL localise le robot dans la carte enregistrée.
+    - C’est un filtre à particules. Chaque particule est une pose possible, pesée par l’accord entre le balayage et la carte.
+    - "Panne : des palettes déplacées masquent les murs. Les particules se dispersent. Mets la carte à jour ou ajoute des repères fixes."
+    image:
+      fichier: 12-amcl.webp
+      alt: "Une carte d’allée avec un nuage de particules, chacune dessinée comme une petite flèche. Les particules en accord avec le balayage lidar sont regroupées autour de la vraie pose. Texte du schéma : map, particles, weight: scan vs map, best estimate."
+      credit: originale
+    enSavoirPlus: |-
+      AMCL (Adaptive Monte Carlo Localization) suit l’algorithme décrit par Thrun, Burgard et Fox : prédire chaque particule avec l’odométrie, la pondérer avec le balayage, rééchantillonner. Le nombre de particules s’adapte à l’incertitude. Nav2 fournit AMCL et publie map → odom.
+
+      Une particule par pose possible permet de suivre plusieurs hypothèses à la fois, ce qu’un EKF ne sait pas faire. C’est utile au démarrage, quand le robot ne sait pas où il est.
+
+      Une localisation lidar dans une allée de l’atelier atteint typiquement quelques centimètres. C’est assez pour naviguer, pas pour poser une rondelle : l’accostage final demande un autre moyen.
+  questions:
+  - question: Avec une dérive de 1 % de la distance, quel écart après une boucle de 120 m ?
+    reponse: Environ 1,2 m, avant la fermeture de boucle.
+  - question: Pourquoi map → odom saute-t-il après une fermeture de boucle ?
+    reponse: L’optimisation corrige d’un coup l’estimation de la pose dans la carte ; l’odométrie, elle, reste continue.
+  - question: Pourquoi une caméra seule ne suffit-elle pas à connaître l’échelle de la carte ?
+    reponse: Une scène plus grande vue de plus loin donne la même image ; il faut une stéréo, une profondeur ou une centrale inertielle.
+- titre: D’autres moyens de se localiser
+  introduction: |-
+    Le SLAM n’est pas toujours la bonne réponse. Dehors, les satellites donnent une position absolue. Dans un hall, des balises radio ou des marqueurs peuvent suffire. Pour l’accostage, un marqueur bien placé vaut mieux qu’une carte.
+
+    Ce chapitre compare ces moyens et leur précision.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: GNSS RTK
+    phrases:
+    - Le GNSS (GPS, Galileo…) donne une position absolue dehors, à quelques mètres près.
+    - Le RTK ajoute une station de base fixe qui envoie des corrections. La précision devient centimétrique.
+    - Il faut voir le ciel. Dans l’atelier, sous un toit d’acier, le GNSS ne fonctionne pas.
+    image:
+      fichier: 13-rtk.webp
+      alt: "Des satellites au-dessus d’un robot extérieur et d’une station de base fixe ; la station envoie des corrections par radio au robot. Un toit d’atelier barré bloque les signaux. Texte du schéma : satellites, base station, corrections, rover: cm level, indoors: no signal."
+      credit: originale
+    enSavoirPlus: |-
+      Le RTK (Real Time Kinematics) mesure la phase de la porteuse des signaux, et pas seulement le code. La station de base, de position connue, calcule les erreurs communes (atmosphère, orbites) et les transmet. Le récepteur mobile résout alors l’ambiguïté de phase et atteint une précision de l’ordre de quelques centimètres, à condition que la base soit assez proche (Navipedia de l’ESA).
+
+      Limites : bâtiments et arbres masquent les satellites et créent des trajets réfléchis ; après une perte de signal, il faut retrouver la solution.
+
+      Pour un robot qui sortirait livrer un autre bâtiment, on fusionnerait le RTK avec l’odométrie dans le second filtre de robot_localization. Pour la cellule, il est inutile.
+  - motCle: ultra-large bande (UWB)
+    phrases:
+    - Des balises radio ultra-large bande sont fixées aux murs. Le robot mesure sa distance à chacune par temps de vol.
+    - Avec trois distances ou plus, il calcule sa position par trilatération.
+    - 1 ns d’erreur sur un trajet simple vaut 30 cm. La précision est souvent de l’ordre de 10 à 30 cm.
+    formule: distance = c · t ; 1 ns → 0,30 m
+    image:
+      fichier: 14-uwb.webp
+      alt: "Vue de dessus : trois balises aux coins d’un hall, trois cercles de distance qui se croisent à la position du robot. Texte du schéma : anchor 1, anchor 2, anchor 3, r1, r2, r3, robot, 1 ns = 0.30 m."
+      credit: originale
+    enSavoirPlus: |-
+      Une impulsion très courte occupe une large bande de fréquences ; sa date d’arrivée se mesure finement. Deux modes existent : l’aller-retour entre le robot et chaque balise, ou la différence d’arrivée d’une même impulsion à plusieurs balises synchronisées.
+
+      = 3·10⁸ m/s × 1·10⁻⁹ s = 0,30 m
+      = 0,33 ns ↔ environ 0,10 m
+      = aller-retour : 1 ns ↔ 0,15 m
+
+      Les machines et les rayonnages métalliques bloquent ou réfléchissent le signal. Une mesure sans ligne directe est trop longue. Le filtre doit rejeter ces valeurs aberrantes. Les balises UWB servent bien au suivi de chariots dans un grand hall. Pour notre accostage à ±5 mm, elles sont au moins vingt fois trop imprécises.
+  - motCle: marqueur AprilTag
+    phrases:
+    - Un AprilTag est un carré noir et blanc codé. Une caméra en tire l’identifiant et la pose 6D du marqueur.
+    - Collé sur la machine, il donne directement la pose de la base devant la machine.
+    - Sa taille réelle doit être exacte. Un tag de 95 mm déclaré 100 mm fausse la distance d’environ 5 %.
+    formule: Z = f · s ÷ s_px
+    image:
+      fichier: 15-apriltag.webp
+      alt: "Un marqueur AprilTag de 100 mm collé sur la machine, vu par la caméra de la base à 0,5 m ; il occupe 180 pixels dans l’image. Texte du schéma : AprilTag, s = 100 mm, Z = 0.50 m, 180 px, T_C_tag."
+      credit: originale
+    enSavoirPlus: |-
+      La bibliothèque AprilTag (Olson, 2011, puis versions 2 et 3) détecte les quatre coins du tag, lit son code et calcule sa pose à partir de la taille déclarée. Avec f = 900 px :
+
+      = s_px = 900 × 0,100 ÷ 0,50 = 180 px
+      = 1 px d’erreur : δZ = 0,50 ÷ 180
+      = δZ = 2,8 mm
+      = tag réel 95 mm, déclaré 100 mm
+      = Z calculé = 0,526 m
+      = erreur = 26 mm
+
+      L’erreur latérale est bien plus faible que l’erreur en profondeur. L’orientation est le point faible : vu de face, un petit tag donne un angle bruité. Pour l’accostage, la caméra est proche, le tag est grand, et on moyenne plusieurs images à l’arrêt. La composition donne T_M_B = T_M_tag · T_tag_C · T_C_B.
+  - motCle: repères au sol
+    phrases:
+    - Les chariots filoguidés classiques suivent une bande magnétique ou optique collée au sol.
+    - D’autres lisent une grille de codes au sol avec une caméra tournée vers le bas, ou visent des réflecteurs aux murs.
+    - Robustes et précis, mais figés. Changer de trajet demande de modifier le sol ou les murs.
+    image:
+      fichier: 16-sol.webp
+      alt: "Vue de dessus d’une allée avec une bande magnétique au sol et une grille de codes carrés ; la base suit la bande, une caméra sous la base lit un code. Texte du schéma : magnetic tape, floor codes, camera looks down, fixed paths."
+      credit: originale
+    enSavoirPlus: |-
+      Ces moyens sont plus anciens que le SLAM et restent courants dans les entrepôts. Ils donnent une position répétable sans carte à entretenir.
+
+      ## Comparaison
+
+      - bande au sol: très simple, trajet unique, s’use sous les roues
+      - codes au sol: position absolue à chaque code, sol à préparer et à garder propre
+      - réflecteurs: un laser rotatif mesure des angles vers des cibles connues, précis, cibles à poser et à protéger
+      - SLAM et AMCL: aucune infrastructure, mais une carte à maintenir et une précision de quelques centimètres
+
+      Le choix dépend de la fréquence des changements de trajet et du coût d’installation. Une cellule qui ne bouge jamais peut se contenter de repères fixes.
+  questions:
+  - question: Pourquoi le RTK ne convient-il pas à l’atelier ?
+    reponse: Il faut recevoir les satellites ; sous un toit, les signaux sont bloqués ou réfléchis.
+  - question: Le même tag de 100 mm est vu à 1,0 m avec f = 900 px. Combien de pixels occupe-t-il, et quelle erreur en profondeur pour 1 pixel ?
+    reponse: 90 px ; δZ = 1,0 ÷ 90 = 11 mm. Deux fois plus loin, l’erreur est environ quatre fois plus grande.
+  - question: Un tag réel de 95 mm est déclaré 100 mm. Le robot croit-il être trop près ou trop loin ?
+    reponse: Trop loin. Il calcule 0,526 m au lieu de 0,500 m.
+- titre: Naviguer et accoster
+  introduction: |-
+    Savoir où l’on est ne suffit pas. Il faut aller de l’allée du stock à la machine sans toucher les opérateurs ni les palettes, puis s’arrêter juste devant l’ouverture.
+
+    Ce chapitre présente Nav2, la pile de navigation de ROS 2 : cartes de coût, planificateur, contrôleur, obstacles mobiles, puis l’accostage précis.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: Nav2
+    phrases:
+    - Nav2 reçoit une pose but. Un arbre de comportements enchaîne planifier, suivre et récupérer en cas d’échec.
+    - Le serveur de planification trace un chemin global. Le serveur de contrôle produit les vitesses à chaque instant.
+    - Chaque étape est un greffon que l’on choisit et règle selon le robot.
+    image:
+      fichier: 17-nav2.webp
+      alt: "Schéma de Nav2 : un but entre dans le navigateur à arbre de comportements, qui appelle le planificateur (chemin global), le contrôleur (vitesses) et les comportements de récupération. Les cartes de coût alimentent planificateur et contrôleur. Texte du schéma : goal, BT navigator, planner, controller, recovery, costmaps, cmd_vel."
+      credit: originale
+    enSavoirPlus: |-
+      ## Les serveurs principaux
+
+      - navigateur: un arbre de comportements (behavior tree) décrit l’enchaînement et les reprises
+      - planificateur: NavFn ou Smac calculent un chemin dans la carte de coût globale
+      - contrôleur: DWB, Regulated Pure Pursuit ou MPPI suivent ce chemin et évitent les obstacles proches
+      - comportements: reculer, tourner sur place, attendre, quand le robot est bloqué
+
+      Nav2 a besoin des transformations map → odom → base_link, d’une carte et des capteurs d’obstacles. Les vitesses sortent sur le topic cmd_vel. Les greffons et leurs paramètres sont décrits dans la documentation Nav2. Le cours 16 montre comment ces nœuds s’insèrent dans le graphe ROS 2 de la cellule.
+  - motCle: carte de coût (costmap)
+    phrases:
+    - La carte de coût superpose des couches. Carte statique, obstacles vus par les capteurs, gonflage autour des obstacles.
+    - Le gonflage (inflation) donne un coût de collision à toute case plus proche d’un obstacle que le rayon du robot. Au-delà, le coût décroît.
+    - "Panne : « aucun chemin » dans l’allée de 1,5 m. Quelqu’un avait déclaré un rayon de robot de 0,80 m, plus que la demi-allée de 0,75 m."
+    image:
+      fichier: 18-couts.webp
+      alt: "Coupe de l’allée de 1,5 m entre deux murs. Zones rouges de coût de collision le long des murs, puis coût qui décroît vers le centre ; avec un rayon de 0,5 m, il reste une bande libre de 0,5 m ; avec 0,8 m, les zones se rejoignent. Texte du schéma : aisle 1.5 m, radius 0.5 m: free band 0.5 m, radius 0.8 m: no path, lethal, inflation."
+      credit: originale
+    enSavoirPlus: |-
+      La base mesure 800 × 600 mm. Son rayon inscrit vaut 0,30 m, son rayon circonscrit 0,50 m (demi-diagonale). Avec un modèle circulaire de 0,50 m :
+
+      = bande libre = 2 × (0,75 − 0,50) = 0,50 m
+      = rayon 0,80 m > 0,75 m
+      = aucune case libre, aucun chemin
+
+      La couche de gonflage de Nav2 calcule, au-delà du rayon inscrit, coût = 252 × exp(−k × (distance − rayon inscrit)), avec k = cost_scaling_factor (10 par défaut) et un rayon de gonflage de 0,55 m par défaut. Un k faible pousse le robot à rouler au centre de l’allée.
+
+      Le message « aucun chemin » vient souvent de la carte de coût, pas du planificateur. Affiche la carte de coût dans RViz avant de changer d’algorithme.
+  - motCle: obstacles mobiles
+    phrases:
+    - Les opérateurs et les chariots n’apparaissent pas sur la carte. Le lidar les ajoute à la carte de coût locale.
+    - Le contrôleur ralentit ou contourne. Près des personnes, une zone limite la vitesse à 0,3 m/s.
+    - "Distance d’arrêt avec 0,1 s de réaction et 1,0 m/s² : 0,84 m à 1,2 m/s, 0,075 m à 0,3 m/s."
+    formule: d_arrêt = v · t_r + v² ÷ (2a)
+    formuleTex: d = v\,t_r + \frac{v^2}{2a}
+    image:
+      fichier: 19-obstacles.webp
+      alt: "Vue de dessus de l’allée : un opérateur apparaît devant la base ; la carte de coût locale l’entoure d’une zone gonflée et le chemin le contourne. Deux barres comparent les distances d’arrêt. Texte du schéma : operator, local costmap, 1.2 m/s: 0.84 m, 0.3 m/s: 0.075 m, speed zone."
+      credit: originale
+    enSavoirPlus: |-
+      = d = v · t_r + v² ÷ (2a)
+      = à 1,2 m/s : 0,12 + 0,72 = 0,84 m
+      = à 0,3 m/s : 0,03 + 0,045 = 0,075 m
+
+      La couche d’obstacles marque les cases touchées par le lidar et efface les cases traversées par ses rayons. Une personne qui s’en va disparaît donc de la carte au balayage suivant. Nav2 propose des filtres de carte de coût : zones interdites (keepout) et zones de vitesse limitée (speed filter).
+
+      Attention : tout cela est de la navigation. La protection des personnes repose sur le lidar de sécurité certifié et ses champs de protection, traités au cours 13. Le Collision Monitor de Nav2 aide, mais il ne remplace pas une fonction de sécurité.
+  - motCle: accostage précis (docking)
+    phrases:
+    - Nav2 amène la base à une pose de préparation, à quelques centimètres près. Ensuite, la caméra lit l’AprilTag et la base avance lentement en se corrigeant.
+    - "La précision visée est de ±5 mm et ±0,5°. Mais la base tourne autour de son centre, et le plateau est à 0,95 m de ce centre : 0,5° de cap le déplace de 8,3 mm."
+    - Le bras ne compte donc pas sur un accostage parfait. Il lit la pose mesurée T_M_B et corrige ses trajectoires.
+    image:
+      fichier: 20-accostage.webp
+      alt: "La base devant la machine. Une pose de préparation en pointillés, un peu en arrière, puis la pose finale face à l’AprilTag. Le plateau est derrière l’ouverture du carter, l’AprilTag est collé sur le carter à côté de l’ouverture. Un cap faux de 0,5° déplace le plateau, à 0,95 m du centre de la base, de 8,3 mm ; l’angle est agrandi. Texte du schéma : tray, AprilTag, 0.95 m, 0.5° → 8.3 mm, final pose ±5 mm ±0.5°, staging pose, arm corrects with T_M_B."
+      credit: originale
+    enSavoirPlus: |-
+      Le serveur d’accostage de Nav2 (docking server) suit ce schéma : navigation vers une pose de préparation (staging pose), détection de la station, approche contrôlée, puis contrôle de l’arrivée.
+
+      = levier = 0,20 + 0,40 + 0,35
+      = levier = 0,95 m
+      = 0,95 m × tan(0,5°) = 8,3 mm
+      = pire cas : 5 + 8,3 = 13,3 mm
+
+      Le bras de levier part du centre de la base, autour duquel elle pivote. Le cours 6 fait le même calcul à la portée du bras, 0,85 m autour de son axe 1, et trouve 7,4 mm : même ordre de grandeur. Ces 13,3 mm passent largement dans l’ouverture de 300 mm. Ils sont en revanche trop grands pour poser une rondelle de 30 mm à l’endroit exact attendu par la machine. La solution : mesurer T_M_B à l’arrêt (tag moyenné sur plusieurs images), puis exprimer les cibles du bras dans M. La caméra 2D fixe au-dessus du plateau vérifie chaque dépose, ce qui ferme la boucle.
+  questions:
+  - question: La base roule à 0,6 m/s. Quelle distance d’arrêt avec 0,1 s de réaction et 1,0 m/s² ?
+    reponse: 0,06 + 0,18 = 0,24 m.
+  - question: Dans une allée de 1,2 m avec un rayon de robot de 0,5 m, quelle est la largeur de la bande libre ?
+    reponse: 2 × (0,60 − 0,50) = 0,20 m. Le passage est possible mais serré.
+  - question: "Exercice final. La base roule 12 m tout droit selon l’odométrie, mais sa roue droite est 0,5 % plus grande que prévu. Quel cap et quel écart latéral à l’arrivée ? Peut-on accoster sur l’odométrie seule ?"
+    reponse: "Δθ = 0,06 ÷ 0,5 = 0,12 rad = 6,9°. Rayon 12,03 ÷ 0,12 = 100,25 m ; écart = 100,25 × (1 − cos 0,12) = 0,72 m. Non : AMCL ramène la base à quelques centimètres, puis l’AprilTag permet l’accostage à ±5 mm et ±0,5°."

@@ -1,0 +1,518 @@
+# Draft lesson. English translation of lecon.yaml (main version, French). Same chapters, cards and figures.
+# Figures: hand-drawn SVG in schemas/, text in English in both versions; alt texts translated.
+titre: Localisation and navigation
+public: superieur
+matiere: robotique
+matiereLibelle: Robotics
+sujets:
+- robotique
+ordre: 15
+langue: en
+statut: brouillon
+resume: How does the mobile robot know where it is in the workshop? Explain a drift, choose the sensors to fuse
+  and work out the docking accuracy in front of the machine.
+sources:
+- libelle: Thrun, Burgard and Fox · Probabilistic Robotics, MIT Press (2005)
+- libelle: ROS · REP 105 Coordinate Frames for Mobile Platforms
+  url: https://www.ros.org/reps/rep-0105.html
+- libelle: ROS · REP 103 Standard Units of Measure and Coordinate Conventions
+  url: https://www.ros.org/reps/rep-0103.html
+- libelle: Borenstein and Feng · Measurement and correction of systematic odometry errors in mobile robots (UMBmark),
+    IEEE Transactions on Robotics and Automation (1996)
+  url: https://doi.org/10.1109/70.544770
+- libelle: Kalman · A New Approach to Linear Filtering and Prediction Problems, Journal of Basic Engineering (1960)
+  url: https://doi.org/10.1115/1.3662552
+- libelle: Moore and Stouch · A Generalized Extended Kalman Filter Implementation for the Robot Operating System,
+    IAS-13 (2014); robot_localization package
+  url: https://github.com/cra-ros-pkg/robot_localization
+- libelle: robot_localization documentation
+  url: https://docs.ros.org/en/noetic/api/robot_localization/html/index.html
+- libelle: Macenski and Jambrecic · SLAM Toolbox, SLAM for the dynamic world, Journal of Open Source Software (2021)
+  url: https://doi.org/10.21105/joss.02783
+- libelle: Campos et al. · ORB-SLAM3, An Accurate Open-Source Library for Visual, Visual-Inertial, and Multimap SLAM,
+    IEEE Transactions on Robotics (2021)
+  url: https://doi.org/10.1109/TRO.2021.3075644
+- libelle: ESA Navipedia · Real Time Kinematics
+  url: https://gssc.esa.int/navipedia/index.php/Real_Time_Kinematics
+- libelle: Olson · AprilTag, A robust and flexible visual fiducial system, ICRA (2011); AprilTag library
+  url: https://april.eecs.umich.edu/software/apriltag
+- libelle: AprilTag 3 library repository
+  url: https://github.com/AprilRobotics/apriltag
+- libelle: Nav2 documentation
+  url: https://docs.nav2.org/
+- libelle: Nav2 · Inflation Layer (inflation_radius and cost_scaling_factor parameters)
+  url: https://docs.nav2.org/rolling/configuration_and_development/configuration_guide/core_servers/costmap_2d/costmap_plugins/inflation/
+- libelle: Nav2 · Docking Server
+  url: https://docs.nav2.org/rolling/configuration_and_development/configuration_guide/core_servers/configuring_docking_server/
+- libelle: Nav2 · AMCL
+  url: https://docs.nav2.org/rolling/configuration_and_development/configuration_guide/others/configuring_amcl/
+introduction: |-
+  The mobile manipulator fetches a bin of washers from the store, crosses the 1.5 m aisle where two operators work, then stops in front of the visual inspection machine. There, the arm must place each washer on a tray located 350 mm behind a 300 mm opening. So the base must know where it is, to within a few millimetres on arrival.
+
+  You know frames, the T_A_B notation and the sensors from lesson 14. The base uses differential drive: two driven wheels 200 mm in diameter, 500 mm apart. It carries wheel encoders, an inertial measurement unit, a 2D lidar at the front and a camera that reads an AprilTag marker stuck on the machine.
+
+  By the end, you will be able to compute a pose by odometry, explain a drift, set up a sensor fusion, choose a localisation method and work out the docking accuracy. All the data are simulated.
+chapitres:
+- titre: Wheel odometry
+  introduction: |-
+    The simplest way to track the base is to count its wheel turns. This is odometry. It is fast, continuous and does not depend on the surroundings.
+
+    But it accumulates its errors. This chapter shows how to compute it, why it drifts, and how to place it in the ROS frames.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: map, odom and base_link frames
+    phrases:
+    - base_link is attached to the base. odom follows odometry, without jumps, but drifts. map is fixed in the workshop.
+    - The chain is map → odom → base_link. Odometry publishes odom → base_link; localisation publishes map → odom.
+    - When localisation corrects itself, map → odom jumps. The trajectory in odom stays smooth.
+    formule: T_map_base = T_map_odom · T_odom_base
+    image:
+      fichier: 01-reperes.webp
+      alt: "Three nested frames: map fixed in the workshop, odom slightly shifted and rotated, base_link on the base. An arrow from map to odom is labelled localisation, an arrow from odom to base_link is labelled odometry. The offsets are enlarged; the drawing is not to scale. Text in the figure: not to scale, map, odom, base_link, localisation, odometry, (2.08, 0.52) m."
+      credit: originale
+    enSavoirPlus: |-
+      REP 105 sets these conventions for ROS mobile robots. Simulated 2D example: localisation publishes map → odom = (0.10 m; −0.05 m; 2°). Odometry gives odom → base_link = (2.00 m; 0.50 m; 0°).
+
+      = x = 0.10 + 2.00 cos 2° − 0.50 sin 2° = 2.081 m
+      = y = −0.05 + 2.00 sin 2° + 0.50 cos 2° = 0.520 m
+      = heading = 2° + 0° = 2°
+
+      Why two frames? A controller following a short trajectory needs a continuous pose: it works in odom. The planner aiming for the machine needs a correct pose in the workshop: it works in map. Each transformation has a single publisher; two nodes publishing map → odom contradict each other.
+  - motCle: differential drive odometry
+    phrases:
+    - Each wheel travels s = π · D · turns. The base moves forward by the average of the two, and turns by their difference divided by the track width.
+    - "Right wheel 2.0 turns, left wheel 1.8 turns: s_R = 1.257 m, s_L = 1.131 m."
+    - The base moves forward 1.194 m and turns 0.251 rad, that is 14.4°.
+    formule: Δs = (s_R + s_L) ÷ 2 ; Δθ = (s_R − s_L) ÷ L
+    formuleTex: \Delta s = \frac{s_R + s_L}{2}, \quad \Delta\theta = \frac{s_R - s_L}{L}
+    image:
+      fichier: 02-odometrie.webp
+      alt: "Top view of the differential base, track width 500 mm, following an arc to the left. The right wheel travels 1.257 m, the left 1.131 m; the base moves forward 1.194 m and turns 14.4°. Text in the figure: L = 0.50 m, D = 0.20 m, s_R = 1.257 m, s_L = 1.131 m, Δs = 1.194 m, Δθ = 14.4°."
+      credit: originale
+    enSavoirPlus: |-
+      With D = 0.200 m and L = 0.500 m:
+
+      = s_R = π × 0.2 × 2.0 = 1.2566 m
+      = s_L = π × 0.2 × 1.8 = 1.1310 m
+      = Δs = 1.1938 m
+      = Δθ = 0.1257 ÷ 0.5 = 0.2513 rad
+      = x += Δs cos(θ + Δθ/2) = 1.184 m
+      = y += Δs sin(θ + Δθ/2) = 0.150 m
+
+      The computation uses the mean heading over the interval. On an exact arc of radius Δs ÷ Δθ = 4.75 m, you get (1.181; 0.149) m: the difference is a few millimetres. In practice this computation is repeated every period, for example 50 times per second, over small steps. An encoder with 4,096 counts per turn measures 0.153 mm of wheel travel per count.
+    exercices:
+    - type: ecrire
+      consigne: Right wheel 1.5 turns, left wheel 1.4 turns. How far does the base move forward, in metres rounded to three decimals?
+      phrase: Δs ≈ ___ m
+      reponse:
+      - '0.911'
+      - 0,911
+      indice: Average the turns, then multiply by π × 0.2.
+      explication: π × 0.2 × 1.45 = 0.911 m.
+    - type: ecrire
+      consigne: For the same turns, how many degrees does it turn, rounded to one decimal?
+      phrase: Δθ ≈ ___°
+      reponse:
+      - '7.2'
+      - 7,2
+      indice: The 0.1 turn difference is π × 0.2 × 0.1 m; divide by the track width, then convert to degrees.
+      explication: 0.0628 ÷ 0.5 = 0.1257 rad = 7.2°.
+    - type: ecrire
+      consigne: The wheels turn +0.5 and −0.5 turn. By how many degrees does the base spin on the spot?
+      phrase: Δθ = ___°
+      reponse:
+      - '72'
+      indice: Both wheels travel the same distance in opposite directions.
+      explication: (0.314 + 0.314) ÷ 0.5 = 1.257 rad = 72°; Δs = 0.
+  - motCle: wheel diameter error
+    phrases:
+    - If both wheels are 1 % larger than expected, the distance is underestimated by 1 %; 0.20 m over 20 m.
+    - If only one wheel is 1 % larger, the robot believes it goes straight but turns. After 10 m, its heading has turned by 11.5°.
+    - "The lateral offset then reaches 1.0 m. The heading drifts with distance, so the lateral offset grows as its square."
+    image:
+      fichier: 03-diametre.webp
+      alt: "The robot believes it follows a straight 10 m line. In reality it follows an arc that drifts to the left and ends 1.0 m to the side, with a heading turned by 11.5°. Text in the figure: odometry: straight 10 m, real path, right wheel +1 %, 11.5°, 1.0 m."
+      credit: originale
+    enSavoirPlus: |-
+      Actual right wheel 202 mm, left wheel 200 mm, same number of turns. Odometry believes it has travelled 10 m straight ahead.
+
+      = s_L = 10.00 m
+      = s_R = 10.10 m
+      = Δθ = 0.10 ÷ 0.5 = 0.200 rad = 11.5°
+      = radius = 10.05 ÷ 0.2 = 50.25 m
+      = offset = 50.25 × (1 − cos 0.2)
+      = offset = 1.00 m
+
+      After 5 m, the offset is only 0.25 m: doubling the distance quadruples the offset. Uneven tyre wear, a different pressure or an off-centre load is enough. The UMBmark method by Borenstein and Feng (1996) measures these errors by driving the robot around a square in both directions, then corrects the diameter ratio and the effective track width.
+  - motCle: wheel slip
+    phrases:
+    - "Failure: on a patch of oil, odometry reports 2 m of travel. The lidar sees the wall at the same place."
+    - "Diagnosis: the wheels spun. Their turns no longer correspond to a displacement."
+    - "Remedy: compare odometry with other sensors, gyroscope and lidar, instead of trusting it alone."
+    image:
+      fichier: 04-glissement.webp
+      alt: "The base slips on a puddle. The wheels turn, odometry reports 2 m, but the distance to the wall measured by the lidar does not change. Text in the figure: oil, wheels spin, odometry: +2 m, lidar: 0 m, slip."
+      credit: originale
+    enSavoirPlus: |-
+      Odometry assumes the wheel rolls without slipping. Wheel spin when accelerating, sliding when braking, skidding in a turn, a bump or a door sill: each case breaks this assumption.
+
+      ## Signs to watch
+
+      - lidar: the distance to the walls does not follow the reported travel
+      - gyroscope: the measured yaw rate differs from the one derived from the wheels
+      - motor current: it drops when the wheel spins freely
+
+      A fusion filter can reject a measurement that is too far from the prediction, provided this threshold is tuned (next chapter). Limiting acceleration in the command also reduces wheel spin: that is a navigation setting, not a localisation one.
+  questions:
+  - question: Which node publishes the map → odom transformation?
+    reponse: The localisation node (AMCL, SLAM or a global filter). Odometry publishes odom → base_link.
+  - question: Both wheels make 3 turns. How far does the base travel?
+    reponse: π × 0.2 × 3 = 1.885 m, in a straight line.
+  - question: Only one wheel is 1 % too large. The lateral offset is 0.25 m after 5 m. How much after 10 m?
+    reponse: About 1.0 m. The offset grows roughly as the square of the distance.
+- titre: Inertial measurement unit and fusion
+  introduction: |-
+    The inertial measurement unit does not depend on the floor: it does not slip. But it measures accelerations and rotation rates, not a position. You must integrate, and each integration amplifies the errors.
+
+    This chapter quantifies this drift, then shows how a Kalman filter combines imperfect sensors to do better than each of them.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: inertial measurement unit (IMU)
+    phrases:
+    - An inertial measurement unit contains three accelerometers and three gyroscopes, often a magnetometer.
+    - The gyroscopes measure the rotation rate. The accelerometers measure acceleration, gravity included.
+    - On the base, the yaw gyroscope is the most useful. The magnetometer is disturbed by the steel in the workshop.
+    image:
+      fichier: 05-imu.webp
+      alt: "An inertial measurement unit box with its three axes x, y, z. Rotation arrows around the axes stand for the gyroscopes. A separate arrow shows gravity, pointing down. Text in the figure: IMU, gyro: ω, accel: a − g, x, y, z, g."
+      credit: originale
+    enSavoirPlus: |-
+      An accelerometer at rest on a table reads 9.81 m/s² upwards: it measures specific force, that is acceleration minus gravity. To get the robot's acceleration, you must remove gravity, and so know the tilt.
+
+      The IMUs of mobile robots are cheap MEMS components. Their defects: a bias, a constant or slowly varying false value; noise; a scale factor; temperature sensitivity.
+
+      In ROS, the sensor_msgs/Imu message carries orientation, angular velocity and acceleration, each with its covariance matrix. The IMU frame must be declared in the URDF: an IMU mounted upside down gives a yaw of the opposite sign.
+  - motCle: double integration drift
+    phrases:
+    - Position comes from acceleration integrated twice. A constant bias b gives an error ½ · b · t².
+    - With b = 0.01 m/s², the error is 0.5 m after 10 s and 18 m after one minute.
+    - The gyroscope is integrated only once. A bias of 0.005 °/s gives 0.3° after one minute.
+    formule: position error = ½ · b · t²
+    formuleTex: e(t) = \tfrac{1}{2}\, b\, t^2
+    image:
+      fichier: 06-derive.webp
+      alt: "Graph of error against time: a parabola rising to 0.5 m at 10 s, then 18 m at 60 s for position, and an almost flat line for heading. Text in the figure: b = 0.01 m/s², ½ b t², 0.5 m at 10 s, 18 m at 60 s, heading: linear."
+      credit: originale
+    enSavoirPlus: |-
+      = v(t) = b · t
+      = x(t) = ½ · b · t²
+      = t = 10 s: ½ × 0.01 × 100 = 0.5 m
+      = t = 60 s: ½ × 0.01 × 3,600 = 18 m
+
+      A poorly known tilt has the same effect. An error of 0.1° leaves a share of gravity of 9.81 × sin 0.1° = 0.017 m/s² in the horizontal acceleration: 0.86 m of error after 10 s.
+
+      For heading, a single integration: 0.005 °/s × 60 s = 0.3°. This is why the gyroscope is kept for yaw and the accelerometer for tilt, but never double integration alone for the position of a ground robot.
+  - motCle: extended Kalman filter (EKF)
+    phrases:
+    - The filter predicts the pose with a motion model, then corrects it with each measurement.
+    - P is the variance of the prediction, R that of the measurement. The correction is K times the gap, with K = P ÷ (P + R).
+    - "Prediction 5.00 m (σ = 0.2 m), measurement 5.10 m (σ = 0.1 m): K = 0.8, estimate 5.08 m, σ = 0.09 m."
+    formule: x⁺ = x⁻ + K (z − x⁻) ; K = P ÷ (P + R)
+    formuleTex: x^{+} = x^{-} + K\,(z - x^{-}), \quad K = \frac{P}{P+R}
+    image:
+      fichier: 07-kalman.webp
+      alt: "Three bell curves on a position axis. The prediction, wide, centred at 5.00 m; the measurement, narrower, at 5.10 m; the estimate, the narrowest, at 5.08 m. Text in the figure: prediction 5.00 m, σ = 0.2, measurement 5.10 m, σ = 0.1, estimate 5.08 m, σ = 0.09, K = 0.8."
+      credit: originale
+    enSavoirPlus: |-
+      In one dimension, P is the variance of the prediction and R that of the measurement:
+
+      = P = 0.2² = 0.04
+      = R = 0.1² = 0.01
+      = K = 0.04 ÷ 0.05 = 0.8
+      = x⁺ = 5.00 + 0.8 × 0.10 = 5.08 m
+      = P⁺ = (1 − 0.8) × 0.04 = 0.008
+      = σ = 0.089 m
+
+      The estimate is more reliable than either source. The Kalman filter (1960) is optimal for linear models and Gaussian noise. The extended version (EKF) linearises the base's non-linear model, here the cosines and sines of the heading, around the current estimate. Thrun, Burgard and Fox (2005) detail these filters and their variants.
+  - motCle: fusion with robot_localization
+    phrases:
+    - The robot_localization package provides an EKF for ROS. You choose, sensor by sensor, which quantities to fuse.
+    - "Failure: during a slip, the filter follows the wheels and ignores the gyroscope. The odometry messages had zero covariance."
+    - "Diagnosis: zero covariance means absolute certainty. Give realistic covariances, and fuse the wheel velocities rather than their pose."
+    image:
+      fichier: 08-fusion.webp
+      alt: "Fusion diagram: the encoders provide vx and the yaw rate, the IMU provides the yaw rate; both enter the EKF, which publishes odom to base_link. A red panel flags a zero covariance. Text in the figure: wheel odometry: vx, vyaw, IMU: vyaw, EKF, odom → base_link, covariance = 0 ?"
+      credit: originale
+    enSavoirPlus: |-
+      The robot_localization configuration lists, for each source, a vector of 15 booleans: position, orientation, linear and angular velocities, accelerations. You choose what each sensor really measures.
+
+      ## Common setup
+
+      - first filter: wheels (vx, yaw rate) and gyroscope (yaw rate), publishes odom → base_link
+      - second filter: the same inputs plus an absolute source (AMCL, tag), publishes map → odom
+
+      Fusing the same information twice, for example the pose and the velocity from the same encoders, makes the filter overconfident. Check the covariances with ros2 topic echo on the odometry topic before blaming the filter. The package documentation describes these parameters.
+  questions:
+  - question: With a bias of 0.02 m/s², what position error after 5 s?
+    reponse: ½ × 0.02 × 25 = 0.25 m.
+  - question: Why use the gyroscope for heading, but not the accelerometer for position?
+    reponse: Heading needs only one integration (linear error), position two (quadratic error).
+  - question: P = 0.09 and R = 0.01. What is K? Which does the filter trust most?
+    reponse: K = 0.09 ÷ 0.10 = 0.9. The filter mostly follows the measurement, which is much more precise than the prediction.
+- titre: Mapping and localising
+  introduction: |-
+    Fused odometry always drifts, even slowly. To stop it, the robot must recognise its surroundings: walls, pillars, machines. It must build a map, then locate itself in it.
+
+    This chapter presents lidar and visual SLAM, loop closure, then localisation in a known map.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: SLAM (simultaneous localization and mapping)
+    phrases:
+    - SLAM builds the map and estimates the pose at the same time. Each helps the other.
+    - 2D lidar SLAM aligns each scan with the previous ones (scan matching), then fills an occupancy grid.
+    - In ROS 2, slam_toolbox is the usual tool. The map is made once, by driving the robot by hand.
+    image:
+      fichier: 09-slam.webp
+      alt: "An occupancy grid of the workshop being built: black cells for walls, white for free space, grey for unknown. The robot's path crosses the grid, with overlaid lidar scans. Text in the figure: occupancy grid, occupied, free, unknown, scan matching, 5 cm cells."
+      credit: originale
+    enSavoirPlus: |-
+      An occupancy grid divides the workshop into cells, for example 5 cm wide. Each cell carries a probability of being occupied. Lidar rays free the cells they cross and occupy the cell at the impact point.
+
+      slam_toolbox (Macenski and Jambrecic, 2021) aligns the scans, places them in a pose graph that it optimises, and offers several modes: mapping, localisation in a saved map, updating the map over time.
+
+      A 2D lidar sees only one plane. A table, a forklift fork or a bin placed high up can escape it. The localisation map is therefore not the whole obstacle map: chapter 5 comes back to this.
+  - motCle: loop closure
+    phrases:
+    - Going around the workshop, the error accumulates. Back at the start, the map does not close.
+    - The robot recognises a place it has already seen. It adds a constraint between the two poses.
+    - Graph optimisation spreads the gap over the whole loop. In ROS, map → odom then jumps all at once.
+    image:
+      fichier: 10-boucle.webp
+      alt: "On the left, an 80 m loop that does not close: the end point is 0.8 m away from the start (gap enlarged to be visible). On the right, the loop closed after adding a constraint between the two poses. Text in the figure: before, 80 m loop, gap 0.8 m, loop closure, after."
+      credit: originale
+    enSavoirPlus: |-
+      With a drift of 1 % of the distance (simulated value), an 80 m loop leaves a gap of 0.8 m.
+
+      = gap ≈ 0.01 × 80 = 0.8 m
+
+      A pose graph links successive poses through odometry and scan-matching measurements. Loop closure adds an edge between the end pose and the start pose. A least-squares optimiser then moves all the poses to best satisfy all the edges.
+
+      Danger: a false closure. Two identical aisles, two similar racks, and the robot believes it is elsewhere. The map twists. Tools require a good alignment score before accepting a closure; a repetitive workshop calls for stricter settings.
+  - motCle: visual SLAM
+    phrases:
+    - Visual SLAM tracks image features from one view to the next, and places them in 3D.
+    - It is cheaper than a lidar and is not limited to one horizontal plane. But it suffers from bare walls, reflections and darkness.
+    - With an inertial unit (visual-inertial SLAM), it copes better with fast motion.
+    image:
+      fichier: 11-slam-visuel.webp
+      alt: "A camera moving past a wall covered in posters: features are tracked from one image to the next. A bare white wall next to it gives no point. Text in the figure: camera, features, tracked, blank wall: no features, + IMU."
+      credit: originale
+    enSavoirPlus: |-
+      ORB-SLAM3 (Campos et al., 2021) is an open reference. It works with a single camera, two cameras or a depth camera, with or without an inertial unit, and handles several maps.
+
+      A single camera does not know the scale: a scene twice as large seen twice as far away gives the same image. Stereo, depth or the inertial unit provide that scale.
+
+      In a workshop, people walking by and moved trolleys create false landmarks. The methods reject some of these points, but a place that changes a lot remains difficult. For the base in this path, the lidar is enough for localisation; the camera is mainly for docking.
+  - motCle: localisation in a known map (AMCL)
+    phrases:
+    - Once the map is made, SLAM is not run again. AMCL localises the robot in the saved map.
+    - It is a particle filter. Each particle is a possible pose, weighted by how well the scan agrees with the map.
+    - "Failure: moved pallets hide the walls. The particles scatter. Update the map or add fixed landmarks."
+    image:
+      fichier: 12-amcl.webp
+      alt: "A map of an aisle with a cloud of particles, each drawn as a small arrow. The particles that agree with the lidar scan are grouped around the true pose. Text in the figure: map, particles, weight: scan vs map, best estimate."
+      credit: originale
+    enSavoirPlus: |-
+      AMCL (Adaptive Monte Carlo Localization) follows the algorithm described by Thrun, Burgard and Fox: predict each particle with odometry, weight it with the scan, resample. The number of particles adapts to the uncertainty. Nav2 provides AMCL and publishes map → odom.
+
+      One particle per possible pose makes it possible to track several hypotheses at once, which an EKF cannot do. This is useful at start-up, when the robot does not know where it is.
+
+      Lidar localisation in a workshop aisle typically reaches a few centimetres. That is enough to navigate, not to place a washer: final docking needs another means.
+  questions:
+  - question: With a drift of 1 % of the distance, what gap after a 120 m loop?
+    reponse: About 1.2 m, before loop closure.
+  - question: Why does map → odom jump after a loop closure?
+    reponse: Optimisation corrects the estimate of the pose in the map all at once; odometry, for its part, stays continuous.
+  - question: Why is a single camera not enough to know the scale of the map?
+    reponse: A larger scene seen from farther away gives the same image; you need stereo, depth or an inertial unit.
+- titre: Other ways to localise
+  introduction: |-
+    SLAM is not always the right answer. Outdoors, satellites give an absolute position. In a hall, radio beacons or markers may be enough. For docking, a well-placed marker is worth more than a map.
+
+    This chapter compares these means and their accuracy.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: GNSS RTK
+    phrases:
+    - GNSS (GPS, Galileo…) gives an absolute position outdoors, to within a few metres.
+    - RTK adds a fixed base station that sends corrections. Accuracy becomes centimetric.
+    - It needs a view of the sky. In the workshop, under a steel roof, GNSS does not work.
+    image:
+      fichier: 13-rtk.webp
+      alt: "Satellites above an outdoor robot and a fixed base station; the station sends corrections to the robot by radio. A crossed-out workshop roof blocks the signals. Text in the figure: satellites, base station, corrections, rover: cm level, indoors: no signal."
+      credit: originale
+    enSavoirPlus: |-
+      RTK (Real Time Kinematics) measures the phase of the signals' carrier, not just the code. The base station, whose position is known, computes the common errors (atmosphere, orbits) and transmits them. The mobile receiver then resolves the phase ambiguity and reaches an accuracy of the order of a few centimetres, provided the base is close enough (ESA Navipedia).
+
+      Limits: buildings and trees hide the satellites and create reflected paths; after a signal loss, the solution must be found again.
+
+      For a robot that went out to deliver to another building, RTK would be fused with odometry in the second robot_localization filter. For the cell, it is useless.
+  - motCle: ultra-wideband (UWB)
+    phrases:
+    - Ultra-wideband radio beacons are fixed to the walls. The robot measures its distance to each one by time of flight.
+    - With three distances or more, it computes its position by trilateration.
+    - 1 ns of error on a one-way path is worth 30 cm. Accuracy is often of the order of 10 to 30 cm.
+    formule: distance = c · t ; 1 ns → 0.30 m
+    image:
+      fichier: 14-uwb.webp
+      alt: "Top view: three beacons at the corners of a hall, three distance circles that cross at the robot's position. Text in the figure: anchor 1, anchor 2, anchor 3, r1, r2, r3, robot, 1 ns = 0.30 m."
+      credit: originale
+    enSavoirPlus: |-
+      A very short pulse occupies a wide band of frequencies; its arrival time can be measured precisely. Two modes exist: a round trip between the robot and each beacon, or the difference in arrival time of the same pulse at several synchronised beacons.
+
+      = 3·10⁸ m/s × 1·10⁻⁹ s = 0.30 m
+      = 0.33 ns ↔ about 0.10 m
+      = round trip: 1 ns ↔ 0.15 m
+
+      Machines and metal racks block or reflect the signal. A measurement without a direct line is too long. The filter must reject these outliers. UWB beacons work well for tracking trolleys in a large hall. For our ±5 mm docking, they are at least twenty times too imprecise.
+  - motCle: AprilTag marker
+    phrases:
+    - An AprilTag is a coded black-and-white square. A camera extracts the marker's identifier and 6D pose from it.
+    - Stuck on the machine, it directly gives the pose of the base in front of the machine.
+    - Its real size must be exact. A 95 mm tag declared as 100 mm skews the distance by about 5 %.
+    formule: Z = f · s ÷ s_px
+    image:
+      fichier: 15-apriltag.webp
+      alt: "A 100 mm AprilTag marker stuck on the machine, seen by the base camera at 0.5 m; it spans 180 pixels in the image. Text in the figure: AprilTag, s = 100 mm, Z = 0.50 m, 180 px, T_C_tag."
+      credit: originale
+    enSavoirPlus: |-
+      The AprilTag library (Olson, 2011, then versions 2 and 3) detects the tag's four corners, reads its code and computes its pose from the declared size. With f = 900 px:
+
+      = s_px = 900 × 0.100 ÷ 0.50 = 180 px
+      = 1 px error: δZ = 0.50 ÷ 180
+      = δZ = 2.8 mm
+      = real tag 95 mm, declared 100 mm
+      = computed Z = 0.526 m
+      = error = 26 mm
+
+      The lateral error is much smaller than the depth error. Orientation is the weak point: seen head-on, a small tag gives a noisy angle. For docking, the camera is close, the tag is large, and several images are averaged while stopped. Composition gives T_M_B = T_M_tag · T_tag_C · T_C_B.
+  - motCle: floor markers
+    phrases:
+    - Classic automated guided vehicles follow a magnetic or optical tape stuck on the floor.
+    - Others read a grid of floor codes with a downward-facing camera, or aim at reflectors on the walls.
+    - Robust and precise, but fixed. Changing route means modifying the floor or the walls.
+    image:
+      fichier: 16-sol.webp
+      alt: "Top view of an aisle with a magnetic tape on the floor and a grid of square codes; the base follows the tape, and a camera under the base reads a code. Text in the figure: magnetic tape, floor codes, camera looks down, fixed paths."
+      credit: originale
+    enSavoirPlus: |-
+      These means are older than SLAM and remain common in warehouses. They give a repeatable position without a map to maintain.
+
+      ## Comparison
+
+      - floor tape: very simple, single route, wears under the wheels
+      - floor codes: absolute position at each code, floor to prepare and keep clean
+      - reflectors: a rotating laser measures angles to known targets, precise, targets to install and protect
+      - SLAM and AMCL: no infrastructure, but a map to maintain and an accuracy of a few centimetres
+
+      The choice depends on how often routes change and on installation cost. A cell that never moves can make do with fixed markers.
+  questions:
+  - question: Why is RTK unsuitable for the workshop?
+    reponse: It needs to receive the satellites; under a roof, the signals are blocked or reflected.
+  - question: The same 100 mm tag is seen at 1.0 m with f = 900 px. How many pixels does it span, and what depth error for 1 pixel?
+    reponse: 90 px; δZ = 1.0 ÷ 90 = 11 mm. Twice as far away, the error is about four times larger.
+  - question: A real 95 mm tag is declared as 100 mm. Does the robot believe it is too close or too far?
+    reponse: Too far. It computes 0.526 m instead of 0.500 m.
+- titre: Navigating and docking
+  introduction: |-
+    Knowing where you are is not enough. The robot must go from the store aisle to the machine without touching the operators or the pallets, then stop right in front of the opening.
+
+    This chapter presents Nav2, the ROS 2 navigation stack: costmaps, planner, controller, moving obstacles, then precise docking.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: Nav2
+    phrases:
+    - Nav2 receives a goal pose. A behavior tree chains planning, following and recovering after a failure.
+    - The planner server draws a global path. The controller server produces the velocities at every moment.
+    - Each step is a plugin, chosen and tuned for the robot.
+    image:
+      fichier: 17-nav2.webp
+      alt: "Nav2 diagram: a goal enters the behavior tree navigator, which calls the planner (global path), the controller (velocities) and the recovery behaviors. The costmaps feed the planner and the controller. Text in the figure: goal, BT navigator, planner, controller, recovery, costmaps, cmd_vel."
+      credit: originale
+    enSavoirPlus: |-
+      ## The main servers
+
+      - navigator: a behavior tree describes the sequence and the retries
+      - planner: NavFn or Smac compute a path in the global costmap
+      - controller: DWB, Regulated Pure Pursuit or MPPI follow this path and avoid nearby obstacles
+      - behaviors: back up, spin on the spot, wait, when the robot is stuck
+
+      Nav2 needs the map → odom → base_link transformations, a map and obstacle sensors. The velocities go out on the cmd_vel topic. The plugins and their parameters are described in the Nav2 documentation. Lesson 16 shows how these nodes fit into the cell's ROS 2 graph.
+  - motCle: costmap
+    phrases:
+    - The costmap stacks layers. Static map, obstacles seen by the sensors, inflation around the obstacles.
+    - Inflation gives a collision cost to every cell closer to an obstacle than the robot's radius. Beyond that, the cost decreases.
+    - "Failure: no path in the 1.5 m aisle. Someone had declared a robot radius of 0.80 m, more than the half-aisle of 0.75 m."
+    image:
+      fichier: 18-couts.webp
+      alt: "Cross-section of the 1.5 m aisle between two walls. Red collision-cost zones along the walls, then a cost that decreases towards the centre; with a 0.5 m radius, a 0.5 m free band remains; with 0.8 m, the zones meet. Text in the figure: aisle 1.5 m, radius 0.5 m: free band 0.5 m, radius 0.8 m: no path, lethal, inflation."
+      credit: originale
+    enSavoirPlus: |-
+      The base measures 800 × 600 mm. Its inscribed radius is 0.30 m, its circumscribed radius 0.50 m (half-diagonal). With a 0.50 m circular model:
+
+      = free band = 2 × (0.75 − 0.50) = 0.50 m
+      = radius 0.80 m > 0.75 m
+      = no free cell, no path
+
+      Nav2's inflation layer computes, beyond the inscribed radius, cost = 252 × exp(−k × (distance − inscribed radius)), with k = cost_scaling_factor (10 by default) and an inflation radius of 0.55 m by default. A low k pushes the robot to drive in the middle of the aisle.
+
+      The "no path" message often comes from the costmap, not from the planner. Display the costmap in RViz before changing algorithm.
+  - motCle: moving obstacles
+    phrases:
+    - Operators and trolleys are not on the map. The lidar adds them to the local costmap.
+    - The controller slows down or goes around. Near people, a zone limits speed to 0.3 m/s.
+    - "Stopping distance with 0.1 s reaction time and 1.0 m/s²: 0.84 m at 1.2 m/s, 0.075 m at 0.3 m/s."
+    formule: d_stop = v · t_r + v² ÷ (2a)
+    formuleTex: d = v\,t_r + \frac{v^2}{2a}
+    image:
+      fichier: 19-obstacles.webp
+      alt: "Top view of the aisle: an operator appears in front of the base; the local costmap surrounds them with an inflated zone and the path goes around. Two bars compare the stopping distances. Text in the figure: operator, local costmap, 1.2 m/s: 0.84 m, 0.3 m/s: 0.075 m, speed zone."
+      credit: originale
+    enSavoirPlus: |-
+      = d = v · t_r + v² ÷ (2a)
+      = at 1.2 m/s: 0.12 + 0.72 = 0.84 m
+      = at 0.3 m/s: 0.03 + 0.045 = 0.075 m
+
+      The obstacle layer marks the cells hit by the lidar and clears the cells crossed by its rays. A person who walks away therefore disappears from the map at the next scan. Nav2 offers costmap filters: forbidden zones (keepout) and speed-limited zones (speed filter).
+
+      Caution: all this is navigation. Protecting people relies on the certified safety lidar and its protective fields, covered in lesson 13. Nav2's Collision Monitor helps, but it does not replace a safety function.
+  - motCle: precise docking
+    phrases:
+    - Nav2 brings the base to a staging pose, to within a few centimetres. Then the camera reads the AprilTag and the base moves forward slowly, correcting itself.
+    - "The target accuracy is ±5 mm and ±0.5°. But the base turns about its centre, and the tray is 0.95 m from that centre: 0.5° of heading moves it by 8.3 mm."
+    - So the arm does not rely on perfect docking. It reads the measured pose T_M_B and corrects its trajectories.
+    image:
+      fichier: 20-accostage.webp
+      alt: "The base in front of the machine. A dashed staging pose slightly behind, then the final pose facing the AprilTag. The tray is behind the opening in the housing; the AprilTag is stuck on the housing next to the opening. A heading error of 0.5° moves the tray, 0.95 m from the centre of the base, by 8.3 mm; the angle is enlarged. Text in the figure: tray, AprilTag, 0.95 m, 0.5° → 8.3 mm, final pose ±5 mm ±0.5°, staging pose, arm corrects with T_M_B."
+      credit: originale
+    enSavoirPlus: |-
+      Nav2's docking server follows this pattern: navigation to a staging pose, detection of the dock, controlled approach, then a check of the arrival.
+
+      = lever = 0.20 + 0.40 + 0.35
+      = lever = 0.95 m
+      = 0.95 m × tan(0.5°) = 8.3 mm
+      = worst case: 5 + 8.3 = 13.3 mm
+
+      The lever arm starts at the centre of the base, about which it pivots. Lesson 6 does the same computation at the arm's reach, 0.85 m around its axis 1, and finds 7.4 mm: same order of magnitude. These 13.3 mm pass easily through the 300 mm opening. They are, however, too large to place a 30 mm washer at the exact spot the machine expects. The solution: measure T_M_B while stopped (tag averaged over several images), then express the arm's targets in M. The fixed 2D camera above the tray checks each placement, which closes the loop.
+  questions:
+  - question: The base drives at 0.6 m/s. What stopping distance with 0.1 s reaction time and 1.0 m/s²?
+    reponse: 0.06 + 0.18 = 0.24 m.
+  - question: In a 1.2 m aisle with a robot radius of 0.5 m, how wide is the free band?
+    reponse: 2 × (0.60 − 0.50) = 0.20 m. Passage is possible but tight.
+  - question: "Final exercise. The base drives 12 m straight according to odometry, but its right wheel is 0.5 % larger than expected. What heading and lateral offset on arrival? Can it dock on odometry alone?"
+    reponse: "Δθ = 0.06 ÷ 0.5 = 0.12 rad = 6.9°. Radius 12.03 ÷ 0.12 = 100.25 m; offset = 100.25 × (1 − cos 0.12) = 0.72 m. No: AMCL brings the base to within a few centimetres, then the AprilTag allows docking at ±5 mm and ±0.5°."

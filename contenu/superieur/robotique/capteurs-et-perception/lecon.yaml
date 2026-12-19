@@ -1,0 +1,525 @@
+# Leçon en brouillon.
+# Source : plan du parcours « Robotique intelligente » (todo/2026-12-19-parcours-robotique-intelligente.md,
+# cours 14) et cahier des charges commun (docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md),
+# qui fixe le fil rouge chiffré et les notations. Faits techniques : articles et documentations listés dans
+# sources. Toutes les données du fil rouge sont simulées.
+# Public : master ou école d’ingénieurs ; vecteurs, matrices, trigonométrie, un peu de programmation.
+# Frontières : le modèle de caméra, la calibration de Zhang et la triangulation sont expliqués dans le parcours
+# vision (« De la caméra à la carte », « Mesurer un creux avec deux caméras », « Détecter et segmenter plusieurs
+# objets ») : ici, on parle de leur usage par un robot. La planification des trajectoires de saisie est au
+# cours 12, la sécurité au cours 13, la localisation de la base mobile au cours 15.
+# Chiffres propres à cette leçon (ajoutés au fil rouge, simulés) : caméra 2D fixe à 0,50 m au-dessus du plateau,
+# fₓ = 1 000 px, image 1 600 × 1 200 px ; caméra 3D à 0,40 m des pièces au moment de la mesure, image
+# 2 048 × 1 536 points, acquisition de 0,5 s robot arrêté ; la pince saisit la rondelle par l’intérieur, doigts
+# fermés dans un cercle de 9 mm, d’où une tolérance de ±2 mm sur le centre du trou ; budget de perception 1,5 s.
+# Repères ajoutés : caméra fixe C₂ (fixed_camera), mire de calibration G (calib_target).
+# Schémas : SVG dessinés à la main dans schemas/, convertis par `node scripts/svg-en-webp.mjs <dossier>`.
+# Leçon précédente / suivante : Sécurité des personnes (securite-humaine) / Localisation et navigation
+# (localisation-et-navigation).
+titre: Capteurs et perception
+public: superieur
+matiere: robotique
+matiereLibelle: Robotique
+sujets:
+- robotique
+ordre: 14
+langue: fr
+statut: brouillon
+resume: Où est chaque rondelle dans le bac ? Calibre les caméras du robot, choisis un capteur 3D, trouve une prise
+  sûre et chiffre l’erreur qui arrive à la pince.
+sources:
+- libelle: Zhang · A Flexible New Technique for Camera Calibration, IEEE TPAMI (2000)
+  url: https://doi.org/10.1109/34.888718
+- libelle: Tsai et Lenz · A new technique for fully autonomous and efficient 3D robotics hand/eye calibration, IEEE
+    Transactions on Robotics and Automation (1989)
+  url: https://doi.org/10.1109/70.34770
+- libelle: Park et Martin · Robot sensor calibration, solving AX=XB on the Euclidean group, IEEE Transactions on
+    Robotics and Automation (1994)
+  url: https://doi.org/10.1109/70.326576
+- libelle: Daniilidis · Hand-Eye Calibration Using Dual Quaternions, International Journal of Robotics Research (1999)
+  url: https://doi.org/10.1177/02783649922066213
+- libelle: OpenCV · Camera Calibration and 3D Reconstruction (calibrateCamera, solvePnP, calibrateHandEye)
+  url: https://docs.opencv.org/4.x/d9/d0c/group__calib3d.html
+- libelle: Geng · Structured-light 3D surface imaging, a tutorial, Advances in Optics and Photonics (2011)
+  url: https://doi.org/10.1364/AOP.3.000128
+- libelle: Hansard, Lee, Choi et Horaud · Time-of-Flight Cameras, Principles, Methods and Applications, Springer (2012)
+- libelle: Besl et McKay · A method for registration of 3-D shapes (ICP), IEEE TPAMI (1992)
+  url: https://doi.org/10.1109/34.121791
+- libelle: Point Cloud Library (PCL)
+  url: https://pointclouds.org/
+- libelle: Zhou, Park et Koltun · Open3D, A Modern Library for 3D Data Processing (2018)
+  url: https://arxiv.org/abs/1801.09847
+- libelle: Mahler et al. · Dex-Net 2.0, Deep Learning to Plan Robust Grasps, RSS (2017)
+  url: https://berkeleyautomation.github.io/dex-net/
+- libelle: IEEE 1588 · Precision Time Protocol (PTP), norme de synchronisation d’horloges en réseau
+- libelle: Hodaň et al. · BOP, Benchmark for 6D Object Pose Estimation (site du banc d’essai)
+  url: https://bop.felk.cvut.cz/
+- libelle: Wen, Yang, Kautz et Birchfield · FoundationPose, Unified 6D Pose Estimation and Tracking of Novel Objects,
+    CVPR (2024)
+  url: https://nvlabs.github.io/FoundationPose/
+- libelle: Fang, Wang, Gou et Lu · GraspNet-1Billion, a large-scale benchmark for general object grasping, CVPR (2020)
+  url: https://graspnet.net/
+- libelle: ROS 2 · message_filters (synchronisation de messages horodatés)
+  url: https://github.com/ros2/message_filters
+- libelle: ROS · REP 103 Standard Units of Measure and Coordinate Conventions
+  url: https://www.ros.org/reps/rep-0103.html
+introduction: |-
+  La cellule du parcours doit charger la machine de contrôle visuel : une rondelle d’acier toutes les 6 s. Les rondelles arrivent en vrac dans un bac de 400 × 300 × 150 mm, environ 500 pièces empilées, brillantes, qui se chevauchent. Avant de bouger, le bras doit savoir où se trouve une rondelle qu’il peut prendre, et avec quelle orientation.
+
+  Tu connais les repères, les matrices de transformation et la notation T_A_B des premiers cours. Le parcours vision t’a montré le modèle de caméra, la calibration et la triangulation : on s’en sert ici sans tout refaire. Le robot porte une caméra 3D à lumière structurée sur le poignet (montage œil dans la main) ; une caméra 2D fixe surveille la table de la machine.
+
+  À la fin, tu sauras calibrer ces caméras par rapport au robot, choisir un capteur 3D pour une scène, passer d’un nuage de points à une prise, et propager une erreur de calibration jusqu’à la pince. Toutes les données sont simulées.
+chapitres:
+- titre: La caméra 2D et sa calibration
+  introduction: |-
+    La caméra 2D fixe regarde le plateau de la machine. Elle vérifie que chaque rondelle est bien posée. Une image ne donne que des pixels : pour en tirer des millimètres dans le repère de la machine, il faut connaître la caméra et savoir où elle est.
+
+    Ce chapitre rappelle ce que la calibration fournit et ce qu’elle coûte en précision.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: taille d’un pixel sur la scène
+    phrases:
+    - La caméra fixe est à 0,50 m au-dessus du plateau. Sa focale vaut fₓ = 1 000 pixels.
+    - Un pixel couvre donc 0,50 ÷ 1 000 = 0,5 mm sur le plateau. Une rondelle de 30 mm occupe 60 pixels.
+    - "C’est la première question à poser à une caméra : combien de millimètres derrière un pixel ?"
+    formule: taille d’un pixel = Z ÷ fₓ
+    formuleTex: \Delta X = \frac{Z}{f_x}
+    image:
+      fichier: 01-pixel.webp
+      alt: "La caméra fixe regarde le plateau d’en haut, à 0,50 m. Un pixel couvre 0,5 mm du plateau ; la rondelle de 30 mm couvre 60 pixels. Texte du schéma : fixed camera, Z = 0.50 m, f = 1000 px, 1 px = 0.5 mm, washer 30 mm = 60 px."
+      credit: originale
+    enSavoirPlus: |-
+      Dans le modèle sténopé, un point à la profondeur Z et à la distance X de l’axe optique tombe à u = fₓ · X ÷ Z pixels du point principal. Un pixel de plus correspond donc à ΔX = Z ÷ fₓ.
+
+      = ΔX = 0,50 m ÷ 1 000 = 0,5 mm
+      = rondelle : 30 mm ÷ 0,5 mm = 60 px
+      = trou : 13 mm ÷ 0,5 mm = 26 px
+
+      L’image fait 1 600 × 1 200 pixels : elle couvre 800 × 600 mm du plateau. Une détection qui se trompe d’un demi-pixel ne déplace la rondelle que de 0,25 mm. Si la caméra montait à 1 m, chaque pixel couvrirait 1 mm. Le modèle et ses paramètres sont détaillés dans le cours « De la caméra à la carte » du parcours vision.
+  - motCle: calibration intrinsèque (intrinsic calibration)
+    phrases:
+    - La calibration intrinsèque mesure les focales, le point principal et la distorsion de l’objectif.
+    - On filme une mire plane connue, un damier, sous une quinzaine d’angles. Un logiciel ajuste le modèle.
+    - L’erreur de reprojection résume la qualité. Ici 0,2 pixel, soit 0,1 mm sur le plateau.
+    image:
+      fichier: 02-calibration.webp
+      alt: "Un damier est vu sous plusieurs inclinaisons par la caméra. Les points détectés et les points reprojetés sont presque superposés. Texte du schéma : checkerboard, 15 views, reprojection error, RMS = 0.2 px = 0.1 mm."
+      credit: originale
+    enSavoirPlus: |-
+      La méthode de Zhang (2000) estime les paramètres à partir de plusieurs vues d’une mire plane. OpenCV la fournit dans calibrateCamera. Pour chaque coin du damier, on compare le pixel détecté au pixel prédit par le modèle : c’est l’erreur de reprojection. Sa moyenne quadratique (RMS) est le chiffre rendu.
+
+      = 0,2 px × 0,5 mm/px = 0,1 mm
+
+      Un chiffre faible ne suffit pas. La mire doit couvrir tout le champ, bords compris, sinon la distorsion y est extrapolée. Contrôle sur des images qui n’ont pas servi au calcul. Ne change plus la mise au point ni le zoom ensuite : les focales bougeraient. Le détail de la méthode est dans « De la caméra à la carte ».
+  - motCle: calibration extrinsèque (extrinsic calibration)
+    phrases:
+    - La calibration extrinsèque donne la pose de la caméra dans un autre repère, ici T_M_C₂ dans le repère machine M.
+    - On pose sur le plateau des repères dont la position est connue. L’algorithme PnP en déduit la pose.
+    - Ensuite, un pixel se convertit en millimètres dans le repère de la machine.
+    formule: p_M = T_M_C₂ · p_C₂
+    image:
+      fichier: 03-extrinseque.webp
+      alt: "La caméra fixe C2 au-dessus du plateau, quatre marques connues aux coins du plateau, et la flèche T_M_C2 qui relie le repère machine M à la caméra. Une rondelle est à +50 mm selon x et −50 mm selon y du point sous l’axe optique. Texte du schéma : 4 known marks, T_M_C2, C2, x: +50 mm, y: −50 mm, M, pixel (900, 700)."
+      credit: originale
+    enSavoirPlus: |-
+      PnP (Perspective-n-Point) résout la pose d’une caméra calibrée à partir de n points dont on connaît les coordonnées 3D et les pixels. Quatre points non alignés suffisent ; on en prend davantage pour moyenner le bruit. OpenCV la fournit dans solvePnP.
+
+      Exemple simulé : la caméra regarde à la verticale vers le bas, point principal (800, 600). L’axe u de l’image suit x de M. L’axe v descend dans l’image : il suit −y de M. Le centre d’une rondelle est détecté au pixel (900, 700).
+
+      = Δu = 900 − 800 = 100 px → +50 mm en x
+      = Δv = 700 − 600 = 100 px → −50 mm en y
+
+      La rondelle est à +50 mm en x et −50 mm en y du point situé sous l’axe optique. Si quelqu’un cogne la caméra, la calibration intrinsèque reste juste mais T_M_C₂ devient faux : recontrôle-la après chaque intervention.
+  questions:
+  - question: La caméra fixe monte de 0,50 m à 0,75 m, focale inchangée. Que couvre un pixel ?
+    reponse: 0,75 ÷ 1 000 = 0,75 mm. La rondelle n’occupe plus que 40 pixels.
+  - question: L’erreur de reprojection vaut 0,1 pixel, mais les rondelles au bord de l’image sont mal placées. Que soupçonner ?
+    reponse: La mire n’a pas couvert les bords du champ ; la distorsion y est mal estimée. Refaire des vues qui remplissent le champ et contrôler sur des images indépendantes.
+  - question: Après un choc sur son support, quelle calibration de la caméra fixe faut-il refaire en premier ?
+    reponse: La calibration extrinsèque T_M_C₂. Les intrinsèques ne changent pas si l’objectif n’a pas bougé.
+- titre: La calibration main-œil
+  introduction: |-
+    La caméra 3D est vissée sur le poignet, près de la pince. Elle voit la rondelle dans son propre repère C. Le bras, lui, se commande dans son repère A. Pour relier les deux, il faut la transformation T_F_C entre la bride et la caméra.
+
+    Personne ne peut la mesurer à la règle : le centre optique est caché dans le boîtier. Ce chapitre montre comment le robot la calcule lui-même, et combien coûte une petite erreur.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: œil dans la main (eye-in-hand)
+    phrases:
+    - La caméra fixée au poignet bouge avec le bras. On dit qu’elle est montée œil dans la main.
+    - "Pour placer une rondelle vue par la caméra dans le repère du bras : T_A_P = T_A_F · T_F_C · T_C_P."
+    - T_A_F vient des codeurs, T_C_P de la caméra. Il manque T_F_C, la pose de la caméra sur la bride.
+    formule: T_A_P = T_A_F · T_F_C · T_C_P
+    formuleTex: '{}^{A}T_{P} = {}^{A}T_{F}\,{}^{F}T_{C}\,{}^{C}T_{P}'
+    image:
+      fichier: 04-oeil-main.webp
+      alt: "Chaîne de repères du bras à la rondelle : base du bras A, bride F, caméra C, rondelle P. Les flèches T_A_F (codeurs) et T_C_P (caméra) sont connues, la flèche T_F_C est marquée d’un point d’interrogation. Texte du schéma : A, F, C, P, encoders, camera, T_F_C = ?"
+      credit: originale
+    enSavoirPlus: |-
+      Il existe deux montages. Œil dans la main (eye-in-hand) : la caméra est sur le poignet, elle s’approche pour voir de près et change de point de vue à volonté. Œil fixe (eye-to-hand) : la caméra est fixée dans la cellule, comme la caméra 2D au-dessus de la machine ; elle voit le robot et la scène en même temps.
+
+      Le montage œil dans la main ajoute une exigence : le bras doit être immobile, ou sa pose connue à l’instant exact de la prise de vue.
+
+      Attention aux axes. En ROS, un repère optique de caméra a z vers l’avant, x vers la droite de l’image et y vers le bas (REP 103). Le repère C de ce cours suit cette convention.
+  - motCle: équation AX = XB (hand-eye equation)
+    phrases:
+    - On fixe une mire G sur la table. Le bras la regarde depuis plusieurs poses i, j, …
+    - Entre deux poses, la bride fait un mouvement A et la caméra un mouvement B. Ils sont liés par l’inconnue X = T_F_C.
+    - On obtient AX = XB. Plusieurs mouvements donnent assez d’équations pour trouver X.
+    formule: A · X = X · B, avec A = T_Fj_Fi, B = T_Cj_Ci, X = T_F_C
+    formuleTex: A X = X B
+    image:
+      fichier: 05-axxb.webp
+      alt: "Deux poses du poignet regardent la même mire G. Entre les deux, la bride bouge de A et la caméra de B ; le lien rigide entre bride et caméra est X dans les deux poses. La bride et la caméra sont notées Fi et Ci dans la pose i, Fj et Cj dans la pose j. Texte du schéma : AX = XB, Fi, Ci, Fj, Cj, X, X, A, B, target G."
+      credit: originale
+    enSavoirPlus: |-
+      La mire ne bouge pas dans A. On l’écrit depuis les poses i et j :
+
+      = T_A_G = T_A_Fi · X · T_Ci_G
+      = T_A_G = T_A_Fj · X · T_Cj_G
+
+      On égale les deux, on multiplie à gauche par (T_A_Fj)⁻¹ et à droite par (T_Ci_G)⁻¹ :
+
+      = T_Fj_Fi · X = X · T_Cj_Ci
+      = A = T_Fj_Fi (codeurs)
+      = B = T_Cj_Ci (caméra)
+
+      A vient des codeurs, B de la pose de la mire mesurée par PnP. Tsai et Lenz (1989) résolvent d’abord la rotation, puis la translation. Park et Martin (1994) passent par les logarithmes de rotation ; Daniilidis (1999) par les quaternions duaux. OpenCV regroupe ces méthodes dans calibrateHandEye. Pour le montage œil fixe, l’équation garde la même forme, avec d’autres transformations.
+  - motCle: choix des poses de calibration
+    phrases:
+    - "Panne : la pince arrive 4 mm à côté du trou, et le décalage change quand le poignet tourne."
+    - "Diagnostic : les 12 poses de calibration tournaient toutes autour du même axe. La rotation de X n’était pas déterminée."
+    - Il faut au moins deux mouvements dont les axes de rotation ne sont pas parallèles, et de grands angles.
+    image:
+      fichier: 06-poses.webp
+      alt: "À gauche, mauvaises poses : toutes les rotations autour d’un seul axe, marqué d’une croix rouge. À droite, bonnes poses : rotations autour de trois axes différents, marquées d’une coche. Texte du schéma : bad, one rotation axis, good, varied axes, large angles."
+      credit: originale
+    enSavoirPlus: |-
+      Une rotation autour d’un axe u laisse ce même axe inchangé. Si tous les mouvements A tournent autour d’axes parallèles, une rotation supplémentaire de X autour de cet axe satisfait encore toutes les équations. Le solveur rend alors une valeur quelconque dans cette famille, sans signaler l’erreur.
+
+      ## Bonnes pratiques
+
+      - poses: 10 à 20, réparties dans le volume de travail
+      - rotations: autour d’axes variés, de plusieurs dizaines de degrés
+      - mire: entièrement visible, nette, sous des inclinaisons différentes
+      - contrôle: viser avec le TCP une pointe connue, ou comparer la mire reconstruite depuis des poses non utilisées
+
+      Un résidu faible sur les poses de calibration ne prouve rien si ces poses se ressemblent. Teste toujours sur des poses nouvelles.
+  - motCle: propagation d’une erreur angulaire
+    phrases:
+    - Une erreur d’angle δθ sur T_F_C déplace le point mesuré de d · tan δθ, où d est la distance caméra–pièce.
+    - "À d = 0,40 m, une erreur de 0,5° donne 400 × tan 0,5° = 3,5 mm à la pince."
+    - La pince tolère ±2 mm. Il faut donc une erreur angulaire inférieure à 0,29°.
+    formule: e = d · tan(δθ) ≈ d · δθ
+    formuleTex: e = d\,\tan\delta\theta \approx d\,\delta\theta
+    image:
+      fichier: 07-propagation.webp
+      alt: "Depuis la caméra, le rayon vrai et le rayon décalé de 0,5° s’écartent. À 0,40 m, l’écart vaut 3,5 mm, alors que la tolérance de la pince est de 2 mm. L’angle est agrandi pour être visible. Texte du schéma : camera, d = 0.40 m, 0.5°, e = 3.5 mm, gripper tolerance ±2 mm, angle enlarged."
+      credit: originale
+    enSavoirPlus: |-
+      La pince saisit la rondelle par l’intérieur : les doigts fermés tiennent dans un cercle de 9 mm et entrent dans le trou de 13 mm, puis s’écartent. Le centre du trou doit donc être connu à (13 − 9) ÷ 2 = 2 mm près.
+
+      = e = 400 × tan(0,5°) = 3,49 mm
+      = 3,49 mm > 2 mm : hors tolérance
+      = δθ max = arctan(2 ÷ 400) = 0,29°
+      = avec 0,2° : 1,40 mm
+      = avec 0,1° : 0,70 mm
+
+      On prend d = 0,40 m pour les mesures au-dessus du bac. La rondelle de référence des cours 1 et 2, vue à 0,36 m, donnerait 3,1 mm pour 0,5°.
+
+      Une erreur de translation de X s’ajoute telle quelle : 0,5 mm de translation et 0,2° de rotation donnent jusqu’à 1,40 + 0,5 = 1,90 mm, encore dans la tolérance. La répétabilité du bras (±0,03 mm) est négligeable devant ces chiffres. Plus la caméra mesure de loin, plus l’angle compte : c’est un argument pour mesurer près des pièces.
+    exercices:
+    - type: ecrire
+      consigne: La caméra mesure à d = 0,35 m avec une erreur de rotation de 0,2°. Calcule l’erreur à la pince en
+        millimètres, arrondie au centième.
+      phrase: e ≈ ___ mm
+      reponse:
+      - 1,22
+      - '1.22'
+      indice: Multiplie la distance en millimètres par la tangente de l’angle.
+      explication: 350 × tan(0,2°) = 1,22 mm, dans la tolérance de ±2 mm.
+    - type: ecrire
+      consigne: Quelle erreur angulaire maximale, en degrés arrondis au centième, reste dans ±2 mm à d = 0,25 m ?
+      phrase: δθ max ≈ ___°
+      reponse:
+      - 0,46
+      - '0.46'
+      indice: Prends l’arc tangente de la tolérance divisée par la distance, dans la même unité.
+      explication: arctan(2 ÷ 250) = 0,458°, soit 0,46°.
+    - type: choisir
+      phrase: Pour réduire l’effet d’une erreur angulaire de T_F_C, que fais-tu d’abord ?
+      choix:
+      - Mesurer plus près des pièces
+      - Augmenter la vitesse du bras
+      - Changer de pince
+      reponse: Mesurer plus près des pièces
+      indice: Regarde quelle grandeur multiplie l’angle dans la formule.
+      explication: L’erreur est proportionnelle à la distance de mesure d.
+  questions:
+  - question: Pourquoi ne peut-on pas mesurer T_F_C avec un réglet ?
+    reponse: Le centre optique et les axes de la caméra sont à l’intérieur du boîtier ; il faut les déduire d’images.
+  - question: Dans AX = XB, d’où viennent A et B ?
+    reponse: A vient des codeurs du bras (mouvement de la bride), B de la pose de la mire mesurée par la caméra (mouvement de la caméra).
+  - question: Toutes les poses de calibration tournent autour de l’axe 6. Quel est le risque ?
+    reponse: La rotation de X autour de cet axe n’est pas déterminée ; le solveur rend une valeur fausse sans erreur visible.
+  - question: À d = 0,40 m, combien vaut l’erreur pour 0,1° ?
+    reponse: 400 × tan(0,1°) = 0,70 mm.
+- titre: Voir en trois dimensions
+  introduction: |-
+    Une caméra 2D voit une rondelle, mais pas à quelle hauteur elle est dans la pile. Dans le bac, des pièces se chevauchent sur 150 mm de profondeur. Il faut une mesure de distance pour chaque point de la scène.
+
+    Ce chapitre compare quatre familles de capteurs 3D : stéréo, lumière structurée, temps de vol et lidar. Il finit par le nuage de points et le choix du capteur.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: stéréovision (stereo vision)
+    phrases:
+    - Deux caméras écartées d’une base b voient le même point décalé d’une disparité d pixels.
+    - La profondeur vaut Z = f · b ÷ d. Plus le point est loin, plus la disparité est petite.
+    - L’erreur grandit comme Z². Sur de l’acier lisse sans texture, l’appariement échoue.
+    formule: Z = f · b ÷ d ; δZ = Z² · δd ÷ (f · b)
+    formuleTex: Z = \frac{f\,b}{d}, \quad \delta Z = \frac{Z^2}{f\,b}\,\delta d
+    image:
+      fichier: 08-stereo.webp
+      alt: "Deux caméras écartées de 60 mm visent le même point à 0,40 m. La disparité vaut 180 pixels et l’erreur de profondeur 0,56 mm pour un quart de pixel. Texte du schéma : b = 60 mm, Z = 0.40 m, f = 1200 px, d = 180 px, δZ = 0.56 mm."
+      credit: originale
+    enSavoirPlus: |-
+      Avec f = 1 200 px et b = 60 mm, à Z = 0,40 m :
+
+      = d = 1 200 × 0,06 ÷ 0,40 = 180 px
+      = pour δd = 0,25 px :
+      = δZ = 0,16 × 0,25 ÷ 72
+      = δZ = 0,56 mm
+      = à Z = 0,80 m : d = 90 px, δZ = 2,2 mm
+
+      Doubler la distance quadruple l’erreur. La stéréo passive a besoin de texture pour apparier les pixels des deux images : sur une rondelle lisse et brillante, les deux vues ne se ressemblent pas, car le reflet bouge avec le point de vue. La stéréo active ajoute un projecteur de motif aléatoire pour créer cette texture. Le calcul complet est dans « Mesurer un creux avec deux caméras ».
+  - motCle: lumière structurée (structured light)
+    phrases:
+    - Un projecteur envoie une suite de motifs connus, par exemple des franges. Une caméra décalée les regarde.
+    - La déformation des franges donne, pour chaque pixel, le rayon du projecteur qui l’éclaire. On triangule.
+    - Précision submillimétrique à courte distance, mais la scène doit rester immobile pendant les motifs.
+    image:
+      fichier: 09-lumiere-structuree.webp
+      alt: "Un projecteur et une caméra écartés regardent la pile de rondelles. Des franges sont projetées et se courbent sur les pièces. Texte du schéma : projector, camera, fringe patterns, triangulation, robot stopped 0.5 s."
+      credit: originale
+    enSavoirPlus: |-
+      Le projecteur joue le rôle de la seconde caméra : on connaît son modèle et sa pose par rapport à la caméra. Les codes de Gray numérotent les bandes ; le décalage de phase affine la position à l’intérieur d’une bande. Geng (2011) décrit ces familles de codage.
+
+      Dans la cellule, une acquisition dure 0,5 s (valeur simulée) : le bras s’arrête au-dessus du bac, la caméra à 0,40 m des pièces. Un mouvement pendant les motifs mélange des franges de positions différentes et crée des points faux.
+
+      Limites : la lumière ambiante forte noie les motifs, et les surfaces brillantes renvoient la lumière ailleurs que vers la caméra (chapitre 5). C’est pourtant le meilleur compromis pour des petites pièces proches.
+  - motCle: temps de vol (time of flight, ToF)
+    phrases:
+    - Une caméra temps de vol envoie une lumière modulée et mesure le retard de retour pour chaque pixel.
+    - Pas de triangulation, donc pas d’ombre de projecteur. Mais la précision est de l’ordre du millimètre au centimètre.
+    - Les réflexions multiples entre pièces faussent la mesure dans les coins et dans les tas.
+    formule: distance = c · Δt ÷ 2
+    image:
+      fichier: 10-temps-de-vol.webp
+      alt: "La caméra envoie une onde vers une rondelle, l’onde revient avec un retard Δt. Une seconde trajectoire rebondit sur une autre pièce avant de revenir : réflexion multiple. Texte du schéma : ToF camera, modulated light, delay Δt, d = c·Δt / 2, multipath."
+      credit: originale
+    enSavoirPlus: |-
+      La lumière parcourt l’aller et le retour, d’où le facteur 2. Pour séparer deux distances de 1 mm, il faudrait mesurer :
+
+      = Δt = 2 × 0,001 ÷ 3·10⁸ = 6,7 ps
+
+      Les caméras à modulation continue mesurent donc un déphasage plutôt qu’un temps. Avec une modulation à 20 MHz, la phase revient au même tous les c ÷ (2 f) = 7,5 m : c’est la distance d’ambiguïté.
+
+      Points volants (flying pixels) : sur un bord, un pixel reçoit à la fois la pièce et le fond, et rend une distance intermédiaire qui n’existe pas. Hansard et al. (2012) détaillent ces erreurs. Le temps de vol convient à des objets plus gros ou à la détection de personnes ; pour des rondelles de 2,5 mm d’épaisseur en tas, il est trop imprécis.
+  - motCle: lidar
+    phrases:
+    - Un lidar balaie un faisceau laser et mesure la distance par temps de vol, point par point.
+    - Il porte loin et voit dans le noir. Sa précision en distance est souvent de l’ordre du centimètre.
+    - Sur la cellule, il sert à la base mobile (sécurité, carte), pas à saisir des rondelles.
+    image:
+      fichier: 11-lidar.webp
+      alt: "Vue de dessus de la base mobile : le lidar avant balaie un éventail de rayons qui touchent un mur et une palette. Un petit point figure une rondelle, entre deux rayons : le lidar ne la décrit pas. Texte du schéma : 2D lidar, scan plane, range up to tens of metres, ~1 cm, not for bin picking."
+      credit: originale
+    enSavoirPlus: |-
+      Un lidar 2D balaie un seul plan, souvent à quelques centimètres du sol : c’est le cas du lidar de sécurité de la base mobile. Un lidar 3D superpose plusieurs nappes ou balaie aussi en hauteur.
+
+      Ses atouts : portée de plusieurs dizaines de mètres, insensibilité à l’éclairage, mesure directe de distance. Ses limites pour la saisie : une incertitude de distance souvent centimétrique, des points espacés, et des surfaces brillantes ou noires qui renvoient peu de lumière.
+
+      Le cours 15 l’utilise pour la cartographie et la localisation (SLAM lidar). Le cours 13 explique pourquoi seul un scanner de sécurité certifié peut servir de fonction de sécurité, et pas un lidar de navigation.
+  - motCle: nuage de points (point cloud)
+    phrases:
+    - Une caméra 3D rend un nuage de points, un point (x, y, z) par pixel valide, exprimé dans le repère C.
+    - On le recadre sur le bac, on le sous-échantillonne, on retire le fond, puis on sépare les pièces.
+    - "Avant tout calcul de prise, on le transforme dans le repère du bras : p_A = T_A_F · T_F_C · p_C."
+    image:
+      fichier: 12-nuage.webp
+      alt: "Chaîne de traitement d’un nuage de points en quatre cases, parcourues dans le sens des aiguilles d’une montre depuis le haut à gauche : 3,1 millions de points, recadrage sur le bac, grille de voxels de 2 mm qui laisse environ 30 000 points, puis groupes de points par pièce. Texte du schéma : 3.1 M points, crop to bin, 2 mm voxels, ~30 000, clusters."
+      credit: originale
+    enSavoirPlus: |-
+      Un nuage organisé garde la grille de l’image (2 048 × 1 536 = 3 145 728 cases) : on retrouve les voisins d’un point par ses voisins de pixel. Un nuage non organisé n’est qu’une liste.
+
+      ## Étapes classiques
+
+      - recadrage: garder les points dans la boîte du bac, exprimée dans A
+      - voxels: un point par cube de 2 mm ; vue du dessus, le bac compte 400 × 300 ÷ (2 × 2) = 30 000 cellules
+      - fond: retirer le plan du fond du bac, trouvé par RANSAC
+      - normales: estimer l’orientation de la surface autour de chaque point
+      - groupes: séparer les pièces par distance (clustering)
+
+      La Point Cloud Library (PCL) et Open3D fournissent ces opérations. Garde l’horodatage et le repère de chaque nuage : un nuage sans repère est inutilisable.
+  - motCle: choisir un capteur 3D
+    phrases:
+    - Pars de la scène et du besoin, pas du catalogue. Distance, taille des détails, surface, mouvement, éclairage.
+    - Pour des rondelles brillantes de 2,5 mm d’épaisseur, vues de 0,40 m robot arrêté, la lumière structurée gagne.
+    - Le lidar et le temps de vol servent ailleurs dans la cellule, pour la base mobile et les personnes.
+    image:
+      fichier: 13-choisir.webp
+      alt: "Tableau de choix à quatre lignes pour la saisie dans le bac. Stéréo passive : échoue sur l’acier brillant. Lumière structurée, ligne mise en valeur : submillimétrique, scène immobile. Temps de vol : du millimètre au centimètre, rapide. Lidar : longue portée, environ 1 cm. Texte du schéma : bin picking, passive stereo, fails on shiny steel, structured light, sub-mm, still scene, time of flight, mm to cm, fast, lidar, long range, ~1 cm."
+      credit: originale
+    enSavoirPlus: |-
+      ## Questions à poser
+
+      - distance: quelle plage de travail ? 0,3 à 0,5 m pour le bac
+      - détail: quel plus petit relief ? 2,5 mm d’épaisseur, donc une précision bien inférieure au millimètre
+      - surface: texture, couleur, brillance ? acier brillant sans texture
+      - mouvement: la scène ou le capteur bougent-ils pendant la mesure ? bras arrêté
+      - lumière: soleil, néons, autres projecteurs ?
+      - cadence: combien de mesures par seconde ? une toutes les 6 s suffit
+
+      Note les fiches techniques avec méfiance : la précision annoncée est mesurée sur une cible mate idéale. Fais un essai sur tes propres pièces, dans le bac réel, avant d’acheter.
+  questions:
+  - question: Avec f = 1 200 px et b = 60 mm, quelle disparité pour un point à 0,60 m ?
+    reponse: d = 1 200 × 0,06 ÷ 0,60 = 120 px.
+  - question: Pourquoi le bras doit-il s’arrêter pendant une acquisition en lumière structurée ?
+    reponse: Les motifs sont projetés l’un après l’autre ; si la scène bouge entre deux motifs, le décodage mélange des positions et crée des points faux.
+  - question: Quelle est la distance d’ambiguïté d’une caméra temps de vol modulée à 10 MHz ?
+    reponse: c ÷ (2 f) = 3·10⁸ ÷ (2 × 10⁷) = 15 m.
+- titre: Comprendre la scène avec l’IA
+  introduction: |-
+    Le nuage de points du bac contient des centaines de rondelles qui se touchent. La géométrie seule a du mal à dire où finit une pièce et où commence l’autre. Un réseau de neurones entraîné sait séparer les instances dans l’image.
+
+    Ce chapitre suit le chemin de l’image à la prise : segmenter, estimer la pose, choisir une prise, puis vérifier avant d’agir.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: segmentation d’instances (instance segmentation)
+    phrases:
+    - Un réseau donne un masque par rondelle visible, même quand les pièces se chevauchent.
+    - Chaque masque découpe le nuage de points. On obtient un petit nuage par pièce.
+    - "Contrôle géométrique : le nuage doit ressembler à un disque de 30 mm percé de 13 mm. Sinon, on le rejette."
+    image:
+      fichier: 14-segmentation.webp
+      alt: "Image de rondelles qui se chevauchent, chacune entourée d’un masque de couleur différente. Une flèche mène du masque au petit nuage de points de cette rondelle, puis à un contrôle : diamètre 30 mm, trou 13 mm. Texte du schéma : image, masks, one cloud per washer, check 30 / 13 mm."
+      credit: originale
+    enSavoirPlus: |-
+      La segmentation d’instances donne pour chaque objet un masque et un score de confiance. Les architectures, l’annotation et l’évaluation sont traitées dans « Détecter et segmenter plusieurs objets » du parcours vision.
+
+      Pour un robot, trois points changent. Le masque doit être bien aligné avec la profondeur : les deux viennent de la même caméra, sinon il faut reprojeter. Le score n’est pas une probabilité calibrée : un score de 0,95 ne veut pas dire 95 % de réussite de saisie. Enfin, la pièce la plus visible n’est pas forcément la plus facile à prendre.
+
+      Le contrôle géométrique est peu coûteux et attrape beaucoup d’erreurs : diamètre mesuré, présence du trou, planéité du disque.
+  - motCle: pose 6D (6D pose)
+    phrases:
+    - La pose 6D d’une pièce, c’est T_C_P, sa position et son orientation dans le repère de la caméra.
+    - Une rondelle est symétrique autour de son axe et quand on la retourne. Seuls l’axe et le centre comptent.
+    - On recale un modèle de la pièce sur son nuage, par exemple avec ICP, ou un réseau prédit directement la pose.
+    image:
+      fichier: 15-pose-6d.webp
+      alt: "Une rondelle inclinée avec son centre et son axe dessinés. Une flèche courbe autour de l’axe indique que la rotation autour de l’axe ne change rien, et une rondelle retournée est identique. Texte du schéma : T_C_P, centre, axis, rotation about axis: no effect, flip: same part."
+      credit: originale
+    enSavoirPlus: |-
+      ICP (Iterative Closest Point, Besl et McKay 1992) alterne deux étapes : apparier chaque point du modèle au point mesuré le plus proche, puis calculer la transformation qui rapproche les paires. Il converge vers le minimum local le plus proche : il faut une bonne pose de départ, fournie par la segmentation.
+
+      Les méthodes apprises prédisent la pose à partir de l’image et de la profondeur. FoundationPose (2024) traite des objets nouveaux à partir de leur modèle 3D. Le banc d’essai BOP compare ces méthodes sur des jeux de données communs.
+
+      Les symétries comptent : la rondelle a une symétrie continue autour de son axe et une symétrie de retournement. Une perte d’apprentissage qui l’ignore pénalise des réponses justes. Ici, l’axe et le centre suffisent.
+  - motCle: détection de prises (grasp detection)
+    phrases:
+    - Au lieu de la pose, on peut chercher directement une prise, la pose de la pince qui réussira.
+    - Chaque candidate reçoit un score. On écarte celles qui touchent le bac ou les pièces voisines.
+    - On retient une rondelle en haut de la pile, au trou bien visible et peu inclinée.
+    image:
+      fichier: 16-prises.webp
+      alt: "Vue de côté d’une pile de rondelles. Trois prises candidates : une sur la rondelle du dessus, acceptée ; une sur une pièce recouverte, rejetée ; une près de la paroi du bac, rejetée pour collision. Texte du schéma : grasp candidates, top washer: ok, covered: rejected, near wall: collision."
+      credit: originale
+    enSavoirPlus: |-
+      Les réseaux de détection de prises apprennent sur de grands jeux de données : Dex-Net (2017) sur des prises simulées, GraspNet-1Billion (2020) sur des scènes réelles annotées. Ils rendent une liste de poses de pince avec un score.
+
+      ## Filtres avant d’agir
+
+      - accessibilité: la pose de pince est-elle atteignable par le bras (cours 11) ?
+      - collision: les doigts et le poignet passent-ils sans toucher le bac (cours 12) ?
+      - inclinaison: une rondelle penchée de plus de 30° (valeur simulée) se prend mal par le trou
+      - confirmation: après fermeture, l’ouverture mesurée des doigts doit correspondre au trou de 13 mm
+
+      Si aucune prise ne passe, le robot secoue légèrement le bac ou regarde depuis un autre point de vue plutôt que de forcer.
+  questions:
+  - question: Pourquoi ICP a-t-il besoin d’une pose de départ ?
+    reponse: Il converge vers le minimum local le plus proche ; partant trop loin, il recale la pièce sur une mauvaise position.
+  - question: Combien de degrés de liberté de la pose d’une rondelle servent à la saisir par le trou ?
+    reponse: Cinq. La position du centre (3) et la direction de l’axe (2) ; la rotation autour de l’axe ne change rien.
+  - question: Le réseau donne un score de 0,97 à une prise. Peut-on l’exécuter sans contrôle ?
+    reponse: Non. Le score n’est pas une garantie ; il faut vérifier l’atteignabilité, les collisions et la géométrie mesurée.
+- titre: Temps, latence et pièces brillantes
+  introduction: |-
+    Un nuage de points juste peut mener à une saisie fausse. Il suffit qu’il soit associé à une mauvaise pose du bras, ou qu’il arrive trop tard. Les pièces brillantes ajoutent des points qui n’existent pas.
+
+    Ce chapitre traite ces trois pièges : horodatage, budget de temps et reflets.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: horodatage et synchronisation
+    phrases:
+    - Chaque image porte l’instant de sa prise. La pose T_A_F utilisée doit être celle de cet instant.
+    - "Si le bras bouge à 0,2 m/s et que la pose a 50 ms de retard, l’erreur vaut 0,2 × 0,05 = 10 mm."
+    - "Remède : arrêter le bras pendant la mesure, ou interpoler sa pose à l’instant exact de l’image."
+    formule: erreur = v · Δt
+    image:
+      fichier: 17-synchro.webp
+      alt: "Ligne de temps : l’image est prise à t, la pose du bras lue à t + 50 ms. Pendant ce retard, le poignet a avancé de 10 mm à 0,2 m/s. Texte du schéma : image at t, arm pose at t + 50 ms, v = 0.2 m/s, error = 10 mm."
+      credit: originale
+    enSavoirPlus: |-
+      = e = v · Δt = 0,2 m/s × 0,050 s = 10 mm
+      = e = 0,1 m/s × 0,080 s = 8 mm
+
+      Deux horloges doivent être d’accord : celle de la caméra et celle du contrôleur du bras. Le protocole PTP (IEEE 1588) synchronise des horloges sur un réseau Ethernet ; un signal de déclenchement matériel est encore plus sûr.
+
+      En ROS 2, chaque message porte un horodatage dans son en-tête. La bibliothèque message_filters associe des messages de sources différentes dont les horodatages sont proches. tf2 donne la transformation à un instant demandé, par interpolation. Demander « la dernière transformation connue » au lieu de « la transformation à l’instant de l’image » est une erreur fréquente.
+  - motCle: budget de latence
+    phrases:
+    - La machine attend une rondelle toutes les 6 s. La perception ne doit pas en consommer la moitié.
+    - "Budget simulé : 0,5 s d’acquisition, 0,2 s de transfert, 0,15 s de segmentation, 0,25 s de pose, 0,4 s de choix de prise et de planification."
+    - Total 1,5 s. Il reste 4,5 s pour les mouvements, la saisie et la dépose.
+    image:
+      fichier: 18-budget.webp
+      alt: "Barre de 6 secondes découpée en tranches : acquisition 0,5 s, transfert 0,2 s, segmentation 0,15 s, pose 0,25 s, prise et planification 0,4 s, puis 4,5 s de mouvements. La tranche de perception est agrandie en dessous. Texte du schéma : cycle 6 s, perception 1.5 s, motion 4.5 s, 0.5, 0.2, 0.15, 0.25, 0.4."
+      credit: originale
+    enSavoirPlus: |-
+      = 0,5 + 0,2 + 0,15 + 0,25 + 0,4 = 1,5 s
+      = 6 − 1,5 = 4,5 s pour bouger
+
+      Mesure chaque tranche sur le matériel réel, pas sur un poste de développement. Note la médiane et le pire cas : un pic de 3 s une fois sur cent fait rater la cadence.
+
+      Pistes pour gagner du temps : calculer la prise suivante pendant que le bras dépose la précédente ; mesurer une fois et prendre plusieurs rondelles tant que la pile n’a pas bougé autour d’elles ; réduire le nuage au bac avant de l’envoyer. Avec une caméra au poignet, on ne peut pas regarder le bac pendant que le bras est à la machine : c’est une contrainte du montage œil dans la main.
+  - motCle: reflets et pièces brillantes
+    phrases:
+    - "Panne : le bras descend trop bas et touche la pile. Le nuage montrait une rondelle 8 mm sous le fond du bac."
+    - "Diagnostic : réflexion entre deux rondelles. La lumière du projecteur a rebondi avant d’atteindre la caméra, d’où un point fantôme."
+    - "Remèdes : rejeter les points impossibles, changer l’angle de vue, plusieurs expositions, filtre polarisant."
+    image:
+      fichier: 19-reflets.webp
+      alt: "Vue de côté : un rayon du projecteur se réfléchit sur une rondelle, puis sur une autre, avant d’atteindre la caméra. La caméra croit voir un point sous le fond du bac, marqué en rouge. Texte du schéma : projector, camera, interreflection, ghost point, 8 mm below bin floor."
+      credit: originale
+    enSavoirPlus: |-
+      L’acier poli est un miroir imparfait. Trois défauts apparaissent : des trous dans le nuage, quand la lumière part ailleurs ; des pixels saturés, quand le reflet arrive droit dans la caméra ; des points fantômes, quand la lumière rebondit sur une autre pièce avant de revenir.
+
+      ## Contrôles simples
+
+      - plausibilité: aucun point sous le fond du bac ni au-dessus de son bord
+      - complétude: rejeter une pièce dont la moitié des points manque
+      - cohérence: comparer deux vues prises de points de vue différents
+
+      Des fabricants proposent des modes pour surfaces brillantes, avec plusieurs expositions fusionnées. Les reflets se déplacent quand on change de point de vue, contrairement à la géométrie : c’est le principe de la comparaison entre deux vues. Note chaque cas dans un journal d’essais pour régler les seuils.
+  questions:
+  - question: Le bras bouge à 0,1 m/s et la pose a 30 ms de retard. Quelle erreur ?
+    reponse: 0,1 × 0,03 = 3 mm, au-delà de la tolérance de ±2 mm.
+  - question: L’acquisition passe de 0,5 à 1,2 s. Reste-t-il du temps pour bouger dans le cycle de 6 s ?
+    reponse: Oui. Perception 1,5 + 0,7 = 2,2 s ; il reste 3,8 s pour les mouvements.
+  - question: "Exercice final. La caméra 3D mesure à 0,40 m. L’erreur angulaire de T_F_C vaut 0,15° et sa translation 0,6 mm. Le bras bouge à 0,05 m/s pendant l’image, avec 20 ms de décalage. La pince tolère ±2 mm. La saisie passe-t-elle ?"
+    reponse: "Rotation : 400 × tan(0,15°) = 1,05 mm. Translation : 0,6 mm. Mouvement : 0,05 × 0,02 = 1 mm. Pire cas : 1,05 + 0,6 + 1 = 2,65 mm, hors tolérance. Arrêter le bras pendant la mesure ramène le pire cas à 1,65 mm."
