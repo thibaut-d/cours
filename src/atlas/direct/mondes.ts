@@ -28,21 +28,28 @@ export const mondes = {
       lib(400, 360, y + t(' transitions', ' transitions'), rouille)
     );
   },
-  dreamerv(x, k, _y, t) {
+  dreamerv(x, k, y, t) {
     return (
-      lib(400, 38, t('Valeur actuelle de 10 points futurs', 'Present value of 10 future points'), nuit, 31) +
+      lib(400, 32, t('Valeur actuelle de 10 points futurs', 'Present value of 10 future points'), nuit, 31) +
+      ligne(55, 185, 738, 185, violet, 4) +
+      lib(766, 185, 6, violet, 29) +
       serie(k + 1, (i) => {
         const u = 90 + (i * 615) / k,
           v = 305 - 200 * x ** i;
         return (
           ligne(u, 305, u, v, i === k ? rouille : bleu, 18) +
           lib(u, 341, i) +
-          (i === 0 || i === k
-            ? lib(i === 0 ? u : 634, v - 28, fmt(10 * x ** i), i === k ? rouille : bleu, 27)
-            : '')
+          (i === 0 ? lib(u, v - 28, 10, bleu, 27) : '')
         );
       }) +
-      lib(400, 382, t('Délai', 'Delay'), nuit, 28)
+      lib(400, 380, t('Délai en pas', 'Delay in steps'), nuit, 28) +
+      lib(
+        572,
+        73,
+        t('Valeur actuelle', 'Present value') + ' ≈ ' + fmt(y).replace('.', t(',', '.')),
+        rouille,
+        26,
+      )
     );
   },
   dreamerquatre(x, k, y, t) {
@@ -57,12 +64,15 @@ export const mondes = {
     return (
       lib(192, 28, t('Trois poussées', 'Three pushes'), bleu) +
       lib(630, 28, t('Cible', 'Goal') + ' = ' + fmt(k), violet) +
+      cadre(522, Y(3), 114, Y(-3) - Y(3), '#f3e5de') +
+      ligne(522, Y(3), 636, Y(3), rouille, 3) +
+      lib(746, Y(3), '3 cm', rouille, 27) +
       ligne(62, 204, 700, 204) +
       courbe(4, (i) => [72 + 180 * i, Y(i * x)]) +
       serie(4, (i) => rond(72 + 180 * i, Y(i * x), 12)) +
-      ligne(612, Y(3 * x), 675, Y(3 * x), rouille) +
-      ligne(675, Y(3 * x), 675, Y(k), rouille, 8) +
-      rond(675, Y(k), 13, violet) +
+      ligne(612, Y(3 * x), 612, Y(k), rouille, 6) +
+      rond(612, Y(3 * x), 12, bleu) +
+      '<circle cx="612" cy="' + Y(k) + '" r="17" fill="none" stroke="' + violet + '" stroke-width="6"/>' +
       lib(224, 370, t('Position', 'Position') + ' = ' + fmt(3 * x), bleu)
     );
   },
@@ -99,7 +109,14 @@ export const mondes = {
           fleche(400, 160, u, 222, violet, 4) + caseValeur(u, 267, 2 ** k, violet, Math.min(116, pas - 10))
         );
       }) +
-      lib(400, 358, t('Suites examinées', 'Sequences evaluated') + ' = ' + y, rouille)
+      lib(400, 333, t('Deux niveaux', 'Two levels') + ' = ' + y, rouille, 29) +
+      lib(
+        400,
+        376,
+        t('Recherche directe', 'Direct search') + ' = ' + (2 ** (x * k)).toLocaleString(t('fr', 'en')),
+        nuit,
+        29,
+      )
     );
   },
   genie(x, k, y, t) {

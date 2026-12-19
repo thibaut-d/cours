@@ -3,7 +3,8 @@ import { comparer, depart, executer, cible, distance, type Point } from './monde
 export function activerPalet(table: HTMLElement) {
   const t = (fr: string, en: string) => (table.lang === 'fr' ? fr : en);
   const nombre = (x: number) => Number(x.toFixed(3)).toLocaleString(table.lang);
-  const position = (p: Point) => '(' + nombre(p.x) + ' / ' + nombre(p.y) + ')';
+  const position = (p: Point) =>
+    nombre(p.x) + t(' cm à droite, hauteur ', ' cm right, height ') + nombre(p.y) + ' cm';
   const zone = (s: string) => table.querySelector<HTMLElement>(s)!;
   const bouton = (s: string) => table.querySelector<HTMLButtonElement>('[data-' + s + ']')!;
   const horizon = table.querySelector<HTMLInputElement>('[data-horizon]')!;
@@ -70,9 +71,16 @@ export function activerPalet(table: HTMLElement) {
       '" r="6" fill="white" stroke="#6342a0" stroke-width="3"/>';
     zone('[data-traces]').innerHTML = dessin;
     const bilan = plans.every((v) => v.bloque)
-      ? t(
-          'Les trois trajets sont bloqués. Repars du début avec au moins trois pas de prévision. ',
-          'All three paths are blocked. Reset and look at least three steps ahead. ',
+      ? t('Les trois trajets sont bloqués. ', 'All three paths are blocked. ') +
+        (origine.x === 4 && origine.y === 0
+          ? t(
+              'Il faudrait monter ou descendre de plus de 3 cm en un seul geste. Le bras est limité à 2 cm. ',
+              'The puck would have to move up or down by more than 3 cm in one push. The arm can only shift it by 2 cm. ',
+            )
+          : '') +
+        t(
+          'Repars du début avec au moins trois pas de prévision. ',
+          'Reset and look at least three steps ahead. ',
         )
       : refus
         ? t('Poussée refusée. Le palet reste en place. ', 'Push rejected. The puck stays put. ')
@@ -84,21 +92,60 @@ export function activerPalet(table: HTMLElement) {
           : fini
             ? t('Horizon atteint. ', 'End of plan. ')
             : '';
-    zone('[role=status]').textContent =
-      t('Pas ', 'Step ') +
-      pas +
-      ' / ' +
-      plan.commandes.length +
-      '. ' +
-      bilan +
-      t('Prévision ', 'Prediction ') +
-      position(attendue) +
-      t(' et mesure simulée ', ' and simulated reading ') +
-      position(p) +
-      t(' en cm. Écart', ' in cm. Error') +
-      ' = ' +
-      nombre(ecart) +
-      ' cm.';
+    const etape = t('Pas ', 'Step ') + pas + ' / ' + plan.commandes.length + '. ';
+    // Au départ du nouveau plan, la mesure est connue. Il n’y a pas encore de prévision à évaluer.
+    let lecture: string;
+    if (pas === 0) {
+      if (origine.x > 0) {
+        lecture =
+          t('Nouveau départ à ', 'New starting point at ') +
+          position(origine) +
+          t('. Le palet n’a pas bougé. ', '. The puck has not moved. ') +
+          (bilan ||
+            t('Hauteur prévue après la prochaine poussée', 'Predicted height after the next push') +
+              ' = ' +
+              nombre(plan.trajet[1]!.y) +
+              ' cm.');
+      } else {
+        const direct = plans[0]!;
+        lecture = direct.bloque
+          ? t(
+              'Au troisième pas, le trajet direct est bloqué. Distance restante + pénalité = ',
+              'The straight path is blocked on the third push. Distance left + penalty = ',
+            ) +
+            nombre(distance(direct.trajet.at(-1)!)) +
+            ' + 20 = ' +
+            nombre(direct.cout) +
+            ' cm.'
+          : t(
+              'Distance restante prévue pour le trajet choisi',
+              'Predicted distance left on the selected path',
+            ) +
+            ' = ' +
+            nombre(plan.cout) +
+            ' cm.';
+      }
+    } else {
+      lecture =
+        bilan +
+        (refus
+          ? t('Position prévue à ', 'Predicted position at ') +
+            position(attendue) +
+            t('. Palet arrêté à ', '. Puck stopped at ') +
+            position(p)
+          : t('Hauteur prévue', 'Predicted height') +
+            ' = ' +
+            nombre(attendue.y) +
+            t(' cm. Hauteur mesurée', ' cm. Measured height') +
+            ' = ' +
+            nombre(p.y) +
+            ' cm') +
+        t('. Écart', '. Error') +
+        ' = ' +
+        nombre(ecart) +
+        ' cm.';
+    }
+    zone('[role=status]').textContent = etape + lecture;
     return etat;
   }
   function reprise(choisir = false) {
@@ -137,7 +184,7 @@ export function activerPalet(table: HTMLElement) {
   };
   bouton('zero').onclick = () => {
     origine = depart;
-    horizon.value = '8';
+    horizon.value = horizon.defaultValue;
     derive.value = '0';
     reprise(true);
   };
