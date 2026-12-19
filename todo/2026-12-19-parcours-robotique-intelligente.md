@@ -1,6 +1,6 @@
 # Parcours « Robotique intelligente » — plan proposé
 
-Proposition du 19 décembre 2026, à valider par l’auteur. [Retour au suivi](../TODO.md).
+Proposition du 19 décembre 2026, validée le même jour par l’auteur (« lance la création des cours »), cours 20 compris. [Cahier des charges commun](../docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md). [Retour au suivi](../TODO.md).
 
 ## Demande de l’auteur
 
@@ -127,9 +127,9 @@ Les données sont simulées et annoncées comme telles.
 
 ## Réalisation
 
-- [ ] Validation du plan par l’auteur (ordre, découpage, fil rouge, présence du cours 20).
-- [ ] Conception détaillée dans `docs/superpowers/specs/` et fiche de faits datée dans `docs/recherche/`.
-- [ ] Ajouter le sujet `robotique` et la page de parcours bilingue.
+- [x] Validation du plan par l’auteur (ordre, découpage, fil rouge, présence du cours 20).
+- [x] Conception commune : [cahier des charges](../docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md) (fichiers, forme, fil rouge chiffré, notations).
+- [x] Ajouter le sujet `robotique` et la page de parcours bilingue.
 - [ ] Rédiger les cours partie par partie, en français puis en anglais, avec schémas SVG et calculs vérifiés
       (rotations et compositions vérifiées numériquement par un script).
 - [ ] Relecture par un agent distinct de chaque partie, puis « Relire pour comprendre » sur le parcours entier.

@@ -1,0 +1,142 @@
+# Parcours « Robotique intelligente » — cahier des charges commun
+
+Décision de l’auteur du 19 décembre 2026 : le [plan en 21 cours](../../../todo/2026-12-19-parcours-robotique-intelligente.md)
+est validé tel quel (cours 20 « Robots qui apprennent » compris) et la rédaction est lancée. Ce document fixe
+ce que tous les rédacteurs partagent. En cas de doute, il l’emporte sur les habitudes d’un rédacteur ; AGENTS.md
+l’emporte sur lui.
+
+## Où vont les fichiers
+
+- Matière nouvelle : `matiere: robotique`, `matiereLibelle: Robotique` (anglais : `Robotics`), public `superieur`,
+  `sujets: [robotique]`. Dossier `contenu/superieur/robotique/<slug>/`.
+- Chaque leçon : `lecon.yaml` (français, version principale), `lecon.en.yaml` (traduction complète),
+  `schemas/NN-mot.svg` (un schéma par carte, dessiné à la main), `NN-mot.webp` produits par
+  `node scripts/svg-en-webp.mjs contenu/superieur/robotique/<slug>`.
+- `statut: brouillon` pour tout le parcours, jusqu’à la relecture de l’auteur.
+
+| ordre | slug | titre français |
+| --- | --- | --- |
+| 1 | `reperes-et-poses` | Repères et poses |
+| 2 | `matrices-de-transformation` | Matrices de transformation homogènes |
+| 3 | `angles-euler-rpy` | Angles d’Euler et RPY : lisibles mais dangereux |
+| 4 | `quaternions` | Quaternions de rotation |
+| 5 | `vecteur-de-rotation` | Vecteur de rotation et autres représentations |
+| 6 | `architectures-de-robots` | Architectures de robots |
+| 7 | `actionneurs-et-transmissions` | Actionneurs et transmissions |
+| 8 | `modele-geometrique-direct` | Modèle géométrique direct |
+| 9 | `degres-de-liberte` | Moins, six ou plus de six degrés de liberté |
+| 10 | `pilotage-articulaire-ou-cartesien` | Piloter les articulations ou piloter l’outil |
+| 11 | `limites-articulaires` | Limites articulaires et atteignabilité |
+| 12 | `planification-evitement-obstacles` | Planifier et éviter les obstacles |
+| 13 | `securite-humaine` | Sécurité des personnes |
+| 14 | `capteurs-et-perception` | Capteurs et perception |
+| 15 | `localisation-et-navigation` | Localisation et navigation |
+| 16 | `ros-2` | ROS 2 |
+| 17 | `gazebo-et-alternatives` | Gazebo et ses alternatives |
+| 18 | `isaac-sim` | Isaac Sim et Isaac Lab |
+| 19 | `jumeau-numerique` | Faire un bon jumeau numérique |
+| 20 | `robots-qui-apprennent` | Robots qui apprennent |
+| 21 | `mise-en-service-cellule` | Étude de cas : mettre la cellule en service |
+
+Le titre peut être une question, comme dans les autres parcours, s’il reste reconnaissable. Le contenu attendu
+de chaque cours est dans le plan (colonnes « Question de départ », « Contenu », « Ce que le lecteur doit savoir
+justifier ») : tout ce qui y figure doit être traité.
+
+## Forme d’une leçon
+
+Modèles à lire avant d’écrire : `contenu/superieur/data-sciences/automatiser-des-taches-avec-claude-agent-sdk/`
+(schémas SVG à la main, introduction, questions) et `contenu/superieur/data-sciences/vision-camera-carte/`
+(géométrie, calculs dans les cartes). Règles : AGENTS.md § 6, 6 bis et 7 ; schéma : `src/lecon/schema.ts`.
+
+- Lecteur : étudiant de master ou d’école d’ingénieurs. Il connaît vecteurs, matrices, trigonométrie, un peu de
+  programmation. Il découvre la robotique. Lecteur de référence : dyslexique, donc **très visuel, phrases
+  courtes, une idée par carte**, tutoiement.
+- Introduction visible de la leçon : la situation du fil rouge, ce qui est supposé connu, ce que le lecteur
+  saura faire. Chaque chapitre a une `introduction` qui pose le problème avant la première carte.
+- 3 à 5 chapitres, 12 à 20 cartes par leçon. Chaque carte : `motCle` en minuscules (terme français puis
+  anglais entre parenthèses la première fois quand l’usage anglais existe), 2 ou 3 `phrases` courtes qui
+  suffisent à comprendre, une `image` (schéma SVG), un `enSavoirPlus` de 60 à 150 mots (mécanisme, exemple
+  chiffré, formule en lignes `= …`, références). Code ou commandes seulement dans `enSavoirPlus`.
+- Formules : `formule` (texte) et, si utile, `formuleTex` sur la carte. Dans `enSavoirPlus`, lignes `= …`.
+- Au moins un calcul que le lecteur peut refaire par leçon, avec le résultat visible. Au moins une panne et son
+  diagnostic. Un exercice final à résultat vérifiable (carte avec `exercices` ou question de fin de chapitre).
+- Questions de fin de chapitre : 2 à 4 par chapitre, réponse courte et exacte.
+- `sources` : références réelles et vérifiables (livres, normes, documentations officielles, articles), URL
+  quand elle existe. Ne jamais inventer une référence, un numéro de norme, une version ou une date. Un fait
+  daté incertain s’écrit prudemment ou se retire.
+- Commentaire YAML en tête : source, public, frontières avec les cours voisins, leçon précédente et suivante.
+- Aucun emoji, pas d’italique, pas de souligné.
+
+## Schémas SVG
+
+- Un fichier `schemas/NN-mot.svg` par carte (`NN` = rang de la carte dans la leçon, sur deux chiffres).
+- Contraintes contrôlées par le script : `viewBox="0 0 800 600"`, premier élément `<rect x="0" y="0"
+  width="800" height="600" fill="#ffffff"/>`, `font-size` au moins 28, au plus 10 éléments `<text>`, aucune
+  `<image>`. Police `Arial, Helvetica, sans-serif`, gras pour les libellés.
+- Palette commune : encre `#1b2b36`, bleu `#17475f`, sarcelle `#0f6e64`, ocre `#9a5a12`, rouge `#b3261e`,
+  gris clair `#edf2f4`, bordure `#b9c9d0`. Axes de repère : x rouge `#b3261e`, y sarcelle `#0f6e64`,
+  z bleu `#17475f` (convention RVB des visualiseurs, à garder dans tout le parcours).
+- Le texte dessiné est **en anglais**, minuscules sauf sigles et noms propres, peu de mots. Il est repris en
+  entier dans l’`alt`, qui décrit aussi le dessin (l’`alt` est traduit dans `lecon.en.yaml`).
+- Le schéma montre l’idée de la carte (géométrie exacte quand c’est un calcul : angles et longueurs
+  cohérents avec le texte). Lisible sur téléphone : peu d’éléments, gros traits.
+
+## Fil rouge : la cellule de chargement des rondelles
+
+Toutes les données sont **simulées** et annoncées comme telles. Les chiffres ci-dessous sont communs : ne pas
+les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre propre à sa leçon s’il ne contredit rien.
+
+- L’atelier fabrique des rondelles d’acier : diamètre extérieur 30 mm, trou 13 mm, épaisseur 2,5 mm, masse 11 g.
+  Elles arrivent en vrac dans des bacs de 400 × 300 × 150 mm (environ 500 pièces).
+- La **machine de contrôle visuel** du cours « Apprendre les défauts visuels avec l’équipe qualité » (parcours
+  vision) inspecte chaque rondelle. On la charge par une ouverture de 300 mm de large et 250 mm de haut dans
+  son carter ; le plateau de dépose est 350 mm derrière l’ouverture. Cadence visée : une rondelle toutes les 6 s.
+- Le **manipulateur mobile** :
+  - base mobile **à entraînement différentiel** (deux roues motrices de 200 mm de diamètre, entraxe 500 mm,
+    roulettes folles), vitesse maximale 1,2 m/s, 0,3 m/s près des personnes ; lidar de sécurité 2D à l’avant,
+    centrale inertielle, codeurs de roues ; une caméra lit un marqueur AprilTag collé sur la machine pour
+    l’accostage final (précision visée ±5 mm et ±0,5° après correction) ;
+  - **bras collaboratif B6** à six articulations rotatives, poignet sphérique (axes 4, 5 et 6 concourants),
+    portée 850 mm, charge 5 kg, répétabilité ±0,03 mm, réducteurs harmoniques, codeurs absolus, capteurs de
+    couple dans chaque articulation, vitesse articulaire maximale 180°/s ; butées : axes 1, 4, 5 et 6 à ±360°,
+    axe 2 à ±180°, axe 3 à ±160° ;
+  - pince à deux doigts parallèles ; point outil (TCP) 150 mm sous la bride, sur l’axe de la bride ;
+  - **caméra 3D à lumière structurée** fixée sur le poignet (montage œil dans la main), plus une caméra 2D
+    fixe au-dessus de la table de la machine.
+- Contre-exemples quand une leçon en a besoin : bras **B7** à sept axes (même famille, un axe de plus au
+  coude), robot **SCARA S4** à quatre axes, palettiseur à quatre axes.
+- Deux opérateurs travaillent dans l’allée voisine. Allée de 1,5 m de large entre le stock et la machine.
+- Noms des repères, partout identiques (noms ROS entre parenthèses) : monde W (`map`), odométrie
+  (`odom`), base mobile B (`base_link`), base du bras A (`arm_base`), bride F (`flange`), outil T (`tool0`
+  ou `tcp`), caméra C (`camera`), pièce P (`part`), machine M (`machine`). Repères à main droite, z vers le
+  haut pour W, B et A ; x vers l’avant de la base mobile (REP 103). Unités SI : mètres et radians dans les
+  calculs, millimètres et degrés autorisés à l’affichage en le disant.
+- Notation des transformations : `T_A_B` (ou ᴬT_B dans les formules TeX) = pose du repère B exprimée dans le
+  repère A ; elle transforme les coordonnées d’un point de B vers A : p_A = T_A_B · p_B. Composition :
+  T_W_P = T_W_B · T_B_A · T_A_F · T_F_C · T_C_P. Garder cette notation dans tout le parcours.
+- Quaternions : notation q = (w, x, y, z) dans les formules, convention de Hamilton ; signaler que ROS stocke
+  (x, y, z, w).
+- RPY : roulis autour de x, tangage autour de y, lacet autour de z, axes fixes, soit R = Rz(lacet) · Ry(tangage)
+  · Rx(roulis) (convention de ROS et de l’URDF).
+
+## Calculs
+
+- Tout calcul affiché est vérifié par un petit script Node lancé à part (dans le dossier temporaire de session,
+  jamais versionné) : compositions, inverses, conversions, jacobiennes, distances. Le rédacteur garde les
+  valeurs exactes, arrondies de façon cohérente (même nombre de décimales dans une carte).
+- Les schémas d’un calcul doivent correspondre aux valeurs du texte.
+
+## Contrôles avant de rendre la main
+
+```
+export PATH="/c/Users/thiba/AppData/Roaming/fnm/node-versions/v22.23.1/installation:$PATH"
+node scripts/svg-en-webp.mjs contenu/superieur/robotique/<slug>
+pnpm valider
+```
+
+Regarder au moins quelques WebP produits (outil Read). Ne pas commiter : la session principale commite.
+
+## Circuit
+
+Rédaction (français puis anglais) par un agent → vérification par un agent distinct (faits, calculs, schémas,
+traduction) → corrections → commit par la session principale → relecture de l’auteur sur le site.
