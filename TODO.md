@@ -1,5 +1,11 @@
 # TODO
 
+## Reprise des explications des cours du supérieur (2026-12-19)
+
+- Demande de l’auteur : dans les cours du supérieur écrits avec Astra, la situation est souvent mal posée, on change de sujet sans dire pourquoi et des explications importantes manquent. Claude relit et complète (schémas, explications, cartes intermédiaires).
+- Pilote fait : [Comment un réseau convolutif lit-il une image ?](contenu/superieur/data-sciences/vision-convolutions/lecon.yaml), français et anglais. Situation rappelée, carte « partage des poids » et carte de synthèse « couche de convolution » ajoutées avec deux schémas SVG (`schemas/`), raison d’être du pas et de ReLU rendue visible, trois questions. [Compte rendu](docs/relectures/2026-12-19-vision-convolutions.md).
+- Reste : les 56 autres leçons du supérieur, après avis de l’auteur sur le pilote.
+
 ## Les maths des réseaux de neurones (2026-12-19)
 
 - [Cours du supérieur en français](contenu/superieur/data-sciences/maths-ia-reseaux-neurones/lecon.yaml) et [en anglais](contenu/superieur/data-sciences/maths-ia-reseaux-neurones/lecon.en.yaml), en brouillon, ordre 62. Sept chapitres, 20 cartes illustrées et 14 questions corrigées. À la demande de l’auteur, chaque formule est replacée dans le calcul qui permet de décider quels moteurs inspecter.
