@@ -139,6 +139,14 @@ n'affiche pas ces détails.
   `parentbased_always_off`, `parentbased_traceidratio`. Le taux se donne dans `OTEL_TRACES_SAMPLER_ARG`, entre
   0.0 et 1.0 ; il vaut 1.0 par défaut.
   https://opentelemetry-python.readthedocs.io/en/latest/sdk/trace.sampling.html
+- vérifié le 2026-12-19 (cause du fichier de traces vide retenue dans le cours) : le constructeur
+  `TracerProvider` fait `if not sampler: sampler = sampling._get_from_env_or_default()`. Un échantillonneur
+  passé en code l'emporte donc sur `OTEL_TRACES_SAMPLER` ; sans lui, `OTEL_TRACES_SAMPLER=always_off` fait
+  écarter tous les spans (« Sampler that never samples spans »). `SimpleSpanProcessor` « passes ended spans
+  directly to the configured SpanExporter » ; `BatchSpanProcessor` « batches ended spans », d'où l'arrêt
+  indispensable avec lui. https://opentelemetry-python.readthedocs.io/en/stable/_modules/opentelemetry/sdk/trace.html,
+  https://opentelemetry-python.readthedocs.io/en/stable/sdk/trace.sampling.html et
+  https://opentelemetry-python.readthedocs.io/en/stable/sdk/trace.export.html
 - échantillonnage en tête (*head sampling*) : la décision se prend « as early as possible », sans voir le reste
   de la trace. Il est simple et peu coûteux, mais ne garantit pas de garder les traces en erreur.
   https://opentelemetry.io/docs/concepts/sampling/

@@ -178,3 +178,50 @@ Vérification indépendante du 2026-12-18, sur `git diff` des deux fichiers de l
   dans le complément de la même carte (le texte du schéma, « question, version », n’est pas touché).
 
 Validateur : 0 erreur ; les avertissements de la leçon portent sur des lignes de formule non modifiées.
+
+## Décisions appliquées le 19 décembre
+
+1. **Fil rouge (F1, F2).** Introduction, premier paragraphe : « Le service de paiement ouvre un pool de
+   connexions vers sa base, et l’API commandes, sur la route /commandes, appelle ce service. Le déploiement
+   v2.14 de l’API commandes, à 14 h 02, embarquait aussi la configuration du service de paiement : il a réduit
+   ce pool de 40 à 10 connexions. Le pool saturé, les requêtes ont attendu une connexion, et la passerelle les
+   a coupées au bout de 30 s : ce sont les erreurs 504. » (et l’anglais).
+2. **Cause du fichier de traces vide.** Vérifié sur la documentation et le code source d’OpenTelemetry Python
+   (`TracerProvider` lit l’environnement seulement quand aucun `sampler` n’est donné ; `always_off` n’échantillonne
+   rien ; `SimpleSpanProcessor` transmet chaque span terminé, `BatchSpanProcessor` regroupe) : la décision tient,
+   source ajoutée à la fiche de faits. Carte « fichier de traces vide » : « Au premier essai, c’est le premier
+   point qui cédait. La variable d’environnement OTEL_TRACES_SAMPLER valait always_off là où tournait l’agent.
+   Le code ne donnait pas d’échantillonneur au fournisseur : le SDK a donc lu cette variable et n’a gardé aucun
+   span. Les scores, eux, ne passent pas par l’échantillonneur. » puis « Correction retenue : passer
+   sampler=ALWAYS_ON au TracerProvider, ce qui l’emporte sur la variable. On appelle aussi shutdown à la fin,
+   par précaution : avec SimpleSpanProcessor, chaque span part dès sa fin, mais l’appel devient indispensable
+   avec un processeur par lots. » Question ajoutée au chapitre 3 : « Au premier essai, pourquoi le fichier de
+   traces était-il vide ? ». L’exercice « Que vérifier en premier ? » (la chaîne complète) reste juste.
+3. **Qui interroge l’agent.** Confirmé (rôle public ; PRIVE réservée à l’équipe d’exploitation) : rien changé.
+4. **Origine de C.** Introduction : « C une troisième règle, écrite après les échecs de A et de B. »
+5. **Schéma 12-chemin-critique.** Libellés « search 1 » / « search 2 » ; `alt` et texte de la carte parlent de
+   la recherche 1 et de la recherche 2 ; la phrase « Ici, A et B nomment les deux recherches, pas les lecteurs
+   A et B » est supprimée.
+6. **Schéma 24-regression-masquee.** Lignes nommées « history » et « missing » (noms du schéma 21). Le
+   contrôle des schémas limite à dix textes : les en-têtes A, B, C ont donc été fusionnés avec les totaux,
+   sous le tableau (« A 4/6 », « B 3/6 », « C 6/6 »), et le tableau remonté de 30 px. `alt` réécrit en
+   conséquence dans les deux langues.
+
+### Vérification des décisions
+
+Vérification indépendante du 19 décembre (diff de la leçon, de la fiche de faits et des deux schémas).
+
+- **Fichier de traces vide** : cause exacte (le constructeur `TracerProvider` ne lit `OTEL_TRACES_SAMPLER` que
+  sans `sampler` donné) et cohérente avec le code du chapitre 3 (`TracerProvider(sampler=ALWAYS_ON)`, carte
+  « échantillonnage »), avec la carte « arrêt » (précaution avec `SimpleSpanProcessor`), avec les points de
+  contrôle (le premier, « span enregistré », est celui qui cédait), avec l’exercice « Que vérifier en
+  premier ? » et avec la nouvelle question. Source ajoutée à la fiche de faits, conforme.
+- **Origine de C** : « écrite après les échecs de A et de B » annonce le contexte sans dire si C tient face au
+  contre-exemple négatif du chapitre 7. Conforme.
+- **Recherche 1 / 2** : appliqué au schéma, à l’`alt` et à la carte ; aucun renvoi aux recherches A et B ne
+  reste, l’exercice parle de « celle de 70 ms ». Une seule retouche : l’`alt` du schéma 12 accolait deux
+  nombres (« la recherche 1 80 ms ») ; il dit maintenant « en parallèle, la recherche 1 dure 80 ms et la
+  recherche 2 60 ms » (et l’anglais).
+- **Schéma 24** : lisible, juste (A 4/6, B 3/6, C 6/6 ; croix et coches conformes au détail de la carte),
+  lignes history et missing nommées ; `alt` et carte cohérents.
+- Français et anglais identiques en sens ; YAML valide.
