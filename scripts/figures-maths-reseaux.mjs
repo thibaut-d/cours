@@ -2,6 +2,7 @@
 // Même convention que dans la leçon : une observation par ligne.
 import { chromium } from '@playwright/test';
 import sharp from 'sharp';
+import { figuresDetails } from './figures-maths-details.mjs';
 
 const dossier = 'contenu/superieur/data-sciences/maths-ia-reseaux-neurones';
 const encre = '#142d47',
@@ -428,6 +429,30 @@ figures['17-descente'] = [0, 1]
     ligne(position(seuil), 94, position(seuil), 405, roux, 7, '16 11') +
     ligne(35, 421, 765, 421, gris, 3);
 }
+
+// La photo du premier approfondissement est livrée séparément.
+Object.assign(
+  figures,
+  figuresDetails({
+    encre,
+    bleu,
+    vert,
+    roux,
+    ciel,
+    menthe,
+    peche,
+    gris,
+    ligne,
+    cadre,
+    texte,
+    point,
+    fleche,
+    cartouche,
+    mat,
+    courbe,
+    X,
+  }),
+);
 
 const navigateur = await chromium.launch();
 try {

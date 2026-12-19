@@ -44,8 +44,23 @@ La nouvelle ouverture donne le seuil et le diagnostic des deux moteurs simulés.
 
 Les nouveaux paramètres restaient dans un volet fermé. Une carte les montre maintenant avec les scores cachés et les activations recalculées. Sur la figure finale, la ligne du seuil s’arrête avant la perte, car elle s’applique uniquement aux probabilités.
 
+## Relecture des approfondissements du 19 décembre
+
+« A donne 2 et 1. B donne 0 et 2. » Même avec la précision « Les mesures sont en unités relatives », il fallait deviner ce que mesuraient les capteurs et comment retrouver les nombres de la matrice. La nouvelle carte précise la référence de 2 mm/s. Le volet permet de refaire le calcul à partir des deux relevés simulés. Les vingt volets des deux langues commencent maintenant par une situation qui permet de lire leur illustration. Le texte qui suit reprend les valeurs et explique leur rôle.
+
+| Question du lecteur | Ce que montre le volet |
+| --- | --- |
+| Que représentent les deux premières cases de X ? | La photo situe les capteurs. Le schéma suivant montre les vitesses simulées de 4 et 2 mm/s, divisées par la référence commune de 2 mm/s. On obtient 2 et 1 pour A. |
+| Pourquoi la même prédiction donne-t-elle deux pertes ? | Pour un risque de 90 %, la part attribuée au bon diagnostic est de 90 % sur A et de 10 % sur B. Les pertes valent environ 0,105 et 2,303. |
+| Une meilleure moyenne garantit-elle une meilleure décision pour chaque moteur ? | Dans un essai à 80 % pour A et 60 % pour B, la moyenne baisse à 0,570. L’atelier inspecterait aussi B, qui fonctionne bien. On rétablit les probabilités initiales avant la rétropropagation. |
+| Comment interpréter la pente de −0,25 ? | Si seul le score de A augmente de 0,01, la perte moyenne calculée directement passe de 0,69315 à 0,69065. La baisse de 0,0025 correspond à l’estimation par la pente. |
+| Pourquoi additionner deux contributions au gradient d’un poids ? | Les deux moteurs utilisent le même poids de sortie v₂. Une augmentation de 0,1 laisse le score de A inchangé et augmente celui de B de 0,2. |
+| Que change le seuil de l’atelier ? | Les repères à 78,2 % et 39,5 % restent fixes. En déplaçant le seuil de 60 % à 80 %, on manque le défaut de A, avec la même perte. |
+
+Les valeurs ont été recalculées sans arrondir les étapes intermédiaires. Les vingt illustrations supplémentaires ont été comparées à leurs descriptions en français et en anglais. Le repère de A reste visible juste à gauche du seuil de 80 %.
+
 ## Rendu
 
 Les deux versions affichent 20 formules en MathML. Les signes de multiplication séparent les trois fractions de la règle de la chaîne. Le T en exposant et la colonne de 1 reprennent les symboles des figures.
 
-Les cartes et les équations tiennent à 320, 390 et 1 280 px. Captures relues à 390 et 1 280 px. En émulation d’impression, chacun des deux diaporamas compte 86 pages de 1 280 × 720 px. Les 20 formules restent chacune sur la même diapositive que le schéma et l’explication de la carte.
+Les 20 volets sont repliés à l’ouverture. Une fois tous les volets ouverts, les 40 images se chargent et les cartes, équations et calculs détaillés tiennent à 320, 390 et 1 280 px. Captures relues à 390 et 1 280 px. En émulation d’impression, chacun des deux diaporamas compte 107 pages de 1 280 × 720 px, sans débordement. Les 20 formules restent chacune sur la même diapositive que le schéma et l’explication de la carte. Les 20 illustrations des approfondissements figurent aussi dans le diaporama.
