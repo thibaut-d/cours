@@ -1,6 +1,7 @@
 // node scripts/figures-maths-reseaux.mjs
 // Même convention que dans la leçon : une observation par ligne.
 import { chromium } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { figuresDetails } from './figures-maths-details.mjs';
 
@@ -454,10 +455,59 @@ Object.assign(
   }),
 );
 
+// Même fenêtre de 40 ms et mêmes graduations pour les deux capteurs du moteur A.
+// Les crêtes simulées se lisent sur la vitesse verticale, positive vers le haut.
+{
+  const photo = await readFile(`${dossier}/detail-01.webp`, 'base64');
+  const periode = 40;
+  const [gauche, droite] = X[0].map((valeur) => 2 * valeur); // référence de 2 mm/s
+  const vitesse = (crete, t) => crete * Math.sin((2 * Math.PI * t) / periode);
+  const graphe = (origine, crete, couleur) => {
+    const x = (t) => origine + 62 + 7.5 * t;
+    const y = (v) => 169 - 26 * v;
+    const grille = '#c9d5e0';
+    const vitesses = [-4, -2, 0, 2, 4];
+    const temps = [0, 10, 20, 30, periode];
+    return (
+      texte(origine + 128, 24, 'v (mm/s)', 36) +
+      vitesses
+        .map(
+          (v) =>
+            ligne(x(0), y(v), x(periode), y(v), v ? grille : gris, v ? 2 : 4) +
+            texte(origine + 26, y(v), String(v).replace('-', '−'), 32),
+        )
+        .join('') +
+      temps
+        .map((t) => ligne(x(t), y(4), x(t), y(-4) + 6, t ? grille : gris, t ? 2 : 4) + texte(x(t), 301, t, 32))
+        .join('') +
+      texte(x(20), 339, 't (ms)', 34) +
+      ligne(x(0), y(crete), x(10), y(crete), couleur, 4, '8 6') +
+      ligne(x(0), y(-crete), x(30), y(-crete), couleur, 4, '8 6') +
+      courbe((t) => vitesse(crete, t), x, y, 0, periode, couleur, 8) +
+      point(x(10), y(crete), couleur, 11) +
+      point(x(30), y(-crete), couleur, 11)
+    );
+  };
+  const lecture = (x, crete, couleur, fond, capteur) =>
+    ligne(x, 431, capteur, 431, couleur, 5) +
+    point(capteur, 431, couleur, 9) +
+    cadre(x - 106, 375, 212, 112, fond, 18) +
+    texte(x, 405, 'max |v|', 35, couleur) +
+    texte(x, 456, crete + ' mm/s', 44, couleur);
+  figures['moteur-a'] =
+    graphe(0, gauche, bleu) +
+    graphe(400, droite, vert) +
+    ligne(400, 12, 400, 326, '#c9d5e0', 3) +
+    `<image href="data:image/webp;base64,${photo}" x="248" y="372" width="304" height="228"/>` +
+    lecture(116, gauche, bleu, ciel, 309) +
+    lecture(684, droite, vert, menthe, 477);
+}
+
 const navigateur = await chromium.launch();
 try {
   const page = await navigateur.newPage({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 2 });
   for (const [nom, dessin] of Object.entries(figures)) {
+    if (process.argv.includes('--moteur') && nom !== 'moteur-a') continue;
     await page.setContent(`<body style="margin:0"><svg width="800" height="600" font-family="Arial, sans-serif"
       text-anchor="middle" font-weight="bold" xmlns="http://www.w3.org/2000/svg">${dessin}</svg></body>`);
     await sharp(await page.screenshot())

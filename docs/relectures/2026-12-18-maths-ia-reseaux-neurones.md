@@ -1,6 +1,6 @@
 # Les maths des réseaux de neurones · relecture du 18 décembre 2026
 
-Relecture éditoriale indépendante des deux langues, sans essai auprès d’étudiants. Les sept références sont dans les deux fiches. Les passages accessibles des deux articles Medium situent le pas de descente et les notations. Le contrôle des calculs s’appuie aussi sur les cours de Stanford, de Google et sur Dive into Deep Learning.
+Relecture éditoriale indépendante des deux langues, sans essai auprès d’étudiants. Les huit références sont dans les deux fiches. Les passages accessibles des deux articles Medium situent le pas de descente et les notations. Le contrôle des calculs s’appuie aussi sur les cours de Stanford, de Google et sur Dive into Deep Learning.
 
 ## Comprendre le calcul en gardant les détails fermés
 
@@ -63,7 +63,16 @@ Les valeurs ont été recalculées sans arrondir les étapes intermédiaires. Le
 
 L’auteur s’est arrêté à « Deux capteurs mesurent la vitesse de vibration à gauche et à droite de chaque moteur. » La photo se trouvait dans le premier approfondissement. Dès l’introduction, il fallait imaginer ce qui bougeait et faire la différence entre la rotation de l’axe et les vibrations du boîtier.
 
-Le schéma de titre montre maintenant la tige qui tourne, le boîtier bleu qui tremble et les deux capteurs argentés. Les flèches indiquent le sens des petits mouvements. Les deux tracés indiquent de quel côté la vibration est la plus forte. Le lecteur peut retrouver les valeurs de 4 et 2 mm/s sur le moteur A avant de suivre leur conversion en 2 et 1 dans la matrice. La référence de 2 mm/s est un choix fixe pour tous les moteurs.
+Le schéma de titre montre la tige qui tourne, le boîtier bleu qui tremble et les deux capteurs argentés. La première version disait « Plus le tracé est haut, plus le boîtier vibre fort. » L’auteur a relevé que les courbes sans axes laissaient confondre déplacement et vitesse.
+
+La nouvelle illustration trace la vitesse verticale en mm/s en fonction du temps en ms. Les deux courbes simulées ont les mêmes graduations. La crête est le maximum de la valeur absolue de la vitesse sur les 40 ms observées. Cette convention est explicitée dans le [guide de Mitutoyo, p. 46, rubrique « Velocity »](https://www2.mitutoyo.co.jp/eng/products/menu/QuickGuide_Vibration-Testing-Machines.pdf#page=1).
+
+| Temps en ms | 0 | 10 | 20 | 30 | 40 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Vitesse à gauche en mm/s | 0 | +4 | 0 | −4 | 0 |
+| Vitesse à droite en mm/s | 0 | +2 | 0 | −2 | 0 |
+
+Les signes opposés à 10 et 30 ms indiquent la montée puis la descente. Les deux courbes décrivent un cycle en 40 ms, soit 25 Hz. Les crêtes de 4 et 2 mm/s donnent 2 et 1 dans la matrice après division par la référence de 2 mm/s, fixe pour tous les moteurs.
 
 ## Rendu
 
