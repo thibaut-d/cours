@@ -37,7 +37,7 @@ Le gain de l’INT8 cité dans la leçon de synthèse (« souvent 2 à 4 fois »
    CNN ou ViT, YOLO ou DETR, stéréo passive ou active), et chaque réponse renvoie à la leçon qui la traite.
 5. [x] **Schémas anciens** des leçons de vision (480 × 360, petites polices, fond crème) : les redessiner aux
    règles actuelles (`scripts/svg-en-webp.mjs` sans défaut sur chaque dossier), en gardant leur contenu.
-6. [ ] **Mettre à jour** le [plan en 17 leçons](docs/superpowers/plans/2026-12-12-vision-master-17.md) :
+6. [x] **Mettre à jour** le [plan en 17 leçons](docs/superpowers/plans/2026-12-12-vision-master-17.md) :
    nouveaux chapitres, nombre de cartes, leçon de synthèse. Vérifier à 390 et 1 280 px une carte de chaque
    nouveau chapitre.
 7. [ ] Faire valider les brouillons par l’auteur avant de changer leur statut.
