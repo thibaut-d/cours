@@ -18,13 +18,13 @@ l’emporte sur lui.
 | --- | --- | --- |
 | 1 | `reperes-et-poses` | Repères et poses |
 | 2 | `matrices-de-transformation` | Matrices de transformation homogènes |
-| 3 | `angles-euler-rpy` | Angles d’Euler et RPY : lisibles mais dangereux |
+| 3 | `angles-euler-rpy` | Angles d’Euler : lisibles mais dangereux |
 | 4 | `quaternions` | Quaternions de rotation |
 | 5 | `vecteur-de-rotation` | Vecteur de rotation et autres représentations |
 | 6 | `architectures-de-robots` | Architectures de robots |
 | 7 | `actionneurs-et-transmissions` | Actionneurs et transmissions |
 | 8 | `modele-geometrique-direct` | Modèle géométrique direct |
-| 9 | `degres-de-liberte` | Moins, six ou plus de six degrés de liberté |
+| 9 | `degres-de-liberte` | Combien de degrés de liberté ? |
 | 10 | `pilotage-articulaire-ou-cartesien` | Piloter les articulations ou piloter l’outil |
 | 11 | `limites-articulaires` | Limites articulaires et atteignabilité |
 | 12 | `planification-evitement-obstacles` | Planifier et éviter les obstacles |
@@ -36,7 +36,7 @@ l’emporte sur lui.
 | 18 | `isaac-sim` | Isaac Sim et Isaac Lab |
 | 19 | `jumeau-numerique` | Faire un bon jumeau numérique |
 | 20 | `robots-qui-apprennent` | Robots qui apprennent |
-| 21 | `mise-en-service-cellule` | Étude de cas : mettre la cellule en service |
+| 21 | `mise-en-service-cellule` | Mettre la cellule en service |
 
 Le titre peut être une question, comme dans les autres parcours, s’il reste reconnaissable. Le contenu attendu
 de chaque cours est dans le plan (colonnes « Question de départ », « Contenu », « Ce que le lecteur doit savoir
