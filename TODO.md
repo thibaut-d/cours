@@ -12,12 +12,12 @@ d’anomalies et mise en production. Les 102 identifiants arXiv et les 13 DOI on
 
 **Plan d’amélioration, lancé le 19 décembre** (cocher au fil de l’eau) :
 
-**Étapes 1 à 5 faites le 19 décembre** et publiées leçon par leçon. Relecture des deux langues, termes définis
-au premier emploi, exercices interactifs dans chaque leçon reprise, chapitres sur les modèles vision-langage et
-SAM 2, les modèles vidéo et la 3D apprise, leçon de synthèse en 14 situations, anciens schémas redessinés. Reste
-dans **Convolutions**, que d’autres travaux modifiaient : exercices, définir « pooling », « tête » et
-« dilatation » au premier emploi, traduire les crédits des schémas 02 et 09 dans la version anglaise.
-Le gain de l’INT8 cité dans la leçon de synthèse (« souvent 2 à 4 fois ») attend une source.
+**Étapes 1 à 6 faites les 19 et 20 décembre** et publiées leçon par leçon. Relecture des deux langues, termes
+définis au premier emploi, exercices interactifs dans chaque leçon, chapitres sur les modèles vision-langage et
+SAM 2, les modèles vidéo et la 3D apprise, leçon de synthèse en 14 situations, anciens schémas redessinés. Le 20
+décembre, **Convolutions** a reçu ses exercices et les définitions de « pooling », « tête » et « dilatation »,
+et ses crédits anglais ont été traduits ; le gain de l’INT8, dans la leçon de synthèse, ne repose plus sur un
+chiffre sans source.
 
 1. [x] **Relire pour comprendre** les chapitres ajoutés le 19 décembre, leçon par leçon, dans les deux langues
    ([skill](.agents/skills/relire-pour-comprendre/SKILL.md)) : chaque carte suffit, approfondissements fermés ;
