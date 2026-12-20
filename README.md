@@ -12,7 +12,13 @@ pnpm build    # construit dist/
 pnpm test     # tests unitaires
 pnpm e2e      # tests de bout en bout sur un site temporaire, dist/ reste intact
 pnpm capture /cours/ /cours/en/   # captures du dernier build à 390 et 1 280 px
+pnpm copies   # inventaire des copies de travail Git, sans suppression
 ```
+
+En développement, Astro charge les images des fiches consultées à la demande. Pour un build local
+sans brouillons, seules les images référencées par les leçons visibles et leurs traductions sont
+importées pour les cours. Pour reproduire la publication avec les brouillons, utiliser
+`pnpm exec cross-env APERCU=1 pnpm build`. Les deux commandes écrivent dans `dist/`.
 
 Pour vérifier une modification sans reconstruire le site, lance `pnpm capture --dev /cours/`.
 Cette commande utilise le port local 4321 et s’arrête après les captures. La version statique

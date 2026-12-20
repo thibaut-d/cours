@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import icon from 'astro-icon';
 import { resolve } from 'node:path';
 import { bornerServeur } from './scripts/garde-serveur.mjs';
+import { imagesCours } from './scripts/images-cours.ts';
 
 // La racine du glob est résolue avant que Vite cherche les fichiers.
 const contenu = resolve(process.env.CONTENU_DIR ?? 'contenu');
@@ -36,6 +37,7 @@ export default defineConfig({
   ],
 
   integrations: [
+    imagesCours(),
     {
       name: 'duree-serveur-agent',
       hooks: { 'astro:config:setup': ({ command }) => bornerServeur(command) },

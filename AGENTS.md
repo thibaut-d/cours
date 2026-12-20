@@ -62,6 +62,18 @@ fichier), jamais seulement dans la mémoire d'un agent : c'est ce qui permet d'a
   `pnpm e2e` construit son site d’essai une seule fois dans un dossier temporaire et garde `dist/`
   intact. Ne pas intercaler de `pnpm build:essai` et ne pas reconstruire le site après les tests.
 
+### Copies de travail Git
+
+- À la fin d’une tâche, vérifier les copies temporaires créées pour elle. Préférer un emplacement
+  extérieur au dépôt et aux caches Astro. `pnpm copies` inventorie les copies en lecture seule.
+- Un état Git propre ne prouve pas l’abandon. Avant tout retrait, identifier la session propriétaire,
+  vérifier les terminaux, les serveurs et les fichiers ouverts, l’intégration des commits dans
+  `origin/main`, les index partiels et les historiques locaux. Examiner aussi les fichiers ignorés,
+  les liens vers d’autres dossiers et les sources non versionnées. En cas de doute, conserver la copie.
+- Pour une copie temporaire à soi ou dont le retrait est autorisé, revérifier le chemin absolu et
+  employer `git worktree remove` sur ce seul chemin, sans forçage. Ne jamais supprimer une branche
+  ou le contenu d’une jonction en retirant une copie. Contrôler ensuite `git worktree list`.
+
 ## 4. Vie privée
 
 Le dépôt est public. **Sauf exceptions ci-dessous, aucun détail personnel** sur l'auteur, sa famille ou un élève dans un fichier

@@ -1,7 +1,8 @@
 // Données du PowerPoint fabriqué dans le navigateur : `diapositives.json`, publié dans le dossier de chaque
 // diaporama. Le plan y est déjà calculé, avec les proportions réelles des images comme le diaporama (mêmes
 // décisions de mise en page), et chaque image de la leçon y est résolue en adresse du site.
-import { planDiapositives, type Diapositive, type ImageLecon } from '../lecon/diapositives';
+import { planDiapositives, type Diapositive } from '../lecon/diapositives';
+import { fichiersImages } from '../lecon/fichiers-images';
 import type { Lecon } from '../lecon/schema';
 import type { MetaPptx } from './pptx';
 
@@ -15,23 +16,7 @@ export type DonneesDiapositives = {
   images: Record<string, ImagePubliee>;
 };
 
-/** Chemins des images de la leçon (cartes, exemples, détails, questions), chacun une fois ; pas les images à générer. */
-export function fichiersImages(lecon: Lecon): Set<string> {
-  const fichiers = new Set<string>();
-  const ajouter = (image: ImageLecon | undefined) => {
-    if (image && 'fichier' in image) fichiers.add(image.fichier);
-  };
-  ajouter(lecon.illustration);
-  for (const chapitre of lecon.chapitres) {
-    for (const carte of chapitre.cartes) {
-      ajouter(carte.image);
-      ajouter(carte.exemple?.image);
-      ajouter(carte.enSavoirPlusImage);
-    }
-    for (const q of chapitre.questions ?? []) ajouter(q.image);
-  }
-  return fichiers;
-}
+export { fichiersImages };
 
 /**
  * `lecon` est la version affichée (typographie appliquée, comme dans le diaporama) ; `resoudre` donne

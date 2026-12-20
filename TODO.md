@@ -1,5 +1,14 @@
 # TODO
 
+## Développement et espace disque (2026-12-21)
+
+- Astro dev évite le parcours des images du build lors de la recherche des styles.
+  La construction locale limite les imports aux leçons visibles et à leurs traductions.
+  La publication avec brouillons conserve le regroupement complet des images.
+- `pnpm copies` signale les copies de travail à examiner, sans rien supprimer.
+  La procédure de vérification figure dans [AGENTS.md](AGENTS.md#copies-de-travail-git).
+- [Mesures avant et après](docs/superpowers/plans/2026-12-21-images-et-copies.md).
+
 ## Mémoire et serveurs Astro (2026-12-20)
 
 - Les relectures disposent de `pnpm capture` pour faire les deux captures puis fermer le serveur et Chromium.
@@ -7,7 +16,8 @@
 - Les tests construisent les seules fiches d’essai, séparément des cours. Le site réel reste dans `dist/`.
   Les images se chargent à la demande en développement et le rendu statique regroupe leur import.
 - [Mesures, contrôles et limites](docs/superpowers/plans/2026-12-20-memoire-astro.md).
-  À surveiller lors des prochaines relectures longues, la mémoire après plusieurs modifications de contenu.
+  Sur trois heures de lecture et d’édition, le tas JavaScript au repos est resté proche de 493 Mo
+  après la première heure. Aucune croissance importante n’a été observée sur ce parcours.
 
 ## Approfondissement du parcours de vision (2026-12-19)
 
