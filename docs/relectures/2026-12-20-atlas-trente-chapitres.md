@@ -45,6 +45,29 @@ La consigne de Seq2Seq donne désormais une mesure de départ de 1. Chaque zéro
 
 La simulation isole un mécanisme ou un indicateur. Les 27 blocs complémentaires et les trois exemples de base s’exécutent indépendamment sur processeur. Les assertions portent sur des tailles, des invariants ou des résultats numériques. Les modèles industriels, entraînements à grande échelle et performances publiées ne sont pas reproduits. Les scènes et budgets chiffrés sont fictifs.
 
-Les 144 calculs ont été confrontés à PyTorch sur 20 couples de valeurs chacun (2 880 comparaisons). Les 30 exemples autonomes ont été exécutés. Dans Chromium, les contrôles des deux langues couvrent les curseurs, les retours à l’état initial, les quiz, la progression locale et les liens vers cinq autres cours. Les quatre largeurs testées sont 320, 390, 768 et 1 280 px. Les 567 diapositives françaises et 537 anglaises tiennent dans le cadre prévu pour l’impression. Le contrôle automatisé d’accessibilité ciblé sur le chapitre 24 ne relève aucune violation des règles testées.
+Les 144 calculs ont été confrontés à PyTorch sur 20 couples de valeurs chacun (2 880 comparaisons). Les 30 exemples autonomes ont été exécutés. Dans Chromium, les contrôles des deux langues couvrent les curseurs, les retours à l’état initial, les quiz, la progression locale et les liens vers cinq autres cours. Les quatre largeurs testées sont 320, 390, 768 et 1 280 px. Après la reprise des dix scènes, les 580 diapositives françaises et 545 anglaises tiennent dans le cadre prévu pour l’impression. Le contrôle automatisé d’accessibilité ciblé sur le chapitre 24 ne relève aucune violation des règles testées.
 
 La validation de l’auteur et un essai de compréhension auprès du public visé restent ouverts.
+
+## Relecture ciblée des scènes 21 à 30
+
+Dans la première version du chapitre 27, « compare deux presses à 70 °C » supposait que le lecteur connaissait leur température habituelle. Les voyants verts ne la donnent pas. Le registre associe maintenant à chaque modèle sa température habituelle à pleine charge. Avec la même mesure ce matin, la presse A est 10 °C au-dessus de sa référence, B est 10 °C en dessous. On peut expliquer la différence avant de calculer un score. Cela ne permet pas de prédire une panne avec certitude.
+
+La première lecture a porté sur la scène, le texte visible et le geste possible avant la formule. Les huit photos ont été inspectées à leur taille d’origine. Le convoyeur revient pour deux questions distinctes, le palet à deux moments de la tâche. Dans les deux langues, les observations nécessaires figurent aussi dans le texte, y compris pour la lecture à voix haute. Les repères supplémentaires sont propres à la page interactive.
+
+| Chapitre | Indice à retrouver avant le calcul | Ce qu’il permet de demander |
+| --- | --- | --- |
+| 21 | Le bloc coupe le trajet direct. Passer par un côté reste possible. | À quel moment faut-il engager le détour ? Essayer deux puis trois poussées. |
+| 22 | Les dix clichés portent la même rayure sur la même feuille. | La dernière photo vérifie-t-elle le tri sur une nouvelle feuille ? |
+| 23 | Une tache ronde et une fente ouverte ont des conséquences différentes au tri. | Pourquoi les premiers filtres changent-ils si peu après le rejet manqué ? |
+| 24 | Le dessin et la photo montrent le même moteur. L’extrait et la réponse commencée contiennent huit et quatre mots. | Faut-il réencoder le texte source à chaque étape ? |
+| 25 | Sur 100 ms entre photo et prise, le bras en utilise 40. | Une moyenne de 45 ms peut masquer une réponse en 70 ms. Laquelle est tardive ? |
+| 26 | La diagonale est visible sur la pièce entière et absente du coin supérieur gauche. | Deux vues de la même pièce montrent-elles forcément le même défaut ? |
+| 27 | Le relevé du matin est identique, la valeur habituelle dépend du modèle. | Quelle information disparaît si on retire la colonne du modèle ? |
+| 28 | À 8 h, le changement de régime à 14 h figure déjà au planning. | Peut-on attendre la mesure de 14 h si la préparation dure six heures ? |
+| 29 | Les deux extraits correspondent au moteur à ailettes et au rouleau lisse. | Quelle page décrit la pièce ? Qu’est-ce qui manque pour expliquer l’arrêt ? |
+| 30 | Le plan et la mesure diffèrent de 1 cm après deux poussées. | Sans dérive supplémentaire, quelle commande pour viser 4 cm ou pour rester à 5 cm ? |
+
+Les captures ont été examinées en français et en anglais à 390 et 1 280 px. La comparaison des chapitres 21 et 30 a révélé un bloc trop éloigné dans la vue de dessus. Son bord commence désormais à 6 cm du départ, comme dans la simulation. Les trois nouvelles commandes de vue permettent de distinguer la tache et la fente, la pièce entière et son coin, puis le moteur et le rouleau.
+
+Les contrôles de lecture relèvent d’une relecture éditoriale. Aucun comportement étudiant n’a été observé.

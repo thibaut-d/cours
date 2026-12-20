@@ -43,7 +43,11 @@ try {
         && carte.dataset.texte.includes(s.querySelector('h3').textContent);
     }))).toBe(true);
     const observations = page.locator('[data-vues]');
-    await expect(observations).toHaveCount(14);
+    await expect(observations).toHaveCount(17);
+    await expect(page.locator('.situation [data-indice]')).toHaveCount(6);
+    for (const id of ['chaine', 'dino', 'dual']) {
+      await expect(page.locator('#exemple-fiche-' + id + ' [data-vues] button')).toHaveCount(3);
+    }
     for (const observation of await observations.all()) {
       const boutons = observation.getByRole('button');
       const etat = observation.getByRole('status');

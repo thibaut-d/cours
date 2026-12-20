@@ -85,6 +85,7 @@ chiffre sans source.
 
 ## Atlas interactif des réseaux de neurones (2026-12-18)
 
+- Le 20 décembre, [relecture des situations 21 à 30](docs/relectures/2026-12-20-atlas-trente-chapitres.md#relecture-ciblée-des-scènes-21-à-30). Dans les deux langues, la photo précède les calculs. Trois scènes gagnent des vues interactives et six autres un repère de lecture. Le chapitre 21 conserve sa table de simulation.
 - Le 20 décembre, [relecture des chapitres 1 à 20 et neuf compléments](docs/relectures/2026-12-20-atlas-trente-chapitres.md). Les 30 chapitres comptent 156 cartes illustrées et 40 situations par langue, 144 profils de calcul, les dix expériences initiales, le palet et la comparaison de mémoires. Chaque chapitre offre un exemple PyTorch autonome. Vérifier la compréhension avec des lecteurs puis recueillir la validation de l’auteur.
 - Le 19 décembre, le [chapitre 21 sur les modèles du monde](docs/relectures/2026-12-19-atlas-monde.md) ajoute une scène avec un bras robotisé et un palet, un simulateur de planification et neuf fiches. Les liens des chapitres précédents sont conservés. Le parcours compte désormais 31 situations et 124 expériences locales, dont 113 calculs à deux paramètres. La lecture par l’auteur reste à faire dans les deux langues.
 - Les vingt premiers chapitres partent de [30 situations illustrées](docs/relectures/2026-12-19-atlas-situations.md) en français et en anglais, dont les six décisions du chapitre 20. Quatorze situations offrent des vues interactives avant les calculs. La version imprimable conserve la photo et la question.
