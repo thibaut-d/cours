@@ -19,7 +19,9 @@ for (const c of lecon.chapitres.flatMap((ch) => ch.cartes)) {
     );
   }
 }
+const selection = process.argv.find((arg) => arg.startsWith('--ids='))?.slice(6).split(',');
 for (const [id, dessin] of Object.entries(dessins)) {
+  if (selection && !selection.includes(id)) continue;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="1600" height="1200"><rect width="800" height="600" fill="white"/>${dessin}</svg>`;
   await sharp(Buffer.from(svg))
     .webp({ quality: 92 })

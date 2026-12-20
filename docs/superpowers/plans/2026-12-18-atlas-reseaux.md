@@ -57,3 +57,12 @@ Ces quatorze lots sont intégrés aux deux langues de la même leçon. Chaque ex
 ## Reprise
 
 Lire TODO.md et le contrat du dépôt. Vérifier git status et la visibilité des brouillons avant de lancer pnpm apercu. Garder les identifiants des cartes pour les liens et la progression. Pour chaque lot, compléter les sources, les deux YAML, les figures, les calculs et leurs tests. Rejouer le contrôle de fin décrit dans AGENTS.md. Consigner ce qui a réellement été vérifié et réserver la validation éditoriale à l’auteur.
+
+## 20 décembre 2026 · passage à trente chapitres
+
+- [x] Reprendre les décisions et les gestes des vingt premiers chapitres en français et anglais. Conserver la simulation du chapitre 21.
+- [x] Ajouter les neuf suites avec prérequis, situations, calculs, questions et figures fixes. Conserver les ancres existantes.
+- [x] Remplacer les 57 relations non explicites, détailler le comparateur et affiner les choix selon les contraintes.
+- [x] Ajouter un exemple PyTorch autonome dans les 27 chapitres qui en manquaient et comparer deux mémoires sur le même flux.
+- [x] Vérifier les deux langues, les références, les figures, les calculs et les séquences de contrôle. [Compte rendu](../../relectures/2026-12-20-atlas-trente-chapitres.md).
+- [ ] Recueillir la validation éditoriale de l’auteur dans les deux langues. Suivre les hésitations observées lors d’essais avec des lecteurs.

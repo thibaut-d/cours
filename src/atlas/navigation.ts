@@ -1,7 +1,15 @@
+import { branches } from './choisir';
+
 export function activerAtlas() {
   const atlas = document.querySelector<HTMLElement>('#atlas');
   if (!atlas) return;
   const fr = document.documentElement.lang === 'fr';
+  const ouvrirMemoire = () => {
+    const panneau = document.querySelector<HTMLDetailsElement>('#memoire-selective');
+    if (panneau) panneau.open = true;
+  };
+  atlas.querySelector('a[href="#memoire-selective"]')?.addEventListener('click', ouvrirMemoire);
+  if (location.hash === '#memoire-selective') ouvrirMemoire();
   const zone = atlas.querySelector<HTMLElement>('#exploration')!;
   const centre = zone.querySelector<HTMLSelectElement>('#centre')!;
   const modeles = new Map(
@@ -64,28 +72,62 @@ export function activerAtlas() {
       centre.focus({ preventScroll: true });
     };
   });
-  zone.querySelectorAll<HTMLSelectElement>('.duo select').forEach((select) => {
-    const comparer = () =>
-      afficher(select.closest('div')!.querySelector('[data-comparaison]')!, select.value);
-    comparer();
-    select.onchange = comparer;
-  });
+  const duo = zone.querySelector<HTMLElement>('.duo')!;
+  const selections = duo.querySelectorAll<HTMLSelectElement>('select');
+  const commun = document.createElement('div');
+  commun.setAttribute('aria-live', 'polite');
+  duo.after(commun);
+  function comparer() {
+    commun.replaceChildren();
+    selections.forEach((select) => afficher(select.closest('div')!.querySelector('[data-comparaison]')!, select.value));
+    const [a,b] = duo.querySelectorAll<HTMLElement>('[data-criteres]');
+    if (a && b && a.textContent === b.textContent) {
+      const titre = document.createElement('h3');
+      titre.textContent = fr ? 'Ce que les deux options ont en commun' : 'What both options have in common';
+      commun.append(titre, a);
+      b.remove();
+    }
+  }
+  selections.forEach(select => select.onchange = comparer);
+  comparer();
   const decision = zone.querySelector<HTMLElement>('[data-decision]')!;
   const conseil = zone.querySelector('[data-conseil]')!;
   const questions = zone.querySelectorAll<HTMLButtonElement>('[data-question]');
   const reponses = decision.querySelectorAll('button');
+  const precision = zone.querySelector<HTMLElement>('[data-precision]')!;
+  const suites = precision.querySelectorAll('button');
   questions.forEach(
     (b) =>
       (b.onclick = () => {
         questions.forEach((c) => c.setAttribute('aria-pressed', String(b === c)));
         decision.hidden = false;
+        precision.hidden = true;
         decision.querySelector('p')!.textContent = b.dataset.question!;
         conseil.replaceChildren();
         reponses.forEach((rep) => {
           rep.setAttribute('aria-pressed', 'false');
           rep.onclick = () => {
             reponses.forEach((c) => c.setAttribute('aria-pressed', String(c === rep)));
-            afficher(conseil, b.dataset[rep.dataset.reponse!]!);
+            const nom = b.dataset[rep.dataset.reponse!]!;
+            const suite = branches[nom];
+            precision.hidden = !suite || suite[0] !== rep.dataset.reponse;
+            conseil.replaceChildren();
+            if (!suite || precision.hidden) {
+              afficher(conseil, nom);
+              return;
+            }
+            const [, question, oui, non, controle] = suite;
+            precision.querySelector('p')!.textContent = question[fr ? 0 : 1];
+            suites.forEach((bouton) => {
+              bouton.setAttribute('aria-pressed', 'false');
+              bouton.onclick = () => {
+                suites.forEach((autre) => autre.setAttribute('aria-pressed', String(autre === bouton)));
+                afficher(conseil, bouton.dataset.suite === 'oui' ? oui : non);
+                const bilan = document.createElement('p');
+                bilan.textContent = controle[fr ? 0 : 1];
+                conseil.append(bilan);
+              };
+            });
           };
         });
       }),

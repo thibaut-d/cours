@@ -1,4 +1,5 @@
 import { liens, reperes, type Paire } from './reperes';
+import { filiations } from './filiations';
 import type { Lecon } from '../lecon/schema';
 
 export const fondamentaux = ['MLP', 'CNN', 'Transformer'];
@@ -25,6 +26,15 @@ const bases: Record<string, string> = {
   quant: 'distill',
   industrie: 'latency',
   monde: 'vjepa',
+  risque: 'sup',
+  chaine: 'gradient',
+  decodeur: 'masque',
+  budget: 'latency',
+  dino: 'simclr',
+  tabcat: 'transformer',
+  chronos: 'patch',
+  dual: 'clip',
+  vla: 'planet',
 };
 
 export function parcours(lecon: Lecon) {
@@ -127,8 +137,11 @@ export function indexer(lecon: Lecon) {
           principe: c.phrases![0]!,
           limite: c.phrases![1]!,
         });
-      if (!relations.some(([u, v]) => (u === nom && v === voisin) || (u === voisin && v === nom)))
-        relations.push([voisin, nom, ['compare les choix', 'compare designs']]);
+      if (!relations.some(([u, v]) => (u === nom && v === voisin) || (u === voisin && v === nom))) {
+        const legende = filiations[id];
+        if (!legende) throw new Error('Relation à préciser pour ' + id);
+        relations.push([voisin, nom, legende]);
+      }
     }
   }
   notices.sort((a, b) => a.annee - b.annee);

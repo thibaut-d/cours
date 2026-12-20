@@ -20,9 +20,20 @@ try {
     );
     const atlas = page.locator('#atlas');
     await expect(atlas).toBeVisible();
+    await expect(page.locator('[data-bloc]')).toHaveCount(27);
+    const selectif = page.locator('[data-experience=selectivite]');
+    await atlas.locator('nav [data-ouvrir="6"]').click();
+    await atlas.locator('a[href="#memoire-selective"]').click();
+    await expect(selectif).toBeVisible();
+    await selectif.locator('[data-pas="1"]').click();
+    await selectif.locator('[data-pas="1"]').click();
+    await expect(selectif.getByRole('status')).toContainText(/0[,.]572/);
+    await selectif.locator('[data-retour]').click();
+    await page.locator('#memoire-selective > summary').click();
+    await atlas.locator('nav [data-ouvrir="0"]').click();
     const situations = page.locator('.chapitre .situation');
-    await expect(situations).toHaveCount(31);
-    await expect(page.locator('.chapitre:has(.situation)')).toHaveCount(21);
+    await expect(situations).toHaveCount(40);
+    await expect(page.locator('.chapitre:has(.situation)')).toHaveCount(30);
     await expect(page.locator('#chapitre-20 ~ .carte .situation')).toHaveCount(6);
     expect(await situations.evaluateAll(elements => elements.every(s => {
       const carte = s.closest('.carte');
@@ -140,6 +151,8 @@ try {
         if (i === 4) {
           await atlas.locator('[data-question]').nth(2).click();
           await atlas.locator('[data-reponse=oui]').click();
+          await expect(atlas.locator('[data-precision]')).toBeVisible();
+          await atlas.locator('[data-suite=non]').click();
           await expect(atlas.locator('[data-conseil] h3')).toHaveText('Mamba');
         }
         if (i === 6) {
@@ -214,7 +227,7 @@ try {
     await rbf.locator('[data-lire]').click();
     await expect(rbf.locator('[data-lire]')).not.toHaveText('Pause');
     await rbf.locator('[data-retour]').click();
-    expect(await profils.count()).toBeGreaterThanOrEqual(113);
+    expect(await profils.count()).toBe(144);
     const echecs = await profils.evaluateAll((blocs) =>
       blocs.flatMap((bloc) => {
         const nom = bloc.closest('article').id;

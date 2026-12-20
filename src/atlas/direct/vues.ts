@@ -5,6 +5,7 @@ import { sequences } from './sequences';
 import { specialites } from './specialites';
 import { systemes } from './systemes';
 import { mondes } from './mondes';
+import { approfondissements } from './approfondissements';
 
 export const vues: Record<Identifiant, Vue> = {
   ...fondements,
@@ -12,4 +13,5 @@ export const vues: Record<Identifiant, Vue> = {
   ...specialites,
   ...systemes,
   ...mondes,
+  ...approfondissements,
 };

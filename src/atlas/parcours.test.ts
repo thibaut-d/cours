@@ -6,6 +6,7 @@ import { typographierLecon } from '../lib/typographie';
 import { indexer, parcours, fondamentaux } from './parcours';
 import { identifier, reglages } from './direct/calculs';
 import { profil, arrondir } from './profil';
+import { criteres } from './comparaison';
 
 const charger = (suffixe: string) =>
   typographierLecon(
@@ -41,6 +42,10 @@ describe('Atlas bilingue', () => {
     for (const lecon of [fr, en]) {
       const { notices, relations } = indexer(lecon);
       const noms = notices.map((n) => n.nom);
+      expect(noms).toHaveLength(141);
+      for (const nom of noms)
+        expect(criteres(nom, lecon.langue === 'fr' ? 0 : 1).cout.length).toBeGreaterThan(20);
+      for (const [, , texte] of relations) expect(texte[0]).not.toBe('compare les choix');
       const paires = relations.map(([a, b]) => [a, b].sort().join('/'));
       expect(new Set(paires).size).toBe(paires.length);
       expect(new Set(relations.flatMap(([a, b]) => [a, b]))).toEqual(new Set(noms));

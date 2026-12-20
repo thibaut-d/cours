@@ -48,3 +48,18 @@ Profil.astro compose les commandes et le code de départ. experiences.ts pilote 
 Le script calculs-atlas.mjs produit vingt comparaisons par exemple. Tester séparément les discontinuités, les égalités et les cas dégénérés dans direct.test.ts. Les contrôles dans Chromium couvrent le clavier, la lecture, les bornes, le code PyTorch, le retour arrière et la réinitialisation. Examiner également les captures et la fiche sans JavaScript.
 
 La prochaine étape est la validation éditoriale de l’auteur sur le site. Pour prolonger le cours, privilégier les retours des lecteurs sur les raisonnements difficiles. Ne changer le statut des deux langues qu’après accord.
+
+## Compléments du 20 décembre 2026
+
+Les deux YAML sont la source des 30 chapitres. Les 144 profils incluent six cas exclus de la carte. Aux dix expériences initiales s’ajoutent le palet et la comparaison de mémoires dans la fiche Mamba. La version sans JavaScript utilise toujours les figures fixes. Pour régénérer uniquement certains profils, utiliser `pnpm exec tsx scripts/figures-atlas.ts --profils --ids=cachekv,decodeur`.
+
+Dans `src/atlas`, ajouter les nouveaux dessins à `direct/approfondissements.ts`, les liens à `filiations.ts` si la paire est nouvelle et les critères à `comparaison.ts`. Les questions conditionnelles sont dans `choisir.ts`. Contrôler que chaque réponse ouvre une notice et que changer la première réponse efface tout choix précédent. Tester la séquence à mémoire bornée avec et sans exigence de restitution exacte. Vérifier les cinq liens vers les autres cours dans les deux langues.
+
+Les 27 exemples de `blocs.ts` complètent ceux de `pytorch.ts`. Le code est servi sous forme de texte, jamais exécuté par le navigateur. Après relecture, produire puis exécuter le programme de vérification sur un poste équipé de PyTorch.
+
+```powershell
+node --input-type=module -e "import {blocs} from './src/atlas/blocs.ts'; import {pytorch} from './src/atlas/pytorch.ts'; for (const code of [...Object.values(pytorch),...Object.values(blocs).map(b=>b.code)]) console.log('exec('+JSON.stringify(code)+', {})')" > prive/blocs-atlas.py
+python prive/blocs-atlas.py
+```
+
+Distinguer ce contrôle des 20 couples vérifiés par profil dans `scripts/calculs-atlas.mjs`. Vérifier la saturation du geste, les seuils de la sonde, la calibration et l’actualisation du code sous les curseurs. Les contrôles automatisés ne remplacent pas la [relecture en situation](../relectures/2026-12-20-atlas-trente-chapitres.md).

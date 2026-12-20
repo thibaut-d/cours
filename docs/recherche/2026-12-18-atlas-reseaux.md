@@ -59,3 +59,14 @@ Les publications motivent les mécanismes et les tâches. Les valeurs des capteu
 - La [fiche technique de Genie 4](https://deepmind.google/models/model-cards/genie-4/) décrit la génération interactive. Le test du bloc masqué est une proposition pédagogique, sans résultat attribué au modèle.
 
 La table et ses commandes sont fictives. Les deux règles de transition permettent d’isoler l’effet d’une dérive. Elles ne reproduisent ni une expérience publiée ni un entraînement de robot.
+
+## 20 décembre 2026 · approfondissements
+
+Les [cours de vision](https://cs231n.stanford.edu/2026/schedule.html) et [de modélisation du langage](https://cs336.stanford.edu/) de Stanford ont servi à comparer les prérequis et la profondeur attendue. Les détails et dates sont tirés des références scientifiques des deux fiches, avec l’année de première prépublication pour arXiv.
+
+- Pour distinguer [écart de généralisation](https://arxiv.org/abs/1912.02178), [calibration](https://proceedings.mlr.press/v70/guo17a.html) et [changement de distribution](https://arxiv.org/abs/1906.02530), conserver séparément erreurs en apprentissage, erreurs sur une nouvelle livraison et confiance annoncée.
+- Pour les gradients, comparer l’initialisation de [Xavier](https://proceedings.mlr.press/v9/glorot10a.html) et [He](https://arxiv.org/abs/1502.01852), puis isoler la décroissance de [AdamW](https://arxiv.org/abs/1711.05101).
+- [RoPE](https://arxiv.org/abs/2104.09864), [GQA](https://arxiv.org/abs/2305.13245), [RMSNorm](https://arxiv.org/abs/1910.07467) et [SwiGLU](https://arxiv.org/abs/2002.05202) interviennent à des endroits différents. Séparer lecture des positions, cache KV, normalisation et porte. La comparaison de coûts s’appuie aussi sur [Megatron-LM](https://arxiv.org/abs/1909.08053) et [Chinchilla](https://arxiv.org/abs/2203.15556).
+- [DINOv3](https://arxiv.org/abs/2508.10104) et [LoRA](https://arxiv.org/abs/2106.09685) permettent de distinguer représentation initiale et adaptation. Le témoin à deux comptes du chapitre 27 est indépendant de [TabPFN](https://arxiv.org/abs/2207.01848) et du [rapport 3.5](https://arxiv.org/abs/2609.17895).
+- Pour les séries, comparer le découpage de [TimesFM](https://arxiv.org/abs/2310.10688) au partage entre séries de [Chronos-2](https://arxiv.org/abs/2510.15821). Pour la multimodalité, distinguer la lecture croisée de [Flamingo](https://arxiv.org/abs/2204.14198) et la projection de [LLaVA](https://arxiv.org/abs/2304.08485).
+- [OpenVLA](https://arxiv.org/abs/2406.09246) prédit des jetons d’action. [Diffusion Policy](https://arxiv.org/abs/2303.04137) et [π₀](https://arxiv.org/abs/2410.24164) construisent des suites de commandes. Les études de 2026 sur les [limites de la planification](https://arxiv.org/abs/2609.39235) et [l’évaluation en boucle fermée](https://arxiv.org/abs/2609.29669) motivent le contrôle après exécution. Le comparatif du chapitre 30 n’attribue aucune supériorité générale à une famille.

@@ -27,3 +27,11 @@ Décision du 19 décembre 2026. Le chapitre 21 présente les modèles du monde �
 Décision du 19 décembre 2026. Les 104 exemples rejoignent les dix simulations déjà calculées dans le navigateur. Chaque exemple possède deux paramètres dont les domaines reflètent la contrainte physique ou mathématique. Recalculer le résultat et le schéma à chaque geste, avec une commande au clavier, la lecture automatique et le retour aux réglages initiaux. Donner prise sur la figure quand ses axes permettent de régler les paramètres. Répercuter les deux valeurs dans le code PyTorch. Garder Python hors du navigateur et utiliser ses résultats pour vérifier les calculs. Les figures fixes et leurs textes alternatifs restent disponibles sans script. Les calculs isolent une opération, un ordre de grandeur ou un compromis. Ils ne constituent pas une reproduction des entraînements des publications.
 
 Les prérequis renvoient à une carte antérieure. La carte et la frise réemploient les références des deux YAML. Un lien de comparaison n’implique aucune ascendance historique. Le parcours et l’exploration libre partagent les mêmes ancres et les mêmes choix de lecture.
+
+## Extension du 20 décembre 2026
+
+L’auteur valide neuf compléments dans la fiche existante et demande une deuxième lecture des chapitres 1 à 20 avec « Relire pour comprendre ». Conserver les liens et la progression des 21 chapitres. Réutiliser les photographies du même système pour poser une nouvelle décision et montrer la situation avant le calcul.
+
+Les chapitres 22 à 25 traitent de la généralisation, des réseaux profonds, des Transformers modernes et du dimensionnement. Les chapitres 26 à 30 suivent le transfert, les tableaux, les séries temporelles, la multimodalité puis les politiques vision-langage-action. Chaque chapitre offre un extrait de calcul autonome ou un petit bloc neuronal en PyTorch. Les valeurs sont des exemples locaux, sans entraînement de grands modèles ni TP.
+
+Distinguer comparaison de mécanismes et filiation historique. Préciser le coût de référence d’une famille et une vérification concrète avant de conseiller un modèle. Les liens depuis l’Atlas vont aux cours Seedwy de mathématiques, de vision et de robotique.

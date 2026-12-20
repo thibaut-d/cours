@@ -1,6 +1,17 @@
 // Les paramètres sont exprimés dans les unités du cours. Aucun résultat n’est stocké.
-export type Domaine = { min: number; max: number; pas: number; depart: number; choix?: number[] };
-export type Reglage = { x: Domaine; k: Domaine; formule: string; calcul: (x: number, k: number) => number };
+export type Domaine = {
+  min: number;
+  max: number;
+  pas: number;
+  depart: number;
+  choix?: number[];
+};
+export type Reglage = {
+  x: Domaine;
+  k: Domaine;
+  formule: string;
+  calcul: (x: number, k: number) => number;
+};
 const axe = (min: number, max: number, pas: number, depart: number): Domaine => ({ min, max, pas, depart });
 const liste = (choix: number[], initial: number): Domaine => ({
   ...axe(0, choix.length - 1, 1, choix.indexOf(initial)),
@@ -72,6 +83,97 @@ function experience(x: Domaine, k: Domaine, formule: string, calcul: Reglage['ca
   return { x, k, formule, calcul };
 }
 export const reglages = {
+  risque: experience(axe(0, 40, 1, 16), axe(0, 20, 1, 4), 'x − k', (x, k) => x - k),
+  momentum: experience(
+    axe(0, 1, 0.05, 0.5),
+    axe(0, 0.95, 0.05, 0.8),
+    '1 − x(2k − 1)',
+    (x, k) => 1 - x * (2 * k - 1),
+  ),
+  calibration: experience(axe(50, 100, 1, 90), axe(0, 100, 1, 70), 'x − k', (x, k) => x - k),
+  chaine: experience(axe(0, 20, 1, 10), axe(0.5, 1.5, 0.05, 0.8), 'kˣ', (x, k) => k ** x),
+  inithe: experience(axe(4, 128, 4, 32), axe(4, 128, 4, 32), '√(2/x) ÷ √(2/(x+k))', (x, k) =>
+    Math.sqrt((x + k) / x),
+  ),
+  adamw: experience(axe(0, 100, 1, 20), axe(0, 0.05, 0.001, 0.01), '(1 − k)ˣ', (x, k) => (1 - k) ** x),
+  decodeur: experience(
+    axe(1, 64, 1, 4),
+    axe(1, 64, 1, 8),
+    'x(x + 1)/2 + xk',
+    (x, k) => (x * (x + 1)) / 2 + x * k,
+  ),
+  rope: experience(axe(0, 16, 1, 4), axe(0, 16, 1, 2), 'cos((x − k)π/8)', (x, k) =>
+    Math.cos(((x - k) * Math.PI) / 8),
+  ),
+  cachekv: experience(
+    axe(1, 32, 1, 8),
+    axe(0, 3, 1, 2),
+    '2 × 1024x × 2ᵏ × 64 × 2 / 2²⁰',
+    (x, k) => (x * 2 ** k) / 4,
+  ),
+  locale: experience(axe(1, 64, 1, 16), axe(1, 32, 1, 4), 'Σᵢ min(i,k)', (x, k) =>
+    x <= k ? (x * (x + 1)) / 2 : k * x - (k * (k - 1)) / 2,
+  ),
+  rms: experience(
+    axe(-4, 4, 0.1, 3),
+    axe(0, 5, 0.1, 4),
+    'x / √((x²+k²)/2+ε)',
+    (x, k) => x / Math.sqrt((x * x + k * k) / 2 + 1e-5),
+  ),
+  swiglu: experience(
+    axe(-4, 4, 0.1, 1),
+    axe(-2, 2, 0.1, 2),
+    'kx σ(x)',
+    (x, k) => (k * x) / (1 + Math.exp(-x)),
+  ),
+  budget: experience(axe(0, 80, 1, 20), axe(0, 60, 1, 35), '60 − x − k', (x, k) => 60 - x - k),
+  partage: experience(axe(1, 8, 1, 2), axe(0, 20, 1, 5), '48/x + k', (x, k) => 48 / x + k),
+  echelle: experience(axe(1, 32, 1, 8), axe(6, 120, 6, 48), 'k/(6x)', (x, k) => k / (6 * x)),
+  dino: experience(axe(0, 1, 0.01, 0.6), axe(0, 1, 0.01, 0.9), '(x − k)²', (x, k) => (x - k) ** 2),
+  sonde: experience(
+    axe(0, 1, 0.05, 0.7),
+    axe(0, 1, 0.05, 0.3),
+    '2x − k − 1',
+    (x, k) => (2 * Math.round(20 * x) - Math.round(20 * k) - 20) / 20,
+  ),
+  lora: experience(axe(1, 16, 1, 4), axe(16, 128, 8, 64), '2x/k', (x, k) => (2 * x) / k),
+  tabcat: experience(
+    axe(0, 1, 0.05, 0.5),
+    axe(0, 2, 0.1, 1),
+    'xk + (1 − x) × 2',
+    (x, k) => x * k + (1 - x) * 2,
+  ),
+  fttab: experience(axe(40, 100, 1, 70), axe(40, 100, 1, 60), '(x − k)/10', (x, k) => (x - k) / 10),
+  tabpfn: experience(axe(0, 10, 1, 2), axe(1, 5, 1, 1), '(x+k)/(10+2k)', (x, k) => (x + k) / (10 + 2 * k)),
+  chronos: experience(axe(0, 8, 0.1, 3), axe(1, 4, 0.25, 2), '⌊x/k + 0.5⌋', (x, k) =>
+    Math.floor(x / k + 0.5),
+  ),
+  timesfm: experience(axe(1, 48, 1, 6), axe(1, 12, 1, 4), '⌈x/k⌉', (x, k) => Math.ceil(x / k)),
+  chronosdeux: experience(
+    axe(0, 1, 0.05, 0.25),
+    axe(1, 5, 0.1, 4),
+    '2(1 − x) + kx',
+    (x, k) => 2 * (1 - x) + k * x,
+  ),
+  dual: experience(axe(-1, 1, 0.05, 0.7), axe(-1, 1, 0.05, 0.5), 'x − k', (x, k) => x - k),
+  croisee: experience(
+    axe(-4, 4, 0.1, 1),
+    axe(-4, 4, 0.1, 0),
+    '1/(1+exp(k−x))',
+    (x, k) => 1 / (1 + Math.exp(k - x)),
+  ),
+  llava: experience(axe(1, 24, 1, 8), axe(1, 64, 1, 32), '(x² + k)²', (x, k) => (x * x + k) ** 2),
+  vla: experience(axe(-2, 2, 0.5, 1), axe(0, 2, 0.5, 1), 'clip(k − x, −2, 2)', (x, k) =>
+    Math.max(-2, Math.min(2, k - x)),
+  ),
+  policydiff: experience(axe(0, 8, 1, 2), axe(0.1, 0.9, 0.1, 0.5), '2(1 − k)ˣ', (x, k) => 2 * (1 - k) ** x),
+  pizero: experience(
+    axe(0, 8, 1, 3),
+    axe(-2, 2, 0.25, 1.5),
+    '−2 + (k+2)x/8',
+    (x, k) => -2 + ((k + 2) * x) / 8,
+  ),
+  wam: experience(axe(0, 20, 1, 16), axe(0, 20, 1, 14), '5(x − k)', (x, k) => 5 * (x - k)),
   monde: experience(axe(0, 1, 0.05, 0.75), axe(1, 4, 0.25, 2), 'xk + (1 − x)(−k)', (x, k) => (2 * x - 1) * k),
   planet: experience(axe(1, 10, 1, 3), axe(1, 8, 1, 4), 'x × k', (x, k) => x * k),
   dreamerv: experience(axe(0, 1, 0.05, 0.8), axe(1, 8, 1, 3), '10 × xᵏ', (x, k) => 10 * x ** k),
@@ -138,7 +240,7 @@ export const reglages = {
     '0.8x + (1 − x)k',
     (x, k) => 0.8 * x + k * (1 - x),
   ),
-  seq2seq: experience(axe(-6, 6, 0.05, 0), axe(1, 8, 1, 3), 'σ(x / 2ᵏ)', (x, k) => sigmoide(x / 2 ** k)),
+  seq2seq: experience(axe(-6, 6, 0.05, 1), axe(1, 8, 1, 3), 'σ(x / 2ᵏ)', (x, k) => sigmoide(x / 2 ** k)),
   alignement: experience(axe(-5, 5, 0.05, 0), axe(-4, 4, 0.05, 0), 'σ(x − k)', (x, k) => sigmoide(x - k)),
   vit: experience(liste([1, 2, 4, 8, 16, 32], 8), axe(32, 96, 32, 32), '(k / x)²', (x, k) => (k / x) ** 2),
   swin: experience(axe(0, 4, 1, 2), axe(4, 8, 1, 4), 'min(x, k)', (x, k) => Math.min(x, k)),

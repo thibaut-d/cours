@@ -5,6 +5,8 @@ import type { Dynamique } from './dynamiques';
 import { attention, convolution, mlp } from './calculs';
 import { fenetre, frontiere, nombre, tete } from './figures';
 
+import { lireEtats } from './selectivite';
+
 export function activerExperiences() {
   for (const bloc of document.querySelectorAll<HTMLElement>('[data-experience]')) {
     const t = (fr: string, en: string) => (bloc.lang === 'fr' ? fr : en);
@@ -30,6 +32,10 @@ export function activerExperiences() {
       // Les fragments SVG sont composés exclusivement de constantes et de valeurs numériques.
       if (id) {
         bilan = redessiner(id, bloc, champs, svg, t);
+      } else if (bloc.dataset.experience === 'selectivite') {
+        const trace = lireEtats(a,b,c,t);
+        svg.innerHTML = trace.svg;
+        bilan = trace.bilan;
       } else if (bloc.dataset.experience === 'mlp') {
         const { h1, h2, score } = mlp(b, c, a);
         svg.innerHTML = frontiere(a, b, c);
