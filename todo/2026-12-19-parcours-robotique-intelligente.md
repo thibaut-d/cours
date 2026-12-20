@@ -139,8 +139,9 @@ Les données sont simulées et annoncées comme telles.
 - [x] Contrôles du dépôt verts (check, test, valider, build, e2e) ; parcours et leçons regardés à 390 et 1 280 px
       en aperçu.
 - [ ] Relecture de l’auteur, puis passage des cours en `statut: publie`.
-- [x] Décision de l’auteur (20 décembre 2026) : le cours 21 garde sa pose d’observation propre à l’étude, plus haute
-      que celle des cours 1 et 2 ; l’écart reste annoncé dans le texte.
+- [x] Décision de l’auteur (20 décembre 2026, « je préfère que ce soit bien propre ») : le cours 21 reprend la pose
+      d’observation commune des cours 1 et 2 (caméra à 0,36 m de la rondelle) ; chaîne de repères, erreur de
+      calibration, exercice et schémas 04 et 05 recalculés.
 - [ ] À vérifier dans les livres : convention DH de Siciliano et terme « dextrous workspace » de Craig (cours 8 et 9) ;
       annexes L, M et N de l’ISO 10218-2:2025, connues par une seule source (cours 13) ; traitement des cases
       inconnues d’Octomap par MoveIt (cours 12).
