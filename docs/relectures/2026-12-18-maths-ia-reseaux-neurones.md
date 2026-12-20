@@ -136,6 +136,22 @@ Avec les poids et biais de départ, le premier score donne déjà la différence
 
 Le deuxième neurone distingue B de l’égalité. Les deux réponses conservent le sens et la taille de l’écart mais perdent le niveau commun. La soustraction h₁ − h₂ permet de vérifier cette propriété. La sortie du réseau effectue un autre calcul, 2h₁ + h₂ − 2. Son score vaut 0 pour A et B et −2 à égalité. Le [test numérique](../../scripts/calculs-maths-reseaux.test.mjs) vérifie séparément ces deux calculs avant tout apprentissage.
 
+## Pourquoi donner la même estimation aux deux moteurs ? Le 20 décembre
+
+L’auteur s’est arrêté à « On choisit 2 et 1 à la main pour créer une égalité. » Il restait à expliquer pourquoi cette égalité est utile et comment en déduire les paramètres. On démarre volontairement avec deux estimations de 50 % pour observer comment les diagnostics opposés conduisent l’apprentissage à relever l’estimation de A et à abaisser celle de B. Ce choix pédagogique ne dit rien de la fréquence réelle des défauts.
+
+Les réponses après ReLU sont (1 et 0) pour A et (0 et 2) pour B. Avant le biais, A donne donc v₁ et B donne 2v₂. Pour obtenir une égalité, il suffit de prendre v₁ = 2v₂. Le choix de v₂ = 1 donne de petits entiers. Les deux sommes valent alors 2. Comme la sigmoïde donne 50 % au score zéro, on ajoute −2 à chacune.
+
+| Poids de sortie | Biais | Score de A | Score de B | Ce que montre le calcul |
+| --- | ---: | ---: | ---: | --- |
+| 2 et 1 | 0 | 2 | 2 | Les deux sommes sont déjà égales. |
+| 2 et 1 | −2 | 0 | 0 | Les deux estimations valent 50 %. |
+| 2 et 1 | −1 | 1 | 1 | Modifier le biais commun conserve l’égalité. |
+| 4 et 2 | −4 | 0 | 0 | Une autre combinaison donne le même point de départ pour les prédictions. |
+| 1 et 1 | −2 | −1 | 0 | Donner le même poids aux deux neurones laisse les deux scores différents. |
+
+Le [test du score de sortie](../../scripts/calculs-maths-reseaux.test.mjs) reprend ces cas. Tous les calculs des chapitres suivants conservent le choix initial de 2, 1 et −2 avant le premier ajustement.
+
 ## Rendu
 
 Les deux versions affichent 20 formules en MathML. La règle de la chaîne juxtapose trois fractions indexées sur A. Le T en exposant et la colonne de 1 reprennent les symboles des figures.

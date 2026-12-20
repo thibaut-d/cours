@@ -35,7 +35,6 @@ test('des crêtes aux deux scores, avec une observation par ligne', () => {
   expect(initial.p.map((p) => p >= seuil)).toEqual([false, false]);
   // Trois lignes pour deux colonnes : intervertir moteurs et capteurs ne passe plus inaperçu.
   expect(predire(depart, [...X, [3, 1]]).Z).toEqual([...initial.Z, [2, -2]]);
-  expect(predire({ ...depart, c: -1 }).s).toEqual([1, 1]);
   expect(arrondir([-2, 0, 2].map(sigmoide), 2)).toEqual([0.12, 0.5, 0.88]);
 });
 
@@ -48,6 +47,18 @@ test('au départ, les deux ReLU conservent le sens et la taille de l’écart', 
   expect(H.map(([h1, h2]) => h1 - h2)).toEqual(entrees.map(([g, d]) => g - d));
   // La sortie pondère les deux sens différemment. Le niveau commun reste perdu.
   expect(s).toEqual([0, 0, -2, -2]);
+});
+
+test('les poids égalisent les scores et le biais commun place cette égalité à 50 %', () => {
+  expect(predire({ ...depart, c: 0 }).s).toEqual([2, 2]);
+  expect(predire({ ...depart, c: -1 }).s).toEqual([1, 1]);
+  // Pour les réponses (1, 0) et (0, 2), tout choix v₁ = 2v₂ et c = −v₁ convient.
+  for (const v2 of [0.5, 1, 2]) {
+    const v1 = 2 * v2;
+    expect(predire({ ...depart, v: [v1, v2], c: -v1 }).p).toEqual([0.5, 0.5]);
+  }
+  // À poids égaux, le biais de départ laisse un écart entre les deux scores.
+  expect(predire({ ...depart, v: [1, 1] }).s).toEqual([-1, 0]);
 });
 
 test('distinguer la perte sur chaque moteur, la moyenne et la règle de décision', () => {
