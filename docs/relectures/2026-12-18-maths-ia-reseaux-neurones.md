@@ -121,6 +121,21 @@ La carte donne maintenant le but précis dès le départ. On veut obtenir exacte
 
 Le [calcul de référence](../../scripts/calculs-maths-reseaux.mjs) donne 1 sur A, −2 sur B et 0 avec deux entrées de 2. En ne changeant que le biais pour le porter à 1, ce dernier score passe à 1. Les flèches du volet représentent les contributions avec les paramètres de départ. Après le premier pas au taux de 0,2, la première colonne de W vaut (1,2 et −0,9) et le premier biais vaut 0,1. Les mêmes entrées de A et B donnent alors 1,6 et −1,7.
 
+## Pourquoi deux neurones pour un seul écart ? Le 20 décembre
+
+L’auteur a relevé que « le second neurone calcule l’écart inverse du premier » laissait son utilité à deviner. On parle désormais de scores opposés. La densité décrit les connexions de la couche. Le choix de deux neurones répond ici à ce que fera la ReLU.
+
+Avec les poids et biais de départ, le premier score donne déjà la différence gauche moins droite. La ReLU en efface la partie négative. Que peut encore distinguer le réseau ?
+
+| Entrées gauche et droite | Premier score | Première réponse seule | Deux réponses après ReLU | Écart retrouvé par h₁ − h₂ |
+| --- | ---: | ---: | --- | ---: |
+| A (2 et 1) | 1 | 1 | (1 et 0) | 1 |
+| B (0 et 2) | −2 | 0 | (0 et 2) | −2 |
+| Égalité (1 et 1) | 0 | 0 | (0 et 0) | 0 |
+| Égalité (3 et 3) | 0 | 0 | (0 et 0) | 0 |
+
+Le deuxième neurone distingue B de l’égalité. Les deux réponses conservent le sens et la taille de l’écart mais perdent le niveau commun. La soustraction h₁ − h₂ permet de vérifier cette propriété. La sortie du réseau effectue un autre calcul, 2h₁ + h₂ − 2. Son score vaut 0 pour A et B et −2 à égalité. Le [test numérique](../../scripts/calculs-maths-reseaux.test.mjs) vérifie séparément ces deux calculs avant tout apprentissage.
+
 ## Rendu
 
 Les deux versions affichent 20 formules en MathML. La règle de la chaîne juxtapose trois fractions indexées sur A. Le T en exposant et la colonne de 1 reprennent les symboles des figures.

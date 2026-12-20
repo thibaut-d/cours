@@ -35,17 +35,19 @@ test('des crêtes aux deux scores, avec une observation par ligne', () => {
   expect(initial.p.map((p) => p >= seuil)).toEqual([false, false]);
   // Trois lignes pour deux colonnes : intervertir moteurs et capteurs ne passe plus inaperçu.
   expect(predire(depart, [...X, [3, 1]]).Z).toEqual([...initial.Z, [2, -2]]);
-  expect(
-    predire(depart, [
-      [1, 1],
-      [3, 3],
-    ]).H,
-  ).toEqual([
-    [0, 0],
-    [0, 0],
-  ]);
   expect(predire({ ...depart, c: -1 }).s).toEqual([1, 1]);
   expect(arrondir([-2, 0, 2].map(sigmoide), 2)).toEqual([0.12, 0.5, 0.88]);
+});
+
+test('au départ, les deux ReLU conservent le sens et la taille de l’écart', () => {
+  const entrees = [...X, [1, 1], [3, 3]];
+  const { H, s } = predire(depart, entrees);
+  // La première réponse seule confond B avec des entrées égales.
+  expect(H.map(([h1]) => h1)).toEqual([1, 0, 0, 0]);
+  expect(H.map(([, h2]) => h2)).toEqual([0, 2, 0, 0]);
+  expect(H.map(([h1, h2]) => h1 - h2)).toEqual(entrees.map(([g, d]) => g - d));
+  // La sortie pondère les deux sens différemment. Le niveau commun reste perdu.
+  expect(s).toEqual([0, 0, -2, -2]);
 });
 
 test('distinguer la perte sur chaque moteur, la moyenne et la règle de décision', () => {
