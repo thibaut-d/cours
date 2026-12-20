@@ -1,5 +1,14 @@
 # TODO
 
+## Mémoire et serveurs Astro (2026-12-20)
+
+- Les relectures disposent de `pnpm capture` pour faire les deux captures puis fermer le serveur et Chromium.
+  Les commandes interactives gardent le verrou d’Astro et limitent la durée des serveurs lancés par les agents.
+- Les tests construisent les seules fiches d’essai, séparément des cours. Le site réel reste dans `dist/`.
+  Les images se chargent à la demande en développement et le rendu statique regroupe leur import.
+- [Mesures, contrôles et limites](docs/superpowers/plans/2026-12-20-memoire-astro.md).
+  À surveiller lors des prochaines relectures longues, la mémoire après plusieurs modifications de contenu.
+
 ## Approfondissement du parcours de vision (2026-12-19)
 
 **Fait le 19 décembre.** Quatre relectures expertes ont refait tous les calculs des 17 leçons : aucune erreur.

@@ -28,10 +28,10 @@ export const reponseDiapositives: APIRoute = async ({ props }) => {
   // 600 Ko) : moins à télécharger et à décoder sur un téléphone, aucun fichier de plus sur le site. Les
   // dimensions restent celles de l'original, que le plan utilise (mêmes proportions).
   const fichiers = [...fichiersImages(version.data)];
-  const adresses = new Map(await Promise.all(fichiers.map(async (f) => [f, await variantePptx(resoudreImage(version.id, f))] as const)));
-  const donnees = donneesDiapositives(version.data, slug, (fichier) => {
-    const image = resoudreImage(version.id, fichier);
-    return { url: adresses.get(fichier)!, largeur: image.width, hauteur: image.height };
-  });
+  const images = new Map(await Promise.all(fichiers.map(async (fichier) => {
+    const image = await resoudreImage(version.id, fichier);
+    return [fichier, { url: await variantePptx(image), largeur: image.width, hauteur: image.height }] as const;
+  })));
+  const donnees = donneesDiapositives(version.data, slug, (fichier) => images.get(fichier)!);
   return new Response(JSON.stringify(donnees), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
 };

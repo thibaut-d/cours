@@ -10,8 +10,14 @@ pnpm install
 pnpm dev      # serveur de développement
 pnpm build    # construit dist/
 pnpm test     # tests unitaires
-pnpm e2e      # tests de bout en bout : construit son propre site de test et écrase dist/ ; relance `pnpm build` ensuite pour le vrai site
+pnpm e2e      # tests de bout en bout sur un site temporaire, dist/ reste intact
+pnpm capture /cours/ /cours/en/   # captures du dernier build à 390 et 1 280 px
 ```
+
+Pour vérifier une modification sans reconstruire le site, lance `pnpm capture --dev /cours/`.
+Cette commande utilise le port local 4321 et s’arrête après les captures. La version statique
+choisit un port libre. Les images se trouvent sous `captures/`, dans un dossier par lancement.
+Pour examiner séparément les pages d’essai, `pnpm build:essai` les écrit dans `dist-essai/`.
 
 ## Adresse publique
 

@@ -39,5 +39,6 @@ codex exec -s workspace-write -C C:\code\cours "<consigne>"
 
 - Méthode des gros chantiers : compétences superpowers (brainstorming → spec → plan → exécution par
   sous-agents → revue), fichiers dans `docs/superpowers/`.
-- Vérifier une page : capture Playwright (le paquet `@playwright/test` du dépôt) en lançant
-  `pnpm exec astro dev` ou `pnpm apercu`, puis regarder la capture.
+- Pour les captures Playwright, appliquer [AGENTS.md § 3](AGENTS.md#serveurs-captures-et-mémoire).
+  Utiliser `pnpm capture /cours/` au premier plan puis regarder les deux images. Dans Claude Code,
+  ne pas utiliser `run_in_background` pour Astro ou Playwright. Vérifier ses tâches en cours avant de quitter.

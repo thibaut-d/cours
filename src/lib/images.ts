@@ -1,12 +1,9 @@
 import type { ImageMetadata } from 'astro';
+import { existsSync } from 'node:fs';
 
-type Module = { default: ImageMetadata };
-
-// Vite n'accepte que des littéraux dans `import.meta.glob` : un glob par dossier de contenu possible,
-// puis on choisit selon CONTENU_DIR (défaut `contenu`). Les images d'essai, peu nombreuses et légères,
-// sont donc aussi vues par la construction réelle.
-const contenu = import.meta.glob<Module>('/contenu/**/*.{webp,png,jpg,jpeg}', { eager: true });
-const essai = import.meta.glob<Module>('/e2e/contenu-test/**/*.{webp,png,jpg,jpeg}', { eager: true });
+// Même différé, un glob impose à Vite de résoudre tous les chemins. Seule
+// la construction statique a besoin de connaître les images avant le rendu.
+const images = import.meta.env.PROD ? (await import('./images-statiques')).images : undefined;
 
 function normaliser(chemin: string): string {
   const segments: string[] = [];
@@ -20,14 +17,25 @@ function normaliser(chemin: string): string {
 
 // `idLecon` est l'identifiant de l'entrée de collection (ex. `6e/histoire/paleolithique/lecon`) ;
 // `fichier` est relatif au dossier de la leçon.
-export function resoudreImage(idLecon: string, fichier: string): ImageMetadata {
+export async function resoudreImage(idLecon: string, fichier: string): Promise<ImageMetadata> {
   const dossier = normaliser(process.env['CONTENU_DIR'] ?? 'contenu');
-  const modules = dossier === 'e2e/contenu-test' ? essai : contenu;
   const dossierLecon = idLecon.split('/').slice(0, -1).join('/');
   const cle = '/' + normaliser(`${dossier}/${dossierLecon}/${fichier}`);
-  const module = modules[cle];
-  if (!module) {
-    throw new Error(`Image introuvable pour la leçon « ${dossierLecon} » : « ${fichier} » (cherchée en ${cle}).`);
+  const message = `Image introuvable pour la leçon « ${dossierLecon} » : « ${fichier} » (cherchée en ${cle}).`;
+  if (images) {
+    const image = images[cle];
+    if (!image) throw new Error(message);
+    return image;
   }
-  return module.default;
+  // L'import dynamique côté serveur se limite aux mêmes fichiers que le glob.
+  const prefixe = `/${dossier}/`;
+  // Vite peut produire une URL même pour un fichier absent.
+  if (!cle.startsWith(prefixe) || /[?#%]/.test(cle) || !/\.(webp|png|jpe?g)$/.test(cle) || !existsSync(cle.slice(1))) {
+    throw new Error(message);
+  }
+  try {
+    return (await import(/* @vite-ignore */ cle)).default;
+  } catch (cause) {
+    throw new Error(message, { cause });
+  }
 }
