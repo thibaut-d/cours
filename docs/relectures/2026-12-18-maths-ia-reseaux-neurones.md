@@ -113,6 +113,14 @@ La carte explique désormais le choix de l’échelle dès le texte visible. Pou
 
 Le [calcul de référence](../../scripts/calculs-maths-reseaux.mjs) fixe cette valeur indépendamment des capteurs et du seuil de décision. En multipliant chaque entrée par 2 mm/s, on retrouve les quatre crêtes arrondies. Une autre référence serait possible à condition d’en tenir compte dans les calculs du réseau.
 
+## D’où viennent les poids et le biais du premier neurone ? Le 20 décembre
+
+L’auteur a demandé pourquoi il fallait « choisir les poids 1 et −1 et un biais nul ». Dire « pour comparer gauche et droite » laissait le calcul à deviner. On pourrait aussi comparer les entrées en prenant deux fois leur différence. Le signe serait le même, mais la valeur du score changerait.
+
+La carte donne maintenant le but précis dès le départ. On veut obtenir exactement x₁ − x₂ pour toutes les entrées. Le coefficient de x₁ vaut donc +1 et celui de x₂ vaut −1. À entrées égales, les deux produits s’annulent et il reste le biais. On le fixe à zéro pour que le score le soit aussi.
+
+Le [calcul de référence](../../scripts/calculs-maths-reseaux.mjs) donne 1 sur A, −2 sur B et 0 avec deux entrées de 2. En ne changeant que le biais pour le porter à 1, ce dernier score passe à 1. Les flèches du volet représentent les contributions avec les paramètres de départ. Après le premier pas au taux de 0,2, la première colonne de W vaut (1,2 et −0,9) et le premier biais vaut 0,1. Les mêmes entrées de A et B donnent alors 1,6 et −1,7.
+
 ## Rendu
 
 Les deux versions affichent 20 formules en MathML. La règle de la chaîne juxtapose trois fractions indexées sur A. Le T en exposant et la colonne de 1 reprennent les symboles des figures.
