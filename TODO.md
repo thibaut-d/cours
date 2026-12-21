@@ -77,6 +77,10 @@ Hough, Fourier ; temps de vol, ICP, PnP ; recalage, analyse de la mesure, mesure
 « La vision sans réseau de neurones » (24 cartes : préparer, isoler, mesurer, reconnaître, détecter un changement) et
 « Projeter et calibrer une caméra » (26 cartes : repères, projection, objectifs réels, calibration, bilan d’erreur).
 
+Relecture de compréhension du 21 décembre, par un lecteur qui n’avait pas écrit la leçon et d’après des cours en ligne
+(Columbia, MIT, Stanford, Édimbourg, calib.io) : étapes sautées et nombres sans origine expliqués, trois erreurs de fond
+corrigées, 50 schémas ajoutés dans les « en savoir plus ».
+
 - [ ] Faire valider ces deux leçons par l’auteur avant de changer leur statut.
 
 ## Parcours « Robotique intelligente » (2026-12-19)
