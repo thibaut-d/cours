@@ -188,4 +188,7 @@ Décision de l’auteur, le même jour : « Lance toutes les corrections ». L�
       [résultats et propositions](../docs/recherche/2026-12-22-robotique-comparaison-cours.md). Erreurs corrigées dans les
       cours 1, 8, 10, 16 et 18 ; annexes de l’ISO 10218-2 et cases inconnues d’Octomap confirmées.
 - [ ] À vérifier dans les livres : Siciliano (convention classique) et Craig (« dextrous workspace »), non ouverts.
-- [ ] **À décider par l’auteur** : ajouter ou non les 14 cartes de priorité 1 et reprendre les dix explications.
+- [x] **Décidé par l’auteur** (22 décembre 2026, « Oui, lance les 14 cartes et les dix reprises ») : rédigées en français
+      et en anglais, puis relues par des agents distincts ; calculs refaits, corrections appliquées.
+- [ ] À confirmer par l’auteur (cours 22) : après la recharge du bac, un opérateur donne l’ordre de repartir.
+- [ ] À vérifier (cours 14) : la caméra 3D distingue-t-elle une rondelle (2,5 mm) de deux empilées (5 mm) ?

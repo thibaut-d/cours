@@ -1,8 +1,8 @@
 # Parcours robotique : références vérifiées et comparaison avec les cours reconnus
 
 22 décembre 2026. Demande de l’auteur : vérifier les références, chercher de meilleures explications et repérer les
-oublis. Trois relectures distinctes, puis contrôle des erreurs signalées. Les ajouts proposés ici ne sont pas encore
-décidés. Suivi : [plan du parcours](../../todo/2026-12-19-parcours-robotique-intelligente.md).
+oublis. Trois relectures distinctes, puis contrôle des erreurs signalées. L’auteur a retenu le même jour les 14 cartes de
+priorité 1 et les dix reprises. Suivi : [plan du parcours](../../todo/2026-12-19-parcours-robotique-intelligente.md).
 
 Beaucoup de pages ont été lues à travers un outil qui les résume. Rouvrir la source avant d’écrire une carte. Les
 calculs marqués « à refaire » doivent passer par un script avant publication.
@@ -33,8 +33,8 @@ ou déplacés.
 | Machine à états et arbre de comportement, nommés mais jamais expliqués | Cours 16, nouveau chapitre « Décider quoi faire ensuite » | 3 | [BehaviorTree.CPP](https://www.behaviortree.dev/docs/learn-the-basics/BT_basics), [MIT, chap. clutter](https://manipulation.csail.mit.edu/clutter.html) |
 | Statique : τ = Jᵀ·F, ellipse de force, torseur d’effort | Cours 21, avant l’impédance | 3 | [Modern Robotics 5.2](https://modernrobotics.northwestern.edu/nu-gm-book-resource/5-2-statics-of-open-chains/), [3.4](https://modernrobotics.northwestern.edu/nu-gm-book-resource/3-4-wrenches/) |
 | Mesurer le point outil, puis étalonner le bras | Cours 8, après le point outil oublié | 2 | Manuel de constructeur à trouver ; Khalil et Dombre, chap. 11 |
-| États de la machine et modes de marche (PackML) | Cours 22, avant le mode dégradé | 2 | [OPC 30050](https://reference.opcfoundation.org/specs/OPC-30050/6.3.5), [OMAC](https://www.omac.org/packml) |
-| Mode manuel à vitesse réduite et mode automatique | Cours 13, près des catégories d’arrêt | 1 | [INRS](https://www.inrs.fr/risques/robots-collaboratifs/mesures-prevention-fonctionnement-collaboratif.html) ; source sur les modes T1 et T2 à trouver |
+| États de la machine et modes de marche (PackML) | Cours 22, avant le mode dégradé | 2 | [OPC 30050](https://reference.opcfoundation.org/specs/OPC-30050/6.3.8), [OMAC](https://www.omac.org/packml) |
+| Mode manuel à vitesse réduite et mode automatique | Cours 13, près des catégories d’arrêt | 1 | [INRS](https://www.inrs.fr/risques/robots-collaboratifs/mesures-prevention-fonctionnement-collaboratif.html) ; [DGUV 209-074](https://publikationen.dguv.de/widgets/pdf/download/article/3150) pour les modes T1 et T2 |
 | Raccordement des points de passage (blending) | Cours 10, après le profil en S | 1 | [Pilz dans MoveIt](https://moveit.picknik.ai/main/doc/how_to_guides/pilz_industrial_motion_planner/pilz_industrial_motion_planner.html) |
 | Filtre de Bayes, et prédiction du filtre de Kalman | Cours 15, avant l’EKF | 2 | [Bonn](https://www.ipb.uni-bonn.de/online-training-robotics/index.html), [bzarg](https://www.bzarg.com/p/how-a-kalman-filter-works-in-pictures/) |
 
