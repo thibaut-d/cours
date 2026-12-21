@@ -42,3 +42,5 @@ codex exec -s workspace-write -C C:\code\cours "<consigne>"
 - Pour les captures Playwright, appliquer [AGENTS.md § 3](AGENTS.md#serveurs-captures-et-mémoire).
   Utiliser `pnpm capture /cours/` au premier plan puis regarder les deux images. Dans Claude Code,
   ne pas utiliser `run_in_background` pour Astro ou Playwright. Vérifier ses tâches en cours avant de quitter.
+- Pour l’entretien des images, vérifier aussi les tâches en arrière-plan de Claude Code
+  et appliquer les [règles communes](AGENTS.md#serveurs-captures-et-mémoire).

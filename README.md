@@ -13,6 +13,8 @@ pnpm test     # tests unitaires
 pnpm e2e      # tests de bout en bout sur un site temporaire, dist/ reste intact
 pnpm capture /cours/ /cours/en/   # captures du dernier build à 390 et 1 280 px
 pnpm copies   # inventaire des copies de travail Git, sans suppression
+pnpm copies --tailles   # estime aussi le volume propre à chaque copie
+pnpm cache:images       # simule l’entretien du cache des images
 ```
 
 En développement, Astro charge les images des fiches consultées à la demande. Pour un build local
@@ -24,6 +26,17 @@ Pour vérifier une modification sans reconstruire le site, lance `pnpm capture -
 Cette commande utilise le port local 4321 et s’arrête après les captures. La version statique
 choisit un port libre. Les images se trouvent sous `captures/`, dans un dossier par lancement.
 Pour examiner séparément les pages d’essai, `pnpm build:essai` les écrit dans `dist-essai/`.
+
+## Entretenir le cache d’images
+
+Après un grand remplacement d’images, choisis un moment où aucun serveur ni build n’utilise
+cette copie ou son cache. `pnpm cache:images` mesure la place récupérable. Pour effectuer le retrait,
+lance `pnpm cache:images --nettoyer`. Chaque commande construit le site complet dans un dossier
+temporaire, brouillons inclus. Prévois la place d’une construction complète en plus de `dist/`.
+
+Seules les variantes locales de plus de 24 heures absentes du site complet et du dernier `dist/`
+sont concernées. Les originaux, les fichiers partagés et les entrées modifiées en cours de vérification
+restent en place. Astro peut recréer une variante si une ancienne version de la leçon revient.
 
 ## Adresse publique
 

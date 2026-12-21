@@ -1,7 +1,28 @@
 import { expect, it } from 'vitest';
-import { classerCopie } from './auditer-copies.mjs';
+import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { classerCopie, octetsPropres } from './auditer-copies.mjs';
 
 const propre = { integree: true, etat: [], index: ['H README.md'], liens: [] };
+
+it('mesure les fichiers propres sans suivre une jonction ni compter les fichiers partagés', () => {
+  const racine = mkdtempSync(join(tmpdir(), 'copie-'));
+  try {
+    const copie = join(racine, 'copie');
+    const commun = join(racine, 'commun');
+    mkdirSync(copie);
+    mkdirSync(commun);
+    writeFileSync(join(copie, 'local'), '12345');
+    writeFileSync(join(commun, 'partage'), '12345678');
+    writeFileSync(join(commun, 'autre'), '123');
+    linkSync(join(commun, 'partage'), join(copie, 'lien'));
+    symlinkSync(commun, join(copie, 'jonction'), 'junction');
+    expect(octetsPropres(copie)).toBe(5);
+  } finally {
+    rmSync(racine, { recursive: true, force: true });
+  }
+});
 
 it('une révision intégrée et propre exige encore un contrôle de session', () => {
   expect(classerCopie(propre)).toBe('session à vérifier');

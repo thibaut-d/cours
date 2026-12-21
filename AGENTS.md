@@ -61,11 +61,15 @@ fichier), jamais seulement dans la mémoire d'un agent : c'est ce qui permet d'a
 - Enchaîner les contrôles du § 9. Éviter les builds simultanés et les serveurs détachés.
   `pnpm e2e` construit son site d’essai une seule fois dans un dossier temporaire et garde `dist/`
   intact. Ne pas intercaler de `pnpm build:essai` et ne pas reconstruire le site après les tests.
+- Conserver les caches Astro et Vite entre les sessions. Réserver [l’entretien des images](README.md#entretenir-le-cache-dimages)
+  aux remplacements importants, hors serveur ou construction sur le même cache. La commande
+  `pnpm cache:images` simule le retrait. Le `dist/` local seul omet les brouillons.
 
 ### Copies de travail Git
 
 - À la fin d’une tâche, vérifier les copies temporaires créées pour elle. Préférer un emplacement
   extérieur au dépôt et aux caches Astro. `pnpm copies` inventorie les copies en lecture seule.
+  Ajouter `--tailles` pour estimer leur volume en excluant les jonctions et fichiers à liens multiples.
 - Un état Git propre ne prouve pas l’abandon. Avant tout retrait, identifier la session propriétaire,
   vérifier les terminaux, les serveurs et les fichiers ouverts, l’intégration des commits dans
   `origin/main`, les index partiels et les historiques locaux. Examiner aussi les fichiers ignorés,
