@@ -77,6 +77,26 @@ sources:
   url: https://arxiv.org/abs/2202.06934
 - libelle: Kirillov et al. · Panoptic Segmentation
   url: https://arxiv.org/abs/1801.00868
+- libelle: Odena, Dumoulin and Olah · Deconvolution and Checkerboard Artifacts (Distill)
+  url: https://distill.pub/2016/deconv-checkerboard/
+- libelle: Shi et al. · Efficient Sub-Pixel Convolutional Neural Network (pixel shuffle)
+  url: https://arxiv.org/abs/1609.05158
+- libelle: "Li et al. · DN-DETR: Accelerate DETR Training by Introducing Query DeNoising"
+  url: https://arxiv.org/abs/2203.01305
+- libelle: "Zhang et al. · DINO: DETR with Improved DeNoising Anchor Boxes"
+  url: https://arxiv.org/abs/2203.03605
+- libelle: Berman et al. · The Lovász-Softmax loss
+  url: https://arxiv.org/abs/1705.08790
+- libelle: Shrivastava et al. · Online Hard Example Mining (OHEM)
+  url: https://arxiv.org/abs/1604.03540
+- libelle: "Gupta et al. · LVIS: A Dataset for Large Vocabulary Instance Segmentation"
+  url: https://arxiv.org/abs/1908.03195
+- libelle: "Bochkovskiy et al. · YOLOv4: Optimal Speed and Accuracy of Object Detection"
+  url: https://arxiv.org/abs/2004.10934
+- libelle: Ghiasi et al. · Simple Copy-Paste for Instance Segmentation
+  url: https://arxiv.org/abs/2012.07177
+- libelle: Solovyev et al. · Weighted Boxes Fusion
+  url: https://arxiv.org/abs/1910.13302
 chapitres:
 - titre: One prediction per object
   introduction: Two defects occupy the same image. We first need to count and locate them, even when their rectangles overlap.
@@ -117,6 +137,13 @@ chapitres:
       = tw = ln(w ÷ wa) ; th = ln(h ÷ ha)
 
       Here the centre is (27, 18). With a 32 × 32 anchor centred at (25, 20), we get tx ≈ 0.06, ty ≈ −0.06, tw ≈ −0.06 and th ≈ −0.47. Anchor-free detectors such as FCOS instead predict the distances from a point to the four sides.
+
+      ## Augmenting data without losing the boxes
+
+      Every transformation of the image also applies to the boxes and masks. A horizontal flip of a 640 px wide image sends x to 640 − x. Box (12, 8, 42, 28) becomes (598, 8, 628, 28): the two x values swap.
+
+      - Mosaic (YOLOv4, Bochkovskiy et al., 2020): pastes four downscaled images into one. The network sees more objects at varied scales.
+      - Copy-Paste (Ghiasi et al., 2021): cuts objects out along their masks and pastes them into other images. Covered objects lose the hidden part of their mask.
     image:
       fichier: boxes.webp
       alt: In the road photo, box “A · 7” encloses the branching crack on the left. Box “B · 9” encloses the pothole on
@@ -188,6 +215,10 @@ chapitres:
       = s ← s × (1 − IoU) if IoU ≥ 0.50
 
       Here 0.83 becomes 0.83 × 0.40 ≈ 0.33. Two nearby cracks therefore each keep a box, the second ranked lower. A score threshold of 0.30 would keep it.
+
+      ## Merging several models
+
+      Several models, or several passes on flipped images (test-time augmentation, TTA), each give their own boxes. First move every box back into the frame of the original image. Then group the boxes that mark the same object, by their IoU. Finally apply NMS, or Weighted Boxes Fusion (WBF, Solovyev et al., 2021). WBF averages the coordinates within a group, weighted by the scores. Never average unmatched boxes: the mean of the boxes for A and B would fall between the two defects.
     image:
       fichier: nms.webp
       alt: “NMS · two boxes on A”. Two rectangles with scores 0.91 and 0.83, offset by one cell. Shared area 3 × 4 = 12.
@@ -225,7 +256,16 @@ chapitres:
 
       with λ₁ = 5 and λGIoU = 2 in the paper. GIoU is defined in the last chapter. DETR uses 100 queries, far more than the objects in an image. On a new image it produces a set of detections without NMS. Duplicates are still possible: count them during evaluation.
 
-      This training converges slowly: 300 to 500 epochs on COCO. Deformable DETR (2020) restricts each query’s attention to a few points and converges about ten times faster.
+      ## Why DETR learns slowly
+
+      This training converges slowly: 300 to 500 epochs on COCO. Two causes add up.
+
+      - Diffuse attention: at first, each query’s cross-attention spreads almost uniformly over the whole image. It takes a long time to focus on one object.
+      - Unstable matching: early on, a query can switch targets from one iteration to the next. Its gradients contradict each other.
+
+      Deformable DETR (2020) addresses the first cause: each query looks at only a few points, across several scales. It converges about ten times faster. DN-DETR (2022) addresses the second: it adds noisy queries around the true boxes. They must reconstruct those boxes, without going through the matching. DINO (2022) extends this idea.
+
+      The original DETR is weak on small objects. It reads a single map, at stride 32. An 8 px crack covers a quarter of a cell there.
     image:
       fichier: matching.webp
       alt: "Cost table with columns A, B and rows q1: 1, 7; q2: 6, 2; q3: 8, 8. Cells 1 and 2 are outlined."
@@ -304,10 +344,45 @@ chapitres:
     - The direct arrow, called a skip connection, carries fine details from the encoder to the decoder. It
       combines them with context to
       recover the diagonal on the 4 × 4 grid. Two touching cracks would share the same class.
-    enSavoirPlus: The skip connection carries feature maps at the matching resolution. The decoder joins their
-      channels with its own, then applies convolutions to combine them. The drawing shows just one stage. The
-      original U-Net (2015) uses multiple levels and crops the encoder maps because its convolutions use no padding at
-      the edges.
+    enSavoirPlus: |-
+      The skip connection carries feature maps at the matching resolution. The decoder joins their channels with its own, then applies convolutions to combine them. The drawing shows just one stage. The original U-Net (2015) uses multiple levels and crops the encoder maps because its convolutions use no padding at the edges.
+
+      ## Enlarging the map: transposed convolution
+
+      To enlarge, the decoder can use a transposed convolution. It inserts zeros between the input cells, then convolves. It is the adjoint of a strided convolution: it inverts the shape, not the values. For an input of n cells, a stride s, a kernel k and padding p:
+
+      = output = (n − 1) × s − 2p + k
+
+      Each input cell deposits a weighted copy of the kernel. If k is not divisible by s, these copies overlap unevenly. With k = 3 and s = 2, in one dimension, the output cells receive 1 then 2 contributions in turn. In two dimensions this pattern draws a checkerboard (checkerboard artifacts, Odena, Dumoulin and Olah, 2016).
+
+      - Resize then convolve: upsample with nearest neighbour or bilinear interpolation, then apply an ordinary convolution. No uneven overlap.
+      - Kernel divisible by the stride: k = 2 or 4 for s = 2. The original U-Net upsamples with k = 2 and s = 2, with no overlap. The network can still learn a checkerboard, but less easily.
+      - Sub-pixel convolution (pixel shuffle, Shi et al., 2016): a convolution produces s² times more channels, which are then rearranged into a map s times larger.
+    exercices:
+    - type: ecrire
+      consigne: Transposed convolution, 2 × 2 input, stride 2, kernel 2, padding 0.
+      phrase: The output is ___ cells wide.
+      reponse: ["4"]
+      indice: Apply (n − 1) × s − 2p + k.
+      explication: (2 − 1) × 2 − 0 + 2 = 4. This is the U-Net’s ×2 upsampling.
+    - type: choisir
+      consigne: In one dimension, kernel 3 and stride 2. How many contributions do the output cells receive?
+      choix: [Always 1, Always 2, 1 and 2 in turn]
+      reponse: 1 and 2 in turn
+      indice: Place a copy of the kernel every 2 steps and count how many cover each cell.
+      explication: Copies 3 cells long placed every 2 steps overlap on every other cell. This unevenness produces the checkerboard.
+    - type: choisir
+      consigne: For a stride of 2, which kernel avoids uneven overlaps?
+      choix: ["3", "4", "5"]
+      reponse: "4"
+      indice: Look for the size divisible by the stride.
+      explication: With k = 4, each output cell receives exactly 2 contributions.
+    - type: choisir
+      consigne: A decoder produces a checkerboard. Which remedy replaces the transposed convolution?
+      choix: [Bilinear upsampling then convolution, A larger stride, Removing the skip connection]
+      reponse: Bilinear upsampling then convolution
+      indice: Separate the enlargement from the learned computation.
+      explication: Interpolation spreads values evenly. The following convolution learns the details with no uneven overlap.
     image:
       fichier: unet.webp
       alt: “U-Net · one class per pixel”. The encoder path descends from 4 × 4 to 2 × 2. The decoder returns to 4 × 4.
@@ -447,6 +522,11 @@ chapitres:
   - question: If the diagonal scores are exactly 1 and the other scores are 0, what is the Dice loss?
     reponse: The diagonal sum and total sum are both 4. The similarity is (2 × 4 + 1) ÷ (4 + 4 + 1) = 1. The
       loss is zero.
+  - question: A decoder’s masks show a fine, regular checkerboard. It upsamples with transposed convolutions of
+      kernel 3 and stride 2. Where does the pattern come from, and what should change?
+    reponse: The kernel of 3 is not divisible by the stride of 2. The kernel copies overlap on every other cell, so
+      output cells receive 1 or 2 contributions. Replace the operation with nearest-neighbour or bilinear upsampling
+      followed by a convolution. Otherwise use a kernel of 4, or a sub-pixel convolution.
 - titre: Families of detectors and segmenters
   introduction: >-
     The two previous chapters followed one detector and one segmenter. In practice you choose among families that
@@ -469,7 +549,19 @@ chapitres:
 
       The older RoI Pooling rounded coordinates onto the map grid. At stride 16, a box starting at x = 12.4 px falls at 12.4 ÷ 16 ≈ 0.78 cell. Rounding to 0 shifts it by 12.4 px, almost half of the 30 px crack. RoI Align keeps 0.78 and reads the map by bilinear interpolation.
 
-      The Mask R-CNN mask head outputs a 28 × 28 mask per class and per region. The accuracy gap between the two families narrowed with the focal loss (RetinaNet), then with set-based detectors such as DETR.
+      The Mask R-CNN mask head outputs a 28 × 28 mask per class and per region. Each mask goes through a sigmoid, independently of the other classes. During training only the mask of the annotated class receives the loss; at inference the mask of the predicted class is read. Classes therefore do not compete for pixels. The paper’s ablation shows this choice clearly beats a per-pixel softmax across classes, by more than 5 points of mask AP.
+
+      ## The first stage filters out background
+
+      The two-stage detector handles the imbalance between background and objects by filtering and sampling.
+
+      - RPN: tens of thousands of anchors, but about 2,000 proposals kept during training. Each image provides a mini-batch of 256 anchors, with at most as many positives as negatives.
+      - Head: it samples regions with 25% positives.
+      - OHEM (Shrivastava et al., 2016): keeps for the loss the regions with the largest error.
+
+      A one-stage detector has no such filter. It keeps all its positions, hence the focal loss.
+
+      The accuracy gap between the two families narrowed with the focal loss (RetinaNet), then with set-based detectors such as DETR.
     image:
       fichier: 50-deux-etages.webp
       alt: “two stages or one”. At the top, “Faster R-CNN · Mask R-CNN”. The image goes through “RPN”, then “RoI
@@ -573,6 +665,14 @@ chapitres:
       = focal loss: 100,000 × 0.000001 = 0.1 against 10 × 0.59 = 5.9
 
       The cracks now dominate the loss. It is divided by the number of positives. The class bias is also initialised for a starting score of 0.01; otherwise the background destabilises the first iterations. Variants: quality focal loss and varifocal loss target a score equal to the box IoU.
+
+      ## Imbalance between classes: the long tail
+
+      The focal loss handles the imbalance between background and objects. Another imbalance sets classes against each other: a few frequent classes, many rare ones. This is the long tail. The LVIS dataset (Gupta et al., 2019) studies it with more than 1,000 classes. Repeat factor sampling shows images containing a rare class more often. For a class c present in a fraction fc of the training images:
+
+      = rc = max(1, √(t ÷ fc))
+
+      With t = 0.001, a class present in 0.01% of the images gives √10 ≈ 3.2 repeats. An image takes the largest rc of its classes. Report AP separately for rare, common and frequent classes: the mean alone hides the rare classes.
     exercices:
     - type: choisir
       consigne: With γ = 2 and pt = 0.9, what is the factor (1 − pt)^γ?
@@ -673,6 +773,8 @@ chapitres:
       = TP 80, FP 20, FN 40: 80 ÷ (80 + 6 + 28) ≈ 0.70
 
       Dice is 160 ÷ 220 ≈ 0.73 in both cases. With continuous scores, TP = Σ p × y. The focal Tversky loss (2019) raises 1 − TI to a power. In practice BCE and Dice are often combined.
+
+      The Lovász-Softmax loss (Berman et al., 2018) targets IoU itself. The IoU of a binary mask cannot be differentiated. This loss optimises a convex extension of it, also defined for continuous scores.
     image:
       fichier: 56-tversky.webp
       alt: “same Dice · different Tversky”. First bar “TP 80”, “FP 40”, “FN 20”, giving “Dice 0.73 · Tversky 0.75”.
@@ -696,6 +798,17 @@ chapitres:
       = clDice = 2 × Tprec × Tsens ÷ (Tprec + Tsens)
 
       A 4 px break gives Tsens = 96 ÷ 100 and clDice of only about 0.98. So also check the number of connected components, which goes from 1 to 2. Boundary IoU (2021) computes IoU only on pixels within d pixels of the contours. On a large pothole, it reveals a boundary error that the interior drowns in mask IoU.
+
+      ## Hausdorff distance and HD95
+
+      The Hausdorff distance measures the worst gap between two contours. For each point on the predicted boundary, find the nearest point on the reference boundary, and the other way round. Keep the largest of these distances, in pixels or millimetres.
+
+      = h(A, B) = max_a min_b d(a, b)
+      HD(A, B) = max(h(A, B), h(B, A))
+
+      An isolated blob predicted 40 px from the crack gives HD = 40 px, even if Dice stays high. HD95 replaces the maximum with the 95th percentile of the distances. It tolerates a few outlier points. It is the usual contour measure in medical imaging, alongside Dice.
+
+      Dice pitfall: when the target is empty, it drops to 0, or nearly, at the first false pixel predicted. If the prediction is empty too, it is 0 ÷ 0, or 1 with the smoothing constant. Fix the rule for these images in advance, and report them separately.
     image:
       fichier: 57-cldice.webp
       alt: >-
@@ -718,6 +831,18 @@ chapitres:
       = height: ⌈(3,000 − 1,024) ÷ 896⌉ + 1 = ⌈2.2⌉ + 1 = 4
 
       The last tile is aligned with the edge. A box (100, 50, 140, 90) found in the tile starting at x = 896 becomes (996, 50, 1,036, 90). Boxes truncated at an inner tile edge are often discarded. SAHI (2022) adds a pass on the resized image for large objects. A crack longer than a tile stays fragmented: its pieces must be joined, for example by merging their masks.
+
+      ## Small objects: IoU forgives nothing
+
+      Shift a box by 2 px along one axis. On a 10 × 10 box, the intersection is 8 × 10 = 80 and the union 100 + 100 − 80 = 120.
+
+      = IoU = 80 ÷ 120 ≈ 0.67
+
+      On a 100 × 100 box, the intersection is 98 × 100 = 9,800 and the union 10,200.
+
+      = IoU = 9,800 ÷ 10,200 ≈ 0.96
+
+      The same localisation noise therefore makes the small object fail at the 0.75 threshold (AP75). It still passes at 0.50. For the same reason, a small object gets fewer positive anchors. COCO calls objects smaller than 32 × 32 px small and reports a separate AP for them.
     exercices:
     - type: ecrire
       consigne: 1,024 px tiles overlap by 128 px.
