@@ -173,7 +173,11 @@ Décision de l’auteur, le même jour : « Lance toutes les corrections ». L�
       d’observation commune des cours 1 et 2 (caméra à 0,36 m de la rondelle) ; chaîne de repères, erreur de
       calibration, exercice et schémas 04 et 05 recalculés.
 - [x] Corrections de la revue du 21 décembre 2026 (cours 14 et étude de cas).
-- [ ] Rédiger les cours 21 et 22 du complément, en français et en anglais, puis relecture par un agent distinct.
+- [x] Rédiger les cours 21 et 22 du complément, en français et en anglais, puis relecture par un agent distinct
+      (21 décembre 2026, en brouillon). Quatre cartes ajoutées après relecture : articulation souple, passivité,
+      cybersécurité en exploitation, pourquoi un robot.
+- [ ] Textes non lus en entier : normes payantes du cours 22 (IEC 62443, ISO 22400-2, NF E60-182…) ; articles de
+      Colgate et Schenkel, Whitney, Nguyen et Ott du cours 21.
 - [ ] **À trancher par l’auteur** : l’orientation de la rondelle à la dépose. L’outil saisit la rondelle avec z le long de
       son axe (cours 5, 9 et 14). Si la pince entre ensuite à l’horizontale, la rondelle arrive debout, pas à plat comme
       l’écrivent le cahier des charges, le cours 12 et l’étude de cas. Il manque une étape, par exemple une table de
