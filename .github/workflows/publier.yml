@@ -33,7 +33,11 @@ jobs:
           set -eo pipefail
           # La clé couvre aussi les changements antérieurs dont le déploiement a été sauté.
           cle=$( { git ls-files -s -z -- . ':(exclude)contenu/blog/**' ':(exclude)TODO.md'; printf '%s' "$LECTEUR"; } | sha256sum | cut -d' ' -f1)
-          echo "cle=cours-$cle" >> "$GITHUB_OUTPUT"
+          # Les images portent déjà l'empreinte de leur source et de la transformation.
+          outils=$(git ls-files -s -z -- pnpm-lock.yaml astro.config.mjs src/lib/variantes.ts | sha256sum | cut -d' ' -f1)
+          prefixe="cours-v2-$RUNNER_OS-$RUNNER_ARCH-node22-$outils-"
+          echo "prefixe=$prefixe" >> "$GITHUB_OUTPUT"
+          echo "cle=$prefixe$cle" >> "$GITHUB_OUTPUT"
           if [[ -n "$AVANT" ]] && git cat-file -e "$AVANT^{commit}" 2>/dev/null &&
              git diff --quiet "$AVANT" HEAD -- . ':(exclude)contenu/blog/**' ':(exclude)TODO.md' &&
              ! git diff --quiet "$AVANT" HEAD -- contenu/blog; then
@@ -41,13 +45,15 @@ jobs:
           fi
       - uses: actions/cache/restore@v4
         id: cours
-        if: steps.sources.outputs.blog == 'true'
+        if: github.ref == 'refs/heads/main'
         with:
           path: cache-cours
           key: ${{ steps.sources.outputs.cle }}
+          restore-keys: ${{ steps.sources.outputs.prefixe }}
       - name: Choisir le circuit de publication
         run: |
-          if [[ "${{ steps.cours.outputs.cache-hit }}" == true && -s cache-cours/cours/index.html && -d cache-cours/_astro ]]; then
+          if [[ "${{ steps.sources.outputs.blog }}" == true && "${{ steps.cours.outputs.cache-hit }}" == true &&
+                -s cache-cours/cours/index.html && -d cache-cours/_astro ]]; then
             echo "RAPIDE=1" >> "$GITHUB_ENV"
           else
             echo "RAPIDE=0" >> "$GITHUB_ENV"
@@ -58,6 +64,13 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Réutiliser les variantes compatibles pour la construction complète
+        if: env.RAPIDE != '1'
+        run: |
+          if [[ -d cache-cours ]]; then
+            mv cache-cours "$RUNNER_TEMP/cours-precedents"
+            node scripts/restaurer-images.mjs "$RUNNER_TEMP/cours-precedents/_astro"
+          fi
       - name: Vérifier les billets et assembler la version rapide
         if: env.RAPIDE == '1'
         env:
@@ -99,10 +112,10 @@ jobs:
       - run: pnpm verifier-diaporamas
         if: env.RAPIDE != '1'
       - name: Préparer les cours vérifiés
-        if: env.RAPIDE != '1' && github.ref == 'refs/heads/main'
+        if: steps.cours.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         run: node scripts/cache-cours.mjs
       - uses: actions/cache/save@v4
-        if: env.RAPIDE != '1' && github.ref == 'refs/heads/main'
+        if: steps.cours.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         with:
           path: cache-cours
           key: ${{ steps.sources.outputs.cle }}

@@ -2,6 +2,9 @@
 
 ## Développement et espace disque (2026-12-21)
 
+- [Cache des images](docs/superpowers/plans/2026-12-21-cache-images.md) en cours de mesure.
+  La publication complète peut reprendre les variantes compatibles de l’archive des cours.
+  Le circuit rapide du blog exige toujours une correspondance exacte.
 - Astro dev évite le parcours des images du build lors de la recherche des styles.
   La construction locale limite les imports aux leçons visibles et à leurs traductions.
   La publication avec brouillons conserve le regroupement complet des images.
