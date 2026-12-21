@@ -112,7 +112,37 @@ Les données sont simulées et annoncées comme telles.
 | N° | Cours | Question de départ | Contenu | Ce que le lecteur doit savoir justifier |
 | --- | --- | --- | --- | --- |
 | 20 | Robots qui apprennent | Quand remplacer la programmation par l’apprentissage ? | Apprentissage par démonstration (téléopération, politiques à diffusion), apprentissage par renforcement en simulation, modèles vision-langage-action. Ce qu’ils apportent (vrac, objets variés) et ce qu’ils ne garantissent pas (trajectoire vérifiable, sécurité). Architecture mixte : politique apprise encadrée par planificateur, limites et fonctions de sécurité classiques. | Placer une politique apprise dans la cellule sans lui confier la sécurité. |
-| 21 | Étude de cas : mettre la cellule en service | Que faut-il vérifier avant la première journée de production ? | Reprise de tout le parcours sur une nouvelle pièce : repères et calibration, choix du bras, trajectoires, sécurité, localisation, simulation, jumeau, essais sur site. | Établir la liste des vérifications et décider de la mise en service. |
+| 21 | Dynamique et commande en effort | Comment poser une pièce sans la cogner ni la lâcher ? | Voir « Complément du 21 décembre ». | Choisir entre commande en position, impédance et admittance, et dimensionner un serrage. |
+| 22 | De la cellule à l’exploitation | La démonstration marche : que faut-il pour produire chaque jour ? | Voir « Complément du 21 décembre ». | Défendre une architecture, une disponibilité, une recette et un budget devant un chef de projet. |
+| 23 | Étude de cas : mettre la cellule en service | Que faut-il vérifier avant la première journée de production ? | Reprise de tout le parcours sur une nouvelle pièce : repères et calibration, choix du bras, trajectoires, sécurité, localisation, simulation, jumeau, essais sur site. | Établir la liste des vérifications et décider de la mise en service. |
+
+## Complément du 21 décembre 2026
+
+Une revue a confronté le parcours à deux interlocuteurs d’un entretien : un spécialiste de la robotique et un
+architecte de projet opérationnel. Il manquait la commande en effort d’un côté, l’exploitation de l’autre.
+Décision de l’auteur, le même jour : « Lance toutes les corrections ». L’étude de cas passe du n° 21 au n° 23.
+
+### Cours 21 — Dynamique et commande en effort (`dynamique-et-commande-en-effort`)
+
+1. Le modèle dynamique : inertie, gravité, Coriolis ; calcul refait sur un axe ; dynamique inverse ; identification.
+2. Suivre une trajectoire : PID, anticipation, couple calculé ; panne d’oscillation ou de saturation et diagnostic.
+3. Toucher sans casser : raideur au contact, impédance, admittance, commande hybride, capteur d’effort, insertion.
+4. Tenir la pièce : cône de frottement, force de serrage, accélération, fermeture de forme ou de force, pince ou ventouse.
+
+### Cours 22 — De la cellule à l’exploitation (`cellule-en-exploitation`)
+
+1. Raccorder la cellule : automate, MES, OPC UA, bus de terrain, poignée de main avec la machine, qui commande quoi.
+2. Produire vraiment : disponibilité, MTBF et MTTR, TRS, modes dégradés, reprise après arrêt.
+3. Livrer et faire évoluer : exigences, recette en usine puis sur site, versions, déploiement, retour arrière, supervision.
+4. Décider : AMDEC, maintenance et pièces de rechange, coût complet et retour sur investissement, planning et lots, rôles.
+
+### Corrections des cours existants
+
+- Cours 14 : la pince saisit la rondelle par le bord (ouverture de 34 mm, tolérance inchangée de ±2 mm), comme dans
+  tous les autres cours. Il était le seul à parler d’une prise par le trou.
+- Étude de cas : la cadence de 5,86 s ignorait les arrêts. Avec 240 s perdues par heure, elle vaut 6,28 s ; la décision
+  annonce 570 rondelles par heure au lieu de 600.
+- Étude de cas : texte alternatif de la calibration corrigé (1,3 mm).
 
 ## Points à vérifier pendant la rédaction (fiche de faits)
 
@@ -142,6 +172,12 @@ Les données sont simulées et annoncées comme telles.
 - [x] Décision de l’auteur (20 décembre 2026, « je préfère que ce soit bien propre ») : le cours 21 reprend la pose
       d’observation commune des cours 1 et 2 (caméra à 0,36 m de la rondelle) ; chaîne de repères, erreur de
       calibration, exercice et schémas 04 et 05 recalculés.
+- [x] Corrections de la revue du 21 décembre 2026 (cours 14 et étude de cas).
+- [ ] Rédiger les cours 21 et 22 du complément, en français et en anglais, puis relecture par un agent distinct.
+- [ ] **À trancher par l’auteur** : l’orientation de la rondelle à la dépose. L’outil saisit la rondelle avec z le long de
+      son axe (cours 5, 9 et 14). Si la pince entre ensuite à l’horizontale, la rondelle arrive debout, pas à plat comme
+      l’écrivent le cahier des charges, le cours 12 et l’étude de cas. Il manque une étape, par exemple une table de
+      reprise, ou un autre choix de dépose.
 - [ ] À vérifier dans les livres : convention DH de Siciliano et terme « dextrous workspace » de Craig (cours 8 et 9) ;
       annexes L, M et N de l’ISO 10218-2:2025, connues par une seule source (cours 13) ; traitement des cases
       inconnues d’Octomap par MoveIt (cours 12).

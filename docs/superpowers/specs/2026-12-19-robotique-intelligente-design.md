@@ -36,7 +36,9 @@ l’emporte sur lui.
 | 18 | `isaac-sim` | Isaac Sim et Isaac Lab |
 | 19 | `jumeau-numerique` | Faire un bon jumeau numérique |
 | 20 | `robots-qui-apprennent` | Robots qui apprennent |
-| 21 | `mise-en-service-cellule` | Mettre la cellule en service |
+| 21 | `dynamique-et-commande-en-effort` | Dynamique et commande en effort |
+| 22 | `cellule-en-exploitation` | De la cellule à l’exploitation |
+| 23 | `mise-en-service-cellule` | Mettre la cellule en service |
 
 Le titre peut être une question, comme dans les autres parcours, s’il reste reconnaissable. Le contenu attendu
 de chaque cours est dans le plan (colonnes « Question de départ », « Contenu », « Ce que le lecteur doit savoir
@@ -105,7 +107,8 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
     zéro du contrôleur = bras tendu à l’horizontale selon +x de A, TCP en (1,00 ; 0 ; 0,15) m ; angles positifs
     des axes 2, 3 et 5 = le segment monte. Configuration de référence q = (0, 60, −90, 0, −60, 0)° : TCP en
     (0,503 ; 0 ; 0,071) m dans A, outil vers le bas. Le B7 a les mêmes longueurs de bras et d’avant-bras.
-  - pince électrique à deux doigts parallèles ; point outil (TCP) 150 mm sous la bride, sur l’axe de la bride ;
+  - pince électrique à deux doigts parallèles, qui saisit la rondelle **par le bord** : ouverte à 34 mm pour 30 mm,
+    soit ±2 mm de tolérance (décision du 21 décembre 2026) ; point outil (TCP) 150 mm sous la bride, sur l’axe de la bride ;
   - **caméra 3D à lumière structurée** fixée sur le poignet (montage œil dans la main), plus une caméra 2D
     fixe au-dessus de la table de la machine.
 - Contre-exemples quand une leçon en a besoin : bras **B7** à sept axes (même famille, un axe de plus au
@@ -144,7 +147,7 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
 ## Contrôles avant de rendre la main
 
 ```
-export PATH="/c/Users/thiba/AppData/Roaming/fnm/node-versions/v22.23.1/installation:$PATH"
+export PATH="/c/Users/thiba/AppData/Roaming/fnm/node-versions/v24.21.0/installation:$PATH"
 node scripts/svg-en-webp.mjs contenu/superieur/robotique/<slug>
 pnpm valider
 ```
