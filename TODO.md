@@ -73,6 +73,12 @@ fusion de la BatchNorm, mémoire d’entraînement, exemples adverses ; convolut
 incertitude et prédiction conforme ; limites de CLIP et hallucinations ; FID ; profondeur de champ, télécentrique,
 Hough, Fourier ; temps de vol, ICP, PnP ; recalage, analyse de la mesure, mesure de latence.
 
+**Vision classique et caméra (21 décembre)**, à la demande de l’auteur : deux leçons bilingues ajoutées en brouillon.
+« La vision sans réseau de neurones » (24 cartes : préparer, isoler, mesurer, reconnaître, détecter un changement) et
+« Projeter et calibrer une caméra » (26 cartes : repères, projection, objectifs réels, calibration, bilan d’erreur).
+
+- [ ] Faire valider ces deux leçons par l’auteur avant de changer leur statut.
+
 ## Parcours « Robotique intelligente » (2026-12-19)
 
 - Demande de l’auteur : un parcours du supérieur sur la robotique intelligente, d’après une liste d’idées (géométrie dans l’espace, architectures, bras, évitement d’obstacles, sécurité, perception, ROS 2, simulateurs, jumeau numérique).
