@@ -67,6 +67,12 @@ chiffre sans source.
    nouveau chapitre.
 7. [x] Faire valider les brouillons par l’auteur avant de changer leur statut : les 18 leçons sont publiées le 21 décembre.
 
+**Audit de couverture du 21 décembre** : quatre relectures ont confronté le parcours à une soixantaine de questions
+difficiles (pourquoi, ordres de grandeur, pièges). Onze leçons ont été complétées : entropie croisée et vraisemblance,
+fusion de la BatchNorm, mémoire d’entraînement, exemples adverses ; convolution transposée, DETR, Hausdorff ;
+incertitude et prédiction conforme ; limites de CLIP et hallucinations ; FID ; profondeur de champ, télécentrique,
+Hough, Fourier ; temps de vol, ICP, PnP ; recalage, analyse de la mesure, mesure de latence.
+
 ## Parcours « Robotique intelligente » (2026-12-19)
 
 - Demande de l’auteur : un parcours du supérieur sur la robotique intelligente, d’après une liste d’idées (géométrie dans l’espace, architectures, bras, évitement d’obstacles, sécurité, perception, ROS 2, simulateurs, jumeau numérique).
