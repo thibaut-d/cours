@@ -23,7 +23,8 @@ introduction: >-
 
   Les deux derniers chapitres passent à l’échelle d’un vrai réseau. Tu calculeras le champ récepteur et le coût
   d’une architecture, puis tu verras ce qui rend un réseau profond entraînable : initialisation, normalisation,
-  optimiseur, calendrier, régularisation et classes déséquilibrées.
+  optimiseur, calendrier, régularisation et classes déséquilibrées. Tu verras enfin comment tenir dans la mémoire
+  du GPU, diagnostiquer un réseau qui n’apprend pas et pourquoi un bruit invisible peut le tromper.
 sources:
   - libelle: PyTorch · Conv2d
     url: https://docs.pytorch.org/docs/stable/generated/torch.nn.Conv2d.html
@@ -89,6 +90,30 @@ sources:
     url: https://arxiv.org/abs/1905.04899
   - libelle: Lin et al. · Focal Loss for Dense Object Detection
     url: https://arxiv.org/abs/1708.02002
+  - libelle: Lin, Chen et Yan · Network In Network
+    url: https://arxiv.org/abs/1312.4400
+  - libelle: Zhou et al. · Learning Deep Features for Discriminative Localization
+    url: https://arxiv.org/abs/1512.04150
+  - libelle: Santurkar et al. · How Does Batch Normalization Help Optimization?
+    url: https://arxiv.org/abs/1805.11604
+  - libelle: You, Gitman et Ginsburg · Large Batch Training of Convolutional Networks
+    url: https://arxiv.org/abs/1708.03888
+  - libelle: Zhang et al. · Understanding deep learning requires rethinking generalization
+    url: https://arxiv.org/abs/1611.03530
+  - libelle: Micikevicius et al. · Mixed Precision Training
+    url: https://arxiv.org/abs/1710.03740
+  - libelle: Chen et al. · Training Deep Nets with Sublinear Memory Cost
+    url: https://arxiv.org/abs/1604.06174
+  - libelle: Smith · Cyclical Learning Rates for Training Neural Networks
+    url: https://arxiv.org/abs/1506.01186
+  - libelle: Karpathy · A Recipe for Training Neural Networks
+    url: https://karpathy.github.io/2019/04/25/recipe/
+  - libelle: Szegedy et al. · Intriguing properties of neural networks
+    url: https://arxiv.org/abs/1312.6199
+  - libelle: Goodfellow, Shlens et Szegedy · Explaining and Harnessing Adversarial Examples
+    url: https://arxiv.org/abs/1412.6572
+  - libelle: Madry et al. · Towards Deep Learning Models Resistant to Adversarial Attacks
+    url: https://arxiv.org/abs/1706.06083
 chapitres:
   - titre: Du bord aux 512 cartes
     introduction: Un filtre de contraste réagit aussi au bord d’une ligne blanche. Pour reconnaître une fissure, le
@@ -238,10 +263,21 @@ chapitres:
             donc x = 98 ÷ 49 = 2.
           - Répète ce calcul sur les 512 cartes. Les 512 moyennes forment un vecteur qui décrit la photo. Chacune
             est une caractéristique. Dans la suite, x désigne la première moyenne.
-        enSavoirPlus: Pour une décision sur la photo entière, la moyenne spatiale globale donne un nombre par carte. Deux
+        enSavoirPlus: |-
+          Pour une décision sur la photo entière, la moyenne spatiale globale donne un nombre par carte. Deux
           cases peuvent échanger leurs valeurs sans modifier ce nombre. Le classifieur perd ainsi une information
           de position. Une anomalie concentrée sur deux ou trois cases peut aussi contribuer très peu à la moyenne,
           même si sa réponse locale est forte.
+
+          ## Pourquoi une moyenne plutôt qu’une couche dense ?
+
+          VGG-16 aplatit ses 7 × 7 × 512 = 25 088 valeurs et les relie à 4 096 neurones. Cette seule couche dense
+          porte 25 088 × 4 096 ≈ 102,8 millions de poids, sur environ 138 millions pour tout le réseau.
+
+          La moyenne globale (GAP, global average pooling), introduite par Network in Network (Lin, Chen et Yan,
+          2014), n’a aucun poids. Elle accepte toute taille d’entrée. Elle garde aussi le lien entre chaque carte
+          et la décision. Les cartes d’activation de classe (CAM, Zhou et al., 2016) pondèrent les cartes par les
+          poids de la tête pour montrer où le réseau a regardé.
         image:
           fichier: feature.webp
           alt: « 512 maps ». Une grille 7 × 7 contient une case de valeur 2. La somme « sum = 98 » donne 98 ÷ 49 = 2, soit x
@@ -290,6 +326,27 @@ chapitres:
           Le terme de la classe absente s’annule. Pour entraîner un classifieur binaire, on peut fournir
           directement le score brut z à BCEWithLogitsLoss de PyTorch. Cette fonction combine sigmoïde et perte pour
           limiter les erreurs numériques. Appliquer la sigmoïde une seconde fois changerait le calcul.
+
+
+          ## Pourquoi pas l’erreur quadratique ?
+
+
+          Le modèle donne la probabilité p d’une fissure. La vraisemblance d’une étiquette y vaut
+          p^y (1 − p)^(1 − y) : c’est une loi de Bernoulli. Son −ln est exactement la perte ci-dessus. Minimiser
+          l’entropie croisée revient donc à maximiser la vraisemblance des étiquettes. Pour K classes, la même idée
+          donne l’entropie croisée catégorielle. L’erreur quadratique moyenne (MSE) correspond à un bruit gaussien :
+          c’est la perte naturelle d’une régression.
+
+
+          = MSE : L = ½ (p − y)²
+
+          dL/dz = (p − y) × p(1 − p)
+
+          entropie croisée : dL/dz = p − y
+
+
+          Avec y = 1 et p = 0,01, le modèle est saturé et faux. L’entropie croisée donne une pente de −0,99. La MSE
+          donne −0,99 × 0,01 × 0,99 ≈ −0,0098, cent fois moins. L’apprentissage stagne au pire moment.
         exemple:
           titre: "Un score de 0,90 est-il toujours bon ?"
           image:
@@ -396,10 +453,16 @@ chapitres:
       - question: Un collègue obtient p ≈ 0,45 sur la photo avec fissure après cette première mise à jour. Quel calcul
           vérifier ?
         reponse: "Lis d’abord le poids obtenu. Si w = −0,10, vérifie la cible y = 1 et le signe de la mise à jour. Le gradient vaut −1 et on doit soustraire 0,10 × (−1). Si w = +0,10 et z = 0,20, vérifie la sigmoïde. Utiliser exp(0,20) au lieu de exp(−0,20) donne aussi 0,45."
+      - question: Une photo avec fissure reçoit p = 0,05. Compare la pente dL/dz de l’entropie croisée et celle de
+          l’erreur quadratique L = ½ (p − y)². Laquelle corrige le plus vite ?
+        reponse: L’entropie croisée donne p − y = −0,95. L’erreur quadratique donne −0,95 × 0,05 × 0,95 ≈ −0,045, environ
+          21 fois moins. Le facteur p(1 − p) de la sigmoïde écrase la pente quand le modèle est sûr de lui et se
+          trompe. L’entropie croisée, qui est la vraisemblance de Bernoulli, l’annule exactement.
   - titre: Lire et dimensionner un CNN
     introduction: Le réseau peut-il voir une fissure fine qui traverse toute la photo ? Combien coûte chaque couche ?
       Avant d’entraîner, on lit l’architecture comme un plan. Les calculs reprennent le réseau à cinq couches 3 × 3
-      au pas 2 du premier chapitre, puis présentent les blocs qu’on choisit quand le calcul est limité.
+      au pas 2 du premier chapitre. On voit aussi comment le GPU calcule une convolution, puis les blocs qu’on
+      choisit quand le calcul est limité.
     ensemble:
       type: mosaique
     cartes:
@@ -426,7 +489,9 @@ chapitres:
           Luo et al. (2016) montrent que l’influence des pixels n’est pas uniforme dans ce carré. Elle suit à peu
           près une gaussienne centrée, qui n’occupe qu’une partie du champ théorique. Une fissure au bord du carré
           de 63 pixels pèse donc peu dans la case. Près du bord de l’image, une partie du champ tombe aussi dans
-          les zéros du remplissage.
+          les zéros du remplissage. Pour n couches empilées, le champ théorique croît comme n, mais la largeur de
+          cette gaussienne croît seulement comme √n. La part vraiment utile du champ rétrécit donc à mesure qu’on
+          empile des couches.
         exercices:
           - type: ecrire
             consigne: "Après nos cinq couches au pas 2, quel est le saut, en pixels d’entrée, entre deux cases voisines de la carte 7 × 7 ?"
@@ -539,6 +604,78 @@ chapitres:
         image:
           fichier: 51-cout-calcul.webp
           alt: "« MACs = Hout · Wout · k² · Cin · Cout ». Encadré : « layer 2: 56 · 56 · 9 · 32 · 64 = 57.8 million MACs ». Trois barres : « layer 1: 10.8 M », « each of layers 2 to 5: 57.8 M », « residual block: 231.2 M », la plus longue. En bas : « weights do not depend on H and W, MACs do »."
+          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+      - motCle: im2col (image to columns)
+        phrases:
+          - Comment un GPU calcule-t-il une convolution ? Une méthode classique, im2col, la ramène à un seul produit
+            de matrices. Les GPU savent faire ce produit (GEMM, general matrix multiply) très vite.
+          - Chaque patch lu par le filtre, k × k × C_in valeurs, devient une colonne. Pour la couche 2, une colonne
+            compte 9 × 32 = 288 valeurs. Il y a une colonne par position de sortie, soit 56 × 56 = 3 136 colonnes.
+          - La matrice des poids, 64 filtres × 288, multiplie la matrice des patchs, 288 × 3 136. Le produit,
+            64 × 3 136, contient les 64 cartes de 56 × 56.
+          - Au pas 1, un pixel appartient à environ k² = 9 patchs. im2col le recopie autant de fois. Il échange de
+            la mémoire contre un calcul plus rapide.
+        enSavoirPlus: |-
+          ## Rétropropagation à travers une convolution
+
+          Note X l’entrée, W le noyau, Y la sortie et dL/dY le gradient qui arrive de la couche suivante.
+
+          - dL/dW: on fait glisser dL/dY sur l’entrée X. Chaque poids additionne ses contributions sur toutes les positions où il a servi.
+          - dL/dX: on entoure dL/dY de k − 1 zéros, puis on y fait glisser le noyau tourné de 180°, canaux d’entrée et de sortie échangés. C’est une convolution complète, aussi appelée convolution transposée.
+
+          Avec un pas de 2, on insère d’abord un zéro entre deux valeurs de dL/dY, puis on applique la même règle.
+
+          ## Forme matricielle
+
+          = dL/dW = dL/dY × patchsᵀ
+          dL/dpatchs = Wᵀ × dL/dY
+
+          Pour la couche 2 : (64 × 3 136) × (3 136 × 288) donne bien 64 × 288. L’opération inverse d’im2col
+          (col2im) additionne ensuite les copies d’un même pixel pour obtenir dL/dX.
+        exercices:
+          - type: ecrire
+            consigne: "Couche 3 : filtres 3 × 3 sur 64 canaux. Combien de lignes compte la matrice des patchs ?"
+            phrase: "___ lignes"
+            reponse:
+              - "576"
+            indice: "Une colonne contient un patch entier, k × k × C_in valeurs."
+            explication: "9 × 64 = 576."
+          - type: ecrire
+            consigne: "La couche 3 produit des cartes de 28 × 28. Combien de colonnes compte la matrice des patchs ?"
+            phrase: "___ colonnes"
+            reponse:
+              - "784"
+            indice: "Une colonne par position de sortie."
+            explication: "28 × 28 = 784."
+          - type: choisir
+            consigne: "La couche 3 a 128 filtres. Quelle est la taille du produit des matrices ?"
+            choix:
+              - "128 × 784"
+              - "576 × 784"
+              - "128 × 576"
+            reponse: "128 × 784"
+            indice: "Poids (128 × 576) fois patchs (576 × 784)."
+            explication: "La dimension commune, 576, disparaît. Chaque ligne du produit est une carte de 28 × 28 aplatie."
+          - type: choisir
+            consigne: "Au pas 1, avec un noyau 3 × 3, combien de fois environ im2col recopie-t-il chaque pixel ?"
+            choix:
+              - "1"
+              - "3"
+              - "9"
+            reponse: "9"
+            indice: "Compte les positions du filtre qui couvrent un même pixel."
+            explication: "Un pixel loin des bords appartient à k² = 9 patchs."
+          - type: choisir
+            consigne: "Pour propager le gradient vers l’entrée, quel noyau fait-on glisser sur dL/dY ?"
+            choix:
+              - "Le même noyau, tel quel"
+              - "Le noyau tourné de 180°"
+            reponse: "Le noyau tourné de 180°"
+            indice: "Un poids en haut à gauche relie un pixel d’entrée à une sortie située en bas à droite de lui."
+            explication: "C’est la convolution complète, ou transposée, avec les canaux d’entrée et de sortie échangés."
+        image:
+          fichier: 81-im2col.webp
+          alt: "« im2col: one convolution = one matrix product ». À gauche, un patch « 3 × 3 × 32 » devient une colonne orange « 288 values ». En dessous, trois matrices : « W · 64 × 288 », « × », « patches · 288 × 3,136 », « = », « Y · 64 × 3,136 ». En bas : « each pixel copied ≈ k² times at stride 1 »."
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
       - motCle: agrégation par maximum (max pooling)
         phrases:
@@ -712,7 +849,9 @@ chapitres:
     introduction: Le chapitre « De la prédiction au poids corrigé » a corrigé un seul poids. Un vrai réseau en a des
       millions, répartis sur des dizaines de couches. Pour qu’il apprenne, il faut des poids de départ à la bonne
       échelle, des activations stables, une perte adaptée au problème, un optimiseur et un calendrier. Il faut aussi
-      des garde-fous contre le surapprentissage et contre la rareté des fissures.
+      des garde-fous contre le surapprentissage et contre la rareté des fissures. Enfin, l’entraînement doit tenir
+      dans la mémoire du GPU, se diagnostiquer quand la perte ne baisse pas, et résister à des perturbations
+      choisies pour le tromper.
     ensemble:
       type: mosaique
     cartes:
@@ -738,6 +877,16 @@ chapitres:
           Glorot (2010), Var(w) = 2 / (n_in + n_out), vise les activations symétriques comme tanh. Dans PyTorch,
           la méthode de He s’appelle kaiming_normal_. La normalisation par lot et les raccourcis rendent le réseau
           moins sensible à ce choix. L’écrêtage du gradient (gradient clipping) limite les explosions.
+
+          ## ReLU mortes (dying ReLU)
+
+          Une unité ReLU est morte quand sa préactivation, la valeur avant ReLU, est négative pour toutes les
+          entrées. Sa sortie vaut 0, son gradient aussi : ses poids ne bougent plus et, en général, elle ne revient
+          pas. Causes fréquentes : un taux d’apprentissage trop fort, qui projette les poids loin, ou un biais très
+          négatif. Pour la repérer, mesure par canal la part d’activations nulles sur un lot de validation. Un
+          canal nul pour toutes les images est mort.
+
+          - remèdes: un taux plus bas ; Leaky ReLU, de pente 0,01 pour x < 0 ; PReLU, dont la pente est apprise ; GELU, une version lisse ; une normalisation par lot avant ReLU.
         exercices:
           - type: ecrire
             consigne: "Couche 1 : filtres 3 × 3 sur une image RVB. Que vaut n, le nombre d’entrées d’un filtre ?"
@@ -795,6 +944,75 @@ chapitres:
           évaluation (model.eval()), elle utilise ces statistiques mobiles : la sortie d’une image ne dépend plus
           des autres images du lot. Comme β joue le rôle du biais, la convolution qui précède est créée avec
           bias=False (Ioffe et Szegedy, 2015). GroupNorm (Wu et He, 2018) utilise souvent 32 groupes.
+
+          ## Fusion dans la convolution à l’inférence
+
+          En évaluation, BatchNorm applique une fonction affine fixe à chaque canal. On peut donc la fondre dans
+          la convolution qui précède. Pour chaque canal de sortie :
+
+          = a = γ / √(σ²_mobile + ε)
+          W′ = a × W
+          b′ = β + (b − μ_mobile) × a
+
+          La couche disparaît : moins de calcul et moins d’accès mémoire. Cette fusion prépare le déploiement et la
+          quantification en entiers sur 8 bits (INT8). Elle n’est valable qu’en mode évaluation, avec les
+          statistiques mobiles.
+
+          ## Pourquoi BatchNorm aide-t-elle ?
+
+          Ioffe et Szegedy l’expliquaient par la réduction du décalage interne des distributions (internal
+          covariate shift). Santurkar et al. (2018) contestent cette explication. Selon eux, BatchNorm lisse
+          surtout le paysage de la perte, ce qui autorise des taux d’apprentissage plus grands.
+
+          ## Plusieurs GPU
+
+          Chaque GPU calcule μ et σ sur sa seule part du lot. Avec deux images par GPU, ces statistiques restent
+          bruitées. La BatchNorm synchronisée (SyncBN) les calcule sur le lot complet, au prix d’une communication
+          entre les GPU.
+        exercices:
+          - type: ecrire
+            consigne: "Fusion de la carte : μ_mobile = 4, σ_mobile = 2, γ = 1,5, ε négligeable. Que vaut le facteur a ?"
+            phrase: "a = ___"
+            reponse:
+              - "0,75"
+              - "0.75"
+            indice: "a = γ ÷ σ."
+            explication: "1,5 ÷ 2 = 0,75."
+          - type: ecrire
+            consigne: "Un poids de la convolution vaut 2. Que vaut-il après la fusion ?"
+            phrase: "W′ = ___"
+            reponse:
+              - "1,5"
+              - "1.5"
+            indice: "Multiplie le poids par a."
+            explication: "0,75 × 2 = 1,5."
+          - type: ecrire
+            consigne: "La convolution est sans biais (b = 0) et β = 0,5. Que vaut le nouveau biais b′ ?"
+            phrase: "b′ = ___"
+            reponse:
+              - "−2,5"
+              - "-2,5"
+              - "-2.5"
+              - "−2.5"
+            indice: "b′ = β + (b − μ) × a."
+            explication: "0,5 + (0 − 4) × 0,75 = 0,5 − 3 = −2,5."
+          - type: choisir
+            consigne: "La convolution d’origine sortait 6. Que sort la convolution fusionnée ?"
+            choix:
+              - "2"
+              - "4,5"
+              - "6"
+            reponse: "2"
+            indice: "Calcule a × 6 + b′."
+            explication: "0,75 × 6 − 2,5 = 2, comme la sortie de BatchNorm sur la carte."
+          - type: choisir
+            consigne: "Peut-on fondre BatchNorm dans la convolution pendant l’entraînement ?"
+            choix:
+              - "Oui"
+              - "Non"
+            reponse: "Non"
+            indice: "Pendant l’entraînement, d’où viennent μ et σ ?"
+            explication: "Ils changent à chaque lot. La fusion suppose les statistiques mobiles, figées en évaluation."
         image:
           fichier: 58-batchnorm.webp
           alt: "« Batch normalization · one channel ». Quatre étapes reliées par des flèches : « batch values: 2, 2, 6, 6 », « mean μ = 4 · std σ = 2 », « x̂ = (x − μ) / σ = −1, −1, 1, 1 », « y = 1.5 x̂ + 0.5 = −1, −1, 2, 2 ». En bas : « eval mode: running μ and σ instead »."
@@ -948,6 +1166,13 @@ chapitres:
           cosinus (SGDR). Goyal et al. (2017) proposent l’échauffement pour les grands lots, avec un taux
           proportionnel à la taille du lot. Le ResNet de 2015 divisait plutôt le taux par 10 par paliers.
 
+          ## Règle linéaire
+
+          Quand le lot B est multiplié par k, Goyal et al. multiplient le taux par k : η = 0,1 × B ÷ 256. Avec 5
+          époques d’échauffement, ils entraînent ResNet-50 sur ImageNet en une heure, avec des lots de 8 192
+          images. Le taux vaut alors 3,2. Au-delà, la règle ne suffit plus. LARS (You et al., 2017) adapte le
+          taux couche par couche, selon le rapport entre la norme des poids et celle de leur gradient.
+
           ## Piège
 
           Appeler scheduler.step() à chaque lot alors que le calendrier est écrit en époques termine la
@@ -972,14 +1197,22 @@ chapitres:
 
           Pour l’arrêt précoce, fixe une patience, par exemple 2 époques sans amélioration, et garde une copie des
           meilleurs poids. Les images de test ne servent jamais à choisir l’époque.
+
+          ## Mémoriser du bruit
+
+          Zhang et al. (2017) remplacent les étiquettes de CIFAR-10 par des étiquettes tirées au hasard. Les CNN
+          atteignent quand même 100 % d’exactitude en entraînement : ils ont assez de capacité pour tout apprendre
+          par cœur. Ni le nombre de paramètres ni la régularisation explicite n’expliquent donc à eux seuls
+          pourquoi ces réseaux généralisent sur de vraies étiquettes. Seule la mesure sur la validation tranche.
         image:
           fichier: 62-regularisation.webp
           alt: "« Early stopping ». Axe des époques de « 1 » à « 5 ». La courbe « train » descend toujours. La courbe « validation » descend jusqu’à l’époque 3, marquée d’un point vert « keep epoch 3 », puis remonte. En bas : « dropout 0.5: kept values × 2 in training »."
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
       - motCle: augmentation de données (data augmentation)
         phrases:
-          - "L’augmentation de données crée des variantes de chaque photo à chaque époque. Une symétrie (flip), une
-            petite rotation ou un changement de couleur gardent la fissure : l’étiquette reste vraie."
+          - "L’augmentation de données crée des variantes de chaque photo à chaque époque. Pour une fissure, une
+            symétrie (flip), une petite rotation ou un changement de couleur la laissent visible : l’étiquette
+            reste vraie. Ce n’est pas le cas pour toutes les classes."
           - Un recadrage aléatoire (random crop) peut couper la fissure. La photo garde l’étiquette « fissure »
             alors qu’elle n’en montre plus. Un flou fort peut aussi effacer une fissure de 2 pixels.
           - MixUp mélange deux photos, x = λ x₁ + (1 − λ) x₂, et leurs cibles de la même façon. Avec λ = 0,7, une
@@ -994,7 +1227,15 @@ chapitres:
           Dans MixUp (Zhang et al., 2018), λ suit une loi Bêta(α, α). CutMix (Yun et al., 2019) colle un rectangle
           d’une photo dans une autre, et la cible suit la part de surface. Pour un petit défaut, ce rectangle peut
           justement recouvrir la fissure : la cible devient fausse. N’augmente pas les images de validation et de
-          test, sauf pour une moyenne de prédictions décidée à l’avance (test-time augmentation).
+          test, sauf pour une moyenne de prédictions décidée à l’avance (test-time augmentation, TTA). La TTA
+          multiplie le coût d’inférence par le nombre de vues.
+
+          ## Quand l’augmentation change l’étiquette
+
+          Une transformation ne garde l’étiquette que si la classe n’en dépend pas. Une symétrie inverse un texte
+          ou une flèche, et change une main gauche en main droite. Une rotation de 180° change un 6 en 9. Un
+          changement de couleur trompe le modèle quand la couleur est l’indice, par exemple pour l’état d’un feu
+          tricolore.
         image:
           fichier: 63-augmentation.webp
           alt: "« Augmenting a crack photo ». Quatre vignettes : « original », une chaussée grise avec une fissure en zigzag ; « flip: label ok », la même fissure en miroir ; « colour: label ok », la fissure sur un fond teinté ; « crop: crack cut out », une vignette grise sans fissure, bordée d’orange. En bas : « MixUp λ = 0.7: target 0.7 crack »."
@@ -1066,6 +1307,184 @@ chapitres:
           fichier: 64-desequilibre.webp
           alt: "« Focal loss, γ = 2 ». « easy example, p = 0.9 » : une barre bleue courte puis une barre verte presque nulle, « CE 0.105 → FL 0.001 ». « hard example, p = 0.5 » : une longue barre bleue puis une barre verte quatre fois plus courte, « CE 0.693 → FL 0.173 ». Encadré : « 98 intact, 2 cracks », « \"always intact\" scores 98 % »."
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+      - motCle: mémoire d’entraînement (training memory)
+        phrases:
+          - Pourquoi l’entraînement sature-t-il la mémoire du GPU ? En FP32, chaque paramètre coûte 16 octets avec
+            Adam. Il faut stocker le poids, son gradient et les deux moyennes d’Adam, 4 octets chacun.
+          - S’y ajoutent les activations gardées pour la rétropropagation. Elles croissent avec le lot, la
+            résolution et le nombre de canaux. La sortie de la couche 1 compte 112 × 112 × 32 = 401 408 valeurs,
+            soit 1,6 Mo par image en FP32. Pour un lot de 64, cela fait environ 103 Mo pour cette seule couche.
+          - "Quatre leviers réduisent cette mémoire : la précision mixte, l’accumulation de gradient, le
+            parallélisme de données et le recalcul des activations."
+        enSavoirPlus: |-
+          = mémoire ≈ 16 octets × paramètres
+          + activations ∝ lot × H × W × C
+
+          Le signe ∝ veut dire « proportionnel à ». À haute résolution, les activations dominent souvent.
+
+          - précision mixte: calcul en FP16, copie maîtresse des poids en FP32 (Micikevicius et al., 2018). Le FP16 ne dépasse pas 65 504 et arrondit à zéro les très petits gradients. On multiplie donc la perte par un facteur (loss scaling) avant la rétropropagation, puis on divise les gradients. BF16 garde l’exposant sur 8 bits du FP32 et se passe de ce facteur.
+          - accumulation de gradient: on enchaîne k micro-lots, chaque perte divisée par k, puis un seul pas d’optimiseur. On obtient le gradient d’un lot k fois plus grand, sauf pour BatchNorm, qui ne voit que le micro-lot.
+          - parallélisme de données: une copie du modèle par GPU, chacune sur sa part du lot. Une réduction globale (all-reduce) moyenne les gradients. Le lot effectif est la somme des parts.
+          - recalcul des activations: on ne garde qu’une partie des activations et on recalcule les autres pendant la rétropropagation (gradient checkpointing). Chen et al. (2016) ramènent la mémoire à O(√n) pour n couches, pour environ une passe avant de plus.
+        exercices:
+          - type: ecrire
+            consigne: "Un réseau de 25 millions de paramètres s’entraîne en FP32 avec Adam. Combien de Mo pour les poids, les gradients et les états d’Adam ?"
+            phrase: "___ Mo"
+            reponse:
+              - "400"
+            indice: "Compte 16 octets par paramètre."
+            explication: "25 millions × 16 octets = 400 millions d’octets, soit 400 Mo, avant les activations."
+          - type: ecrire
+            consigne: "La sortie de la couche 2 mesure 56 × 56 × 64. Combien de Mo occupe-t-elle en FP32 pour un lot de 64 ? Arrondis à l’unité."
+            phrase: "≈ ___ Mo"
+            reponse:
+              - "51"
+            indice: "Valeurs par image × 4 octets × 64 images."
+            explication: "56 × 56 × 64 = 200 704 valeurs, × 4 × 64 ≈ 51,4 millions d’octets."
+          - type: ecrire
+            consigne: "Tu veux un lot effectif de 256, mais seules 32 images tiennent en mémoire. Combien de micro-lots accumules-tu ?"
+            phrase: "k = ___"
+            reponse:
+              - "8"
+            indice: "Divise le lot voulu par le micro-lot."
+            explication: "256 ÷ 32 = 8. Divise chaque perte par 8 et fais un seul pas après le huitième."
+          - type: choisir
+            consigne: "En précision mixte FP16, pourquoi multiplie-t-on la perte par un facteur ?"
+            choix:
+              - "Pour que les petits gradients ne deviennent pas nuls"
+              - "Pour régulariser le modèle"
+              - "Pour accélérer le calcul"
+            reponse: "Pour que les petits gradients ne deviennent pas nuls"
+            indice: "Que fait le FP16 d’un nombre très proche de zéro ?"
+            explication: "Le FP16 arrondit à zéro les très petits nombres. Le facteur les remonte dans sa plage, puis on divise les gradients."
+          - type: choisir
+            consigne: "Huit micro-lots de 32 accumulés : qu’est-ce qui diffère d’un vrai lot de 256 ?"
+            choix:
+              - "Les statistiques de BatchNorm"
+              - "La moyenne des gradients"
+            reponse: "Les statistiques de BatchNorm"
+            indice: "Quelle couche calcule quelque chose sur les images du lot présent ?"
+            explication: "BatchNorm normalise chaque micro-lot de 32 avec ses propres μ et σ. Le reste du gradient est identique."
+        image:
+          fichier: 80-memoire.webp
+          alt: "« Training memory, FP32 + Adam ». Une barre découpée en quatre parts égales : « weight », « gradient », « Adam m », « Adam v », soit « 16 bytes per parameter ». En dessous, encadré orange : « activations ∝ batch × H × W × C », « layer 1: 112 × 112 × 32 × 4 B = 1.6 MB », « batch of 64 ≈ 103 MB »."
+          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+      - motCle: vérifications de départ (sanity checks)
+        phrases:
+          - "La perte ne baisse pas. Avant de toucher à l’architecture, lis la perte initiale. Une tête qui ne sait rien donne 1/K à chacune des K classes. La perte vaut alors ln K : 1,099 pour 3 classes, 0,693 en binaire."
+          - Fais ensuite surapprendre un seul petit lot, sans augmentation ni régularisation. Un réseau correct
+            amène sa perte presque à zéro. S’il n’y arrive pas, cherche un bug plutôt qu’un meilleur modèle.
+          - Bugs fréquents. Des étiquettes décalées. Des scores bruts passés à une perte qui attend des
+            probabilités, ou l’inverse. Des couches gelées par erreur. Un taux d’apprentissage mal réglé.
+        enSavoirPlus: |-
+          = perte initiale ≈ ln K
+          3 classes : ln 3 ≈ 1,099
+          10 classes : ln 10 ≈ 2,303
+
+          Une perte initiale bien plus haute signale des scores bruts trop grands au départ, souvent une tête
+          initialisée trop fort.
+
+          - test de plage du taux: monte le taux peu à peu pendant quelques centaines de pas et trace la perte. Choisis un taux un peu avant le point où elle remonte (Smith, 2017).
+          - regarder les lots: affiche des images après augmentation, avec leur étiquette, juste avant l’entrée du réseau.
+          - mode: model.train() pour entraîner, model.eval() pour valider.
+
+          Karpathy (2019) décrit cette démarche pas à pas dans « A Recipe for Training Neural Networks ».
+        exercices:
+          - type: ecrire
+            consigne: "Une tête de 10 classes donne au départ le même score à toutes les classes. Quelle perte initiale attends-tu ? Trois décimales."
+            phrase: "perte ≈ ___"
+            reponse:
+              - "2,303"
+              - "2.303"
+            indice: "Chaque classe reçoit 1/K ; la perte vaut −ln(1/K) = ln K."
+            explication: "ln 10 ≈ 2,303."
+          - type: ecrire
+            consigne: "Classifieur binaire avec BCEWithLogitsLoss et une tête initialisée à zéro. Perte initiale ? Trois décimales."
+            phrase: "perte ≈ ___"
+            reponse:
+              - "0,693"
+              - "0.693"
+            indice: "Avec z = 0, la sigmoïde donne p = 0,5."
+            explication: "−ln(0,5) ≈ 0,693, comme au chapitre « De la prédiction au poids corrigé »."
+          - type: choisir
+            consigne: "Pour 3 classes, ta perte initiale vaut 9,5. Que soupçonnes-tu ?"
+            choix:
+              - "Des scores bruts trop grands au départ"
+              - "Un taux d’apprentissage trop faible"
+              - "Un manque de données"
+            reponse: "Des scores bruts trop grands au départ"
+            indice: "Compare à ln 3 ≈ 1,099 : la perte est mesurée avant tout apprentissage."
+            explication: "Le modèle part très sûr d’une mauvaise classe. Vérifie l’initialisation de la tête et la mise à l’échelle des entrées."
+          - type: choisir
+            consigne: "Le réseau n’arrive pas à surapprendre un seul lot de 16 images. Que fais-tu ?"
+            choix:
+              - "Je cherche un bug"
+              - "J’ajoute des données"
+              - "J’ajoute du dropout"
+            reponse: "Je cherche un bug"
+            indice: "Un réseau correct peut apprendre 16 images par cœur."
+            explication: "Vérifie les étiquettes, la perte, les couches gelées et le taux."
+          - type: choisir
+            consigne: "Ta perte de validation change selon la taille du lot de validation. Qu’as-tu oublié ?"
+            choix:
+              - "model.eval()"
+              - "La décroissance des poids"
+              - "L’échauffement"
+            reponse: "model.eval()"
+            indice: "Quelle couche utilise les statistiques du lot en mode entraînement ?"
+            explication: "Sans model.eval(), BatchNorm normalise avec le lot présent et le dropout reste actif."
+        image:
+          fichier: 82-diagnostic.webp
+          alt: "« Training sanity checks ». Une liste numérotée : « 1 · initial loss ≈ ln K », avec « 3 classes: 1.099 · binary: 0.693 » ; « 2 · overfit one batch → loss ≈ 0 » ; « 3 · learning rate range test » ; « 4 · look at augmented batches » ; « 5 · model.eval() to validate »."
+          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+      - motCle: exemple adverse (adversarial example)
+        phrases:
+          - Un bruit invisible peut changer la prédiction. Szegedy et al. (2014) ajoutent à une image une
+            perturbation choisie, imperceptible à l’œil. Le réseau se trompe alors avec assurance. L’image obtenue
+            est un exemple adverse.
+          - "Goodfellow et al. (2015) l’expliquent par le comportement presque linéaire des réseaux. Décale chaque
+            pixel de ε dans le sens du signe de son poids : le score wᵀx change de ε × ‖w‖₁, la somme des valeurs
+            absolues des poids. Cette somme croît avec le nombre de pixels."
+          - "Leur attaque FGSM (fast gradient sign method) fait un seul pas : x′ = x + ε × signe(∇ₓL). Ici, ∇ₓL
+            est le gradient de la perte par rapport à l’image."
+        enSavoirPlus: |-
+          = x′ = x + ε × signe(∇ₓL)
+          variation de wᵀx = ε × ‖w‖₁
+
+          Exemple pour un modèle linéaire : 150 528 valeurs d’entrée (224 × 224 × 3), des poids de valeur absolue
+          moyenne 0,01 et ε = 8/255 ≈ 0,031. Le score bouge de 0,031 × 0,01 × 150 528 ≈ 47. Aucun pixel n’a
+          pourtant changé de plus de 8 niveaux sur 255.
+
+          Sur CIFAR-10, on évalue souvent la robustesse avec ε = 8/255 en norme L∞ : aucun pixel ne bouge de plus
+          de ε. La défense de référence est l’entraînement adverse. À chaque lot, on attaque les images par
+          plusieurs petits pas, ramenés chaque fois dans ce budget (PGD, projected gradient descent), puis on
+          entraîne sur les images attaquées (Madry et al., 2018).
+
+          ## Transférabilité
+
+          Un exemple adverse fabriqué sur un modèle trompe souvent un autre modèle entraîné pour la même tâche. Un
+          attaquant peut donc tromper un modèle sans accès à ses poids.
+        exercices:
+          - type: ecrire
+            consigne: "Modèle linéaire sur 1 000 valeurs d’entrée, poids de valeur absolue moyenne 0,1, ε = 0,01. De combien FGSM change-t-il wᵀx ?"
+            phrase: "___"
+            reponse:
+              - "1"
+            indice: "ε × ‖w‖₁, avec ‖w‖₁ = nombre de valeurs × valeur absolue moyenne."
+            explication: "0,01 × 0,1 × 1 000 = 1."
+          - type: choisir
+            consigne: "Même ε, mais une image avec 4 fois plus de valeurs d’entrée. La variation du score est :"
+            choix:
+              - "la même"
+              - "multipliée par 2"
+              - "multipliée par 4"
+            reponse: "multipliée par 4"
+            indice: "‖w‖₁ additionne une valeur par entrée."
+            explication: "La perturbation par pixel ne change pas, mais elle s’additionne sur 4 fois plus d’entrées."
+        image:
+          fichier: 83-adverse.webp
+          alt: "« Adversarial example ». Une photo de chaussée grise traversée d’une fissure, « photo: crack », plus une grille de bruit orange agrandie, « ε · sign(∇x L) », égale une photo identique en apparence, « predicted intact ». En dessous : « ε = 8/255: invisible to the eye » et « wᵀx moves by ε ‖w‖₁ »."
+          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
     questions:
       - question: Un collègue obtient des scores différents pour la même photo selon les autres photos du lot. Que
           vérifier ?
@@ -1081,3 +1500,13 @@ chapitres:
         reponse: Le recadrage peut exclure la fissure tout en gardant l’étiquette « fissure ». Le modèle apprend alors
           à signaler des routes intactes. Contrôle des exemples recadrés ou impose que le recadrage garde la zone
           annotée.
+      - question: Après un essai avec un taux d’apprentissage de 1, 40 % des canaux d’une couche sortent zéro pour
+          toutes les images de validation. Que s’est-il passé, et que faire ?
+        reponse: Ces ReLU sont mortes. Le grand taux a poussé leurs préactivations sous zéro pour toutes les entrées.
+          Leur gradient est nul, donc elles ne réapprennent pas. Reprends avec un taux plus bas, ou utilise Leaky
+          ReLU, PReLU ou GELU, avec une normalisation par lot avant l’activation.
+      - question: Un lot de 64 photos dépasse la mémoire du GPU, un lot de 16 tient. Comment obtenir le même pas
+          d’optimiseur qu’avec 64 ?
+        reponse: Accumule 4 micro-lots de 16. Divise chaque perte par 4, additionne les gradients, puis fais un seul pas.
+          Seule BatchNorm diffère, car elle normalise chaque micro-lot de 16. La précision mixte et le recalcul des
+          activations libèrent aussi de la mémoire.
