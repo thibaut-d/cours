@@ -83,6 +83,12 @@ corrigées, 50 schémas ajoutés dans les « en savoir plus ».
 
 - [ ] Faire valider ces deux leçons par l’auteur avant de changer leur statut.
 
+**Comparaison aux cours de référence (22 décembre)**, à la demande de l’auteur : les 20 leçons face à CS231n, CS231A, MIT,
+Columbia, d2l et d’autres. [Synthèse](docs/relectures/2026-12-22-vision-cours-de-reference.md). Onze erreurs de fond corrigées le jour même (FR et EN).
+
+- [ ] Suivre l’ordre de travail du § 6 à partir du point 2 et corriger les points mineurs du § 1, après accord de l’auteur.
+- [ ] Décision de l’auteur : réordonner la leçon « Après le ViT » ou la découper.
+
 ## Parcours « Robotique intelligente » (2026-12-19)
 
 - Demande de l’auteur : un parcours du supérieur sur la robotique intelligente, d’après une liste d’idées (géométrie dans l’espace, architectures, bras, évitement d’obstacles, sécurité, perception, ROS 2, simulateurs, jumeau numérique).
