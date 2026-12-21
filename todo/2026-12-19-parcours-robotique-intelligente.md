@@ -184,6 +184,8 @@ Décision de l’auteur, le même jour : « Lance toutes les corrections ». L�
       question au cours 11, cycle de 7,2 s et cible de 8 s reportés dans tout le parcours. La cible de 8 s est
       confirmée par l’auteur (21 décembre 2026). Lot relu par un
       agent distinct : calculs refaits, temps de pivot précisé (reprise de côté), scène de collision et sécurité complétées.
-- [ ] À vérifier dans les livres : convention DH de Siciliano et terme « dextrous workspace » de Craig (cours 8 et 9) ;
-      annexes L, M et N de l’ISO 10218-2:2025, connues par une seule source (cours 13) ; traitement des cases
-      inconnues d’Octomap par MoveIt (cours 12).
+- [x] Références vérifiées et parcours comparé aux cours reconnus (22 décembre 2026) :
+      [résultats et propositions](../docs/recherche/2026-12-22-robotique-comparaison-cours.md). Erreurs corrigées dans les
+      cours 1, 8, 10, 16 et 18 ; annexes de l’ISO 10218-2 et cases inconnues d’Octomap confirmées.
+- [ ] À vérifier dans les livres : Siciliano (convention classique) et Craig (« dextrous workspace »), non ouverts.
+- [ ] **À décider par l’auteur** : ajouter ou non les 14 cartes de priorité 1 et reprendre les dix explications.

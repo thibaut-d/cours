@@ -116,8 +116,8 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
   coude), robot **SCARA S4** à quatre axes, palettiseur à quatre axes.
 - Deux opérateurs travaillent dans l’allée voisine. Allée de 1,5 m de large entre le stock et la machine.
 - Noms des repères, partout identiques (noms ROS entre parenthèses) : monde W (`map`), odométrie
-  (`odom`), base mobile B (`base_link`), base du bras A (`arm_base`), bride F (`flange`), outil T (`tool0`
-  ou `tcp`), caméra C (`camera`), pièce P (`part`), machine M (`machine`). Repères à main droite, z vers le
+  (`odom`), base mobile B (`base_link`), base du bras A (`arm_base`), bride F (`flange`), outil T (`tcp` ;
+  jamais `tool0`, qui est en général sur la bride, sans outil), caméra C (`camera`), pièce P (`part`), machine M (`machine`). Repères à main droite, z vers le
   haut pour W, B et A ; x vers l’avant de la base mobile (REP 103). Unités SI : mètres et radians dans les
   calculs, millimètres et degrés autorisés à l’affichage en le disant.
 - Dépose dans la machine : une fois la base accostée, l’axe 1 du bras est à 400 mm du carter, donc le plateau
