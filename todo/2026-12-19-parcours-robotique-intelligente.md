@@ -178,10 +178,12 @@ Décision de l’auteur, le même jour : « Lance toutes les corrections ». L�
       cybersécurité en exploitation, pourquoi un robot.
 - [ ] Textes non lus en entier : normes payantes du cours 22 (IEC 62443, ISO 22400-2, NF E60-182…) ; articles de
       Colgate et Schenkel, Whitney, Nguyen et Ott du cours 21.
-- [ ] **À trancher par l’auteur** : l’orientation de la rondelle à la dépose. L’outil saisit la rondelle avec z le long de
+- [x] **Tranché par l’auteur** (21 décembre 2026, « Oui, pars sur la table de reprise ») : l’orientation de la rondelle à la dépose. L’outil saisit la rondelle avec z le long de
       son axe (cours 5, 9 et 14). Si la pince entre ensuite à l’horizontale, la rondelle arrive debout, pas à plat comme
-      l’écrivent le cahier des charges, le cours 12 et l’étude de cas. Il manque une étape, par exemple une table de
-      reprise, ou un autre choix de dépose.
+      l’écrivent le cahier des charges, le cours 12 et l’étude de cas. La table de reprise corrige cela : carte et
+      question au cours 11, cycle de 7,2 s et cible de 8 s reportés dans tout le parcours. La cible de 8 s est un choix
+      de rédaction, à confirmer à la relecture. Lot relu par un
+      agent distinct : calculs refaits, temps de pivot précisé (reprise de côté), scène de collision et sécurité complétées.
 - [ ] À vérifier dans les livres : convention DH de Siciliano et terme « dextrous workspace » de Craig (cours 8 et 9) ;
       annexes L, M et N de l’ISO 10218-2:2025, connues par une seule source (cours 13) ; traitement des cases
       inconnues d’Octomap par MoveIt (cours 12).

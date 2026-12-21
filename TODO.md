@@ -85,7 +85,7 @@ Hough, Fourier ; temps de vol, ICP, PnP ; recalage, analyse de la mesure, mesure
 - [Plan en 23 cours et 7 parties](todo/2026-12-19-parcours-robotique-intelligente.md), bâti sur *Modern Robotics* (Lynch et Park), les normes ISO 10218 de 2025 et les documentations ROS 2, Gazebo et Isaac. Fil rouge : un robot mobile équipé d’un bras collaboratif charge des rondelles dans la machine du dernier cours de vision.
 - Fait le 19 décembre 2026 : plan validé, 21 cours rédigés en français et en anglais, chacun relu par un agent distinct, contrôles verts ; tous en brouillon.
 - Revue du 21 décembre 2026 (questions d’un spécialiste et d’un architecte de projet) : trois corrections faites, deux cours ajoutés et relus par un agent distinct, « Dynamique et commande en effort » et « De la cellule à l’exploitation ». L’étude de cas devient le n° 23.
-- Reste : relecture de l’auteur et publication des 23 cours ; orientation de la rondelle à la dépose à trancher et quelques références à vérifier dans les livres, listées dans le plan.
+- Reste : relecture de l’auteur et publication des 23 cours ; cible de 8 s par rondelle à confirmer (table de reprise ajoutée le 21 décembre 2026) et quelques références à vérifier dans les livres, listées dans le plan.
 
 ## Reprise des explications des cours du supérieur (2026-12-19)
 

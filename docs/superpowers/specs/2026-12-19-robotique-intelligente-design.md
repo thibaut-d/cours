@@ -92,7 +92,8 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
   Elles arrivent en vrac dans des bacs de 400 × 300 × 150 mm (environ 500 pièces).
 - La **machine de contrôle visuel** du cours « Apprendre les défauts visuels avec l’équipe qualité » (parcours
   vision) inspecte chaque rondelle. On la charge par une ouverture de 300 mm de large et 250 mm de haut dans
-  son carter ; le plateau de dépose est 350 mm derrière l’ouverture. Cadence visée : une rondelle toutes les 6 s.
+  son carter ; le plateau de dépose est 350 mm derrière l’ouverture. Cadence visée : une rondelle toutes les 8 s
+  (6 s avant la table de reprise, décision du 21 décembre 2026).
 - Le **manipulateur mobile** :
   - base mobile **à entraînement différentiel** (deux roues motrices de 200 mm de diamètre, entraxe 500 mm,
     roulettes folles), vitesse maximale 1,2 m/s, 0,3 m/s près des personnes ; lidar de sécurité 2D à l’avant,
@@ -123,6 +124,11 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
   est à 750 mm de l’axe 1 (et à 0,95 m du centre de la base). Une dépose outil vertical y mettrait le centre du
   poignet à 750 mm, bras tendu (singularité du coude) : la pince **entre à l’horizontale** par l’ouverture,
   rondelle tenue à plat, centre du poignet vers 500 mm. Tous les cours suivent ce choix.
+- **Table de reprise** (décision de l’auteur, 21 décembre 2026) : la pince verticale saisit la rondelle au bac, la pose
+  à plat sur un plot de 20 mm de diamètre fixé sur la base mobile, à portée du bras, pivote de 90°, puis la ressaisit
+  par le bord, pince à l’horizontale. Expliquée au cours 11. Elle coûte 1,8 s : le cycle sans prise ratée passe de
+  5,4 à **7,2 s**, 3 s par nouvelle tentative au bac, soit 7,39 s à 94 % de réussite. La cible passe de 6 à **8 s**
+  (450 par heure), ce qui garde un TRS visé de 90 %. La pince serre donc deux fois chaque rondelle.
 - Freinage de la base : 1,0 m/s² après 0,1 s de réaction, soit 0,84 m d’arrêt à 1,2 m/s et 0,075 m à 0,3 m/s.
 - Poses de référence fixées par les cours 1 et 2 (simulées) : T_W_B = (4,0 ; 2,0 ; 0) m, cap 90° ; B au sol au
   milieu de l’essieu ; T_B_A = (0,20 ; 0 ; 0,45) m sans rotation ; machine M en (6, 5) m dans W ; pose
