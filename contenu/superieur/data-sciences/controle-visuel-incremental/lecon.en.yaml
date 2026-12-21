@@ -53,6 +53,10 @@ sources:
     url: https://arxiv.org/abs/2207.14315
   - libelle: Bergmann et al. · MVTec LOCO AD (IJCV 2022)
     url: https://link.springer.com/article/10.1007/s11263-022-01578-9
+  - libelle: Jeong et al. · WinCLIP (CVPR 2023)
+    url: https://arxiv.org/abs/2303.14814
+  - libelle: Evangelidis and Psarakis · ECC image alignment (IEEE TPAMI 2008)
+    url: https://doi.org/10.1109/TPAMI.2008.113
   - libelle: ONNX
     url: https://onnx.ai/
   - libelle: NVIDIA TensorRT · Documentation
@@ -660,6 +664,42 @@ chapitres:
           448 to 100 for ResNet-18. Limit: one Gaussian per position assumes well-aligned parts.
           PatchCore, which searches for the neighbour across the whole bank, tolerates shifts
           better.
+
+
+          ## Align the part before comparing
+
+
+          PaDiM compares the patch at position (i, j) with the distribution of the same position. A
+          difference with a reference image compares the images pixel by pixel. Both assume that the
+          part always sits in the same place in the image. If the washer slides by a few pixels, its
+          edge lands where the reference shows background. The shift then becomes a “defect” all
+          along the edges.
+
+
+          There are two remedies. The first: hold the part mechanically, with a stop or a fixture.
+          The second: register the image. You estimate the transformation that lays it over the
+          reference, then apply it before judging.
+
+
+          - ZNCC: zero-mean normalized cross-correlation. You slide a template over the image; the
+          position of the maximum gives the translation. It does not see rotation.
+
+          - keypoints + RANSAC: you match salient points (ORB, SIFT). RANSAC draws small random
+          groups of pairs and keeps the transformation confirmed by the most pairs. An affine
+          transformation (translation, rotation, scale, shear) needs 3 pairs and a homography (a
+          plane seen from another angle) needs 4.
+
+          - ECC: Evangelidis and Psarakis (2008) maximize a correlation coefficient by iterations.
+          The alignment is sub-pixel accurate, but you must start close to the right position.
+
+
+          = ZNCC = Σ (I − Ī)(T − T̄) / √(Σ (I − Ī)² · Σ (T − T̄)²)
+
+
+          I is the image, T the template, Ī and T̄ their means. If the lighting turns I into a·I + b
+          (a > 0), every deviation from the mean is multiplied by a, top and bottom: the score does
+          not change. ECC has the same property. A pixel subtraction would see the whole image
+          change.
         exercices:
           - type: ecrire
             consigne: "Standard deviations: 1 for brightness, 0.5 for depth, mean (0, 0), independent axes."
@@ -698,6 +738,14 @@ chapitres:
             reponse: "The Euclidean distance"
             indice: "Replace Σ with the identity matrix in the formula."
             explication: "With Σ = I, the formula becomes √((x − μ)ᵀ(x − μ)), the Euclidean distance."
+          - type: choisir
+            consigne: "The lamp ages: each grey level I becomes 0.9 · I + 5. The ZNCC score between the part and the template…"
+            choix:
+              - "stays the same"
+              - "drops by about 10%"
+            reponse: "stays the same"
+            indice: "What happens to the deviations from the mean, at the top and bottom of the fraction?"
+            explication: "I − Ī becomes 0.9 · (I − Ī). The + 5 disappears with the mean, and the factor 0.9 cancels out."
       - motCle: memory bank
         phrases:
           - "PatchCore (Roth et al., CVPR 2022) stores the patch features of normal images instead of
@@ -837,6 +885,23 @@ chapitres:
           well-lit images. On a real line, framing varies, lighting drifts and defects are rare. A
           99% score on MVTec AD promises nothing about your washers. You need your own test set,
           with real defects.
+
+
+          ## Without any good part: vision-language models
+
+
+          CLIP is a network trained on pairs of images and text. It places an image and a sentence
+          in the same feature space. WinCLIP (Jeong et al., CVPR 2023) uses it without any training
+          image. It cuts the photo into windows of several sizes. It compares each window with
+          prompts such as “a photo of a flawless washer” and “a photo of a damaged washer”. A window
+          closer to “damaged” is suspicious.
+
+
+          On MVTec AD, without any tuning, WinCLIP reaches 91.8% image AUROC. PatchCore, with its
+          bank of good parts, exceeds 99%. WinCLIP+, which adds a single normal image, rises to
+          93.1%. So it is a tool for the first day, when no good part has been sorted yet. As soon
+          as you have some, a bank of normal features does clearly better. And here too, you
+          evaluate on real defects from the line.
       - motCle: area under the ROC curve (AUROC)
         phrases:
           - "The ROC curve plots the true positive rate (recall: the share of defective parts flagged)
@@ -991,6 +1056,12 @@ chapitres:
         reponse: "Each patch of a logical anomaly looks like a normal patch: only the overall
           arrangement is wrong. A local patch method cannot see that arrangement. You need a model
           that sees the whole image, such as EfficientAD's autoencoder."
+      - question: "On a good washer, PaDiM lights up a whole crescent along the outer edge. What
+          should you suspect, and what should you do?"
+        reponse: "A shift of the part, not a defect. The edge lands on positions where normal
+          appearance is background. Hold the part, or register it before judging: ZNCC for a
+          translation, keypoints and RANSAC, or ECC, for a rotation or a perspective. Then replay
+          the reserved parts."
   - titre: Putting inspection into production
     introduction: "The station works on replayed photos. To sort washers on the line, it must decide
       in under 100 ms for each part and fit in the memory of an industrial PC. It must also give
@@ -1027,6 +1098,26 @@ chapitres:
           the PLC ejects the part by default (fail-safe) and it goes to human inspection. The PLC
           tracks the part by the conveyor encoder position, not by a clock: a slower belt does not
           shift the ejection. Timestamp every step to know which one eats the margin.
+
+
+          ## Measuring a duration correctly
+
+
+          - warm-up: discard the first iterations. The first pass allocates memory and loads the
+          compute kernels. With cuDNN autotuning, it also tries several algorithms.
+
+          - asynchronous GPU: a PyTorch call on the GPU returns before the computation ends. Without
+          torch.cuda.synchronize() or CUDA events, you measure the launch, not the duration.
+
+          - end to end: measure from the photo to the decision, CPU ↔ GPU transfers and
+          preprocessing included. Measure on the station's PC, not on a development workstation.
+
+          - percentiles: report the median (P50), the P99 and the maximum, as well as the budget's
+          p99.9. The mean alone hides the slow parts.
+
+          - batches: grouping 8 images raises throughput, in images per second. But the first image
+          of the batch waits for the other 7: its latency grows. On a part-by-part line, you run
+          inference with a batch of 1.
         exercices:
           - type: ecrire
             consigne: "Belt at 0.5 m/s. The ejector is moved to 60 mm from the camera."
@@ -1066,6 +1157,14 @@ chapitres:
             reponse: "It ejects the part to human inspection"
             indice: "Which error costs more: inspecting a good part or shipping a scratched one?"
             explication: "This is the fail-safe: without a decision, the part does not go to assembly."
+          - type: choisir
+            consigne: "You time model(x) on the GPU and find 0.3 ms instead of the expected 40 ms. Why?"
+            choix:
+              - "The computation had not finished when the clock was read"
+              - "The GPU is faster than expected"
+            reponse: "The computation had not finished when the clock was read"
+            indice: "Does a GPU call wait for the computation to finish before returning?"
+            explication: "You need torch.cuda.synchronize() before reading the clock, or CUDA events."
       - motCle: INT8 quantization
         phrases:
           - "To save inference time, the network is exported to ONNX, a standard exchange format.
@@ -1096,6 +1195,16 @@ chapitres:
           loss stays high, retrain with simulated quantization (quantization-aware training).
           Pitfall: an anomaly score is a small difference between features, exactly what rounding
           damages. So also check the faintest scratches.
+
+
+          ## Try FP16 before INT8
+
+
+          There is an intermediate step: FP16, floating-point numbers on 16 bits. It needs no
+          calibration and often speeds up inference markedly on a recent GPU. The loss is usually
+          small, but its range stops around 65,504: a larger value overflows. So you try FP16 first,
+          then INT8 if the budget still does not hold. In both cases, you check again at the
+          production threshold.
         exercices:
           - type: ecrire
             consigne: "Range −2 to 2, s = 2/127."
@@ -1223,6 +1332,41 @@ chapitres:
           reject verdict, you run an attribute study: for example 50 parts passed 3 times each,
           with agreement with the expert measured by Cohen's kappa (agreement corrected for chance). A grey zone around the threshold,
           sent to human inspection, absorbs the spread.
+
+
+          ## Repeatable does not mean accurate
+
+
+          Repeatability tells you whether the station always gives the same result. It does not tell
+          you whether it gives the right one. Suppose the station also measures the inner diameter,
+          at sub-pixel level. Ten passes vary by 0.002 mm. But if the millimetres per pixel scale is
+          badly calibrated, every measurement can be off by 0.05 mm. The MSA manual therefore asks
+          for three more studies. They use a part whose true dimension is known, measured with a
+          more precise instrument.
+
+
+          - bias: gap between the mean of the measurements and the true value.
+
+          - linearity: change in bias across the whole range, from small to large dimensions.
+
+          - stability: change in bias over time, by measuring the same part again every day.
+
+
+          ## Resolution and distinct categories
+
+
+          The instrument's resolution is the smallest difference it can tell apart. It must be at
+          most one tenth of the tolerance. For a tolerance of ± 0.05 mm, that is 0.1 mm wide, you
+          need to see 0.01 mm.
+
+
+          = ndc = 1.41 · σ_parts / σ_measurement ≥ 5
+
+
+          The number of distinct categories (ndc) counts how many classes of parts the system
+          separates reliably. σ_parts is the true spread from one part to another. You keep the
+          integer part, and AIAG asks for at least 5. An anomaly score has no true value: you judge
+          the accuracy of the verdict with the attribute study.
         exercices:
           - type: choisir
             consigne: "Threshold 0.60. Part C has a mean of 0.66 and a standard deviation of 0.03. Expected share of passes below the threshold?"
@@ -1266,6 +1410,13 @@ chapitres:
             reponse: "Send them to human inspection (grey zone)"
             indice: "Does the verdict of these parts depend on the part or on its placement?"
             explication: "The grey zone absorbs the spread. Moving the threshold only moves the problem."
+          - type: ecrire
+            consigne: "σ_parts = 0.10 and σ_measurement = 0.02."
+            phrase: "ndc = ___"
+            reponse:
+              - "7"
+            indice: "ndc = 1.41 · σ_parts / σ_measurement, then keep the integer part."
+            explication: "1.41 × 5 = 7.05, so 7 categories. That is at least 5: the system is suitable."
       - motCle: drift
         phrases:
           - "Drift is a change, slow or sudden, in the images compared with those used for setup.
@@ -1295,6 +1446,45 @@ chapitres:
           dangerous, because it can hide missed defects. Hence the regular sampling of parts
           without alerts (chapter 4). Each new version of the bank is replayed on the same images,
           known defects included, like v1 and v2 in chapter 5.
+
+
+          ## Check calibration at every start-up
+
+
+          Drift can come from the camera itself. At every start-up and every shift change, you pass
+          a reference part or a calibration target. A target is a pattern of dots or a checkerboard
+          at known positions. The station compares its measurement with the known value, within a
+          tolerance set in advance. Out of tolerance, the station stops and you recalibrate.
+
+
+          You also recalibrate after a knock, a change of lens, focus or aperture, or a large
+          temperature change. The criterion is either of these two gaps out of tolerance: the
+          measured dimension of the reference part, or the reprojection error on the target. This
+          error is the gap in pixels between the points seen and those predicted by the camera
+          model.
+
+
+          ## Log everything, with versions
+
+
+          For each decision, the station records:
+
+
+          - part: identifier and timestamp.
+
+          - versions: those of the model, the bank, the threshold and the preprocessing.
+
+          - result: score, verdict and duration of each step.
+
+          - camera: exposure, gain, focus.
+
+          - images: all alerts and a sample of accepted parts.
+
+
+          A version is frozen: you never modify it, you create a new one. You identify it by its
+          fingerprint (hash), for example the SHA-256 of the file. Two files with the same
+          fingerprint are identical. Faced with a scratch that was shipped, you can then find the
+          model, the bank and the threshold that let it through, and replay the decision.
         exercices:
           - type: ecrire
             consigne: "Validation: 50% of parts in each score bin. Recent: 60% and 40%."
@@ -1355,3 +1545,9 @@ chapitres:
         reponse: "To measure the station's repeatability. If parts near the threshold change verdict
           from one pass to the next, plan a grey zone around the threshold, sent to human
           inspection, or reduce the spread (part fixture, lighting)."
+      - question: "The station measures the inner diameter at sub-pixel level. Over ten passes, the
+          standard deviation is 0.001 mm. Can you trust it?"
+        reponse: "Not yet. This proves repeatability, not accuracy. You must measure the bias on a
+          part of known dimension, then check that it stays the same across the range (linearity)
+          and over time (stability). You also need a resolution of at most one tenth of the
+          tolerance and an ndc of at least 5."
