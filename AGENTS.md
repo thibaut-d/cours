@@ -170,6 +170,8 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
     par étape, l'auteur choisit les coupures) ; `- terme: sens` liste de définitions ; le reste en paragraphes
     courts. Format : `src/lib/en-savoir-plus.ts`.
 - **Questions qui peuvent tomber** en fin de chapitre, réponse visible dessous.
+- **Portée du site** (décision du 2026-12-21) : des leçons avec des exemples de questions possibles, et au plus
+  une série de questions-réponses avec leur solution. Rien au-delà : ni interrogation, ni examinateur simulé.
 - **Fiches de sixième** : placer l’image et le mot-clé ensemble, puis une phrase courte. Renseigner
   `decoupage` en reprenant exactement le mot-clé avec une barre entre deux syllabes (ex. `ger|mi|na|tion`).
   Les cartes bilingues gardent leurs propres listes. La mosaïque reprend les mêmes mots, toujours visibles.
