@@ -114,4 +114,5 @@ bilan d’erreur (59), le récit de l’atelier (60).
 2. Leçon 45 (filtre appris, rétropropagation) : fait, deux cartes à la fin du chapitre 2. Leçon 53 (courbe, AP, mAP) : fait, au chapitre 2.
 3. Les autres manques du § 3 : fait, sauf la liste « utiles, moins urgents ».
 4. Les images 4 à 12 du § 2 : fait.
-5. L’ordre du parcours et la leçon 50.
+5. La leçon 50 : fait, une seule leçon rangée en quatre blocs, les deux cartes sur le vocabulaire ouvert réunies (35 cartes).
+   Reste l’ordre du parcours.

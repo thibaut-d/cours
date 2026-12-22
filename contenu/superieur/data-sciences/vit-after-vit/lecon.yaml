@@ -13,9 +13,10 @@
 # le ViT comme encodeur des modèles multimodaux (CLIP, modèles vision-langage comme LLaVA), la détection et la
 # segmentation (DETR, SAM, et leurs successeurs Deformable DETR, DINO-DETR, RT-DETR), une carte qui résume le
 # cours, les connecteurs vision-langage (Flamingo, BLIP-2, tuiles à résolution dynamique, budget de jetons,
-# schemas/70 à 74) et SAM 2 (schemas/75), puis le chapitre « boîte à outils 2020–2025 » (contrastif, non contrastif, DINOv2, registres, MAE ou
+# schemas/70 à 74) et SAM 2 (schemas/75), les méthodes 2020–2025 (contrastif, non contrastif, DINOv2, registres, MAE ou
 # contrastif, ConvNeXt, coût quadratique, positions modernes, SigLIP, détecteurs à vocabulaire ouvert), avec des
-# schémas SVG dessinés par code (schemas/50 à 59). Pas de génération d'images (diffusion), pas de code.
+# schémas SVG dessinés par code (schemas/50 à 59). Quatre blocs depuis le 22 décembre 2026 : grandes images, sans
+# étiquettes, image et texte, détecter à la demande. Pas de génération d'images (diffusion), pas de code.
 # Leçon précédente : « The Vision Transformer (ViT) » (contenu/superieur/data-sciences/vit-vision-transformer).
 # Leçon suivante : vision-generation-restauration.
 titre: After ViT
@@ -30,7 +31,7 @@ resume: "Compare Swin windows, MAE, DINO and CLIP training objectives, then visi
 introduction: |-
   The ViT you just studied produces scores for a whole image. On a road photographed by the road crew of the earlier vision lessons, knowing that cones are present still leaves the question of where each cone is. The model needs to retain information about their positions.
 
-  First you will see how a model called Swin organises exchanges between patches. Then you will compare several ways to learn from images. At the end you will choose an output to count the cones and measure how much of the image each one covers.
+  The lesson has four parts. First you will see how to keep the cost reasonable on large images. Then you will compare several ways to learn without labels. Next you will link image and text. At the end you will choose an output to count the cones and measure how much of the image each one covers.
 sources:
   - libelle: >-
       Liu et al., "Swin Transformer: Hierarchical Vision Transformer using Shifted Windows" (2021, ICCV 2021):
@@ -185,13 +186,84 @@ sources:
   - libelle: "Rohrbach et al., “Object Hallucination in Image Captioning” (2018, EMNLP 2018): the CHAIR metric"
     url: https://arxiv.org/abs/1809.02156
 chapitres:
-  # ---------------------------------------------------------------------------------------------
-  - titre: "Swin: windows and stages"
-    introduction: "Two neighbouring patches, P and Q, meet at a corner on the grid. Swin groups patches into windows to reduce the cost of attention. How can P and Q exchange information if a window boundary separates them?"
+  - titre: "Large images at a reasonable cost"
+    introduction: "ViT attention compares each patch with every other patch. On a large image, the computation explodes. So Swin groups patches into windows. But two neighbouring patches, P and Q, may then sit on either side of a boundary. How can they still exchange information?"
     ensemble:
       type: mosaique
-    formule: attention inside local windows + shifted windows + patch merging → maps at four resolutions, cost linear in image size
+    formule: "global attention: N² scores → local windows + shifted windows + patch merging → maps at four resolutions, cost linear in image size"
     cartes:
+      - picto: sablier
+        motCle: quadratic cost
+        phrases:
+          - "Global attention compares every token with every token: N² scores. With 4 × 4 patches instead of 16 × 16, a 224 × 224 image gives 16 times more tokens and 256 times more scores."
+          - "Three remedies: compute attention exactly but tile by tile (FlashAttention), merge similar tokens (ToMe), or attend only inside windows (Swin)."
+        points:
+          - "FlashAttention: the same result, without ever storing the N × N matrix"
+          - "ToMe: about twice the throughput for ViT-L, 0.2 to 0.3 points of accuracy lost, without retraining"
+          - "windows: a linear cost, but a local view"
+        enSavoirPlus: |-
+          ## The numbers
+
+          = N = 196 → 38,416 scores
+          N = 3,136 → 9,834,496
+
+          In 16-bit floats, one 3,136 × 3,136 matrix takes about 19.7 MB, per head, per image and per layer.
+
+          ## FlashAttention (Dao et al., 2022)
+
+          On a GPU, the limit is often memory traffic, not arithmetic. FlashAttention loads blocks of Q, K and
+          V into fast on-chip memory and updates the softmax block by block. The result is exact, memory grows
+          linearly with N, and the speed-up comes from fewer reads and writes: it is IO-aware.
+
+          ## Token merging, ToMe (Bolya et al., 2022)
+
+          In each block, ToMe splits the tokens into two sets, pairs each token with its most similar partner,
+          and averages the r most similar pairs. On a cone photo, road patches merge first.
+
+          ## Windows
+
+          Swin (next cards): a cost linear in N, with shifted windows to link neighbours.
+        image:
+          fichier: 56-cout-quadratique.webp
+          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+          alt: "Left, “FlashAttention”: a 6 × 6 grid of scores with one orange tile, “exact, tile by tile”, and “cost ∝ N²”. Right, “ToMe”: six tokens become four, two merged pairs in orange, “merge similar tokens”. Below, “windows”: a 4 × 4 grid split into four windows, “attend locally”."
+        exercices:
+          - type: ecrire
+            consigne: "A 224 × 224 image is cut into 16 × 16 patches. How many tokens?"
+            phrase: "N = ___"
+            reponse: ["196"]
+            indice: "Divide the side by the patch size, then square."
+            explication: "224 / 16 = 14, and 14² = 196."
+          - type: ecrire
+            consigne: "Same image, 8 × 8 patches: N = 784. How many times more attention scores than with 16 × 16 patches?"
+            phrase: "___ times"
+            reponse: ["16"]
+            indice: "The number of scores is N²: square the ratio of token counts."
+            explication: "784 / 196 = 4, and 4² = 16."
+          - type: ecrire
+            consigne: "In 16-bit floats, how many megabytes does one 784 × 784 score matrix take? One decimal."
+            phrase: "___ MB"
+            reponse: ["1.2", "1,2"]
+            indice: "Multiply the number of scores by 2 bytes."
+            explication: "784² = 614,656 scores × 2 bytes ≈ 1.2 MB."
+          - type: choisir
+            consigne: "You need exact attention, but the N × N matrix does not fit in GPU memory. Which remedy?"
+            choix:
+              - "FlashAttention"
+              - "ToMe"
+              - "windows"
+            reponse: "FlashAttention"
+            indice: "Only one remedy keeps the exact result of global attention."
+            explication: "FlashAttention computes the same result tile by tile, without storing the matrix."
+          - type: choisir
+            consigne: "A pre-trained ViT-L must run twice as fast, without retraining, and may lose 0.3 point. Which remedy?"
+            choix:
+              - "FlashAttention"
+              - "ToMe"
+              - "windows"
+            reponse: "ToMe"
+            indice: "Which remedy reduces the number of tokens in an existing model?"
+            explication: "ToMe merges similar tokens and needs no retraining."
       - picto: densite
         motCle: window attention
         phrases:
@@ -383,7 +455,69 @@ chapitres:
             Diagram: four blue slabs of decreasing width, the "Swin backbone", each send an arrow to a "head",
             which gives two results on a photo of a dog and a cat: boxes around them, "detection", and
             coloured regions over them, "segmentation".
+      - picto: engrenage
+        motCle: ConvNeXt
+        phrases:
+          - "Is the transformer better, or only its training? ConvNeXt (2022) modernises a ResNet-50 step by step, without attention."
+          - "The modern training recipe alone lifts it from 76.1 % to 78.8 %. ViT-style design choices then bring it to 82.1 %, above Swin-T at 81.3 %."
+        points:
+          - "the recipe counts as much as the architecture"
+          - "design steps: a 4 × 4 patchify stem, large 7 × 7 depthwise kernels (one filter per channel), an inverted bottleneck, GELU, LayerNorm"
+        enSavoirPlus: |-
+          ## The steps (Liu et al., 2022, ImageNet-1k, about 4.5 GFLOPs)
+
+          - recipe: 300 epochs, AdamW, Mixup, CutMix, RandAugment, stochastic depth: 76.1 → 78.8 %
+          - macro design: stages of 3, 3, 9 and 3 blocks, a “patchify” stem (4 × 4 convolution, stride 4)
+          - depthwise convolution, wider channels, inverted bottleneck
+          - 7 × 7 kernels, fewer activations and normalisations, GELU, LayerNorm instead of BatchNorm
+          - result: ConvNeXt-T 82.1 %, Swin-T 81.3 %
+
+          ## Shape bias and robustness
+
+          Geirhos et al. (2019) showed that ImageNet CNNs rely on texture more than on shape, unlike humans.
+          ViTs tend to have a stronger shape bias, and the largest ones come closer to humans. Yet with the
+          same training recipe, CNNs can be as robust as transformers to adversarial attacks (Bai et al.,
+          2021). Compare architectures only at equal recipe, data and compute.
+        image:
+          fichier: 55-convnext.webp
+          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+          alt: "“ResNet-50” at “76.1 %”, an arrow “recipe” to “78.8 %”, then an arrow “design” to “ConvNeXt-T” at “82.1 %”. Beside it, in a dashed box, “Swin-T 81.3 %”."
+      - picto: boussole
+        motCle: modern position encodings
+        phrases:
+          - "Rotary position embedding (RoPE) rotates each query and each key by an angle that grows with its position. The score q · k then depends only on the gap between two tokens."
+          - "In 2-D, half the components turn with the column and half with the row. A model trained at one resolution can then read another one more easily."
+        points:
+          - "learnt absolute positions must be interpolated to change resolution (lesson on ViT)"
+          - "FlexiViT (2022): one model for every patch size"
+          - "NaViT (2023): images at their native resolution and shape, packed into one sequence"
+        enSavoirPlus: |-
+          ## RoPE with two components
+
+          Rotate the query at position m by mθ and the key at position n by nθ. Rotations keep lengths, so,
+          with α the angle between q and k before rotation:
+
+          = q_m · k_n
+          = ‖q‖ ‖k‖ cos(α + (m − n)θ)
+
+          Example, θ = 30°, q and k equal: positions 3 and 1 give cos 60° = 0.5; positions 4 and 2 also give
+          cos 60° = 0.5. Only the gap counts. Su et al. (2021) introduced RoPE for text; Heo et al. (2024)
+          adapted it to images in 2-D.
+
+          ## Changing resolution
+
+          - interpolation: resize the grid of learnt embeddings in 2-D, then fine-tune (ViT, DeiT)
+          - FlexiViT (Beyer et al., 2022): train with a random patch size from 8 to 48 pixels, resizing the
+            patch-embedding weights; one model serves every compute budget
+          - NaViT (Dehghani et al., 2023): “Patch n’ Pack” puts the patches of several images, each at its
+            own size and aspect ratio, into one sequence, with masks so that images do not attend to each other
+        image:
+          fichier: 57-positions-modernes.webp
+          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+          alt: "“rotate by position”: four dials numbered 1 to 4, with arrows turned by 30°, 60°, 90° and 120°. A teal bracket links 1 and 3, “gap 2 → 60°”; an orange bracket links 2 and 4, “gap 2 → 60°”. Below: “q · k depends on the gap”."
     questions:
+      - question: Does FlashAttention approximate attention?
+        reponse: "No. It computes exact attention, block by block in fast memory, without storing the N × N matrix. Only the memory traffic changes."
       - question: "At fixed window size and vector width, why is window attention cost linear in the patch count?"
         reponse: "Each patch is compared with the 49 positions in its 7 × 7 window. Quadrupling the patch count multiplies the number of scores by four."
       - question: How do two neighbouring windows exchange information?
@@ -392,13 +526,14 @@ chapitres:
         reponse: It divides the number of tokens by 4, one per 2 × 2 group, and doubles their width.
       - question: Why does Swin suit detection and segmentation better than the plain ViT?
         reponse: It gives maps at four resolutions, like a CNN, and its cost stays linear for large images.
+      - question: Why can a model with RoPE adapt to a new resolution more easily?
+        reponse: "The score depends on the gap between two positions, not on absolute positions learnt on one grid."
 
-  # ---------------------------------------------------------------------------------------------
-  - titre: Learning without labels
-    introduction: "Can an encoder learn useful spatial features without hand-labelled objects? Compare reconstruction with agreement between two views."
+  - titre: "Learning without labels"
+    introduction: "Can an encoder learn without hand-labelled objects? Three ideas follow one another: repaint hidden patches, pull together two views of the same photo, then imitate a teacher. By the end of the chapter, you will know which one to choose."
     ensemble:
       type: mosaique
-    formule: hide patches and repaint them (MAE), or match a teacher across crops (DINO) → a ViT pre-trained without labels → fine-tune it or use its features
+    formule: "hide patches and repaint them (MAE), pull together two views of a photo (SimCLR, MoCo, BYOL), or imitate a teacher (DINO, DINOv2) → a ViT pre-trained without labels → fine-tune it or use its features"
     cartes:
       - picto: masque
         motCle: masked autoencoder (MAE)
@@ -505,6 +640,147 @@ chapitres:
           fichier: 06-asymmetric-encoder.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code, photo générée", url: "https://github.com/thibaut-d/cours"}
           alt: "“patches only”. The “large encoder” reads four visible squares on the cat. We “project 4 vectors”, shown in blue, and “add 12 mask tokens”, in grey. The “small decoder” predicts pixels for the hidden squares."
+      - picto: deux-lots
+        motCle: contrastive learning
+        phrases:
+          - "Contrastive learning takes two crops of the same photo, the anchor and the positive. It pulls their vectors together. It pushes away the vectors of other photos, the negatives."
+          - "A crop of a cone photo must stay close to another crop of that photo, and far from crops of other photos, such as a road or a sky."
+        points:
+          - "SimCLR (2020) takes its negatives from the batch, so it needs very large batches"
+          - "MoCo (2019) keeps a queue of past keys, made by a slowly moving encoder"
+        enSavoirPlus: |-
+          For an anchor i, its positive j and the other images k of the batch, zᵢ is the vector of view i, sim
+          the cosine similarity and τ a temperature that sharpens the softmax when it is small. Write
+          sᵢⱼ = sim(zᵢ, zⱼ). The InfoNCE loss is:
+
+          = Lᵢ = −log Pᵢⱼ
+          Pᵢⱼ = exp(sᵢⱼ / τ)
+            / Σₖ≠ᵢ exp(sᵢₖ / τ)
+
+          It is a softmax cross-entropy: find the positive among all the candidates.
+
+          ## Example, τ = 0.5
+
+          Similarities 0.9 (positive), 0.1 and 0 (negatives) give 1.8, 0.2 and 0 after division by τ.
+          Exponentials: 6.05, 1.22 and 1.00. The positive gets 6.05 / 8.27 = 0.73, and the loss is
+          −ln 0.73 = 0.31.
+
+          ## Two ways to get negatives
+
+          - SimCLR (Chen et al., 2020): batches of 4,096 images, so 2 × 4,096 − 2 = 8,190 negatives per anchor
+          - MoCo (He et al., 2019): a queue of 65,536 keys from a key encoder updated by momentum,
+            θₖ ← 0.999 θₖ + 0.001 θ_q, where θ_q are the weights of the query encoder, trained by gradient
+
+          ## What the loss guarantees
+
+          With N candidates (one positive, N − 1 negatives), van den Oord et al. (2018) show that InfoNCE
+          bounds the mutual information between the two views, the information they share:
+
+          = I(view 1; view 2) ≥ log N − L
+
+          The bound can never exceed log N. More negatives give a tighter bound and more hard negatives, close
+          to the anchor. Hence the very large batches of SimCLR.
+
+          The temperature τ sets which negatives count. A small τ puts most of the gradient on the closest
+          negatives. Too small, it also pushes away negatives of the same kind, such as two different cones,
+          and breaks useful structure (Wang and Liu, 2021).
+
+          ## Two SimCLR findings
+
+          - a small MLP, the projection head, sits after the encoder during training and is then thrown away;
+            the features before the head beat those after it by more than 10 points in linear probing
+          - random cropping combined with colour distortion matters most among the augmentations
+        exemple:
+          titre: "Why must we push as well?"
+          image:
+            fichier: 60-attirer-repartir.webp
+            alt: "Two circles. “pull only”: “all photos together” at the same point, “useless”. “pull + push”: the “cone”, “road” and “sky” pairs stay close two by two and spread around the circle, “useful”. “same colour = two views of one photo”."
+            credit:
+              auteur: Course diagram
+              licence: drawn with code
+              url: https://github.com/thibaut-d/cours
+          phrases:
+            - "Each point on the circle is the vector of one crop. Two points of the same colour come from the same photo."
+            - "If we only pull, the simplest answer is to put everything at the same point. The pairs are together, but a cone and a road have the same vector. That vector is useless."
+            - "By pushing the other photos away too, the pairs stay close and the photos spread around the circle. We can then tell them apart."
+        image:
+          fichier: 50-apprentissage-contrastif.webp
+          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+          alt: "“InfoNCE”. The “anchor”, a crop of a cone, is pulled (“pull”) towards the “positive”, another crop of a cone. It is pushed (“push”) away from two “negatives”, a road and a sky."
+        exercices:
+          - type: ecrire
+            consigne: "SimCLR uses a batch of 256 images, two crops each. How many negatives does one anchor have?"
+            phrase: "___ negatives"
+            reponse: ["510"]
+            indice: "Count all the crops of the batch, then remove the anchor and its positive."
+            explication: "2 × 256 − 2 = 510."
+          - type: ecrire
+            consigne: "τ = 0.5, positive similarity 0.9, a single negative at 0.1. What probability does the positive get? Two decimals."
+            phrase: "P = ___"
+            reponse: ["0.83", "0,83"]
+            indice: "Divide each similarity by τ, take the exponentials, then the share of the positive."
+            explication: "e^1.8 = 6.05 and e^0.2 = 1.22; 6.05 / 7.27 = 0.83."
+          - type: choisir
+            consigne: "Same similarities, but τ goes from 0.5 to 0.1. What happens to the probability of the positive?"
+            choix:
+              - "it rises"
+              - "it falls"
+              - "it stays the same"
+            reponse: "it rises"
+            indice: "A smaller τ stretches the gaps between scores before the exponential."
+            explication: "The scores become 9, 1 and 0: the positive takes almost all the weight."
+          - type: choisir
+            consigne: "MoCo keeps a queue of 65,536 keys. Does it need batches of thousands of images?"
+            choix:
+              - "yes"
+              - "no"
+            reponse: "no"
+            indice: "Where do MoCo's negatives come from?"
+            explication: "The negatives come from the queue, not from the batch."
+          - type: ecrire
+            consigne: "A batch gives N = 1024 candidates per anchor and the InfoNCE loss is 2.0 nats. What lower bound on the mutual information? Two decimals."
+            phrase: "I ≥ ___ nats"
+            reponse: ["4.93", "4,93"]
+            indice: "Compute ln N, then subtract the loss."
+            explication: "ln 1024 = 6.93, and 6.93 − 2.0 = 4.93."
+          - type: choisir
+            consigne: "With only N = 8 candidates, the loss drops to 0. Can the bound exceed 3 nats?"
+            choix:
+              - "yes"
+              - "no"
+            reponse: "no"
+            indice: "What does the bound become when L = 0?"
+            explication: "The bound is at most ln 8 = 2.08 nats: few negatives cap what the loss can certify."
+      - picto: cycle
+        motCle: non-contrastive learning
+        phrases:
+          - "BYOL and SimSiam drop the negatives. One branch predicts the vector of the other view through a small extra network, the predictor."
+          - "The other branch receives no gradient: this is the stop-gradient. Without it, both branches would give the same vector for every image, and learning would collapse."
+        points:
+          - "BYOL (2020): the target branch is a moving average of the online branch, the one trained by gradient; DINO, the next card, reuses this idea"
+          - "SimSiam (2020): the same weights in both branches; both the predictor and the stop-gradient are needed"
+        enSavoirPlus: |-
+          With p the predictor output for view 1 and z the vector of view 2, both normalised, the loss is:
+
+          = L = ‖p/‖p‖ − z/‖z‖‖²
+          = 2 − 2 · cos(p, z)
+
+          Only p receives a gradient; z is treated as a constant (stop-gradient). The loss is made symmetric
+          by swapping the two views.
+
+          ## Example
+
+          cos(p, z) = 0.8 gives L = 2 − 1.6 = 0.4. A perfect match gives 0.
+
+          ## Why it does not collapse
+
+          A constant output would also give L = 0, yet in practice it does not happen. In SimSiam (Chen and
+          He, 2020), removing the stop-gradient makes training collapse: 0.1 % accuracy, chance level among 1,000 classes. Removing the predictor also gives 0.1 %. With both: 67.7 % (ResNet-50, 100 epochs, linear probe). BYOL (Grill et al., 2020)
+          reaches 74.3 % with a ResNet-50, without any negative.
+        image:
+          fichier: 51-non-contrastif.webp
+          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+          alt: "“view 1” goes through an “encoder”, then a “predictor”, to “match”. “view 2” goes through another “encoder”; its dashed arrow to “match” is cut, “stop-grad”. Below: “no negatives”."
       - picto: personne
         motCle: self-distillation (DINO)
         phrases:
@@ -703,11 +979,140 @@ chapitres:
           fichier: attention-cones.webp
           credit: {"auteur":"Schéma du cours","licence":"dessiné par code","url":"https://github.com/thibaut-d/cours"}
           alt: "Attention · one head. High weights near A cover the lower part of cone A and some road, leaving B and C out."
+      - picto: loupe
+        motCle: DINOv2
+        phrases:
+          - "DINOv2 (2023) scales DINO up. It first curates its data: from 1.2 billion web images, it keeps 142 million that resemble curated datasets. This is the LVD-142M set."
+          - "It combines DINO on the whole image with iBOT on masked patches. Its frozen patch features became a reference for dense tasks, which need an answer for every pixel, such as depth and segmentation."
+        points:
+          - "curation: remove near-duplicates, then retrieve web images close to curated ones"
+          - "KoLeo spreads the features of a batch apart"
+          - "the largest model, 1.1 billion weights, is distilled into smaller ones"
+        enSavoirPlus: |-
+          ## The losses
+
+          - DINO: image level, on the class token, as above
+          - iBOT: patch level; the student sees masked patches and must match the teacher’s output for them,
+            like MAE but in feature space
+          - KoLeo: for n features xᵢ of a batch, with dₙ,ᵢ the distance to the nearest other feature,
+
+          = L_KoLeo = −(1/n) Σᵢ log dₙ,ᵢ
+
+          Close features give a large penalty, so the features spread out. Example: nearest distances 0.5,
+          0.5 and 1.0 give −(ln 0.5 + ln 0.5 + ln 1) / 3 = 0.46.
+
+          ## Results (frozen features, Oquab et al., 2023)
+
+          ViT-g/14: 86.5 % on ImageNet with a linear classifier, 83.5 % with k-NN. Linear heads on frozen
+          patch features give strong depth and segmentation maps. DINOv3 (2025), in the last chapter,
+          continues this line.
+        image:
+          fichier: 52-dinov2.webp
+          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+          alt: "“1.2B web images” go to “curation”, which gives “LVD-142M”. This set feeds the training “DINO + iBOT + KoLeo”, which produces “dense features”, a row of coloured vectors."
+      - picto: jeton
+        motCle: registers
+        phrases:
+          - "In large trained ViTs, a few patches in empty background regions get a very large norm, the length of their vector. They show up as bright spots in the attention maps."
+          - "Darcet et al. (2023) add a few learnt tokens, the registers, which take over this role. They are dropped at the output, and the maps become clean."
+        points:
+          - "seen in DINOv2, OpenCLIP and the supervised DeiT-III"
+          - "these outlier tokens store global information instead of local detail"
+        enSavoirPlus: |-
+          ## The diagnosis
+
+          The high-norm tokens appear in large models trained for long, on patches that look like their
+          neighbours (sky, road). The network recycles these redundant patches as scratch space for global
+          information. Their local content is lost, and they spoil attention maps and dense predictions.
+
+          ## The fix
+
+          Add R learnt tokens to the input, like the class token, and drop them at the output:
+
+          - input: [CLS], 196 patches, R registers
+          - output used: [CLS] and the 196 patches
+
+          With ViT-B/16 and R = 4, the sequence grows from 197 to 201 tokens: (201 / 197)² ≈ 1.04, about 4 %
+          more attention scores. The maps lose their artefacts, and dense tasks and object discovery
+          improve. Backbones now often ship a register version, for example DINOv2 with registers.
+        image:
+          fichier: 53-registres.webp
+          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+          alt: "On the left, “without”: a 5 × 5 grid where the object is teal and two background cells are orange, “high-norm tokens”. On the right, “with registers”: the same grid without orange cells, next to four dark tokens, “4 extra tokens”, “dropped at output”. Below: “cleaner attention maps”."
+      - picto: barres
+        motCle: MAE versus contrastive
+        phrases:
+          - "Compare the two families with two tests. A linear probe trains only a linear classifier on frozen features. Fine-tuning retrains the whole network."
+          - "On ViT-B, MAE is weak with a linear probe: 68.0 % against 76.7 % for the contrastive MoCo v3. After fine-tuning, MAE is ahead: 83.6 % against 83.2 %."
+        points:
+          - "MAE features keep the low-level detail needed to repaint pixels; the classes are not linearly separable yet"
+          - "frozen features favour DINO or contrastive methods; full fine-tuning favours MAE"
+        enSavoirPlus: |-
+          ## Numbers (ImageNet top-1, ViT-B)
+
+          - MAE: 68.0 % linear probe, 83.6 % fine-tuned (He et al., 2022)
+          - MoCo v3: 76.7 % linear probe, 83.2 % fine-tuned (Chen et al., 2021)
+          - DINO, ViT-B/16: 78.2 % linear probe
+
+          ## Why the gap
+
+          Reconstruction rewards detail: texture, colour, exact edges. Contrastive and DINO losses reward
+          invariance to crops and colours, which is closer to a class. MAE features hold the information, but
+          in a non-linear form: tuning only the last block of a ViT-L lifts its accuracy from 73.5 % to 81.0 %.
+
+          ## In practice
+
+          With a frozen backbone and a light head (retrieval, k-NN, few labels), prefer DINO-like features.
+          With a full fine-tuning budget, MAE pre-training is cheap and strong. Recent methods combine both
+          ideas (iBOT, DINOv2).
+        image:
+          fichier: 54-mae-ou-contrastif.webp
+          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+          alt: "Bars of ImageNet accuracy for “MAE” in orange and “MoCo v3” in teal. “linear probe”: 68.0 and 76.7. “fine-tuned”: 83.6 and 83.2."
+        exercices:
+          - type: choisir
+            consigne: "The crew wants to retrieve similar cone photos with a frozen backbone and k-NN. Which pre-training should it pick?"
+            choix:
+              - "MAE"
+              - "DINO or a contrastive method"
+            reponse: "DINO or a contrastive method"
+            indice: "Which test is closest to k-NN on frozen features?"
+            explication: "Frozen features favour DINO-like methods, as the linear probe shows."
+          - type: choisir
+            consigne: "The team can fine-tune the whole ViT-B on many labelled images. Which pre-training is a good choice?"
+            choix:
+              - "MAE"
+              - "DINO or a contrastive method"
+            reponse: "MAE"
+            indice: "Compare the fine-tuned scores, not the linear probe."
+            explication: "After fine-tuning, MAE reaches 83.6 %, slightly above MoCo v3, and it is cheap to pre-train."
+          - type: ecrire
+            consigne: "With a linear probe on ViT-B, by how many points does MoCo v3 beat MAE?"
+            phrase: "___ points"
+            reponse: ["8.7", "8,7"]
+            indice: "Subtract the two linear-probe scores."
+            explication: "76.7 − 68.0 = 8.7 points."
+          - type: choisir
+            consigne: "MAE scores 68.0 % with a linear probe and 83.6 % after fine-tuning. What does this show?"
+            choix:
+              - "its features lack the information"
+              - "the information is there, but not linearly separable"
+            reponse: "the information is there, but not linearly separable"
+            indice: "Fine-tuning uses the same features, with a non-linear network on top."
+            explication: "Tuning even the last block of a ViT-L lifts MAE from 73.5 % to 81.0 %."
     questions:
       - question: "In the cat photo, what does the MAE encoder see during pre-training?"
         reponse: "It sees 4 of the 16 patches. We project the 4 vectors to the decoder width and insert 12 mask tokens at the hidden positions. Here we count patches only."
       - question: "Why hide three patches out of four in the MAE experiment?"
         reponse: "Neighbouring patches are often similar. Hiding many patches limits local copying and makes wider context useful for reconstruction."
+      - question: Why does SimCLR need large batches, and how does MoCo avoid them?
+        reponse: "Its negatives come from the batch: more images give more negatives. MoCo keeps a queue of 65,536 keys made by a slowly updated encoder."
+      - question: "Why do more negatives help InfoNCE, and what does a very small temperature do?"
+        reponse: "InfoNCE bounds the mutual information by log N − L: more candidates give a tighter bound and more hard negatives. A small τ focuses the gradient on the closest negatives; too small, it also pushes apart images of the same kind."
+      - question: "In SimCLR, which features do you keep after training?"
+        reponse: "Those before the projection head. The head is thrown away; the features before it score more than 10 points higher in linear probing."
+      - question: What stops BYOL or SimSiam from collapsing without negatives?
+        reponse: "The predictor on one branch and the stop-gradient on the other. Remove either one and SimSiam collapses."
       - question: Where do the weights of DINO's teacher come from?
         reponse: From the student; they are a slow moving average of its past weights, and the teacher gets no gradient.
       - question: After DINO training, which network do you keep?
@@ -716,13 +1121,14 @@ chapitres:
         reponse: Centring and sharpening the teacher's output.
       - question: "Training loss looks fine, but you suspect the embeddings use only a few directions. What do you measure?"
         reponse: "Compute the eigenvalues of the covariance of the embeddings over a batch. If they drop to almost zero after a few values, the vectors fill only a few directions. The standard deviation per dimension is not enough: dimensions that copy each other all vary, and the collapse goes unnoticed."
+      - question: "On ViT-B, MAE scores 68.0 % with a linear probe and 83.6 % after fine-tuning. What does this tell you?"
+        reponse: "Its features hold the information, but not in a linearly separable form. Use MAE when you can fine-tune the whole network."
 
-  # ---------------------------------------------------------------------------------------------
-  - titre: The eye of multimodal models
-    introduction: "A patch vector has no name. Follow how image and text encoders learn a shared space in which a class name can be scored. Then see how a language model receives the image, and what each image costs it in tokens."
+  - titre: "Linking image and text"
+    introduction: "A patch vector has no name. Chapter 2 pulled together two views of a photo. Here we pull together a photo and its caption, so image and text share one space. Then see how a language model receives the image, and what each image costs it in tokens."
     ensemble:
       type: mosaique
-    formule: image → ViT → vectors; CLIP compares them with text vectors; a vision-language model hands them to an LLM through a projection, a resampler, a Q-Former or tiles, which set the number of image tokens
+    formule: "image → ViT → vectors; CLIP and SigLIP compare them with text vectors; a vision-language model hands them to an LLM through a projection, a resampler, a Q-Former or tiles, which set the number of image tokens"
     cartes:
       - picto: puzzle
         motCle: contrastive pre-training (CLIP)
@@ -846,6 +1252,35 @@ chapitres:
             Diagram: a dog photo compared with three sentences, "a photo of a dog", "a photo of a cat", "a
             photo of a car"; the score bar of "a photo of a dog" is long and orange, the others short and
             grey.
+      - picto: traduction
+        motCle: sigmoid loss (SigLIP)
+        phrases:
+          - "CLIP applies a softmax to each row of the image–text score grid: each image competes with every text of the batch. SigLIP (2023) treats each pair alone, with a sigmoid: is this pair a match, yes or no?"
+          - "No sum over the whole batch is needed. Training is lighter and works well with smaller batches."
+        points:
+          - "for a batch of B pairs: B positive cells and B² − B negative cells"
+          - "SigLIP encoders are widely used as the eye of vision-language models; SigLIP 2 followed in 2025"
+        enSavoirPlus: |-
+          With xᵢ and yⱼ the normalised image and text vectors, zᵢⱼ = 1 for a matching pair and −1
+          otherwise, a learnt scale t and a learnt bias b:
+
+          = L = −(1/B) Σᵢ Σⱼ log σ(uᵢⱼ)
+          uᵢⱼ = zᵢⱼ (t xᵢ · yⱼ + b)
+
+          - σ: the sigmoid, σ(u) = 1 / (1 + e⁻ᵘ)
+          - t starts at 10 and b at −10, so the many negatives start with a small loss
+
+          ## Example, t = 10, b = −10
+
+          - matching pair, cosine 0.9: logit (the value before the sigmoid) 9 − 10 = −1, σ(−1) = 0.27, loss −ln 0.27 = 1.31
+          - other pair, cosine 0.1: logit 1 − 10 = −9; with z = −1, σ(9) ≈ 0.9999, loss ≈ 0.0001
+
+          With B = 4 there are 4 positive and 12 negative cells. Each cell is computed alone, so the batch can
+          be split across devices without gathering a full softmax (Zhai et al., 2023).
+        image:
+          fichier: 58-siglip.webp
+          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+          alt: "Two 4 × 4 grids of image–text pairs, the matching pairs on the teal diagonal. “CLIP”: one whole row is outlined, “softmax per row”. “SigLIP”: each cell has its own outline, “sigmoid per pair”. Below: “diagonal = matching pairs”."
       - picto: bulle
         motCle: vision-language model
         phrases:
@@ -1056,7 +1491,7 @@ chapitres:
           = tokens = (H / 28) × (W / 28)
 
           A 224 × 224 image gives 8 × 8 = 64 tokens, plus a start and an end token: 66. RoPE
-          (explained in chapter 5) lets the ViT read any grid size without interpolating position embeddings. For video,
+          (explained in chapter 1) lets the ViT read any grid size without interpolating position embeddings. For video,
           Qwen2-VL samples 2 frames per second and merges each pair of frames with a 3-D convolution.
         image:
           fichier: 73-tuiles-resolution-dynamique.webp
@@ -1158,12 +1593,11 @@ chapitres:
       - question: "Fine-tuning CLIP raised accuracy on your data but lowered it on shifted images. What can you try?"
         reponse: "LP-FT: train the linear head first, so that a random head does not distort the features. Or WiSE-FT: average the weights of the zero-shot and fine-tuned models, which keeps most of the gain and much of the robustness."
 
-  # ---------------------------------------------------------------------------------------------
-  - titre: Detect, segment, look back
-    introduction: "An image may contain several instances. Examine how a detector assigns training targets, then how a prompt selects a region for segmentation, in one image and along a video."
+  - titre: "Detect and segment on request"
+    introduction: "How many cones should the crew record, and how much of the image does each one cover? First see how a model produces boxes, then masks from a click. Then return to the road scene: this time, the crew asks for the cones in words."
     ensemble:
       type: mosaique
-    formule: object queries + one-to-one matching → box predictions (DETR); MAE-trained ViT + prompt → masks (SAM); + memory of past frames → masks along a video (SAM 2)
+    formule: "object queries + one-to-one matching → boxes (DETR); image + click → masks (SAM), tracked along a video (SAM 2); image + text → boxes (open vocabulary) or masks (SAM 3)"
     cartes:
       - picto: loupe
         motCle: object queries (DETR)
@@ -1357,11 +1791,181 @@ chapitres:
           - images: 130.1 frames per second, against 21.7 for SAM
           - in video, 3 times fewer user interactions than earlier methods
 
-          SAM 3 (last chapter) adds text concepts to this tracking.
+          SAM 3 (later in this chapter) adds text concepts to this tracking.
         image:
           fichier: 75-sam2-memoire.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
           alt: "“SAM 2 · video memory”. Four frames show the same cone. The first has a “click”. It and the “past frames” send arrows to a dark “memory bank”. An orange arrow, “memory attention”, goes from the bank to the outlined “frame t”. Below: “6 recent frames + prompted frames”."
+      - picto: densite
+        motCle: dense features (DINOv3)
+        phrases:
+          - "Return to the road scene, with the large cone A, the small cone B and the painted stripe C. The results on this card and the next three are simulated."
+          - DINOv3 provides a vector for each patch. This grid of vectors is called dense features. The crew
+            picks the white stripe on A, outlined in yellow. Which regions look similar?
+        points:
+          - Scale each vector to unit length. Its dot product with the chosen vector gives the cosine
+            similarity. Green squares show matches on A, B and even the paint at C.
+          - "Choose a different yellow patch and the similarities must be recomputed. The attention map
+            of chapter 2 does not change: it shows the weights of the class token's query, not of the chosen patch."
+        enSavoirPlus: For a numerical example, take a unit reference vector (1, 0). Its similarity to (0.8, 0.6)
+          is 0.8. A second unit vector (0, 1) scores 0. Real vectors contain many more components, but the operation
+          is identical. In DINOv3 (2025), Gram anchoring helps preserve local feature relationships during extended
+          training. A downstream head or an explicit rule is still needed to turn these features into instance
+          masks.
+        image:
+          fichier: similarite-cones.webp
+          credit:
+            auteur: Schéma du cours
+            licence: dessiné par code
+            url: https://github.com/thibaut-d/cours
+          alt: "Patch similarity. Yellow reference on A, green matches on A, B and C."
+      - picto: etiquette
+        motCle: open-vocabulary detectors
+        phrases:
+          - "An open-vocabulary detector gives each proposed region a vector and compares it with the vectors of text prompts. The class list is only text, and can change at test time."
+          - "The crew asks for “traffic cone” and “road marking”. A and B match the first prompt, C matches the second."
+        points:
+          - "Set a threshold, here 0.60. With “traffic cone”, keep A at 0.94 and B at 0.62."
+          - "The rectangle around A includes road on either side of the tip. Measuring exactly how much of the image the cone covers requires its outline: that is the next card."
+        enSavoirPlus: |-
+          For a region r and a prompt c, with normalised vectors e_r and t_c, a learnt temperature τ and a
+          bias b:
+
+          = score(r, c)
+          = σ(e_r · t_c / τ + b)
+
+          A region takes the best prompt if its score passes a threshold.
+
+          ## Example: asking only for the cones
+
+          The crew removes “road marking” and keeps “traffic cone”. At a threshold of 0.60, A and B each have a
+          box. C has none.
+
+          !image
+
+          ## The main families
+
+          - OWL-ViT (Minderer et al., 2022): a CLIP-style ViT where each output token gives a box and a vector;
+            then OWLv2 (2023), self-trained on over a billion pseudo-annotated
+            web images
+          - GLIP (Li et al., 2021): detection and phrase grounding in one pre-training; each phrase of a text is
+            linked to a region
+          - Grounding DINO (Liu et al., 2023): DINO-DETR plus language fusion, 52.5 AP on COCO without COCO
+            training data
+          - YOLO-World (Cheng et al., 2024): the vocabulary can be encoded once, offline, for speed; 35.4 AP
+            (average precision) on LVIS, a set of 1,203 classes, at 52 images per second on a V100 GPU
+          - WeDetect (CVPR 2026): detection as retrieval; the queried concept changes without retraining. Its
+            official examples ask for class names in Chinese: accepted languages depend on the released checkpoint
+
+          A translation, a synonym or a rarer word can change the ranking: test the prompts on annotated images.
+        enSavoirPlusImages:
+          - fichier: boites-cones.webp
+            credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+            alt: "Boxes for “traffic cone”. With score ≥ 0.60, boxes enclose A (0.94) and B (0.62). C has no box."
+        image:
+          fichier: 59-detecteurs-vocabulaire-ouvert.webp
+          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+          alt: "A road with cone A, the small cone B and a painted stripe C, each in a dashed box. A and B are linked to the prompt “traffic cone” with the scores “0.94” and “0.62”. C is linked to “road marking” with “0.88”."
+        exercices:
+          - type: choisir
+            consigne: "Scores for “traffic cone”: A 0.94, B 0.62. Threshold 0.70. How many cones does the crew keep?"
+            choix:
+              - "0"
+              - "1"
+              - "2"
+            reponse: "1"
+            indice: "Compare each score with the threshold."
+            explication: "Only A passes 0.70. The small cone B is missed."
+          - type: choisir
+            consigne: "The crew adds the class “traffic barrier”. What must change in the detector?"
+            choix:
+              - "retrain the whole detector"
+              - "encode the new text prompt"
+              - "add a new output layer"
+            reponse: "encode the new text prompt"
+            indice: "In an open-vocabulary detector, where does the class list live?"
+            explication: "The classes are only text: a new prompt gives a new vector to compare."
+          - type: ecrire
+            consigne: "e_r · t_c = 0.3, τ = 0.1 and b = −2. What is the score σ(e_r · t_c / τ + b)? Two decimals."
+            phrase: "score = ___"
+            reponse: ["0.73", "0,73"]
+            indice: "Compute the logit first, then apply σ(u) = 1 / (1 + e⁻ᵘ)."
+            explication: "0.3 / 0.1 − 2 = 1, and σ(1) = 0.73."
+          - type: choisir
+            consigne: "With the prompt “cone” instead of “traffic cone”, B drops from 0.62 to 0.55, with a threshold of 0.60. What should the crew do?"
+            choix:
+              - "keep any prompt, the model is robust"
+              - "compare the prompts on annotated images"
+            reponse: "compare the prompts on annotated images"
+            indice: "A change of wording moved a score across the threshold."
+            explication: "The wording changes the ranking: choose it with annotated examples."
+      - picto: groupe
+        motCle: concept-prompted segmentation
+        phrases:
+          - SAM 3 can take a short concept phrase or a visual exemplar and return a separate mask for each matching
+            instance. In video, the masks can be tracked over time.
+        points:
+          - "The silhouettes separate cone A in green from cone B in blue. The paint at C lies outside both masks. To measure how much of the image each cone covers, count the coloured squares on the grids in the example below."
+          - Each count measures an area in the image. Converting it to square metres in the scene requires the
+            geometry of the scene and camera.
+        enSavoirPlus: 'The original SAM (2023) used prompts such as a point or a box. SAM 3 (November 2025) added
+          concept prompts for detecting, segmenting and tracking matching instances. SAM 3.1 (March 2026) shares
+          video computation across several tracked objects. Evaluate three failures separately: an instance was
+          missed, its outline is inaccurate, or its identity changed between frames. Each failure affects a different
+          downstream measurement.'
+        exemple:
+          titre: "How many pixels does the box add?"
+          image:
+            fichier: cas-compter-les-pixels.webp
+            alt: "“one cell = one pixel”. “cone A” covers 1, 3, 3, 5 and 5 cells per row. “cone B” covers 1, 1 and 3. “A 17 pixels”, “B 5 pixels”."
+            credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+          phrases:
+            - "In these simplified masks count only the coloured cells. Cone A covers 1 + 3 + 3 + 5 + 5 = 17 pixels. Its 5 × 5 box contains 25. That adds 8 road pixels."
+            - "Cone B covers 1 + 1 + 3 = 5 pixels in a box of 9. To compare how much of the image each occupies, keep the mask counts of 17 and 5."
+        image:
+          fichier: masques-cones.webp
+          credit:
+            auteur: Schéma du cours
+            licence: dessiné par code
+            url: https://github.com/thibaut-d/cours
+          alt: "Instance masks, one colour per object. Green follows A and blue follows B. C stays white."
+      - picto: bulle
+        motCle: object hallucination
+        phrases:
+          - A vision-language model reports three cones at A, B and C. Before recording the count, check each
+            location. The crew counts a cone if it has a base and a body that tapers towards the top.
+          - A and B have both features. At C the paint lies flat on the road. The model has described an
+            object that is absent. This is an object hallucination. The crew records two cones and keeps the
+            masks for A and B.
+        enSavoirPlus: |-
+          Make separate checks for objects that are present and objects that are absent. A system that
+          always answers no can appear reliable if almost every question concerns an absent object. Test the same
+          images with different wording. Record the model version, exact question and reference for each image to
+          distinguish sensitivity to wording from missed visual evidence.
+
+          ## Why models hallucinate
+
+          - language prior: the language model completes with objects that usually go together, such as a fork
+            next to a plate
+          - too few visual details: compressed visual tokens or a low resolution lose small objects
+          - instruction data: many training answers were written by a language model and contain invented
+            objects themselves
+
+          ## Two measures
+
+          - CHAIR (Rohrbach et al., 2018): in generated captions, the share of mentioned objects that are absent
+            from the image
+          - POPE (Li et al., 2023): yes/no questions "Is there a … in the image?", half with present objects,
+            half with absent ones. Absent objects are drawn at random, among the most frequent objects
+            (popular), or among objects that often co-occur with those present (adversarial). Report the share
+            of yes answers too: it exposes a model that always says yes, or always no.
+        image:
+          fichier: reponse-cones.webp
+          alt: "Model answer · 3 cones. Check A, B and C. A and B have a base and a tapered body. C is a flat painted stripe."
+          credit:
+            auteur: Schéma du cours
+            licence: dessiné par code
+            url: https://github.com/thibaut-d/cours
       - picto: route
         motCle: the course in one map
         phrases:
@@ -1407,642 +2011,12 @@ chapitres:
         reponse: "The large encoder has already computed a representation of the whole image. SAM keeps it in memory. On the second click, it encodes the user prompts and the decoder produces an updated mask."
       - question: "In a road video, a truck hides cone A for two seconds. How can SAM 2 find it again?"
         reponse: "The occlusion head marks cone A as absent. The memory of the prompted frame is kept apart from the 6 recent frames. When the cone reappears, memory attention matches it with that memory."
-
-  # ---------------------------------------------------------------------------------------------
-  - titre: "Beyond DINO: the 2020–2025 toolbox"
-    introduction: "DINO belongs to a large family of methods published between 2020 and 2025. Each one answers a precise problem: collapse without labels, the cost of attention, a new resolution, an open vocabulary. Follow the road crew’s cone photos through ten of these tools, and note what each one fixes."
-    ensemble:
-      type: mosaique
-    formule: contrast or predict two views (SimCLR, MoCo, BYOL, DINOv2) → cheaper attention and flexible positions → text in the loss and in the detector (SigLIP, OWL-ViT)
-    cartes:
-      - picto: deux-lots
-        motCle: contrastive learning
-        phrases:
-          - "Contrastive learning takes two crops of the same photo, the anchor and the positive. It pulls their vectors together. It pushes away the vectors of other photos, the negatives."
-          - "A crop of cone A must stay close to another crop of cone A, and far from crops of other photos, such as a road or a sky."
-        points:
-          - "SimCLR (2020) takes its negatives from the batch, so it needs very large batches"
-          - "MoCo (2019) keeps a queue of past keys, made by a slowly moving encoder"
-        enSavoirPlus: |-
-          For an anchor i, its positive j and the other images k of the batch, zᵢ is the vector of view i, sim
-          the cosine similarity and τ a temperature that sharpens the softmax when it is small. Write
-          sᵢⱼ = sim(zᵢ, zⱼ). The InfoNCE loss is:
-
-          = Lᵢ = −log Pᵢⱼ
-          Pᵢⱼ = exp(sᵢⱼ / τ)
-            / Σₖ≠ᵢ exp(sᵢₖ / τ)
-
-          It is a softmax cross-entropy: find the positive among all the candidates.
-
-          ## Example, τ = 0.5
-
-          Similarities 0.9 (positive), 0.1 and 0 (negatives) give 1.8, 0.2 and 0 after division by τ.
-          Exponentials: 6.05, 1.22 and 1.00. The positive gets 6.05 / 8.27 = 0.73, and the loss is
-          −ln 0.73 = 0.31.
-
-          ## Two ways to get negatives
-
-          - SimCLR (Chen et al., 2020): batches of 4,096 images, so 2 × 4,096 − 2 = 8,190 negatives per anchor
-          - MoCo (He et al., 2019): a queue of 65,536 keys from a key encoder updated by momentum,
-            θₖ ← 0.999 θₖ + 0.001 θ_q, where θ_q are the weights of the query encoder, trained by gradient
-
-          ## What the loss guarantees
-
-          With N candidates (one positive, N − 1 negatives), van den Oord et al. (2018) show that InfoNCE
-          bounds the mutual information between the two views, the information they share:
-
-          = I(view 1; view 2) ≥ log N − L
-
-          The bound can never exceed log N. More negatives give a tighter bound and more hard negatives, close
-          to the anchor. Hence the very large batches of SimCLR.
-
-          The temperature τ sets which negatives count. A small τ puts most of the gradient on the closest
-          negatives. Too small, it also pushes away negatives of the same kind, such as two different cones,
-          and breaks useful structure (Wang and Liu, 2021).
-
-          ## Two SimCLR findings
-
-          - a small MLP, the projection head, sits after the encoder during training and is then thrown away;
-            the features before the head beat those after it by more than 10 points in linear probing
-          - random cropping combined with colour distortion matters most among the augmentations
-        exemple:
-          titre: "Why must we push as well?"
-          image:
-            fichier: 60-attirer-repartir.webp
-            alt: "Two circles. “pull only”: “all photos together” at the same point, “useless”. “pull + push”: the “cone”, “road” and “sky” pairs stay close two by two and spread around the circle, “useful”. “same colour = two views of one photo”."
-            credit:
-              auteur: Course diagram
-              licence: drawn with code
-              url: https://github.com/thibaut-d/cours
-          phrases:
-            - "Each point on the circle is the vector of one crop. Two points of the same colour come from the same photo."
-            - "If we only pull, the simplest answer is to put everything at the same point. The pairs are together, but a cone and a road have the same vector. That vector is useless."
-            - "By pushing the other photos away too, the pairs stay close and the photos spread around the circle. We can then tell them apart."
-        image:
-          fichier: 50-apprentissage-contrastif.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "“InfoNCE”. The “anchor”, a crop of a cone, is pulled (“pull”) towards the “positive”, another crop of a cone. It is pushed (“push”) away from two “negatives”, a road and a sky."
-        exercices:
-          - type: ecrire
-            consigne: "SimCLR uses a batch of 256 images, two crops each. How many negatives does one anchor have?"
-            phrase: "___ negatives"
-            reponse: ["510"]
-            indice: "Count all the crops of the batch, then remove the anchor and its positive."
-            explication: "2 × 256 − 2 = 510."
-          - type: ecrire
-            consigne: "τ = 0.5, positive similarity 0.9, a single negative at 0.1. What probability does the positive get? Two decimals."
-            phrase: "P = ___"
-            reponse: ["0.83", "0,83"]
-            indice: "Divide each similarity by τ, take the exponentials, then the share of the positive."
-            explication: "e^1.8 = 6.05 and e^0.2 = 1.22; 6.05 / 7.27 = 0.83."
-          - type: choisir
-            consigne: "Same similarities, but τ goes from 0.5 to 0.1. What happens to the probability of the positive?"
-            choix:
-              - "it rises"
-              - "it falls"
-              - "it stays the same"
-            reponse: "it rises"
-            indice: "A smaller τ stretches the gaps between scores before the exponential."
-            explication: "The scores become 9, 1 and 0: the positive takes almost all the weight."
-          - type: choisir
-            consigne: "MoCo keeps a queue of 65,536 keys. Does it need batches of thousands of images?"
-            choix:
-              - "yes"
-              - "no"
-            reponse: "no"
-            indice: "Where do MoCo's negatives come from?"
-            explication: "The negatives come from the queue, not from the batch."
-          - type: ecrire
-            consigne: "A batch gives N = 1024 candidates per anchor and the InfoNCE loss is 2.0 nats. What lower bound on the mutual information? Two decimals."
-            phrase: "I ≥ ___ nats"
-            reponse: ["4.93", "4,93"]
-            indice: "Compute ln N, then subtract the loss."
-            explication: "ln 1024 = 6.93, and 6.93 − 2.0 = 4.93."
-          - type: choisir
-            consigne: "With only N = 8 candidates, the loss drops to 0. Can the bound exceed 3 nats?"
-            choix:
-              - "yes"
-              - "no"
-            reponse: "no"
-            indice: "What does the bound become when L = 0?"
-            explication: "The bound is at most ln 8 = 2.08 nats: few negatives cap what the loss can certify."
-      - picto: cycle
-        motCle: non-contrastive learning
-        phrases:
-          - "BYOL and SimSiam drop the negatives. One branch predicts the vector of the other view through a small extra network, the predictor."
-          - "The other branch receives no gradient: this is the stop-gradient. Without it, both branches would give the same vector for every image, and learning would collapse."
-        points:
-          - "BYOL (2020): the target branch is a moving average of the online branch, the one trained by gradient, as in DINO"
-          - "SimSiam (2020): the same weights in both branches; both the predictor and the stop-gradient are needed"
-        enSavoirPlus: |-
-          With p the predictor output for view 1 and z the vector of view 2, both normalised, the loss is:
-
-          = L = ‖p/‖p‖ − z/‖z‖‖²
-          = 2 − 2 · cos(p, z)
-
-          Only p receives a gradient; z is treated as a constant (stop-gradient). The loss is made symmetric
-          by swapping the two views.
-
-          ## Example
-
-          cos(p, z) = 0.8 gives L = 2 − 1.6 = 0.4. A perfect match gives 0.
-
-          ## Why it does not collapse
-
-          A constant output would also give L = 0, yet in practice it does not happen. In SimSiam (Chen and
-          He, 2020), removing the stop-gradient makes training collapse: 0.1 % accuracy, chance level among 1,000 classes. Removing the predictor also gives 0.1 %. With both: 67.7 % (ResNet-50, 100 epochs, linear probe). BYOL (Grill et al., 2020)
-          reaches 74.3 % with a ResNet-50, without any negative.
-        image:
-          fichier: 51-non-contrastif.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "“view 1” goes through an “encoder”, then a “predictor”, to “match”. “view 2” goes through another “encoder”; its dashed arrow to “match” is cut, “stop-grad”. Below: “no negatives”."
-      - picto: loupe
-        motCle: DINOv2
-        phrases:
-          - "DINOv2 (2023) scales DINO up. It first curates its data: from 1.2 billion web images, it keeps 142 million that resemble curated datasets. This is the LVD-142M set."
-          - "It combines DINO on the whole image with iBOT on masked patches. Its frozen patch features became a reference for dense tasks, which need an answer for every pixel, such as depth and segmentation."
-        points:
-          - "curation: remove near-duplicates, then retrieve web images close to curated ones"
-          - "KoLeo spreads the features of a batch apart"
-          - "the largest model, 1.1 billion weights, is distilled into smaller ones"
-        enSavoirPlus: |-
-          ## The losses
-
-          - DINO: image level, on the class token, as in chapter 2
-          - iBOT: patch level; the student sees masked patches and must match the teacher’s output for them,
-            like MAE but in feature space
-          - KoLeo: for n features xᵢ of a batch, with dₙ,ᵢ the distance to the nearest other feature,
-
-          = L_KoLeo = −(1/n) Σᵢ log dₙ,ᵢ
-
-          Close features give a large penalty, so the features spread out. Example: nearest distances 0.5,
-          0.5 and 1.0 give −(ln 0.5 + ln 0.5 + ln 1) / 3 = 0.46.
-
-          ## Results (frozen features, Oquab et al., 2023)
-
-          ViT-g/14: 86.5 % on ImageNet with a linear classifier, 83.5 % with k-NN. Linear heads on frozen
-          patch features give strong depth and segmentation maps. DINOv3 (2025), in the last chapter,
-          continues this line.
-        image:
-          fichier: 52-dinov2.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "“1.2B web images” go to “curation”, which gives “LVD-142M”. This set feeds the training “DINO + iBOT + KoLeo”, which produces “dense features”, a row of coloured vectors."
-      - picto: jeton
-        motCle: registers
-        phrases:
-          - "In large trained ViTs, a few patches in empty background regions get a very large norm, the length of their vector. They show up as bright spots in the attention maps."
-          - "Darcet et al. (2023) add a few learnt tokens, the registers, which take over this role. They are dropped at the output, and the maps become clean."
-        points:
-          - "seen in DINOv2, OpenCLIP and the supervised DeiT-III"
-          - "these outlier tokens store global information instead of local detail"
-        enSavoirPlus: |-
-          ## The diagnosis
-
-          The high-norm tokens appear in large models trained for long, on patches that look like their
-          neighbours (sky, road). The network recycles these redundant patches as scratch space for global
-          information. Their local content is lost, and they spoil attention maps and dense predictions.
-
-          ## The fix
-
-          Add R learnt tokens to the input, like the class token, and drop them at the output:
-
-          - input: [CLS], 196 patches, R registers
-          - output used: [CLS] and the 196 patches
-
-          With ViT-B/16 and R = 4, the sequence grows from 197 to 201 tokens: (201 / 197)² ≈ 1.04, about 4 %
-          more attention scores. The maps lose their artefacts, and dense tasks and object discovery
-          improve. Backbones now often ship a register version, for example DINOv2 with registers.
-        image:
-          fichier: 53-registres.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "On the left, “without”: a 5 × 5 grid where the object is teal and two background cells are orange, “high-norm tokens”. On the right, “with registers”: the same grid without orange cells, next to four dark tokens, “4 extra tokens”, “dropped at output”. Below: “cleaner attention maps”."
-      - picto: barres
-        motCle: MAE versus contrastive
-        phrases:
-          - "Compare the two families with two tests. A linear probe trains only a linear classifier on frozen features. Fine-tuning retrains the whole network."
-          - "On ViT-B, MAE is weak with a linear probe: 68.0 % against 76.7 % for the contrastive MoCo v3. After fine-tuning, MAE is ahead: 83.6 % against 83.2 %."
-        points:
-          - "MAE features keep the low-level detail needed to repaint pixels; the classes are not linearly separable yet"
-          - "frozen features favour DINO or contrastive methods; full fine-tuning favours MAE"
-        enSavoirPlus: |-
-          ## Numbers (ImageNet top-1, ViT-B)
-
-          - MAE: 68.0 % linear probe, 83.6 % fine-tuned (He et al., 2022)
-          - MoCo v3: 76.7 % linear probe, 83.2 % fine-tuned (Chen et al., 2021)
-          - DINO, ViT-B/16: 78.2 % linear probe
-
-          ## Why the gap
-
-          Reconstruction rewards detail: texture, colour, exact edges. Contrastive and DINO losses reward
-          invariance to crops and colours, which is closer to a class. MAE features hold the information, but
-          in a non-linear form: tuning only the last block of a ViT-L lifts its accuracy from 73.5 % to 81.0 %.
-
-          ## In practice
-
-          With a frozen backbone and a light head (retrieval, k-NN, few labels), prefer DINO-like features.
-          With a full fine-tuning budget, MAE pre-training is cheap and strong. Recent methods combine both
-          ideas (iBOT, DINOv2).
-        image:
-          fichier: 54-mae-ou-contrastif.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "Bars of ImageNet accuracy for “MAE” in orange and “MoCo v3” in teal. “linear probe”: 68.0 and 76.7. “fine-tuned”: 83.6 and 83.2."
-        exercices:
-          - type: choisir
-            consigne: "The crew wants to retrieve similar cone photos with a frozen backbone and k-NN. Which pre-training should it pick?"
-            choix:
-              - "MAE"
-              - "DINO or a contrastive method"
-            reponse: "DINO or a contrastive method"
-            indice: "Which test is closest to k-NN on frozen features?"
-            explication: "Frozen features favour DINO-like methods, as the linear probe shows."
-          - type: choisir
-            consigne: "The team can fine-tune the whole ViT-B on many labelled images. Which pre-training is a good choice?"
-            choix:
-              - "MAE"
-              - "DINO or a contrastive method"
-            reponse: "MAE"
-            indice: "Compare the fine-tuned scores, not the linear probe."
-            explication: "After fine-tuning, MAE reaches 83.6 %, slightly above MoCo v3, and it is cheap to pre-train."
-          - type: ecrire
-            consigne: "With a linear probe on ViT-B, by how many points does MoCo v3 beat MAE?"
-            phrase: "___ points"
-            reponse: ["8.7", "8,7"]
-            indice: "Subtract the two linear-probe scores."
-            explication: "76.7 − 68.0 = 8.7 points."
-          - type: choisir
-            consigne: "MAE scores 68.0 % with a linear probe and 83.6 % after fine-tuning. What does this show?"
-            choix:
-              - "its features lack the information"
-              - "the information is there, but not linearly separable"
-            reponse: "the information is there, but not linearly separable"
-            indice: "Fine-tuning uses the same features, with a non-linear network on top."
-            explication: "Tuning even the last block of a ViT-L lifts MAE from 73.5 % to 81.0 %."
-      - picto: engrenage
-        motCle: ConvNeXt
-        phrases:
-          - "Is the transformer better, or only its training? ConvNeXt (2022) modernises a ResNet-50 step by step, without attention."
-          - "The modern training recipe alone lifts it from 76.1 % to 78.8 %. ViT-style design choices then bring it to 82.1 %, above Swin-T at 81.3 %."
-        points:
-          - "the recipe counts as much as the architecture"
-          - "design steps: a 4 × 4 patchify stem, large 7 × 7 depthwise kernels (one filter per channel), an inverted bottleneck, GELU, LayerNorm"
-        enSavoirPlus: |-
-          ## The steps (Liu et al., 2022, ImageNet-1k, about 4.5 GFLOPs)
-
-          - recipe: 300 epochs, AdamW, Mixup, CutMix, RandAugment, stochastic depth: 76.1 → 78.8 %
-          - macro design: stages of 3, 3, 9 and 3 blocks, a “patchify” stem (4 × 4 convolution, stride 4)
-          - depthwise convolution, wider channels, inverted bottleneck
-          - 7 × 7 kernels, fewer activations and normalisations, GELU, LayerNorm instead of BatchNorm
-          - result: ConvNeXt-T 82.1 %, Swin-T 81.3 %
-
-          ## Shape bias and robustness
-
-          Geirhos et al. (2019) showed that ImageNet CNNs rely on texture more than on shape, unlike humans.
-          ViTs tend to have a stronger shape bias, and the largest ones come closer to humans. Yet with the
-          same training recipe, CNNs can be as robust as transformers to adversarial attacks (Bai et al.,
-          2021). Compare architectures only at equal recipe, data and compute.
-        image:
-          fichier: 55-convnext.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "“ResNet-50” at “76.1 %”, an arrow “recipe” to “78.8 %”, then an arrow “design” to “ConvNeXt-T” at “82.1 %”. Beside it, in a dashed box, “Swin-T 81.3 %”."
-      - picto: sablier
-        motCle: quadratic cost
-        phrases:
-          - "Global attention compares every token with every token: N² scores. With 4 × 4 patches instead of 16 × 16, a 224 × 224 image gives 16 times more tokens and 256 times more scores."
-          - "Three remedies: compute attention exactly but tile by tile (FlashAttention), merge similar tokens (ToMe), or attend only inside windows (Swin)."
-        points:
-          - "FlashAttention: the same result, without ever storing the N × N matrix"
-          - "ToMe: about twice the throughput for ViT-L, 0.2 to 0.3 points of accuracy lost, without retraining"
-          - "windows: a linear cost, but a local view"
-        enSavoirPlus: |-
-          ## The numbers
-
-          = N = 196 → 38,416 scores
-          N = 3,136 → 9,834,496
-
-          In 16-bit floats, one 3,136 × 3,136 matrix takes about 19.7 MB, per head, per image and per layer.
-
-          ## FlashAttention (Dao et al., 2022)
-
-          On a GPU, the limit is often memory traffic, not arithmetic. FlashAttention loads blocks of Q, K and
-          V into fast on-chip memory and updates the softmax block by block. The result is exact, memory grows
-          linearly with N, and the speed-up comes from fewer reads and writes: it is IO-aware.
-
-          ## Token merging, ToMe (Bolya et al., 2022)
-
-          In each block, ToMe splits the tokens into two sets, pairs each token with its most similar partner,
-          and averages the r most similar pairs. On a cone photo, road patches merge first.
-
-          ## Windows
-
-          Swin (first chapter): a cost linear in N, with shifted windows to link neighbours.
-        image:
-          fichier: 56-cout-quadratique.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "Left, “FlashAttention”: a 6 × 6 grid of scores with one orange tile, “exact, tile by tile”, and “cost ∝ N²”. Right, “ToMe”: six tokens become four, two merged pairs in orange, “merge similar tokens”. Below, “windows”: a 4 × 4 grid split into four windows, “attend locally”."
-        exercices:
-          - type: ecrire
-            consigne: "A 224 × 224 image is cut into 16 × 16 patches. How many tokens?"
-            phrase: "N = ___"
-            reponse: ["196"]
-            indice: "Divide the side by the patch size, then square."
-            explication: "224 / 16 = 14, and 14² = 196."
-          - type: ecrire
-            consigne: "Same image, 8 × 8 patches: N = 784. How many times more attention scores than with 16 × 16 patches?"
-            phrase: "___ times"
-            reponse: ["16"]
-            indice: "The number of scores is N²: square the ratio of token counts."
-            explication: "784 / 196 = 4, and 4² = 16."
-          - type: ecrire
-            consigne: "In 16-bit floats, how many megabytes does one 784 × 784 score matrix take? One decimal."
-            phrase: "___ MB"
-            reponse: ["1.2", "1,2"]
-            indice: "Multiply the number of scores by 2 bytes."
-            explication: "784² = 614,656 scores × 2 bytes ≈ 1.2 MB."
-          - type: choisir
-            consigne: "You need exact attention, but the N × N matrix does not fit in GPU memory. Which remedy?"
-            choix:
-              - "FlashAttention"
-              - "ToMe"
-              - "windows"
-            reponse: "FlashAttention"
-            indice: "Only one remedy keeps the exact result of global attention."
-            explication: "FlashAttention computes the same result tile by tile, without storing the matrix."
-          - type: choisir
-            consigne: "A pre-trained ViT-L must run twice as fast, without retraining, and may lose 0.3 point. Which remedy?"
-            choix:
-              - "FlashAttention"
-              - "ToMe"
-              - "windows"
-            reponse: "ToMe"
-            indice: "Which remedy reduces the number of tokens in an existing model?"
-            explication: "ToMe merges similar tokens and needs no retraining."
-      - picto: boussole
-        motCle: modern position encodings
-        phrases:
-          - "Rotary position embedding (RoPE) rotates each query and each key by an angle that grows with its position. The score q · k then depends only on the gap between two tokens."
-          - "In 2-D, half the components turn with the column and half with the row. A model trained at one resolution can then read another one more easily."
-        points:
-          - "learnt absolute positions must be interpolated to change resolution (lesson on ViT)"
-          - "FlexiViT (2022): one model for every patch size"
-          - "NaViT (2023): images at their native resolution and shape, packed into one sequence"
-        enSavoirPlus: |-
-          ## RoPE with two components
-
-          Rotate the query at position m by mθ and the key at position n by nθ. Rotations keep lengths, so,
-          with α the angle between q and k before rotation:
-
-          = q_m · k_n
-          = ‖q‖ ‖k‖ cos(α + (m − n)θ)
-
-          Example, θ = 30°, q and k equal: positions 3 and 1 give cos 60° = 0.5; positions 4 and 2 also give
-          cos 60° = 0.5. Only the gap counts. Su et al. (2021) introduced RoPE for text; Heo et al. (2024)
-          adapted it to images in 2-D.
-
-          ## Changing resolution
-
-          - interpolation: resize the grid of learnt embeddings in 2-D, then fine-tune (ViT, DeiT)
-          - FlexiViT (Beyer et al., 2022): train with a random patch size from 8 to 48 pixels, resizing the
-            patch-embedding weights; one model serves every compute budget
-          - NaViT (Dehghani et al., 2023): “Patch n’ Pack” puts the patches of several images, each at its
-            own size and aspect ratio, into one sequence, with masks so that images do not attend to each other
-        image:
-          fichier: 57-positions-modernes.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "“rotate by position”: four dials numbered 1 to 4, with arrows turned by 30°, 60°, 90° and 120°. A teal bracket links 1 and 3, “gap 2 → 60°”; an orange bracket links 2 and 4, “gap 2 → 60°”. Below: “q · k depends on the gap”."
-      - picto: traduction
-        motCle: sigmoid loss (SigLIP)
-        phrases:
-          - "CLIP applies a softmax to each row of the image–text score grid: each image competes with every text of the batch. SigLIP (2023) treats each pair alone, with a sigmoid: is this pair a match, yes or no?"
-          - "No sum over the whole batch is needed. Training is lighter and works well with smaller batches."
-        points:
-          - "for a batch of B pairs: B positive cells and B² − B negative cells"
-          - "SigLIP encoders are widely used as the eye of vision-language models; SigLIP 2 followed in 2025"
-        enSavoirPlus: |-
-          With xᵢ and yⱼ the normalised image and text vectors, zᵢⱼ = 1 for a matching pair and −1
-          otherwise, a learnt scale t and a learnt bias b:
-
-          = L = −(1/B) Σᵢ Σⱼ log σ(uᵢⱼ)
-          uᵢⱼ = zᵢⱼ (t xᵢ · yⱼ + b)
-
-          - σ: the sigmoid, σ(u) = 1 / (1 + e⁻ᵘ)
-          - t starts at 10 and b at −10, so the many negatives start with a small loss
-
-          ## Example, t = 10, b = −10
-
-          - matching pair, cosine 0.9: logit (the value before the sigmoid) 9 − 10 = −1, σ(−1) = 0.27, loss −ln 0.27 = 1.31
-          - other pair, cosine 0.1: logit 1 − 10 = −9; with z = −1, σ(9) ≈ 0.9999, loss ≈ 0.0001
-
-          With B = 4 there are 4 positive and 12 negative cells. Each cell is computed alone, so the batch can
-          be split across devices without gathering a full softmax (Zhai et al., 2023).
-        image:
-          fichier: 58-siglip.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "Two 4 × 4 grids of image–text pairs, the matching pairs on the teal diagonal. “CLIP”: one whole row is outlined, “softmax per row”. “SigLIP”: each cell has its own outline, “sigmoid per pair”. Below: “diagonal = matching pairs”."
-      - picto: etiquette
-        motCle: open-vocabulary detectors
-        phrases:
-          - "An open-vocabulary detector gives each proposed region a vector and compares it with the vectors of text prompts. The class list is only text, and can change at test time."
-          - "The crew asks for “traffic cone” and “road marking”. A and B match the first prompt, C matches the second."
-        points:
-          - "OWL-ViT (2022): a CLIP-style ViT where each output token gives a box and a vector"
-          - "GLIP (2021), Grounding DINO (2023): detection as phrase grounding, which links each phrase of a text to a region, with image–text fusion"
-          - "YOLO-World (2024): real time, 35.4 AP (average precision) on LVIS, a set of 1,203 classes, at 52 images per second on a V100 GPU"
-        enSavoirPlus: |-
-          For a region r and a prompt c, with normalised vectors e_r and t_c, a learnt temperature τ and a
-          bias b:
-
-          = score(r, c)
-          = σ(e_r · t_c / τ + b)
-
-          A region takes the best prompt if its score passes a threshold.
-
-          ## Example
-
-          Scores 0.94 for A and 0.62 for B with “traffic cone”, 0.88 for C with “road marking”. At a threshold
-          of 0.60, the crew keeps two cones; C is labelled as paint, not as a cone.
-
-          ## The main families
-
-          - OWL-ViT (Minderer et al., 2022), then OWLv2 (2023), self-trained on over a billion pseudo-annotated
-            web images
-          - GLIP (Li et al., 2021): detection and phrase grounding in one pre-training
-          - Grounding DINO (Liu et al., 2023): DINO-DETR plus language fusion, 52.5 AP on COCO without COCO
-            training data
-          - YOLO-World (Cheng et al., 2024): the vocabulary can be encoded once, offline, for speed
-
-          A synonym or a rarer word can change the ranking: test the prompts on annotated images.
-        image:
-          fichier: 59-detecteurs-vocabulaire-ouvert.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "A road with cone A, the small cone B and a painted stripe C, each in a dashed box. A and B are linked to the prompt “traffic cone” with the scores “0.94” and “0.62”. C is linked to “road marking” with “0.88”."
-        exercices:
-          - type: choisir
-            consigne: "Scores for “traffic cone”: A 0.94, B 0.62. Threshold 0.70. How many cones does the crew keep?"
-            choix:
-              - "0"
-              - "1"
-              - "2"
-            reponse: "1"
-            indice: "Compare each score with the threshold."
-            explication: "Only A passes 0.70. The small cone B is missed."
-          - type: choisir
-            consigne: "The crew adds the class “traffic barrier”. What must change in the detector?"
-            choix:
-              - "retrain the whole detector"
-              - "encode the new text prompt"
-              - "add a new output layer"
-            reponse: "encode the new text prompt"
-            indice: "In an open-vocabulary detector, where does the class list live?"
-            explication: "The classes are only text: a new prompt gives a new vector to compare."
-          - type: ecrire
-            consigne: "e_r · t_c = 0.3, τ = 0.1 and b = −2. What is the score σ(e_r · t_c / τ + b)? Two decimals."
-            phrase: "score = ___"
-            reponse: ["0.73", "0,73"]
-            indice: "Compute the logit first, then apply σ(u) = 1 / (1 + e⁻ᵘ)."
-            explication: "0.3 / 0.1 − 2 = 1, and σ(1) = 0.73."
-          - type: choisir
-            consigne: "With the prompt “cone” instead of “traffic cone”, B drops from 0.62 to 0.55, with a threshold of 0.60. What should the crew do?"
-            choix:
-              - "keep any prompt, the model is robust"
-              - "compare the prompts on annotated images"
-            reponse: "compare the prompts on annotated images"
-            indice: "A change of wording moved a score across the threshold."
-            explication: "The wording changes the ranking: choose it with annotated examples."
-    questions:
-      - question: Why does SimCLR need large batches, and how does MoCo avoid them?
-        reponse: "Its negatives come from the batch: more images give more negatives. MoCo keeps a queue of 65,536 keys made by a slowly updated encoder."
-      - question: "Why do more negatives help InfoNCE, and what does a very small temperature do?"
-        reponse: "InfoNCE bounds the mutual information by log N − L: more candidates give a tighter bound and more hard negatives. A small τ focuses the gradient on the closest negatives; too small, it also pushes apart images of the same kind."
-      - question: "In SimCLR, which features do you keep after training?"
-        reponse: "Those before the projection head. The head is thrown away; the features before it score more than 10 points higher in linear probing."
-      - question: What stops BYOL or SimSiam from collapsing without negatives?
-        reponse: "The predictor on one branch and the stop-gradient on the other. Remove either one and SimSiam collapses."
-      - question: "On ViT-B, MAE scores 68.0 % with a linear probe and 83.6 % after fine-tuning. What does this tell you?"
-        reponse: "Its features hold the information, but not in a linearly separable form. Use MAE when you can fine-tune the whole network."
-      - question: Does FlashAttention approximate attention?
-        reponse: "No. It computes exact attention, block by block in fast memory, without storing the N × N matrix. Only the memory traffic changes."
-      - question: Why can a model with RoPE adapt to a new resolution more easily?
-        reponse: "The score depends on the gap between two positions, not on absolute positions learnt on one grid."
-
-  - titre: "How many cones should the crew record?"
-    introduction: "The next lesson returns to the crack in record 7. First, look again at the road scene from the DINO example. The road crew needs to count the cones and measure how much of the image each one occupies. A, B and C mark the same locations in all four drawings. The model outputs are simulated."
-    ensemble:
-      type: mosaique
-    cartes:
-      - motCle: dense features (DINOv3)
-        phrases:
-          - DINOv3 provides a vector for each patch. This grid of vectors is called dense features. The crew
-            picks the white stripe on A, outlined in yellow. Which regions look similar?
-        points:
-          - Scale each vector to unit length. Its dot product with the chosen vector gives the cosine
-            similarity. Green squares show matches on A, B and even the paint at C.
-          - "Choose a different yellow patch and the similarities must be recomputed. The earlier attention map
-            does not change: it shows the weights of the class token's query, not of the chosen patch."
-        enSavoirPlus: For a numerical example, take a unit reference vector (1, 0). Its similarity to (0.8, 0.6)
-          is 0.8. A second unit vector (0, 1) scores 0. Real vectors contain many more components, but the operation
-          is identical. In DINOv3 (2025), Gram anchoring helps preserve local feature relationships during extended
-          training. A downstream head or an explicit rule is still needed to turn these features into instance
-          masks.
-        image:
-          fichier: similarite-cones.webp
-          credit:
-            auteur: Schéma du cours
-            licence: dessiné par code
-            url: https://github.com/thibaut-d/cours
-          alt: "Patch similarity. Yellow reference on A, green matches on A, B and C."
-      - motCle: open-vocabulary detection
-        phrases:
-          - The crew gives an open-vocabulary detector the text “traffic cone”. It compares the text with
-            image regions and proposes boxes with scores.
-        points:
-          - At a threshold of 0.60, keep A at 0.94 and B at 0.62. C has no box. Raising the threshold to 0.70
-            would remove the small cone B.
-          - The rectangle around A includes road on either side of the tip. Measuring the image area occupied
-            by the cone requires its outline.
-        enSavoirPlus: 'WeDetect (CVPR 2026) formulates detection as retrieval: candidate regions are compared
-          with a text representation. This lets the user change the queried concept without retraining a fixed
-          classifier for every label change. Accepted languages still depend on the released checkpoint. The
-          official WeDetect examples ask for class names in Chinese. A translation, a synonym or a narrower concept
-          can change the ranking, so compare predictions against annotated examples.'
-        image:
-          fichier: boites-cones.webp
-          credit:
-            auteur: Schéma du cours
-            licence: dessiné par code
-            url: https://github.com/thibaut-d/cours
-          alt: "Boxes for “traffic cone”. With score ≥ 0.60, boxes enclose A (0.94) and B (0.62). C has no box."
-      - motCle: concept-prompted segmentation
-        phrases:
-          - SAM 3 can take a short concept phrase or a visual exemplar and return a separate mask for each matching
-            instance. In video, the masks can be tracked over time.
-        points:
-          - "The silhouettes separate cone A in green from cone B in blue. The paint at C lies outside both masks. To measure how much of the image each cone covers, count the coloured squares on the grids in the example below."
-          - Each count measures an area in the image. Converting it to square metres in the scene requires the
-            geometry of the scene and camera.
-        enSavoirPlus: 'The original SAM (2023) used prompts such as a point or a box. SAM 3 (November 2025) added
-          concept prompts for detecting, segmenting and tracking matching instances. SAM 3.1 (March 2026) shares
-          video computation across several tracked objects. Evaluate three failures separately: an instance was
-          missed, its outline is inaccurate, or its identity changed between frames. Each failure affects a different
-          downstream measurement.'
-        exemple:
-          titre: "How many pixels does the box add?"
-          image:
-            fichier: cas-compter-les-pixels.webp
-            alt: "“one cell = one pixel”. “cone A” covers 1, 3, 3, 5 and 5 cells per row. “cone B” covers 1, 1 and 3. “A 17 pixels”, “B 5 pixels”."
-            credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          phrases:
-            - "In these simplified masks count only the coloured cells. Cone A covers 1 + 3 + 3 + 5 + 5 = 17 pixels. Its 5 × 5 box contains 25. That adds 8 road pixels."
-            - "Cone B covers 1 + 1 + 3 = 5 pixels in a box of 9. To compare how much of the image each occupies, keep the mask counts of 17 and 5."
-        image:
-          fichier: masques-cones.webp
-          credit:
-            auteur: Schéma du cours
-            licence: dessiné par code
-            url: https://github.com/thibaut-d/cours
-          alt: "Instance masks, one colour per object. Green follows A and blue follows B. C stays white."
-      - motCle: object hallucination
-        phrases:
-          - A vision-language model reports three cones at A, B and C. Before recording the count, check each
-            location. The crew counts a cone if it has a base and a body that tapers towards the top.
-          - A and B have both features. At C the paint lies flat on the road. The model has described an
-            object that is absent. This is an object hallucination. The crew records two cones and keeps the
-            masks for A and B.
-        enSavoirPlus: |-
-          Make separate checks for objects that are present and objects that are absent. A system that
-          always answers no can appear reliable if almost every question concerns an absent object. Test the same
-          images with different wording. Record the model version, exact question and reference for each image to
-          distinguish sensitivity to wording from missed visual evidence.
-
-          ## Why models hallucinate
-
-          - language prior: the language model completes with objects that usually go together, such as a fork
-            next to a plate
-          - too few visual details: compressed visual tokens or a low resolution lose small objects
-          - instruction data: many training answers were written by a language model and contain invented
-            objects themselves
-
-          ## Two measures
-
-          - CHAIR (Rohrbach et al., 2018): in generated captions, the share of mentioned objects that are absent
-            from the image
-          - POPE (Li et al., 2023): yes/no questions "Is there a … in the image?", half with present objects,
-            half with absent ones. Absent objects are drawn at random, among the most frequent objects
-            (popular), or among objects that often co-occur with those present (adversarial). Report the share
-            of yes answers too: it exposes a model that always says yes, or always no.
-        image:
-          fichier: reponse-cones.webp
-          alt: "Model answer · 3 cones. Check A, B and C. A and B have a base and a tapered body. C is a flat painted stripe."
-          credit:
-            auteur: Schéma du cours
-            licence: dessiné par code
-            url: https://github.com/thibaut-d/cours
-    questions:
-      - question: Which output can measure how many pixels each cone occupies?
-        reponse: 'An instance mask: count the foreground pixels for that object. Its bounding box also includes
-          background.'
       - question: Why can two cones produce three high-similarity regions?
         reponse: The score compares patch descriptors. A similar-looking road marking may match the reference
           patch too.
+      - question: Which output can measure how many pixels each cone occupies?
+        reponse: 'An instance mask: count the foreground pixels for that object. Its bounding box also includes
+          background.'
       - question: "A model reports three cones. What evidence would justify counting the third?"
         reponse: "Ask for the third location and check it in the photo. If C shows a base and a tapered body, count three cones. Here C is a painted stripe. Record two cones."
       - question: "Why does a vision-language model hallucinate objects, and how do you measure it?"
