@@ -77,12 +77,12 @@ Recherché en français et en anglais dans les 20 leçons.
 |---|---|---|
 | Rétropropagation à travers une couche cachée | 45 | Traitée seulement dans l’atlas et les maths (61, 62), hors du parcours. **Ajoutée** : cartes « règle de la chaîne » et « filtre appris » |
 | Attention croisée | 47 | Utilisée en 50, 51 et 52, sans avoir sa carte. **Ajoutée** à la fin de la leçon |
-| Perte totale d’un détecteur | 52 | Classe + λ × boîte, la boîte pour les seuls positifs. Chaque terme est là, jamais la somme |
+| Perte totale d’un détecteur | 52 | Classe + λ × boîte, la boîte pour les seuls positifs. Chaque terme est là, jamais la somme. **Ajoutée** au chapitre 3 |
 | mAP | 53 | Présent, mais replié. C’est le chiffre que citent les articles. **Ajouté** : carte « mAP » |
-| Réglage des hyperparamètres | 45 | Échelle logarithmique, tirage au hasard plutôt que grille |
-| Combien d’images annoter ? | 42 | Courbe d’apprentissage : première question d’un vrai projet |
-| Biais de collecte | 42 | Toutes les fissures filmées sous la pluie : le modèle a-t-il appris la fissure ou la pluie ? |
-| Caméra qui avance | 54 | Notre véhicule avance, mais on ne montre qu’un glissement latéral. Le pas grandit : 167, 200, 250 pixels |
+| Réglage des hyperparamètres | 45 | Échelle logarithmique, tirage au hasard plutôt que grille. **Ajouté** au chapitre 4 |
+| Combien d’images annoter ? | 42 | Courbe d’apprentissage : première question d’un vrai projet. **Ajoutée** au chapitre 3 |
+| Biais de collecte | 42 | Toutes les fissures filmées sous la pluie : le modèle a-t-il appris la fissure ou la pluie ? **Ajouté** au chapitre 2 |
+| Caméra qui avance | 54 | Notre véhicule avance, mais on ne montre qu’un glissement latéral. Le pas grandit : 167, 200, 250 pixels. **Ajoutée** : exemple de « vitesse constante » |
 
 Utiles, moins urgents : diagnostiquer les erreurs d’un détecteur, regarder ce qui active un filtre, sous-apprentissage,
 vote entre annotateurs, accentuation (passe-haut), caméra qui pivote, compensation du mouvement de la caméra dans le suivi.
@@ -112,6 +112,6 @@ bilan d’erreur (59), le récit de l’atelier (60).
 
 1. Fait : corriger les erreurs du § 1, en français et en anglais.
 2. Leçon 45 (filtre appris, rétropropagation) : fait, deux cartes à la fin du chapitre 2. Leçon 53 (courbe, AP, mAP) : fait, au chapitre 2.
-3. Les autres manques du § 3.
+3. Les autres manques du § 3 : fait, sauf la liste « utiles, moins urgents ».
 4. Les images 4 à 12 du § 2.
 5. L’ordre du parcours et la leçon 50.
