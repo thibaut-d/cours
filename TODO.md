@@ -1,5 +1,28 @@
 # TODO
 
+## Mathématiques du collège au lycée (2026-12-22)
+
+**Priorité de l’auteur : le parcours complet de trigonométrie, du collège au lycée.**
+
+- Fait : [étude des programmes et plan en 11 leçons](todo/2026-12-22-parcours-trigonometrie.md). Aucune leçon écrite.
+- [ ] L’auteur valide le plan, puis le mode de dessin des figures (SVG calculés par script, à autoriser dans AGENTS.md § 7).
+- [ ] Leçons de troisième : « Cosinus, sinus, tangente », puis « Retrouver un angle ».
+- [ ] Prérequis : « Le théorème de Pythagore » (4e) et « Le théorème de Thalès » (3e).
+- [ ] Lycée : « La trigonométrie pour résoudre » (2de), « Le cercle trigonométrique » et « Produit scalaire et Al-Kashi »
+  (1re), « Les fonctions sinus et cosinus » et « Additionner des angles » (terminale).
+- [ ] Sixième, première marche : « Angles et triangles », « Proportionnalité et échelles ».
+- [ ] Page de parcours. Leçon du supérieur sur arcsin, arccos et arctan, facultative.
+
+**Ensuite, le reste des maths de sixième.** Le site n’en a aucune leçon. À écrire d’après le
+[programme de 2025](https://www.education.gouv.fr/sites/default/files/ensel620_annexe2-v2.pdf) :
+
+- [ ] Nombres : décimaux et opérations, fractions et quotients, pourcentages, début de l’algèbre.
+- [ ] Grandeurs : périmètre du disque, aires, volumes en cm³, durées. Partir d’« Unités et conversions », qui attend la
+  relecture de l’auteur.
+- [ ] Géométrie : cercle et disque, médiatrice, bissectrice, symétrie axiale, assemblages de cubes.
+- [ ] Données : enquêtes et tableaux, probabilités.
+- [ ] Pensée informatique : suites d’instructions.
+
 ## Retours des lecteurs (2026-12-22)
 
 - Un bouton « Signaler » sous chaque carte envoie un retour privé dans une base SQLite, sur le serveur.
