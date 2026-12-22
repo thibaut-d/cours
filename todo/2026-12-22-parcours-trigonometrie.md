@@ -87,7 +87,8 @@ aussi. Son premier chapitre traite le cosinus seul.
 
 - La leçon 9 suppose les vecteurs et le produit scalaire. Elle n’en couvre que ce qui sert aux angles.
 - La leçon 10 a un chapitre pour les élèves de STI2D : le signal A cos(ωt + φ).
-- La leçon 11 annonce dès le début qu’elle relève de l’option maths expertes.
+- La leçon 11 annonce dès le début qu’elle relève de l’option maths expertes. Les formules d’addition, e^(iθ) et la réunion de
+  deux signaux servent aussi en terminale STI2D. Le produit scalaire y est rappelé, en attendant la leçon 9.
 
 ### Au-delà, facultatif
 
@@ -102,7 +103,7 @@ aussi. Son premier chapitre traite le cosinus seul.
 3. Leçons 7 et 8 : le passage du triangle au cercle, où beaucoup de notions changent de sens. **Écrites le 22 décembre
    2026, en brouillon.** Les valeurs exactes de 30°, 45° et 60° sont dans la leçon 7 pour préparer la première ; elles ne
    sont pas au programme de seconde.
-4. Leçons 9, 10 et 11.
+4. Leçons 10 et 11, demandées par l’auteur avant la leçon 9. **Écrites le 22 décembre 2026, en brouillon.** Puis la leçon 9.
 5. Leçons 1 et 2, qui ouvrent aussi les maths de sixième.
 6. Page de parcours, une fois les leçons 5 à 8 en ligne. Leçon 12 si l’auteur la veut.
 
@@ -135,10 +136,16 @@ aussi. Son premier chapitre traite le cosinus seul.
 
 ## Ce qui reste à vérifier
 
-- Programme de mathématiques de la spécialité STI2D : le texte lu date de septembre 2018, sur une copie syndicale.
-  Vérifier la version en vigueur avant la leçon 10.
-- Ancien programme de terminale, encore appliqué cette année : lu dans la synthèse d’un professeur, pas dans le texte
-  officiel. À relire avant la leçon 10.
+Le 22 décembre 2026, les sites du ministère ont refusé la lecture automatique (erreur 403). Trois textes restent à ouvrir
+dans un navigateur :
+
+- Terminale, spécialité, [arrêté de 2019](https://www.education.gouv.fr/bo/19/Special8/MENE1921246A.htm), encore appliqué cette
+  année : texte non lu. La leçon 10 suit le programme de 2026, applicable à la rentrée 2027. Un site de cours cite les mêmes
+  capacités pour la terminale : cos x = a et cos x ≤ a sur [−π ; π], étude d’une fonction simple.
+- STI2D, première : le texte lu date de septembre 2018, sur une copie syndicale. Vérifier la version en vigueur sur
+  [Éduscol](https://eduscol.education.gouv.fr/5856/programmes-et-ressources-en-serie-sti2d).
+- STI2D, terminale : contenu connu par le [programme d’examen de l’académie de
+  Nancy-Metz](https://sites.ac-nancy-metz.fr/mathematiques/prgrm-tsti2d/) (session 2023), pas par le programme lui-même.
 - Maths expertes : le texte lu est celui publié avec la réforme de 2019. Aucun texte de 2026 trouvé.
 
 ## Sources

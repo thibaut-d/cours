@@ -20,8 +20,12 @@
   relus par un agent distinct.
 - Fait le 22 décembre 2026, en brouillon : « La trigonométrie pour résoudre » (2de) et « Le cercle trigonométrique » (1re),
   relues par un agent distinct.
-- [ ] Relecture des six leçons par l’auteur.
-- [ ] Lycée, suite : « Produit scalaire et Al-Kashi » (1re), « Les fonctions sinus et cosinus » et « Additionner des angles » (terminale).
+- [ ] Relecture des huit leçons par l’auteur.
+- Fait le 22 décembre 2026, en brouillon : « Les fonctions sinus et cosinus » et « Additionner des angles » (terminale), relues par
+  un agent distinct.
+- [ ] Vérifier dans un navigateur les programmes officiels de terminale (2019) et de STI2D, que les sites du ministère n’ont pas
+  laissé lire automatiquement : [liste dans le plan](todo/2026-12-22-parcours-trigonometrie.md#ce-qui-reste-à-vérifier).
+- [ ] Lycée, suite : « Produit scalaire et Al-Kashi » (1re).
 - [ ] Sixième, première marche : « Angles et triangles », « Proportionnalité et échelles ».
 - [ ] Page de parcours. Leçon du supérieur sur arcsin, arccos et arctan, facultative.
 
