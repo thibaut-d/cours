@@ -209,3 +209,55 @@ for (const theme of ['clair', 'sombre']) {
     });
   }
 }
+
+test('un refus de « Autre » ne bloque plus après un autre choix', async ({ page }) => {
+  const envois = await simuler(page);
+  await page.goto(fiche);
+  await boutonDeCarte(page, 'carte-1-2').click();
+  await formulaire(page).getByRole('radio', { name: 'Autre' }).check();
+  await formulaire(page).getByRole('textbox').fill('   ');
+  await formulaire(page).getByRole('button', { name: 'Envoyer' }).click();
+  await expect(formulaire(page).getByRole('textbox')).toHaveAttribute('aria-invalid', 'true');
+  expect(envois).toHaveLength(0);
+  await formulaire(page).getByRole('radio', { name: "Je n'ai pas compris" }).check();
+  await formulaire(page).getByRole('button', { name: 'Envoyer' }).click();
+  await expect(etat(page)).toHaveText("Merci, c'est envoyé.");
+  expect(envois).toHaveLength(1);
+  expect(envois[0]).toMatchObject({ type: 'pas-compris', texte: '' }); // les espaces seuls sont réduits à vide
+});
+
+test("pendant un envoi, le focus reste dans le formulaire : Échap ferme", async ({ page }) => {
+  let ouvrir!: () => void;
+  const porte = new Promise<void>((resolve) => (ouvrir = resolve));
+  await simuler(page, async (route) => {
+    await porte;
+    await route.fulfill({ status: 204 }).catch(() => {});
+  });
+  await page.goto(fiche);
+  const bouton = boutonDeCarte(page, 'carte-1-3');
+  await bouton.click();
+  await formulaire(page).getByRole('radio').first().press('Space');
+  await page.keyboard.press('Enter');
+  await expect(formulaire(page).getByRole('button', { name: 'Envoyer' })).toBeDisabled();
+  await expect(formulaire(page).getByRole('button', { name: 'Annuler' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(formulaire(page)).toBeHidden();
+  await expect(bouton).toBeFocused();
+  ouvrir();
+});
+
+test('le focus après un envoi : bouton de la carte au succès, « Envoyer » à l\'échec', async ({ page }) => {
+  let statut = 503;
+  await simuler(page, (route) => route.fulfill({ status: statut }));
+  await page.goto(fiche);
+  const bouton = boutonDeCarte(page, 'carte-1-3');
+  await bouton.click();
+  await formulaire(page).getByRole('radio', { name: 'Il y a une erreur' }).check();
+  await formulaire(page).getByRole('button', { name: 'Envoyer' }).click();
+  await expect(etat(page)).toHaveText(/L'envoi n'a pas marché/);
+  await expect(formulaire(page).getByRole('button', { name: 'Envoyer' })).toBeFocused();
+  statut = 204;
+  await formulaire(page).getByRole('button', { name: 'Envoyer' }).click();
+  await expect(etat(page)).toHaveText("Merci, c'est envoyé.");
+  await expect(bouton).toBeFocused();
+});

@@ -91,7 +91,10 @@ export function activerSignalements(racine: ParentNode = document): void {
     }
   }
 
-  formulaire.addEventListener('change', accorderPrecision);
+  formulaire.addEventListener('change', () => {
+    effacerRefus(); // un refus de « Autre » ne doit pas bloquer l'envoi d'un autre choix
+    accorderPrecision();
+  });
   texte.addEventListener('input', effacerRefus);
   formulaire.querySelector('.signalement-annuler')!.addEventListener('click', fermer);
   zone.addEventListener('keydown', (evenement) => {
@@ -112,6 +115,8 @@ export function activerSignalements(racine: ParentNode = document): void {
     }
     const bouton = courant;
     const numeroEnvoi = numero;
+    // Désactiver le bouton focalisé enverrait le focus hors du formulaire : Échap ne fermerait plus rien.
+    formulaire.querySelector<HTMLButtonElement>('.signalement-annuler')!.focus();
     envoyer.disabled = true;
     etat.textContent = '';
     const reussi = await transmettre(type, bouton.dataset.mot ?? '', bouton.dataset.carte ?? '');
