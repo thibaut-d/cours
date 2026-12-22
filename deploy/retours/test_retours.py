@@ -247,10 +247,17 @@ class TestBase(unittest.TestCase):
         self.assertTrue(sortie.stdout.isascii())
         retours = json.loads(sortie.stdout)
         self.assertEqual(len(retours), 1)
-        self.assertEqual(lancer('traiter', '999').returncode, 1)
+        self.assertEqual(lancer('traiter', '999').returncode, 3)
+        self.assertEqual(lancer('traiter', '9' * 30).returncode, 3)
         self.assertEqual(lancer('traiter', str(retours[0]['id'])).returncode, 0)
         self.assertEqual(json.loads(lancer('lister').stdout), [])
         self.assertEqual(lancer('entretenir').returncode, 0)
+
+    def test_panne_de_base_n_a_pas_le_code_de_numero_inconnu(self):
+        env = {**os.environ, 'RETOURS_BASE': str(ICI)}
+        sortie = subprocess.run([sys.executable, '-B', str(ICI / 'retours.py'), 'traiter', '1'],
+                                env=env, capture_output=True, timeout=30)
+        self.assertEqual(sortie.returncode, 4)
 
 
 if __name__ == '__main__':

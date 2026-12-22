@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Lecon } from '../lecon/schema';
-import { analyserRetours, hoteSur, nettoyer, numeroSur, presenter, situer, type Retour } from './lecture';
+import { analyserRetours, hoteSur, messageEchec, nettoyer, numeroSur, presenter, situer, type Retour } from './lecture';
 
 const lecon = (cartes: object[][]): Lecon =>
   ({ chapitres: cartes.map((c) => ({ cartes: c })) }) as unknown as Lecon;
@@ -195,5 +195,26 @@ describe('numeroSur', () => {
     for (const x of [undefined, '', '0', '012', '-1', '1.5', '1 ; ls', '1e3', ' 1', '99999999999999999999']) {
       expect(numeroSur(x)).toBeUndefined();
     }
+  });
+});
+
+describe('messageEchec', () => {
+  const inconnu = 'Numéro inconnu ou déjà traité.';
+  it('code 3 de traiter : numéro inconnu', () => {
+    expect(messageEchec(3, 'traiter 12')).toBe(inconnu);
+  });
+  it('tout autre échec : message générique, jamais « numéro inconnu »', () => {
+    for (const status of [1, 2, 4, 255, null, undefined]) {
+      const m = messageEchec(status, 'traiter 12');
+      expect(m).not.toBe(inconnu);
+      expect(m).toMatch(/commande distante a échoué/);
+    }
+  });
+  it('lister qui échoue avec 3 : message générique', () => {
+    expect(messageEchec(3, 'lister')).toMatch(/commande distante a échoué/);
+  });
+  it('affiche le code quand il existe', () => {
+    expect(messageEchec(255, 'lister')).toContain('(code 255)');
+    expect(messageEchec(undefined, 'lister')).not.toContain('code');
   });
 });

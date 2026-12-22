@@ -9,6 +9,10 @@ import sys
 
 import base
 
+# Codes de sortie lus par scripts/retours.ts : 3 seulement pour un numéro inconnu, jamais pour une panne.
+CODE_INCONNU = 3
+CODE_BASE = 4
+
 
 def main(arguments):
     commande = arguments[0] if arguments else ''
@@ -27,9 +31,10 @@ def main(arguments):
         elif commande == 'traiter' and len(arguments) == 2 and arguments[1].isdecimal():
             cx = base.ouvrir(chemin)
             try:
-                if not base.traiter(cx, int(arguments[1]), datetime.now(timezone.utc)):
+                numero = int(arguments[1])
+                if numero > 2**63 - 1 or not base.traiter(cx, numero, datetime.now(timezone.utc)):
                     print('Numéro inconnu ou déjà traité.', file=sys.stderr)
-                    return 1
+                    return CODE_INCONNU
             finally:
                 cx.close()
         elif commande == 'entretenir' and len(arguments) == 1:
@@ -43,7 +48,7 @@ def main(arguments):
             return 2
     except sqlite3.Error as erreur:
         print(f'Base inutilisable : {erreur}', file=sys.stderr)
-        return 3
+        return CODE_BASE
     return 0
 
 

@@ -1,15 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse } from 'yaml';
-import { leconSchema, type Lecon } from '../src/lecon/schema';
-import { analyserRetours, hoteSur, numeroSur, presenter, type Retour } from '../src/retours/lecture';
+import { analyserRetours, hoteSur, messageEchec, numeroSur, presenter, type Retour } from '../src/retours/lecture';
+import { chargerLecon } from '../src/retours/lecons';
 
 const racine = fileURLToPath(new URL('..', import.meta.url));
 const contenu = resolve(racine, 'contenu');
 const fichierHote = join(racine, 'prive', 'retours-hote.txt');
-const MOTIF_LECON = /^[a-z0-9-]{1,80}(\/[a-z0-9-]{1,80}){2}$/;
 const COMMANDE_DISTANTE = 'sudo docker exec seedwy-retours python3 -B /app/retours.py';
 
 function echec(message: string, code = 1): never {
@@ -40,26 +38,8 @@ function distant(hote: string, argument: string): string {
     });
   } catch (e) {
     const status = (e as { status?: number | null }).status;
-    if (status === 1 && argument.startsWith('traiter')) echec('Numéro inconnu ou déjà traité.');
-    echec(`La commande distante a échoué${typeof status === 'number' ? ` (code ${status})` : ''} : connexion SSH ou service indisponible.`);
+    echec(messageEchec(status, argument));
   }
-}
-
-/** La leçon de ce retour : parmi les `lecon*.yaml` de son dossier, celle dont la langue est la sienne. */
-function charger(retour: Retour): Lecon | undefined {
-  if (!MOTIF_LECON.test(retour.lecon)) return undefined;
-  const dossier = resolve(contenu, retour.lecon);
-  if (!dossier.startsWith(contenu + sep)) return undefined;
-  try {
-    for (const nom of readdirSync(dossier).sort()) {
-      if (!/^lecon(\.[a-z-]+)?\.yaml$/.test(nom)) continue;
-      const r = leconSchema.safeParse(parse(readFileSync(join(dossier, nom), 'utf8')));
-      if (r.success && r.data.langue === retour.langue) return r.data;
-    }
-  } catch {
-    // dossier absent ou fichier illisible : la leçon compte comme introuvable
-  }
-  return undefined;
 }
 
 const [commande, numero, ...reste] = process.argv.slice(2);
@@ -78,7 +58,7 @@ if (commande === undefined) {
   } catch {
     echec('La réponse du serveur n’a pas la forme attendue.');
   }
-  console.log(presenter(analyse.retours, charger));
+  console.log(presenter(analyse.retours, (r: Retour) => chargerLecon(contenu, r)));
   if (analyse.ignores > 0) console.log(`\n${analyse.ignores} retour(s) mal formé(s) ignoré(s).`);
 } else if (commande === 'traiter' && reste.length === 0) {
   const n = numeroSur(numero);

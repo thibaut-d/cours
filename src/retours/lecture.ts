@@ -3,7 +3,7 @@ import { ancreCarte, motSignale } from '../lecon/ancre';
 import type { Lecon } from '../lecon/schema';
 
 // Mêmes motifs que le service (deploy/retours/service.py) : `lecon` devient un chemin de fichier.
-const MOTIF_LECON = /^[a-z0-9-]{1,80}(\/[a-z0-9-]{1,80}){2}$/;
+export const MOTIF_LECON = /^[a-z0-9-]{1,80}(\/[a-z0-9-]{1,80}){2}$/;
 const MOTIF_CARTE = /^[A-Za-z0-9_-]{1,120}$/;
 const MOTIF_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
@@ -143,4 +143,13 @@ export function hoteSur(contenu: string): string | undefined {
 /** Le numéro d'un retour à marquer comme traité : entier strictement positif, rien d'autre. */
 export function numeroSur(texte: string | undefined): number | undefined {
   return texte !== undefined && /^[1-9]\d*$/.test(texte) && Number.isSafeInteger(Number(texte)) ? Number(texte) : undefined;
+}
+
+/**
+ * Le message à afficher quand la commande distante échoue. Seul le code 3 de `traiter` veut dire « numéro inconnu » :
+ * `docker exec`, `sudo` ou une exception Python renvoient aussi 1, ils ne prouvent rien sur le retour.
+ */
+export function messageEchec(status: number | null | undefined, argument: string): string {
+  if (status === 3 && argument.startsWith('traiter')) return 'Numéro inconnu ou déjà traité.';
+  return `La commande distante a échoué${typeof status === 'number' ? ` (code ${status})` : ''} : connexion SSH ou service indisponible.`;
 }
