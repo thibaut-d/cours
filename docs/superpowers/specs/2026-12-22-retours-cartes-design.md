@@ -61,7 +61,8 @@ Leçon, langue, ancre de la carte, mot-clé de la carte, type de retour, texte, 
 - Contrôles : origine, format, taille du corps, champs attendus, champ leurre, requêtes SQL paramétrées.
 - Limites sur dix minutes : 30 envois par adresse, car une classe entière partage souvent la même, et 100 au total.
   En IPv6, la limite compte par réseau /64, car un même abonné y change d'adresse à volonté.
-  En production, le réseau Docker cache l'adresse des visiteurs IPv6 : ils partagent tous la même limite de 30.
+  Caddy doit donc recevoir la vraie adresse : il a pour cela un second réseau Docker, compatible IPv6. Sans ce
+  réseau, Docker relaie les visiteurs IPv6 avec sa propre adresse, et ils partagent tous la même limite.
   La base refuse les envois au-delà de 10 000 retours, pour ne pas remplir le disque.
 - Une table `retours` et un numéro de version du schéma, pour pouvoir ajouter d'autres tables plus tard.
 - Une sauvegarde quotidienne par l'outil de copie de SQLite, sept copies gardées sur le VPS.

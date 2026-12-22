@@ -5,8 +5,8 @@
 - Un bouton « Signaler » sous chaque carte envoie un retour privé dans une base SQLite, sur le serveur.
   `pnpm retours` les liste. [Conception](docs/superpowers/specs/2026-12-22-retours-cartes-design.md).
 - À vérifier le 23 décembre : la première sauvegarde lancée par cron est bien là.
-- À décider : le réseau Docker cache l’adresse des visiteurs IPv6. Ils partagent la limite d’envois des retours
-  (30 en dix minutes) et celle du formulaire de contact (3 en dix minutes).
+- Réglé : Caddy a un second réseau Docker, compatible IPv6, et reçoit la vraie adresse des visiteurs IPv6.
+  Ils ne partagent plus les limites d’envois des retours et du formulaire de contact.
 
 ## Développement et espace disque (2026-12-21)
 
