@@ -155,7 +155,14 @@ export function analyseEnPoints(texte: string): string[] {
     .map((g) => `${g.texte} : ${ETIQUETTES[g.etiquette!].libelle}`);
 }
 
-/** Minuscules, espaces nettoyés, accents conservés. */
+/**
+ * Minuscules, espaces nettoyés, accents conservés. Un nombre seul prend une écriture unique :
+ * « 2.70 » vaut « 2,7 », « 1 200 » vaut « 1200 ». Une fraction n'est pas simplifiée.
+ */
 export function normaliserReponse(s: string): string {
-  return s.normalize('NFC').replace(/’/g, "'").trim().replace(/\s+/g, ' ').toLowerCase();
+  const texte = s.normalize('NFC').replace(/’/g, "'").trim().replace(/\s+/g, ' ').toLowerCase().replace(/(\d) ?\/ ?(?=\d)/g, '$1/');
+  if (!/^(\d+|\d{1,3}( \d{3})+)([.,]\d+)?$/.test(texte)) return texte;
+  const [entier, decimales = ''] = texte.replace(/ /g, '').split(/[.,]/);
+  const utiles = decimales.replace(/0+$/, '');
+  return utiles ? `${entier},${utiles}` : entier!;
 }

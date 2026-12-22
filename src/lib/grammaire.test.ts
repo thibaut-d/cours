@@ -97,4 +97,15 @@ describe('normaliserReponse', () => {
   it('conserve les accents', () => {
     expect(normaliserReponse('à')).not.toBe(normaliserReponse('a'));
   });
+  it('accepte les écritures égales d’un même nombre décimal', () => {
+    for (const s of ['2,7', '2.7', '2,70', ' 2,700 ']) expect(normaliserReponse(s)).toBe('2,7');
+    expect(normaliserReponse('3,00')).toBe('3');
+    expect(normaliserReponse('1\u202f200')).toBe('1200');
+    expect(normaliserReponse('2,07')).not.toBe(normaliserReponse('2,7'));
+    expect(normaliserReponse('460')).not.toBe(normaliserReponse('46'));
+  });
+  it('ignore les espaces autour de la barre de fraction, sans simplifier', () => {
+    expect(normaliserReponse('2 / 3')).toBe('2/3');
+    expect(normaliserReponse('4/6')).not.toBe(normaliserReponse('2/3'));
+  });
 });

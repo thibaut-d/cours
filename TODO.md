@@ -38,10 +38,13 @@
   distinct. Les onze leçons du parcours sont écrites.
 - [ ] Leçon du supérieur sur arcsin, arccos et arctan, facultative. Pas de page de parcours (décision de l’auteur, 22 décembre).
 
-**Ensuite, le reste des maths de sixième.** Le site n’en a aucune leçon. À écrire d’après le
+**Ensuite, le reste des maths de sixième.** [Plan en douze leçons](todo/2026-12-22-maths-sixieme.md), d’après le
 [programme de 2025](https://www.education.gouv.fr/sites/default/files/ensel620_annexe2-v2.pdf) :
 
-- [ ] Nombres : décimaux et opérations, fractions et quotients, pourcentages, début de l’algèbre.
+- [x] Nombres, le 23 décembre 2026, en brouillon : « Les nombres décimaux », « Calculer avec des décimaux », « Les fractions » et
+  « Les pourcentages », relues par un agent distinct.
+- [ ] Relecture de ces quatre leçons par l’auteur.
+- [ ] Début de l’algèbre : schémas en barre et suites de motifs.
 - [ ] Grandeurs : périmètre du disque, aires, volumes en cm³, durées. Partir d’« Unités et conversions », qui attend la
   relecture de l’auteur.
 - [ ] Géométrie : cercle et disque, médiatrice, médiatrices et cercle circonscrit d’un triangle, symétrie axiale, assemblages de cubes.
