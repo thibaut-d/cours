@@ -225,6 +225,8 @@ Décision de l’auteur, le même jour : « Lance toutes les corrections ». L�
 - [x] Demande de l’auteur (22 décembre 2026) : « Revoit plutôt largement la qualité pédagogique du parcours ». Les 24 cours relus pour ce
       qu’un étudiant apprend d’un cours à l’autre : ordre des cartes, décisions cachées dans les compléments, exercices, fins de
       cours. Page du parcours découpée en sept parties et lien « Leçon suivante » ajouté. L’ordre des cours ne change pas.
-- [ ] À confirmer par l’auteur : posture d’entrée du B6 (ouverture à 0,275 m au-dessus de l’épaule) et zone de ralentissement dans
-      l’allée (2,1 m pour un arrêt en 0,30 s, 2,4 m pour 0,50 s). À trancher aussi : un seul lidar à l’avant voit-il les deux côtés
-      du bras quand la base est garée ? Détail dans le cahier des charges, « Fil rouge ».
+- [x] Valeurs simulées gardées par l’auteur (23 décembre 2026) : ouverture à 0,275 m au-dessus de l’épaule, ralentissement à 2,4 m
+      avec l’arrêt mesuré en 0,50 s, personne pouvant surgir à 0,5 m, cadence annoncée de 430 par heure. Détail dans le cahier
+      des charges, « Fil rouge ».
+- [ ] Avant de publier le cours 13 : relecture par un spécialiste de la sécurité des machines. Vérifier notamment qu’un seul lidar
+      à l’avant voit les deux côtés du bras quand la base est garée.
