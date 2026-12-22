@@ -5,17 +5,19 @@ import io
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
 from threading import Thread
+from time import monotonic, sleep
 import unittest
 from unittest import mock
 import sqlite3
 from urllib.parse import urlencode
 
 import base
-from service import ORIGINE, ROUTE, Limite, Retours, ThreadingHTTPServer
+from service import ORIGINE, REJET_MAX, ROUTE, Limite, Retours, ThreadingHTTPServer
 
 
 ICI = Path(__file__).resolve().parent
@@ -160,6 +162,46 @@ class TestRetours(unittest.TestCase):
             with self.subTest(adresse):
                 self.assertEqual(self.envoyer(adresse=adresse)[0], 400)
         self.assertEqual(self.lister(), [])
+
+    def envoyer_brut(self, morceaux, longueur, pause=0.1, **entetes):
+        """Envoie les en-têtes, puis le corps par morceaux après une pause ; rend le code reçu."""
+        valeurs = {'Origin': ORIGINE, 'X-Seedwy-IP': '192.0.2.1', 'Content-Length': longueur,
+                   'Content-Type': 'application/x-www-form-urlencoded', **entetes}
+        chemin = valeurs.pop('chemin', ROUTE)
+        lignes = [f'POST {chemin} HTTP/1.1', 'Host: essai', *(f'{cle}: {v}' for cle, v in valeurs.items())]
+        with socket.create_connection(('127.0.0.1', self.serveur.server_port), timeout=5) as connexion:
+            connexion.sendall(('\r\n'.join(lignes) + '\r\n\r\n').encode('ascii'))
+            for morceau in morceaux:
+                sleep(pause)
+                connexion.sendall(morceau)
+            sleep(pause)
+            return int(connexion.recv(1024).split()[1])
+
+    def test_un_refus_arrive_meme_si_le_corps_suit_plus_tard(self):
+        corps = urlencode(REFERENCE).encode('ascii')
+        refus = [
+            (404, corps, {'chemin': '/ailleurs'}), (403, corps, {'Origin': 'https://ailleurs.example'}),
+            (415, corps, {'Content-Type': 'application/json'}), (400, corps, {'X-Seedwy-IP': 'inconnue'}),
+            (413, b'x' * 40_000, {}),
+        ]
+        for code, contenu, entetes in refus:
+            with self.subTest(code):
+                self.assertEqual(self.envoyer_brut([contenu], len(contenu), **entetes), code)
+        with mock.patch.object(Retours.limite, 'accepte', return_value=False):
+            self.assertEqual(self.envoyer_brut([corps], len(corps)), 429)
+
+    def test_longueur_enorme_refusee_sans_tout_lire(self):
+        debut = monotonic()
+        self.assertEqual(self.envoyer_brut([b'x' * REJET_MAX], 10**12), 413)
+        self.assertLess(monotonic() - debut, 3)
+
+    def test_un_corps_lent_ne_retient_pas_le_refus(self):
+        # Un octet toutes les 0,1 s : chaque lecture réussit, c'est la durée totale qui doit être bornée.
+        with mock.patch.object(Retours, 'timeout', 0.4):
+            debut = monotonic()
+            with contextlib.suppress(ConnectionError):  # le service a pu fermer pendant l'envoi
+                self.envoyer_brut([b'x'] * 40, 1000, Origin='https://ailleurs.example')
+            self.assertLess(monotonic() - debut, 3)
 
     def test_injection_sql_inoffensive(self):
         piege = "'); DROP TABLE retours;--"

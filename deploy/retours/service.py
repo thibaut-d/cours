@@ -18,6 +18,7 @@ import base
 ORIGINE = 'https://seedwy.com'
 ROUTE = '/retours/envoyer'
 TAILLE_MAX = 16_384
+REJET_MAX = 65_536  # octets lus puis jetés avant un refus
 FENETRE = 600
 PAR_ADRESSE = 30
 TOTAL = 100
@@ -105,24 +106,46 @@ class Retours(BaseHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         self.end_headers()
 
+    def refuser(self, code, longueur):
+        """Lit et jette le corps avant de répondre : fermer avec des octets non lus ferait perdre la réponse.
+
+        Au plus REJET_MAX octets et `timeout` secondes en tout, quelle que soit la longueur annoncée.
+        """
+        reste = min(longueur, REJET_MAX)
+        fin = monotonic() + self.timeout
+        try:
+            while reste > 0 and (attente := fin - monotonic()) > 0:
+                self.connection.settimeout(attente)
+                lu = self.rfile.read1(min(reste, 8192))
+                if not lu:
+                    break
+                reste -= len(lu)
+        except OSError:
+            pass  # corps incomplet ou connexion coupée : on tente quand même de répondre
+        self.connection.settimeout(self.timeout)
+        self.repondre(code)
+
     def do_POST(self):
-        if self.path != ROUTE:
-            return self.repondre(404)
-        if self.headers.get('Origin') != ORIGINE:
-            return self.repondre(403)
-        if self.headers.get_content_type() != 'application/x-www-form-urlencoded':
-            return self.repondre(415)
         try:
             longueur = int(self.headers.get('Content-Length', '0'))
+        except ValueError:
+            longueur = 0  # refusé plus bas, comme un corps absent
+        if self.path != ROUTE:
+            return self.refuser(404, longueur)
+        if self.headers.get('Origin') != ORIGINE:
+            return self.refuser(403, longueur)
+        if self.headers.get_content_type() != 'application/x-www-form-urlencoded':
+            return self.refuser(415, longueur)
+        try:
             adresse = ip_address(self.headers.get('X-Seedwy-IP', ''))
         except ValueError:
-            return self.repondre(400)
+            return self.refuser(400, longueur)
         if longueur > TAILLE_MAX:
-            return self.repondre(413)
+            return self.refuser(413, longueur)
         if longueur <= 0:
-            return self.repondre(400)
+            return self.refuser(400, longueur)
         if not self.limite.accepte(adresse):
-            return self.repondre(429)
+            return self.refuser(429, longueur)
         try:
             retour = lire_retour(self.rfile.read(longueur))
         except (ValueError, OSError):
