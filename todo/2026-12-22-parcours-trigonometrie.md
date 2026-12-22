@@ -103,7 +103,8 @@ aussi. Son premier chapitre traite le cosinus seul.
 3. Leçons 7 et 8 : le passage du triangle au cercle, où beaucoup de notions changent de sens. **Écrites le 22 décembre
    2026, en brouillon.** Les valeurs exactes de 30°, 45° et 60° sont dans la leçon 7 pour préparer la première ; elles ne
    sont pas au programme de seconde.
-4. Leçons 10 et 11, demandées par l’auteur avant la leçon 9. **Écrites le 22 décembre 2026, en brouillon.** Puis la leçon 9.
+4. Leçons 10 et 11, demandées par l’auteur avant la leçon 9. **Écrites le 22 décembre 2026, en brouillon.** Puis la leçon 9,
+   **écrite le 22 décembre 2026, en brouillon.** Elle laisse de côté l’équation de cercle et le vecteur normal.
 5. Leçons 1 et 2, qui ouvrent aussi les maths de sixième.
 6. Page de parcours, une fois les leçons 5 à 8 en ligne. Leçon 12 si l’auteur la veut.
 
