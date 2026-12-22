@@ -1,5 +1,11 @@
 # TODO
 
+## Parcours « Modélisation, simulation et calcul scientifique » (2026-12-22)
+
+- Fait : audit du catalogue et conception complète, 118 leçons dont un tronc commun de 59. Aucune leçon écrite.
+  [Suivi](todo/2026-12-22-parcours-simulation.md), [conception](docs/superpowers/specs/2026-12-22-simulation/README.md).
+- [ ] **Validation de l’architecture par l’auteur**, puis pilote de deux leçons.
+
 ## Mathématiques du collège au lycée (2026-12-22)
 
 **Priorité de l’auteur : le parcours complet de trigonométrie, du collège au lycée.**
