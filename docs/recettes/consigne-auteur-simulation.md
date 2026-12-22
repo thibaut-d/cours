@@ -124,6 +124,15 @@ node scripts/svg-en-webp.mjs contenu/superieur/simulation/<leçon>
 - Une matrice en texte s’écrit [1 2 ; 3 4], dans les deux langues.
 - Dans une liste de volet, « terme: sens » : le sens ne commence jamais par « : », « ; », « ! » ou « ? ».
 
+## Pièges trouvés au lot 3
+
+- Applique la formule visible de la carte, telle quelle : elle doit redonner les nombres du texte.
+- Au téléphone, une formule tient dans environ 300 pixels. Au-delà, coupe-la avec `\begin{gathered} … \\ … \end{gathered}`.
+- Dans un calcul de volet, chaque ligne se lit seule : le script retire le « = » de tête d’une ligne qui en contient un autre.
+- « Négatif » et « positif » admettent 0 en français : écris « strictement » quand la condition l’exige.
+- Un fait réel et grave se limite à ce que dit la source ; ce que nous en calculons s’annonce « notre calcul ».
+- N’invente pas le titre anglais d’une leçon à venir : « une autre leçon, sur … » suffit.
+
 ## Programmes
 
 Un à quatre par leçon (six pour les leçons de Python), dans `contenu/…/<leçon>/code/NN-mot.py`, vingt lignes au plus. Python 3.13, NumPy et

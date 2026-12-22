@@ -85,7 +85,7 @@ décrivent aucun lieu réel.
 
 **L’oscillateur.** Masse 1 kg, raideur 100 N/m, frottement 2 kg/s.
 
-- Pulsation propre 10 rad/s, amortissement réduit 0,1, amplification maximale 5,03, pseudo-période 0,632 s.
+- Pulsation propre 10 rad/s, amortissement réduit 0,1, amplification maximale 5,03, pseudo-période 0,631 s.
 
 **Le ballon.** 0,43 kg, 22 cm de diamètre, 25 m/s sous 40°, air à 1,2 kg/m³. Coefficient de traînée constant, supposé
 égal à 0,25.

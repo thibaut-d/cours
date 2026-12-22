@@ -41,7 +41,7 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Validation du pilote par l’auteur, sur le site
 - [x] Vague 1, lot 1 : M1, M2, P1, I1
 - [x] Vague 1, lot 2 : M3, M4, M5, I2
-- [ ] Vague 1, lot 3 : M6, M7, I3, M8
+- [x] Vague 1, lot 3 : M6, M7, I3, M8
 - [ ] Vague 1, lot 4 : M9, P2, P3, P4
 - [ ] **Validation de la vague 1 par l’auteur**
 - [ ] Vagues 2 à 4 : reste du tronc commun
