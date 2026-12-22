@@ -233,23 +233,59 @@ ancre ; mot absent → `carte-introuvable`.
 ### Task 4 : mise en service
 
 Chaque commande sur le serveur attend l'accord de l'auteur. Le service s'installe dans `/srv/seedwy-retours`, **hors de
-`/srv/seedwy`** : ce dossier est monté dans Caddy et accessible à la clé de déploiement de la CI.
+`/srv/seedwy`** : ce dossier est monté dans Caddy et accessible à la clé de déploiement de la CI. Les commandes
+`docker compose` se lancent depuis `/srv/seedwy-retours`.
 
 **Fichiers :** modifier `TODO.md` et la conception (statut, adresse du service, retour arrière).
 
-- [ ] **Étape 1 : installer.** Créer `/srv/seedwy-retours`, y copier `compose.yml` et les trois `.py`, créer `donnees/`
-  (propriétaire `65534:65534`, droits `700`). Lancer `docker compose -p seedwy-retours up -d`.
-  Attendu : conteneur « running ».
-- [ ] **Étape 2 : ouvrir la route.** Garder une copie du fichier Caddy en place, copier le nouveau, valider, puis
-  recharger avec les commandes écrites en tête de `seedwy.caddy`. Attendu : l'accueil et `/contact/` répondent 200.
-- [ ] **Étape 3 : essayer.** Un `curl` avec l'origine `https://seedwy.com` → 204. Un GET sur `/retours/envoyer` →
-  jamais 200. `pnpm retours` montre l'essai, `pnpm retours traiter 1` le retire.
-- [ ] **Étape 4 : programmer l'entretien.** Tâche cron quotidienne à 4 h 37 :
-  `docker exec seedwy-retours python3 -B /app/retours.py entretenir`. La lancer une fois et vérifier la sauvegarde.
-- [ ] **Étape 5 : publier.** Mettre à jour `TODO.md` et la conception, intégrer la branche à `main`, lancer
-  `node scripts/verifier-prive.mjs --commits origin/main..HEAD`, pousser, puis suivre la publication.
+- [ ] **Avant tout : l'accès.** L'auteur crée `prive/retours-hote.txt` dans le dépôt principal, avec l'alias SSH du
+  serveur sur une seule ligne. Ce fichier n'est jamais versionné. Vérifier
+  `ssh -o BatchMode=yes <alias> sudo -n docker ps` : la liste des conteneurs s'affiche, sans demande de mot de passe.
+- [ ] **Étape 1 : installer.** Créer `/srv/seedwy-retours`, y copier `compose.yml` et les trois `.py` du service
+  (`base.py`, `service.py`, `retours.py`) en `644`. Créer `donnees/` en `700`, propriétaire `65534:65534`. Lancer
+  `docker compose -p seedwy-retours up -d`. Après 10 secondes, attendu : conteneur « running »,
+  `docker inspect -f '{{.RestartCount}}' seedwy-retours` à 0 et `docker logs seedwy-retours` vide.
+- [ ] **Étape 2 : ouvrir la route.**
+  1. Comparer le fichier Caddy en place avec la version du dépôt avant ce chantier
+     (`git show origin/main:deploy/seedwy.caddy`). S'ils diffèrent, s'arrêter et le dire à l'auteur.
+  2. Sauvegarder le fichier en place **hors de `/srv/caddy-sites`**, par exemple dans `/srv/seedwy-retours/`. Dans
+     `/srv/caddy-sites`, l'import `*.caddy` chargerait les deux fichiers et la validation échouerait.
+  3. Copier le nouveau fichier, puis valider avec la commande écrite en tête de `seedwy.caddy`. **Si la validation
+     échoue, restaurer tout de suite la sauvegarde, sans recharger.**
+  4. Recharger avec la commande écrite au même endroit. Attendu : l'accueil et `/contact/` répondent 200.
+- [ ] **Étape 3 : essayer.**
+  1. Un `curl` avec l'origine `https://seedwy.com` → 204. Un GET sur `/retours/envoyer` → jamais 200. `pnpm retours`
+     montre l'essai et « Base : 1 retour sur 10 000. » ; `pnpm retours traiter 1` retire l'essai de la liste.
+  2. Chercher une option globale `log` ou `debug` dans la configuration de Caddy. Arrêter le service
+     (`docker compose -p seedwy-retours stop`), envoyer une fois (attendu : 502), et vérifier que les journaux de Caddy
+     ne contiennent pas l'adresse de l'envoi. Redémarrer le service (`start`). Si l'adresse est journalisée, corriger
+     avant de publier : la conception promet le contraire.
+  3. Vérifier que les visiteurs IPv6 arrivent avec leur propre adresse, et non celle de la passerelle Docker : garder
+     une connexion ouverte avec `curl -6`, et lire l'adresse distante vue dans le conteneur de Caddy (`netstat -tn`).
+     Si c'est la passerelle, tous les visiteurs IPv6 partagent la même limite de 30 envois : le dire à l'auteur avant
+     de publier.
+- [ ] **Étape 4 : programmer l'entretien.** Dans le cron de root, chaque jour à 4 h 37 :
+  `docker exec seedwy-retours python3 -B /app/retours.py entretenir`. Lancer la commande une fois et vérifier la
+  sauvegarde. Contrôle convenu ensuite : la date de la sauvegarde la plus récente dans `donnees/`
+  (`retours-<AAAA-MM-JJ>.db`) doit être celle du jour ou de la veille.
+- [ ] **Étape 5 : publier.** Mettre à jour `TODO.md` et la conception. Intégrer `origin/main` dans la branche depuis
+  cette copie, puis lancer la chaîne complète :
+  `pnpm check && pnpm test && pnpm valider && pnpm build && pnpm e2e`. Noter l'horodatage de la version en ligne
+  (cible de `site/current`), utile au retour arrière. Lancer
+  `node scripts/verifier-prive.mjs --commits origin/main..HEAD`, pousser sur `main`, puis suivre la publication.
 - [ ] **Étape 6 : vérifier en ligne.** Envoyer un retour depuis une vraie fiche, le lire avec `pnpm retours`, le
   marquer comme traité.
 
-**Retour arrière :** annuler le commit du bouton et pousser, remettre l'ancien fichier Caddy et recharger, puis
-`docker compose -p seedwy-retours down`. Le dossier `donnees/` reste en place.
+**Mettre à jour un `.py` du service :** copier le fichier, puis
+`docker compose -p seedwy-retours up -d --force-recreate`. Sans cette option, le conteneur garde l'ancien code.
+
+**Retour arrière,** dans cet ordre :
+
+1. Retirer le bouton tout de suite : `ROLLBACK_TO=<horodatage>` avec `scripts/deployer-vps.sh`, vers la version notée à
+   l'étape 5.
+2. Annuler toute l'intégration dans `main` et pousser, sinon la publication suivante remettrait le bouton. Ne pas
+   annuler le seul commit du bouton : `src/retours/` utilise du code qu'il a ajouté et ne marcherait plus.
+3. Remettre l'ancien fichier Caddy, valider, puis recharger.
+4. Lancer `docker compose -p seedwy-retours down`.
+5. Retirer la tâche cron et fixer avec l'auteur une date pour effacer `donnees/` : sans entretien, rien n'y est plus
+   supprimé après 12 mois.

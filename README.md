@@ -15,8 +15,10 @@ pnpm capture /cours/ /cours/en/   # captures du dernier build à 390 et 1 280 px
 pnpm copies   # inventaire des copies de travail Git, sans suppression
 pnpm copies --tailles   # estime aussi le volume propre à chaque copie
 pnpm cache:images       # simule l’entretien du cache des images
-pnpm retours            # liste les retours privés des lecteurs, par leçon et par carte (via SSH)
+pnpm retours            # liste les retours privés des lecteurs, par leçon et par carte, et le remplissage de la base (via SSH)
 pnpm retours traiter 12 # marque le retour n° 12 comme traité
+pnpm retours supprimer 12     # efface le retour n° 12, à la demande de l’auteur
+pnpm retours supprimer 12-15  # efface les retours n° 12 à 15
 ```
 
 En développement, Astro charge les images des fiches consultées à la demande. Pour un build local
