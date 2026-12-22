@@ -4,9 +4,11 @@
 
 **Priorité de l’auteur : le parcours complet de trigonométrie, du collège au lycée.**
 
-- Fait : [étude des programmes et plan en 11 leçons](todo/2026-12-22-parcours-trigonometrie.md). Aucune leçon écrite.
-- [ ] L’auteur valide le plan, puis le mode de dessin des figures (SVG calculés par script, à autoriser dans AGENTS.md § 7).
-- [ ] Leçons de troisième : « Cosinus, sinus, tangente », puis « Retrouver un angle ».
+- Fait : [étude des programmes et plan en 11 leçons](todo/2026-12-22-parcours-trigonometrie.md), validés par
+  l’auteur avec les figures SVG calculées par script.
+- Fait le 22 décembre 2026, en brouillon : « Cosinus, sinus, tangente » (4e et 3e) et « Retrouver un angle » (3e), relues par un
+  agent distinct.
+- [ ] Relecture des deux leçons par l’auteur.
 - [ ] Prérequis : « Le théorème de Pythagore » (4e) et « Le théorème de Thalès » (3e).
 - [ ] Lycée : « La trigonométrie pour résoudre » (2de), « Le cercle trigonométrique » et « Produit scalaire et Al-Kashi »
   (1re), « Les fonctions sinus et cosinus » et « Additionner des angles » (terminale).
@@ -123,10 +125,10 @@ Columbia, d2l et d’autres. [Synthèse](docs/relectures/2026-12-22-vision-cours
 ## Parcours « Robotique intelligente » (2026-12-19)
 
 - Demande de l’auteur : un parcours du supérieur sur la robotique intelligente, d’après une liste d’idées (géométrie dans l’espace, architectures, bras, évitement d’obstacles, sécurité, perception, ROS 2, simulateurs, jumeau numérique).
-- [Plan en 23 cours et 7 parties](todo/2026-12-19-parcours-robotique-intelligente.md), bâti sur *Modern Robotics* (Lynch et Park), les normes ISO 10218 de 2025 et les documentations ROS 2, Gazebo et Isaac. Fil rouge : un robot mobile équipé d’un bras collaboratif charge des rondelles dans la machine du dernier cours de vision.
+- [Plan en 24 cours et 7 parties](todo/2026-12-19-parcours-robotique-intelligente.md), bâti sur *Modern Robotics* (Lynch et Park), les normes ISO 10218 de 2025 et les documentations ROS 2, Gazebo et Isaac. Fil rouge : un robot mobile équipé d’un bras collaboratif charge des rondelles dans la machine du dernier cours de vision.
 - Fait le 19 décembre 2026 : plan validé, 21 cours rédigés en français et en anglais, chacun relu par un agent distinct, contrôles verts ; tous en brouillon.
 - Revue du 21 décembre 2026 (questions d’un spécialiste et d’un architecte de projet) : trois corrections faites, deux cours ajoutés et relus par un agent distinct, « Dynamique et commande en effort » et « De la cellule à l’exploitation ». L’étude de cas devient le n° 23.
-- Reste : relecture de l’auteur et publication des 23 cours ; quelques références à vérifier dans les livres, listées dans le plan.
+- Reste : relecture de l’auteur et publication des 24 cours ; quelques références à vérifier dans les livres, listées dans le plan.
 
 ## Reprise des explications des cours du supérieur (2026-12-19)
 

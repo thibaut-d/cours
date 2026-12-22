@@ -17,6 +17,9 @@
 # Repères ajoutés : caméra fixe C₂ (fixed_camera), mire de calibration G (calib_target).
 # 22 décembre 2026 : schémas repris et ajoutés, dont trois corrigés (rayons du lidar, repère à main droite, point
 # fantôme à l’intersection des deux rayons prolongés). Disparité et erreur à 0,30 et 0,60 m calculées avec f = 1 200 px et b = 60 mm.
+# Ajout du 22 décembre 2026 : chapitre « Reconstruire un tas inconnu » (schémas 44 à 56). Second poste simulé :
+# rouleaux de carton de 40 à 60 mm de rayon, caisse de 310 mm, un point tous les 4 mm, bruit de 0,5 mm. Regroupements
+# DBSCAN, intervalles de rayon (20 000 tirages) et positions du tas calculés par script Node, hors dépôt.
 # Schémas : SVG dessinés à la main dans schemas/, convertis par `node scripts/svg-en-webp.mjs <dossier>`.
 # Leçon précédente / suivante : Sécurité des personnes (securite-humaine) / Localisation et navigation
 # (localisation-et-navigation).
@@ -30,7 +33,7 @@ ordre: 14
 langue: fr
 statut: brouillon
 resume: Où est chaque rondelle dans le bac ? Calibre les caméras du robot, choisis un capteur 3D, trouve une prise
-  sûre et chiffre l’erreur qui arrive à la pince.
+  sûre, mesure des objets inconnus et chiffre l’erreur qui arrive à la pince.
 sources:
 - libelle: Zhang · A Flexible New Technique for Camera Calibration, IEEE TPAMI (2000)
   url: https://doi.org/10.1109/34.888718
@@ -75,12 +78,24 @@ sources:
   url: https://github.com/ros2/message_filters
 - libelle: ROS · REP 103 Standard Units of Measure and Coordinate Conventions
   url: https://www.ros.org/reps/rep-0103.html
+- libelle: Ester, Kriegel, Sander et Xu · A Density-Based Algorithm for Discovering Clusters in Large Spatial Databases with Noise (DBSCAN), KDD (1996)
+  url: https://aaai.org/papers/kdd96-037-a-density-based-algorithm-for-discovering-clusters-in-large-spatial-databases-with-noise/
+- libelle: scikit-learn · DBSCAN (eps, min_samples)
+  url: https://scikit-learn.org/stable/modules/generated/sklearn.cluster.DBSCAN.html
+- libelle: Schnabel, Wahl et Klein · Efficient RANSAC for Point-Cloud Shape Detection, Computer Graphics Forum (2007)
+  url: https://doi.org/10.1111/j.1467-8659.2007.01016.x
+- libelle: Al-Sharadqah et Chernov · Error analysis for circle fitting algorithms, Electronic Journal of Statistics (2009)
+  url: https://doi.org/10.1214/09-EJS419
+- libelle: Snell, Swersky et Zemel · Prototypical Networks for Few-shot Learning, NIPS (2017)
+  url: https://arxiv.org/abs/1703.05175
+- libelle: Kartmann, Paus, Grotz et Asfour · Extraction of Physically Plausible Support Relations to Predict and Validate Manipulation Action Effects, IEEE Robotics and Automation Letters (2018)
+  url: https://doi.org/10.1109/LRA.2018.2859448
 introduction: |-
   La cellule du parcours doit charger la machine de contrôle visuel : une rondelle d’acier toutes les 8 s. Les rondelles arrivent en vrac dans un bac de 400 × 300 × 150 mm, environ 500 pièces empilées, brillantes, qui se chevauchent. Avant de bouger, le bras doit savoir où se trouve une rondelle qu’il peut prendre, et avec quelle orientation.
 
   Tu connais les repères, les matrices de transformation et la notation T_A_B des premiers cours. Le parcours vision t’a montré le modèle de caméra, la calibration et la triangulation : on s’en sert ici sans tout refaire. Le robot porte une caméra 3D à lumière structurée sur le poignet (montage œil dans la main) ; une caméra 2D fixe surveille la table de la machine.
 
-  À la fin, tu sauras calibrer ces caméras par rapport au robot, choisir un capteur 3D pour une scène, passer d’un nuage de points à une prise, et propager une erreur de calibration jusqu’à la pince. Toutes les données sont simulées.
+  À la fin, tu sauras calibrer ces caméras par rapport au robot, choisir un capteur 3D pour une scène, passer d’un nuage de points à une prise, reconstruire un tas d’objets inconnus, et propager une erreur de calibration jusqu’à la pince. Toutes les données sont simulées.
 chapitres:
 - titre: La caméra 2D et sa calibration
   introduction: |-
@@ -402,7 +417,7 @@ chapitres:
 
       !image
 
-      Limites : la lumière ambiante forte noie les motifs, et les surfaces brillantes renvoient la lumière ailleurs que vers la caméra (chapitre 5). C’est pourtant le meilleur compromis pour des petites pièces proches.
+      Limites : la lumière ambiante forte noie les motifs, et les surfaces brillantes renvoient la lumière ailleurs que vers la caméra (chapitre 6). C’est pourtant le meilleur compromis pour des petites pièces proches.
   - motCle: temps de vol (time of flight, ToF)
     phrases:
     - Une caméra temps de vol envoie une lumière modulée et mesure le retard de retour Δt pour chaque pixel. La vitesse c de la lumière donne alors la distance.
@@ -604,6 +619,208 @@ chapitres:
     reponse: "Non. Deux rondelles bien empilées donnent la même lecture. Il faut mesurer l’épaisseur, 5 mm au lieu de 2,5 mm, par exemple avec un capteur laser fixe sur la table de reprise."
   - question: Le réseau donne un score de 0,97 à une prise. Peut-on l’exécuter sans contrôle ?
     reponse: Non. Le score n’est pas une garantie ; il faut vérifier l’atteignabilité, les collisions et la géométrie mesurée.
+- titre: Reconstruire un tas inconnu
+  introduction: |-
+    À côté de la cellule, un autre poste vide des caisses de rouleaux de carton. Les diamètres varient, les rouleaux sont empilés et se cachent en partie. Il n’existe aucun modèle CAO, c’est-à-dire aucun plan 3D de l’objet.
+
+    Ce chapitre part des seuls points de la caméra 3D. Il sépare les objets, estime leur rayon, leur donne un nom, puis choisit lequel retirer d’abord. Toutes les données sont simulées.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: regroupement de points (DBSCAN)
+    phrases:
+    - "La caméra 3D livre des milliers de points, sans dire à quel objet chacun appartient."
+    - "L’algorithme DBSCAN compte les points proches de chacun, dans un rayon fixe. S’il y en a assez, le point est un cœur de groupe. Les cœurs voisins se rejoignent. Un point sans cœur proche est du bruit."
+    - "Piège : deux rouleaux qui se touchent forment un seul groupe."
+    image:
+      fichier: 44-voisins.webp
+      alt: "Une grille de points espacés de 4 mm. Un cercle de 6 mm autour d’un point du milieu en contient 9. Les quatre coins, en orange, restent dans le groupe. À droite, un point rouge est seul dans son cercle. Texte du schéma : a crowded neighbourhood makes a group · 6 mm · 4 mm · 9 points: core · orange corner: still in the group · alone: noise · core: at least 5 points in the circle, itself included."
+      credit: originale
+    enSavoirPlusImages:
+    - fichier: 45-contact.webp
+      alt: "Deux coupes de deux rouleaux voisins. Écartés de 10 mm, leurs points ont deux couleurs. Au contact, ils ont une seule couleur. Un point rouge isolé flotte au-dessus. Texte du schéma : distance cannot separate touching rolls · 10 mm apart · 2 groups · touching · 1 group · search radius 6 mm, one slice of the cloud · red: isolated point, noise."
+      credit: originale
+    - fichier: 46-vallee.webp
+      alt: "Deux rouleaux côte à côte, en coupe. Sur un même rouleau, deux flèches voisines sont presque parallèles. Dans le creux, les flèches des deux rouleaux partent chacune de leur côté. Texte du schéma : the surface direction reveals the valley · one roll: 4.6° · across the valley: 133° · roll 1 · roll 2 · arrows at 90° to the surface · 4 mm apart on one roll: almost parallel · from one roll to the next: a sudden turn."
+      credit: originale
+    enSavoirPlus: |-
+      Ici, un point tous les 4 mm, un rayon de 6 mm et au moins 5 points, lui-même compris. Un point du milieu en compte 9, un point du bord 6. Un coin n’en a que 4 : ce n’est pas un cœur, mais il suit le groupe de son voisin.
+
+      L’écart en diagonale entre deux points est plus petit que le rayon :
+
+      = 4 × √2 ≈ 5,7 mm < 6 mm
+
+      Le rayon atteint donc ces voisins. Il doit rester plus petit que le vide entre deux objets.
+
+      !image
+
+      ## Séparer deux rouleaux au contact
+
+      Regarde la normale, la flèche perpendiculaire à la surface. Sur un rouleau de 50 mm de rayon, elle tourne peu entre deux points voisins :
+
+      = 4 ÷ 50 = 0,08 rad ≈ 4,6°
+
+      Dans le creux, 20 mm au-dessus du contact, elle change de 133° d’un rouleau à l’autre. On coupe le groupe à cet endroit.
+
+      !image
+
+      Les masques d’instance du chapitre précédent peuvent aussi séparer les deux rouleaux.
+  - motCle: ajuster un cylindre (cylinder fitting)
+    phrases:
+    - "La caméra ne voit que le dessus d’un rouleau. On cherche le cylindre qui passe au mieux par ces points : son axe, son centre et son rayon."
+    - "Plus l’arc vu est court, moins le rayon est sûr. Avec 0,5 mm de bruit, un demi-tour donne 50 mm à 0,3 mm près. Un arc de 40° donne de 39 à 69 mm."
+    image:
+      fichier: 47-arc.webp
+      alt: "Deux essais sur le même rouleau. Avec la moitié du tour, les 12 cercles calculés se superposent. Avec 40°, ils sont très différents, certains bien trop grands, d’autres trop petits. Texte du schéma : less arc seen, less certain radius · half the roll seen · only 40° seen · 49.7 to 50.3 mm · 39 to 69 mm · true radius 50 mm (dashed), noise 0.5 mm · orange: 12 simulated fits on each side."
+      credit: originale
+    enSavoirPlusImages:
+    - fichier: 48-axe.webp
+      alt: "À gauche, un cylindre couché et des flèches qui sortent de sa surface, toutes à angle droit de son axe. À droite, vu dans l’axe : les points tracent un arc de cercle. Texte du schéma : first the axis, then the circle · 1. arrows at 90° to it · axis · 2. seen along the axis · r · centre · the points now fall on one circle: · it gives the centre and the radius r."
+      credit: originale
+    - fichier: 49-incertitude.webp
+      alt: "Bande des rayons trouvés selon l’arc vu. Elle est très large à 40° et se resserre jusqu’à 180° autour du vrai rayon. Texte du schéma : radius found by 95 fits out of 100 · 69 · 50 · 39 · 40° · 90° · 180° · 90°: 48 to 52 mm · arc seen by the camera; radius in mm."
+      credit: originale
+    enSavoirPlus: |-
+      Le cours « La vision sans réseau de neurones » ajuste déjà un cercle à plat, dans une image (carte « ajustement robuste d’un cercle »). En 3D, il faut d’abord trouver l’axe : toutes les normales du rouleau lui sont perpendiculaires.
+
+      !image
+
+      On regarde ensuite les points dans la direction de l’axe. Le cylindre devient un cercle, que l’on ajuste comme dans une image.
+
+      ## Pourquoi un arc court trompe
+
+      Sur 40°, la bosse dépasse à peine la ligne droite entre ses deux bords :
+
+      = 50 × (1 − cos 20°) ≈ 3,0 mm
+
+      Un bruit de 0,5 mm déforme beaucoup une bosse aussi plate. La simulation prend un point tous les 4 mm, sur une seule tranche du rouleau.
+
+      !image
+
+      Utiliser plusieurs tranches réduit l’effet du bruit. Si l’arc reste trop court, change de point de vue.
+  - motCle: rayon tiré d’une corde (radius from a chord)
+    phrases:
+    - "Pour un contrôle rapide, deux longueurs suffisent. La corde c relie en ligne droite les deux bords de la partie vue. La flèche h est la hauteur de la bosse au-dessus de la corde."
+    - "Ici, c = 80 mm et h = 20 mm. Le rayon r vaut 40 + 10 = 50 mm."
+    - "Avec une corde courte, une petite erreur sur h change beaucoup r."
+    formule: r = c² ÷ (8h) + h ÷ 2
+    formuleTex: r = \frac{c^2}{8h} + \frac{h}{2}
+    image:
+      fichier: 50-corde.webp
+      alt: "Un cercle dont seul le haut est vu, en vert ; le reste est en pointillés. Une ligne droite joint les deux bords de la partie vue. Texte du schéma : two lengths give the radius · c = 80 mm · h = 20 mm · r = ? · green: seen · dashed: hidden · 80² ÷ (8 × 20) + 20 ÷ 2 = 50 mm."
+      credit: originale
+    enSavoirPlusImages:
+    - fichier: 51-corde-courte.webp
+      alt: "La même erreur de 1 mm sur la flèche. Avec une corde de 80 mm, les trois cercles se confondent presque. Avec une corde de 40 mm, ils sont très différents. Texte du schéma : the same 1 mm error on h · c = 80, h = 20 mm · c = 40, h = 4.2 mm · 48.6 to 51.6 mm · 41.2 to 64.6 mm · orange: h too small · blue: h too large · short chord: the radius is hardly known."
+      credit: originale
+    - fichier: 52-coupe-biais.webp
+      alt: "Un rouleau vu de dessus, avec son axe. Une coupe droite et une coupe penchée de 20°, plus longue. Texte du schéma : find the axis before cutting · roll seen from above · axis · 20° off · straight cut · c = 80 mm · r = 50 mm · slanted cut · c = 85 mm · r = 55 mm: wrong."
+      credit: originale
+    enSavoirPlus: |-
+      La formule vient de Pythagore, dans le triangle formé par le centre, le milieu de la corde et un bord :
+
+      = r² = (c ÷ 2)² + (r − h)²
+      = 2 × r × h = c² ÷ 4 + h²
+      = r = c² ÷ (8h) + h ÷ 2
+
+      ## Une erreur de 1 mm sur h
+
+      Avec c = 80 mm et h = 20 mm :
+
+      = h = 19 mm : r ≈ 51,6 mm
+      = h = 21 mm : r ≈ 48,6 mm
+
+      Avec c = 40 mm, la vraie flèche est de 4,174 mm :
+
+      = h = 3,174 mm : r ≈ 64,6 mm
+      = h = 5,174 mm : r ≈ 41,2 mm
+
+      La même erreur coûte environ 1,5 mm dans le premier cas, jusqu’à 14,6 mm dans le second.
+
+      !image
+
+      ## Mesurer à angle droit de l’axe
+
+      Une coupe penchée de 20° allonge la corde :
+
+      = 80 ÷ cos 20° ≈ 85,1 mm
+      = r = 85,1² ÷ 160 + 10 ≈ 55,3 mm
+
+      !image
+  - motCle: apprendre avec peu d’exemples (few-shot)
+    phrases:
+    - "Un nouvel objet arrive, et tu n’en as que trois photos. Un réseau déjà entraîné change chaque photo en une liste de nombres, le vecteur d’apparence. Deux objets qui se ressemblent ont des vecteurs proches."
+    - "La moyenne des exemples d’une famille est son prototype. L’objet prend le nom du prototype le plus proche."
+    - "S’il est loin de tous, la bonne réponse est « inconnu »."
+    image:
+      fichier: 53-prototypes.webp
+      alt: "Des objets placés comme des points sur un plan. Trois rouleaux et leur moyenne à gauche, trois seaux et leur moyenne à droite. Le nouvel objet est tout près de la moyenne des rouleaux. Texte du schéma : compare with the average example · new object · 1.0 · 4.5 · rolls · buckets · square: average of 3 examples · the nearest average gives the name: roll."
+      credit: originale
+    enSavoirPlusImages:
+    - fichier: 54-inconnu.webp
+      alt: "Un cercle en pointillés entoure chaque moyenne. L’objet inconnu est loin au-dessus, hors des deux cercles. Texte du schéma : near nothing: answer “unknown” · unknown object · 5.0 · 6.3 · rolls · buckets · dashed circle: accepted up to 2.5 · too far from both: call a person."
+      credit: originale
+    enSavoirPlus: |-
+      Exemple réduit à deux nombres par objet. Les vrais vecteurs en ont souvent des centaines.
+
+      - rouleaux: (1 ; 4), (2 ; 5) et (3 ; 3), de moyenne (2 ; 4)
+      - seaux: (6 ; 1), (7 ; 3) et (8 ; 2), de moyenne (7 ; 2)
+
+      Le nouvel objet vaut (3 ; 4). Voici sa distance aux rouleaux, puis aux seaux :
+
+      = 3 − 2 = 1
+      = √(4² + 2²) ≈ 4,5
+
+      C’est un rouleau. Un autre objet vaut (5 ; 8). Il est à 5 des rouleaux et à 6,3 des seaux. Le plus proche est encore trop loin : au-delà d’un seuil, ici 2,5, on ne donne pas de nom.
+
+      !image
+
+      ## Les limites
+
+      - exemples: pris sous un seul éclairage, ils peuvent tromper sous un autre
+      - moyenne: avec trois exemples, une photo ratée la déplace beaucoup
+      - réponse: un nom, jamais une taille ni une pose
+
+      Règle le seuil sur des images mises de côté, avec des objets inconnus dedans.
+  - motCle: ordre de prise (picking order)
+    phrases:
+    - "Tire un rouleau du dessous, et le tas peut s’écrouler. On retire d’abord un objet qui n’en porte aucun autre."
+    - "Le graphe d’appui résume le tas : une flèche va de chaque objet à ceux sur lesquels il repose. Si aucune flèche n’arrive sur un objet, il est libre. Ici, c’est C ou E."
+    - "Après chaque prise, regarde de nouveau : les autres ont pu bouger."
+    image:
+      fichier: 55-ordre.webp
+      alt: "À gauche, une caisse avec cinq rouleaux : A, B et D au fond, C posé sur A et B, E posé sur B et D. À droite, les mêmes lettres reliées par des flèches : C vers A et B, E vers B et D. Texte du schéma : take first what carries nothing · A · B · C · D · E · who rests on whom · arrow: rests on · C and E carry nothing: take one of them · B carries both: it comes out after them."
+      credit: originale
+    enSavoirPlusImages:
+    - fichier: 56-apres-prise.webp
+      alt: "Avant et après la prise du rouleau C. Une fois C parti, E pousse B, qui roule vers la gauche, et E descend. Texte du schéma : one pick can move the others · 1. C is taken · 2. look again · B · E · E pushes B: B rolls 10 mm, E drops 4 mm · the previous positions are now wrong · dashed: before; red: moved (simulated)."
+      credit: originale
+    enSavoirPlus: |-
+      ## Construire le graphe
+
+      Compare les objets deux à deux. S’ils se touchent et que l’un est au-dessus, il repose sur l’autre. Si un objet en cache un autre sans le toucher, il gêne aussi la prise : ajoute la même flèche.
+
+      = C → A, C → B, E → B, E → D
+      = libres : C et E
+
+      Entre les deux, choisis la prise la plus sûre : surface bien visible, place pour la pince, paroi éloignée. La caméra ne voit pas tous les contacts. Ce graphe reste donc une hypothèse.
+
+      ## Vérifier après la prise
+
+      C retenait B. Dans cette simulation, sans frottement, E pousse alors B contre A. En vrai, le frottement peut tout retenir, ou céder plus tard.
+
+      !image
+
+      Compare la scène avant et après, hors de l’objet retiré. Si un point a bougé de plus de 3 mm, recalcule les groupes, les rayons et le graphe. Une nouvelle image 3D coûte 0,5 s, bien moins qu’un tas écroulé.
+  questions:
+  - question: "Deux rouleaux sont à 5 mm l’un de l’autre. DBSCAN utilise un rayon de 6 mm. Combien de groupes ?"
+    reponse: "Un seul : des points des deux rouleaux sont à moins de 6 mm. On peut à peine réduire le rayon, car deux points voisins d’un même rouleau sont déjà à 4 mm. Il vaut mieux regarder les normales."
+  - question: "On mesure une corde de 60 mm et une flèche de 10 mm. Quel est le rayon ?"
+    reponse: "60² ÷ (8 × 10) + 10 ÷ 2 = 45 + 5 = 50 mm."
+  - question: "Le prototype le plus proche est à une distance de 4, pour un seuil de 2,5. Que répond le système ?"
+    reponse: "« Inconnu ». Une personne nomme l’objet, puis on ajoute quelques exemples de cette nouvelle famille."
+  - question: "C et E sont libres tous les deux. Peut-on les prendre à la suite avec une seule image ?"
+    reponse: "Non. Sans C, B peut rouler, et E descend avec lui. Il faut une nouvelle image avant de prendre E."
 - titre: Temps, latence et pièces brillantes
   introduction: |-
     Un nuage de points juste peut mener à une saisie fausse. Il suffit qu’il soit associé à une mauvaise pose du bras, ou qu’il arrive trop tard. Les pièces brillantes ajoutent des points qui n’existent pas.

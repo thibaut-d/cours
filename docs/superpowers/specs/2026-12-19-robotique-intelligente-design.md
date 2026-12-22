@@ -37,8 +37,9 @@ l’emporte sur lui.
 | 19 | `jumeau-numerique` | Faire un bon jumeau numérique |
 | 20 | `robots-qui-apprennent` | Robots qui apprennent |
 | 21 | `dynamique-et-commande-en-effort` | Dynamique et commande en effort |
-| 22 | `cellule-en-exploitation` | De la cellule à l’exploitation |
-| 23 | `mise-en-service-cellule` | Mettre la cellule en service |
+| 22 | `objets-souples-et-collants` | Manipuler des objets souples et collants |
+| 23 | `cellule-en-exploitation` | De la cellule à l’exploitation |
+| 24 | `mise-en-service-cellule` | Mettre la cellule en service |
 
 Le titre peut être une question, comme dans les autres parcours, s’il reste reconnaissable. Le contenu attendu
 de chaque cours est dans le plan (colonnes « Question de départ », « Contenu », « Ce que le lecteur doit savoir

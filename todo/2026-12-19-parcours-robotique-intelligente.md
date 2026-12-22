@@ -113,8 +113,9 @@ Les données sont simulées et annoncées comme telles.
 | --- | --- | --- | --- | --- |
 | 20 | Robots qui apprennent | Quand remplacer la programmation par l’apprentissage ? | Apprentissage par démonstration (téléopération, politiques à diffusion), apprentissage par renforcement en simulation, modèles vision-langage-action. Ce qu’ils apportent (vrac, objets variés) et ce qu’ils ne garantissent pas (trajectoire vérifiable, sécurité). Architecture mixte : politique apprise encadrée par planificateur, limites et fonctions de sécurité classiques. | Placer une politique apprise dans la cellule sans lui confier la sécurité. |
 | 21 | Dynamique et commande en effort | Comment poser une pièce sans la cogner ni la lâcher ? | Voir « Complément du 21 décembre ». | Choisir entre commande en position, impédance et admittance, et dimensionner un serrage. |
-| 22 | De la cellule à l’exploitation | La démonstration marche : que faut-il pour produire chaque jour ? | Voir « Complément du 21 décembre ». | Défendre une architecture, une disponibilité, une recette et un budget devant un chef de projet. |
-| 23 | Étude de cas : mettre la cellule en service | Que faut-il vérifier avant la première journée de production ? | Reprise de tout le parcours sur une nouvelle pièce : repères et calibration, choix du bras, trajectoires, sécurité, localisation, simulation, jumeau, essais sur site. | Établir la liste des vérifications et décider de la mise en service. |
+| 22 | Manipuler des objets souples et collants | Pourquoi un bras qui porte 5 kg n’arrive-t-il pas à soulever un pain de 2 kg ? | Voir [le plan](../docs/superpowers/plans/2026-12-22-robotique-objets-souples.md). | Estimer la force d’extraction, choisir une prise et contrôler ce qui a été pris. |
+| 23 | De la cellule à l’exploitation | La démonstration marche : que faut-il pour produire chaque jour ? | Voir « Complément du 21 décembre ». | Défendre une architecture, une disponibilité, une recette et un budget devant un chef de projet. |
+| 24 | Étude de cas : mettre la cellule en service | Que faut-il vérifier avant la première journée de production ? | Reprise de tout le parcours sur une nouvelle pièce : repères et calibration, choix du bras, trajectoires, sécurité, localisation, simulation, jumeau, essais sur site. | Établir la liste des vérifications et décider de la mise en service. |
 
 ## Complément du 21 décembre 2026
 
@@ -215,3 +216,9 @@ Décision de l’auteur, le même jour : « Lance toutes les corrections ». L�
 - [ ] Article 9.3 de l’ISO 13855 (payante) non lu : y vérifier la valeur de 1 200 mm.
 - [ ] Non recontrôlés à la source : fréquences annoncées d’ACT et OpenVLA, licences d’Isaac Sim, réglages par défaut de
       MoveIt, 50 ms de cuRobo, 17 500 N/m (Roberts 2024, cours 21).
+- [x] Demande de l’auteur (22 décembre 2026) : cours 22 « Manipuler des objets souples et collants » et dix cartes aux cours 14, 15 et 23.
+      L’exploitation devient le cours 23 et l’étude de cas le cours 24 (les entrées ci-dessus gardent les anciens numéros).
+      [Plan](../docs/superpowers/plans/2026-12-22-robotique-objets-souples.md).
+- [ ] Cours 22, sources à lire en entier : Kendall 1975, Zosel 1997, Nakamura 2012, Fantoni 2014, Monkman 2006 (notice ou
+      résumé seulement). Prise d’un mastic par aiguilles : choix du cours, sans source directe.
+- [ ] Cartes ajoutées aux cours 14 et 23 : articles d’Ester, Schnabel, Al-Sharadqah, Snell, Kartmann et Little non lus en entier.
