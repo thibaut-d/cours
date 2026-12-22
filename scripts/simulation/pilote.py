@@ -1,6 +1,6 @@
 """Valeurs de référence des simulateurs du site, comparées aux fonctions TypeScript par les tests.
 
-Écrites dans src/lib/simulateurs/reference.json par : node scripts/verifier-code.mjs --ecrire
+Écrites dans src/lib/simulateurs/references/pilote.json par : node scripts/verifier-code.mjs --ecrire
 """
 import json
 from math import cos, hypot, pi, radians, sin

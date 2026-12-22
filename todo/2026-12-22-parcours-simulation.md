@@ -5,14 +5,16 @@ Premier fichier à lire pour reprendre ce chantier. [Retour à TODO.md](../TODO.
 ## État
 
 **22 décembre 2026 : architecture validée, pilote de deux leçons en brouillon sur le site, en français et en anglais.
-En attente de la validation du pilote par l’auteur. Ne pas commencer la vague 1 avant.**
+Pilote validé par l’auteur le même jour. Vague 1 en cours, par lots de quatre leçons.**
 
 - [Une première simulation, de bout en bout](../contenu/superieur/simulation/premiere-simulation/lecon.yaml) (D1)
 - [Différences finies pour la diffusion](../contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml) (E2)
 - [Mesures du pilote et leçons à en tirer](../docs/superpowers/plans/2026-12-22-simulation-production.md#mesures-du-pilote)
 
-Outils : `scripts/figures-simulation.mjs` (schémas), `pnpm verifier-code` (programmes Python),
-`src/lib/simulateurs/` (simulateurs), `scripts/simulation/reference.py` (valeurs de référence).
+À lire avant d’écrire une leçon : [consigne d’auteur](../docs/recettes/consigne-auteur-simulation.md). Un fichier par leçon dans
+`scripts/figures-simulation/` (schémas), `src/lib/simulateurs/lecons/` (simulateurs) et `scripts/simulation/` (valeurs de
+référence en Python). `ordre` des leçons de la vague 1 : M1 2, M2 3, P1 4, I1 5, M3 6, M4 7, M5 8, I2 9, M6 10, M7 11, I3 12, M8 13,
+M9 14, P2 15, P3 16, P4 17.
 
 ## Documents
 
@@ -36,8 +38,13 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Relecture du programme par un agent distinct, puis corrections
 - [x] Validation de l’architecture par l’auteur
 - [x] Vague 0 : pilote D1 et E2
-- [ ] **Validation du pilote par l’auteur, sur le site**
-- [ ] Vagues 1 à 4 : tronc commun
+- [x] Validation du pilote par l’auteur, sur le site
+- [ ] Vague 1, lot 1 : M1, M2, P1, I1
+- [ ] Vague 1, lot 2 : M3, M4, M5, I2
+- [ ] Vague 1, lot 3 : M6, M7, I3, M8
+- [ ] Vague 1, lot 4 : M9, P2, P3, P4
+- [ ] **Validation de la vague 1 par l’auteur**
+- [ ] Vagues 2 à 4 : reste du tronc commun
 - [ ] Vagues 5 à 10 : spécialisations
 
 ## Décisions
@@ -48,6 +55,8 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
   Audit et conception d’abord ; attendre la validation de l’architecture avant d’écrire les cours.
 
 - 22 décembre 2026 : « Continue », en réponse à la demande de validation de l’architecture et de lancement du pilote.
+- 22 décembre 2026 : « Oui, lance la vague 1 », en réponse à la demande de validation de la forme du pilote. Les choix pris
+  pendant le pilote, présentés avec cette demande, sont donc retenus.
 
 ### Prises en son nom, acceptées avec l’architecture
 
@@ -60,7 +69,7 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - Leçons communes avec la vision et la trigonométrie écrites une seule fois.
 - Pilote de deux leçons avant toute production en nombre.
 
-### Prises pendant le pilote, à confirmer
+### Prises pendant le pilote, retenues
 
 - E2 paraît avant ses prérequis : elle reste en brouillon et le dit au lecteur.
 - Programmes et simulateurs n’apparaissent que sur la fiche, pas dans le diaporama, le PDF ni le PowerPoint.

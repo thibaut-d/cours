@@ -1,6 +1,7 @@
 // Exécute les programmes Python montrés dans les leçons et compare leur sortie à celle affichée.
 //   node scripts/verifier-code.mjs            contrôle (échoue au premier écart)
 //   node scripts/verifier-code.mjs --ecrire   écrit les sorties
+// Un mot de plus limite aux programmes dont le chemin le contient : node scripts/verifier-code.mjs --ecrire taylor-et-series
 // Un programme `contenu/<…>/code/NN-mot.py` a sa sortie dans `NN-mot.txt`. Les valeurs de référence des
 // simulateurs du site suivent le même contrôle. Python : variable PYTHON (avec NumPy et SciPy), sinon `uv`.
 import { execFileSync } from 'node:child_process';
@@ -24,10 +25,12 @@ const couples = fs
   .globSync('contenu/**/code/*.py')
   .sort()
   .map((p) => [p, p.replace(/\.py$/, '.txt')]);
-couples.push(['scripts/simulation/reference.py', 'src/lib/simulateurs/reference.json']);
+for (const p of fs.globSync('scripts/simulation/*.py').sort()) couples.push([p, `src/lib/simulateurs/references/${path.basename(p, '.py')}.json`]);
 
+const filtre = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? '';
+const choisis = couples.filter(([p]) => p.includes(filtre));
 let ecarts = 0;
-for (const [programme, attendu] of couples) {
+for (const [programme, attendu] of choisis) {
   const sortie = executer(programme);
   if (ecrire) {
     fs.writeFileSync(attendu, sortie);
@@ -39,5 +42,5 @@ for (const [programme, attendu] of couples) {
   ecarts++;
   console.error(`ÉCART : ${programme.split(path.sep).join('/')}\n--- affiché\n${ancien}\n--- obtenu\n${sortie}`);
 }
-console.log(`${couples.length} programme(s), ${ecarts} écart(s).`);
+console.log(`${choisis.length} programme(s), ${ecarts} écart(s).`);
 process.exit(ecarts > 0 ? 1 : 0);

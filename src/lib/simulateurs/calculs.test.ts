@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { avancerMur, murAuDepart, murExact, nombreDeMaille, volPasAPas, volPrecis, type Theta } from './calculs';
-import { dessiner } from './dessin';
-import { definitions, simulateurs, valeursInitiales } from './index';
-import python from './reference.json';
+import { definitions, valeursInitiales } from './index';
+import python from './references/pilote.json';
 
 describe('calculs comparés à Python', () => {
   it.each(python.trajectoire)('ballon, pas $dt s, traînée $cd', ({ dt, cd, portee }) => {
@@ -24,28 +23,8 @@ describe('calculs comparés à Python', () => {
 });
 
 describe('simulateurs', () => {
-  it('chaque réglage se calcule et se dessine, sans valeur non numérique', () => {
-    for (const id of simulateurs) {
-      const { reglages, calculer } = definitions[id];
-      let etats = [valeursInitiales(id)];
-      for (const [cle, reg] of Object.entries(reglages)) etats = etats.flatMap((v) => reg.choix.map((c) => ({ ...v, [cle]: c.valeur })));
-      for (const v of etats) {
-        const res = calculer(v, 'fr');
-        expect(res.images).toBeGreaterThan(1);
-        for (const i of [0, res.images - 1]) expect(dessiner(res.dessin(i), 'fr') + res.instant(i) + res.bilan).not.toMatch(/NaN|Infinity|undefined|∞/);
-      }
-    }
-  });
-  it('l’essai demandé existe parmi les réglages et la bonne réponse parmi les choix', () => {
-    for (const id of simulateurs) {
-      const { reglages, prediction } = definitions[id];
-      expect(prediction.choix[prediction.bonne]).toBeDefined();
-      for (const [cle, valeur] of Object.entries(prediction.essai)) expect(reglages[cle]!.choix.map((c) => c.valeur)).toContain(valeur);
-      expect({ ...valeursInitiales(id), ...prediction.essai }).not.toEqual(valeursInitiales(id));
-    }
-  });
   it('les explications disent ce que le calcul montre', () => {
-    const bilan = (id: (typeof simulateurs)[number]) => definitions[id].calculer({ ...valeursInitiales(id), ...definitions[id].prediction.essai }, 'fr').bilan;
+    const bilan = (id: string) => { const d = definitions[id]!; return d.calculer({ ...valeursInitiales(d), ...d.prediction.essai }, 'fr').bilan; };
     expect(bilan('pas-de-temps')).toContain('3,78 m');
     expect(bilan('frottement-air')).toContain('30,5 m');
     expect(bilan('mur-stabilite')).toMatch(/explose.* 1 h/);

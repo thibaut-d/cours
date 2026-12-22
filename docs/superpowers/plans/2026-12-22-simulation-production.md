@@ -1,7 +1,7 @@
 # Parcours de simulation : feuille de route
 
 [Conception](../specs/2026-12-22-simulation/README.md) · [Suivi](../../../todo/2026-12-22-parcours-simulation.md).
-Architecture validée par l’auteur le 22 décembre 2026. **La vague 1 attend la validation du pilote.**
+Architecture validée par l’auteur le 22 décembre 2026. Pilote validé le même jour ; vague 1 en cours.
 
 ## Vagues
 
@@ -35,7 +35,7 @@ brouillon et l’annonce au lecteur.
 - [x] Écrire D1 et E2 en français, les faire relire par un agent distinct, puis les traduire.
 - [x] Vérifier au clavier, sans JavaScript, sur téléphone et ordinateur.
 - [x] Noter le nombre de cartes et les défauts trouvés : [mesures du pilote](#mesures-du-pilote).
-- [ ] **Validation de l’auteur sur le site avant la vague 1.**
+- [x] **Validation de l’auteur sur le site avant la vague 1.**
 
 La forme est revue si une erreur de fond passe les relectures, si une simulation est inutilisable sur téléphone, ou si
 l’auteur trouve les cartes trop chargées.

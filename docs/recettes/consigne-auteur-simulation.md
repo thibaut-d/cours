@@ -1,0 +1,137 @@
+# Écrire une leçon du parcours de simulation
+
+Consigne commune à tous les auteurs du parcours, humains ou agents. Elle complète [AGENTS.md § 6 et § 7](../../AGENTS.md)
+et la [recette générale](creer-une-lecon.md), qui priment. Modèle à égaler : les deux leçons du pilote,
+[premiere-simulation](../../contenu/superieur/simulation/premiere-simulation/lecon.yaml) (facile) et
+[differences-finies-et-diffusion](../../contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml) (difficile).
+
+## Avant d’écrire
+
+1. Lire la fiche de la leçon dans `programme.yaml` et ses objectifs de chapitre dans `objectifs.yaml`
+   ([conception](../superpowers/specs/2026-12-22-simulation/README.md)). La leçon enseigne **toutes** les notions de
+   `enseigne`, et rien de ce qu’enseigne une leçon suivante. Une notion absente d’`utilise` et du début du parcours ne sert
+   pas sans être expliquée.
+2. Ouvrir les leçons du site citées en `appuis`, et les leçons du parcours déjà écrites qui servent de prérequis :
+   mêmes mots, mêmes symboles.
+3. Ouvrir trois à cinq sources fiables et stables : manuel universitaire en accès libre, article, documentation officielle,
+   norme. Ne citer que ce qui a été ouvert, et dire dans le libellé ce que la source apporte.
+4. **Calculer d’abord.** Tous les nombres de la leçon, y compris ceux des phrases, sortent d’un script lancé.
+
+## Construire la leçon
+
+- Cinq chapitres, ceux de la fiche. 20 à 27 cartes en tout, une idée par carte.
+- L’introduction pose la situation concrète de la fiche, dit ce qu’il faut savoir et ce que le lecteur saura faire. Elle
+  signale les données inventées. Chaque chapitre s’ouvre sur le problème qui rend la première carte nécessaire.
+- Progression : problème, intuition, image, modèle, formule, exemple chiffré, programme, essai, limites. Une
+  démonstration va dans « en savoir plus » ; la carte dit pourquoi le résultat est vrai.
+- **La carte seule suffit** : trois phrases courtes environ, tutoiement, mots simples. Chaque symbole d’une formule visible est
+  défini dans le texte visible, avec son unité. Chaque terme technique est expliqué à son premier emploi.
+- « En savoir plus » : 60 à 150 mots, un exemple chiffré ou une démonstration, blocs courts. Jamais une définition
+  nécessaire à la carte.
+- Deux à quatre questions par chapitre. La réponse se déduit des cartes et montre le raisonnement.
+- Dire quand la méthode ne marche pas. Vérifier les hypothèses d’un théorème avant de l’appliquer, les unités de chaque
+  formule.
+- Un nom par objet, le même dans le texte, la figure, le programme et le simulateur.
+
+## Pièges relevés au pilote
+
+- **Les nombres étaient justes, les phrases fausses.** « Rien ne se voit pendant une heure » : le défaut se voyait à 45 minutes.
+  Vérifier par le calcul ce que disent les phrases, et ce que l’œil verrait sur la courbe.
+- Une précision très flatteuse peut être une compensation : faire varier le pas avant de l’annoncer.
+- Une conclusion ne dit pas plus que la preuve. « Compatible avec » n’est pas « démontré ».
+- Le simulateur vient **avant** la carte qui donne le résultat.
+- Un renvoi nomme la carte (« la carte “module” »), jamais « la carte précédente ».
+- « Pas » désigne le pas de temps ou le pas d’espace, rien d’autre.
+
+## Notations
+
+| Objet | Écriture |
+| --- | --- |
+| Nombres | français `1 234,5` ; anglais `1,234.5` ; signe moins `−`, produit `×` ou `·` |
+| Vecteur, matrice | dire « le vecteur u », « la matrice A » ; coordonnées `(3 ; 4)` en français, `(3, 4)` en anglais |
+| Norme, produits, transposée | `‖u‖`, `u · v`, `u × v`, `Aᵀ`, `A⁻¹`, `det A` |
+| Dérivées | `f′(x)`, `dy/dt`, `∂f/∂x`, `∇f` |
+| Logarithmes | `ln` et `log₁₀`, jamais `log` seul |
+| Oscillation | amplitude `A`, pulsation `ω` (rad/s), fréquence `f` (Hz), période `T` (s), phase `φ` |
+| Complexes | `z = a + ib`, module `\|z\|`, argument `arg z`, conjugué `z̄` |
+| Temps et pas | `t`, `Δt`, `Δx` ; constante de temps `τ` |
+| Pesanteur | `g = 9,81 m/s²` |
+
+Cas suivis, à reprendre à l’identique ([valeurs vérifiées](../superpowers/specs/2026-12-22-simulation/README.md#les-quatre-cas-suivis)) :
+la pièce (40 W/K, 1,44 MJ/K, 600 W, dehors 5 °C, départ 20 °C, τ = 10 h), l’oscillateur (1 kg, 100 N/m, 2 kg/s), le ballon
+(0,43 kg, 22 cm, 25 m/s sous 40°, air 1,2 kg/m³, coefficient de traînée supposé 0,25).
+
+## Écrire les textes dans les deux langues
+
+Écrire la leçon dans un fichier de travail **hors du dépôt**, `<leçon>.mjs`, où chaque texte est un couple `[français, anglais]`.
+`node scripts/ecrire-lecon-simulation.mjs <fichier.mjs>` produit `lecon.yaml` et `lecon.en.yaml` alignés, et signale les
+défauts de forme. L’anglais est complet, naturel et britannique (*metres*, *neighbour*). Forme du fichier :
+
+```js
+export default {
+  slug: 'fonctions-et-echelles', ordre: 2,
+  entete: `# Leçon en brouillon (vague 1, leçon M1).\n# Public, frontière, origine des nombres.\n`,
+  titre: ['…', '…'], resume: ['…', '…'], introduction: [`…`, `…`],
+  sources: [[['libellé fr', 'label en'], 'https://…']],
+  chapitres: [{
+    titre: ['…', '…'], introduction: ['…', '…'],
+    cartes: [{
+      fig: '01-mot', mot: ['mot-clé', 'key term'],
+      p: [['Phrase.', 'Phrase.'], ['Sentence.', 'Sentence.']],
+      formule: ['texte lisible', 'plain text'], tex: ['LaTeX', 'LaTeX'], // facultatifs, ensemble
+      simulation: 'identifiant', code: 'code/01-mot.py',                  // facultatifs
+      alt: ['tout ce que montre la figure, textes compris', '…'],
+      plus: [`en savoir plus`, `learn more`],
+    }],
+    questions: [[['question', 'question'], ['réponse', 'answer']]],
+  }],
+};
+```
+
+Dans `plus` : paragraphes séparés par une ligne vide, `## intertitre`, liste `- terme: sens` (terme de 30 caractères au plus),
+formule `= …`. Une formule sur plusieurs lignes ne porte `= ` qu’à la première, sauf si la suivante prolonge le calcul. Viser
+28 caractères par ligne. Apostrophes typographiques. Ni emoji, ni italique, ni mot en capitales pour insister.
+
+Corriger ensuite le fichier `.mjs` et relancer, pas les YAML, tant que la leçon n’est pas publiée.
+
+## Schémas
+
+`scripts/figures-simulation/<leçon>.mjs` exporte un objet `{ '01-mot': corpsSvg }`, avec les briques de `outils.mjs`.
+
+```
+node scripts/figures-simulation.mjs <leçon>
+node scripts/svg-en-webp.mjs contenu/superieur/simulation/<leçon>
+```
+
+- Un schéma par carte. Il **porte l’idée** : un lecteur qui ne regarde que lui doit apprendre quelque chose.
+- 800 × 600, textes d’au moins 28, dix textes au plus, en anglais (nombres avec un point). Courbes calculées, jamais dessinées à
+  l’œil. Repère à échelles égales dès qu’il y a un angle ou une longueur.
+- Couleur constante pour un même objet dans la leçon, et jamais seule à porter l’information : une étiquette l’accompagne.
+- Le premier script signale les textes superposés ou coupés. Il ne voit pas un trait qui barre un texte : **regarder chaque image**.
+
+## Programmes
+
+Un à quatre par leçon (six pour les leçons de Python), dans `contenu/…/<leçon>/code/NN-mot.py`, vingt lignes au plus. Python 3.13, NumPy et
+SciPy seulement si la leçon le suppose. Noms de variables courts et sans accent, communs aux deux langues ; la sortie
+n’écrit que des nombres, des unités et des symboles. La carte dit ce qu’il faut y lire. `pnpm verifier-code --ecrire <leçon>`
+écrit les sorties.
+
+## Simulateurs
+
+Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `../types`, dessins : `../dessin`).
+
+- Une question dont la réponse surprend, trois choix, des erreurs plausibles. L’essai demandé change au moins un réglage.
+- Un à trois réglages, deux à cinq valeurs chacun. Au plus 120 images ; une seule si le temps n’a pas de sens.
+- `instant` et `bilan` disent en mots et en nombres ce que montre le dessin : c’est tout ce qu’entend un lecteur aveugle.
+- L’explication ne contient que des nombres que le simulateur affiche. Un test `lecons/<leçon>.test.ts` le vérifie, et compare les calculs
+  à Python : `scripts/simulation/<leçon>.py` imprime un JSON, écrit dans `references/<leçon>.json` par
+  `pnpm verifier-code --ecrire <leçon>`.
+- Calculs purs, sans aléa, en moins de 50 ms.
+
+## Contrôles de l’auteur
+
+Pour la leçon écrite : figures sans défaut et regardées, `pnpm check`, `pnpm vitest run src/lib/simulateurs`, `pnpm valider`,
+`pnpm verifier-code`. Puis relire les deux versions du début à la fin, comme un lecteur qui n’a pas le contexte.
+
+Ensuite, un relecteur distinct refait les calculs, ouvre les sources et relit les deux langues
+([consigne du vérificateur](consigne-verificateur.md)).

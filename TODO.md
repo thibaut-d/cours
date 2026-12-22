@@ -6,7 +6,7 @@
   [Une première simulation](contenu/superieur/simulation/premiere-simulation/lecon.yaml) et
   [Différences finies pour la diffusion](contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml).
   [Suivi](todo/2026-12-22-parcours-simulation.md), [conception](docs/superpowers/specs/2026-12-22-simulation/README.md).
-- [ ] **Validation du pilote par l’auteur, sur le site**, avant la vague 1.
+- [ ] Vague 1 en cours : 16 leçons de bases, par lots de quatre.
 
 ## Mathématiques du collège au lycée (2026-12-22)
 

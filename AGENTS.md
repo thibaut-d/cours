@@ -269,7 +269,7 @@ Décisions de l'auteur (2026-12-03). Conception :
   exacts. Mêmes règles et même conversion (`schemas/`, `svg-en-webp.mjs`), textes en français. Les photos de situation
   restent produites par Codex.
 - **Parcours de simulation (architecture validée par l’auteur le 2026-12-22)** : les schémas sont des SVG écrits par script
-  ([scripts/figures-simulation.mjs](scripts/figures-simulation.mjs)). Leurs courbes viennent des calculs testés des
+  ([consigne d’auteur](docs/recettes/consigne-auteur-simulation.md)). Leurs courbes viennent des calculs testés des
   simulateurs (`src/lib/simulateurs/`), jamais d’un tracé à main levée. Mêmes règles et même conversion, textes en
   anglais dans les deux versions. Les photos restent produites par Codex.
 - **Commande** : dans `lecon.yaml`, une image à faire est décrite par `aGenerer` (prompt complet et autonome :

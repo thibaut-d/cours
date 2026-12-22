@@ -1,9 +1,21 @@
-// Dessin d’un graphique en SVG, le même à la construction du site et dans le navigateur.
+// Dessin d’un simulateur en SVG, le même à la construction du site et dans le navigateur.
 import type { Point } from './calculs';
 
-export type Serie = { nom: string; genre: 'calcul' | 'reference'; points: Point[] };
-export type Axe = { min: number; max: number; pas: number; nom: string };
-export type Dessin = { x: Axe; y: Axe; series: Serie[] };
+/**
+ * - `calcul` : trait de couleur, avec un point par valeur s’il y en a peu ; `reference` : trait en tirets ;
+ * - `second` : trait plein sombre ; `points` : points seuls ;
+ * - `aire` : polygone rempli ; `fleches` : une flèche par paire de points (départ, arrivée).
+ */
+export type Genre = 'calcul' | 'reference' | 'second' | 'points' | 'aire' | 'fleches';
+export type Serie = { nom: string; genre: Genre; points: Point[] };
+/** Avec `log`, `min` et `max` sont des puissances de dix exactes ; `pas` compte alors en décades. */
+export type Axe = { min: number; max: number; pas: number; nom: string; log?: boolean };
+/** `egal` : même échelle sur les deux axes (l’axe x est élargi autour de son milieu). */
+export type Dessin = { x: Axe; y: Axe; series: Serie[]; egal?: boolean };
+/** Quand un graphique n’apprend rien : au plus 8 lignes et 4 colonnes de textes courts. `fort` : ligne mise en avant. */
+export type Tableau = { entetes: string[]; lignes: string[][]; fort?: number };
+export type Vue = Dessin | Tableau;
+export const estTableau = (v: Vue): v is Tableau => 'lignes' in v;
 
 const L = 360;
 const H = 270;
@@ -13,32 +25,92 @@ const echapper = (t: string) => t.replaceAll('&', '&amp;').replaceAll('<', '&lt;
 
 function graduations(a: Axe): number[] {
   const sortie: number[] = [];
-  for (let v = a.min; v <= a.max + 1e-9; v += a.pas) sortie.push(Math.round(v * 1000) / 1000);
+  if (a.log) {
+    for (let e = Math.round(Math.log10(a.min)); e <= Math.round(Math.log10(a.max)); e += a.pas) sortie.push(10 ** e);
+    return sortie;
+  }
+  for (let v = a.min; v <= a.max + 1e-9 * a.pas; v += a.pas) sortie.push(Number(v.toPrecision(10)));
   return sortie;
 }
 
+/** Position d’une valeur sur un axe, de 0 à 1. */
+const part = (a: Axe, v: number) =>
+  a.log ? Math.log10(Math.max(v, 1e-300) / a.min) / Math.log10(a.max / a.min) : (v - a.min) / (a.max - a.min);
+
+const EXPOSANTS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+function etiquette(a: Axe, v: number, langue: string): string {
+  if (a.log && (v >= 1e4 || v < 1e-2)) {
+    const e = Math.round(Math.log10(v));
+    return `10${e < 0 ? '⁻' : ''}${[...String(Math.abs(e))].map((c) => EXPOSANTS[Number(c)]).join('')}`;
+  }
+  return v.toLocaleString(langue, { maximumFractionDigits: 6 });
+}
+
+function tableau({ entetes, lignes, fort }: Tableau): string {
+  const largeur = (L - 16) / entetes.length;
+  const ligne = (cases: string[], y: number, gras: boolean) =>
+    cases.map((c, i) => `<text x="${r(8 + i * largeur)}" y="${y}"${gras ? ' font-weight="700"' : ''}>${echapper(c)}</text>`).join('');
+  return (
+    ligne(entetes, 24, true) +
+    `<path class="grille" d="M8 33H${L - 8}"/>` +
+    lignes.map((l, i) => (i === fort ? `<rect class="fort" x="2" y="${40 + i * 28}" width="${L - 4}" height="27"/>` : '') + ligne(l, 59 + i * 28, i === fort)).join('')
+  );
+}
+
 /** Contenu de l’élément `<svg viewBox="0 0 360 270">`. Le tracé est coupé au bord de sa zone. */
-export function dessiner({ x, y, series }: Dessin, langue: string): string {
-  const px = (v: number) => ((v - x.min) / (x.max - x.min)) * ZONE.l;
-  // Une valeur énorme (calcul instable) sort du cadre sans casser le tracé.
-  const py = (v: number) => Math.max(-9999, Math.min(9999, ZONE.h - ((v - y.min) / (y.max - y.min)) * ZONE.h));
-  const nombre = (v: number) => v.toLocaleString(langue);
+export function dessiner(vue: Vue, langue: string): string {
+  if (estTableau(vue)) return tableau(vue);
+  const { y, series } = vue;
+  let { x } = vue;
+  if (vue.egal) {
+    const demi = ((y.max - y.min) * ZONE.l) / ZONE.h / 2;
+    const milieu = (x.min + x.max) / 2;
+    x = { ...x, min: milieu - demi, max: milieu + demi };
+  }
+  const borne = (v: number) => Math.max(-9999, Math.min(9999, v)); // une valeur énorme sort du cadre sans casser le tracé
+  const px = (v: number) => borne(part(x, v) * ZONE.l);
+  const py = (v: number) => borne(ZONE.h - part(y, v) * ZONE.h);
+  const gradX = vue.egal ? graduations({ ...x, min: Math.ceil(x.min / x.pas) * x.pas }) : graduations(x);
   const axes = [
-    ...graduations(x).map((v) => `<path class="grille" d="M${r(ZONE.x + px(v))} ${ZONE.y}v${ZONE.h}"/><text x="${r(ZONE.x + px(v))}" y="${ZONE.y + ZONE.h + 18}" text-anchor="middle">${nombre(v)}</text>`),
-    ...graduations(y).map((v) => `<path class="grille" d="M${ZONE.x} ${r(ZONE.y + py(v))}h${ZONE.l}"/><text x="${ZONE.x - 6}" y="${r(ZONE.y + py(v) + 5)}" text-anchor="end">${nombre(v)}</text>`),
+    ...gradX.map((v) => `<path class="grille" d="M${r(ZONE.x + px(v))} ${ZONE.y}v${ZONE.h}"/><text x="${r(ZONE.x + px(v))}" y="${ZONE.y + ZONE.h + 18}" text-anchor="middle">${etiquette(x, v, langue)}</text>`),
+    ...graduations(y).map((v) => `<path class="grille" d="M${ZONE.x} ${r(ZONE.y + py(v))}h${ZONE.l}"/><text x="${ZONE.x - 6}" y="${r(ZONE.y + py(v) + 5)}" text-anchor="end">${etiquette(y, v, langue)}</text>`),
     `<text x="4" y="16">${echapper(y.nom)}</text>`,
     `<text x="${ZONE.x + ZONE.l}" y="${H - 6}" text-anchor="end">${echapper(x.nom)}</text>`,
   ].join('');
   const traces = series
     .map((s) => {
       const pts = s.points.map((p) => [r(px(p.x)), r(py(p.y))] as const);
-      const trait = `<path class="${s.genre}" d="M${pts.map((p) => p.join(' ')).join('L')}"/>`;
+      if (!pts.length) return '';
+      if (s.genre === 'fleches') {
+        let sortie = '';
+        for (let i = 0; i + 1 < pts.length; i += 2) {
+          const [[x1, y1], [x2, y2]] = [pts[i]!, pts[i + 1]!];
+          const d = Math.hypot(x2 - x1, y2 - y1);
+          if (d < 1) continue;
+          const [ux, uy, t] = [(x2 - x1) / d, (y2 - y1) / d, Math.min(12, d / 2)];
+          sortie += `<path class="fleches" d="M${x1} ${y1}L${r(x2 - ux * t)} ${r(y2 - uy * t)}"/><path class="pointe" d="M${x2} ${y2}L${r(x2 - ux * t - uy * t * 0.5)} ${r(y2 - uy * t + ux * t * 0.5)}L${r(x2 - ux * t + uy * t * 0.5)} ${r(y2 - uy * t - ux * t * 0.5)}Z"/>`;
+        }
+        return sortie;
+      }
+      const trait = s.genre === 'points' ? '' : `<path class="${s.genre}" d="M${pts.map((p) => p.join(' ')).join('L')}${s.genre === 'aire' ? 'Z' : ''}"/>`;
       // Les points montrent chaque valeur calculée ; trop serrés, ils deviendraient une bande.
-      const ronds = s.genre === 'calcul' && pts.length <= 42 ? pts.map(([a, b]) => `<circle cx="${a}" cy="${b}" r="3.5"/>`).join('') : '';
+      const ronds = s.genre === 'points' || (s.genre === 'calcul' && pts.length <= 42) ? pts.map(([a, b]) => `<circle cx="${a}" cy="${b}" r="3.5"/>`).join('') : '';
       return trait + ronds;
     })
     .join('');
   return `${axes}<svg class="traces" x="${ZONE.x}" y="${ZONE.y}" width="${ZONE.l}" height="${ZONE.h}" viewBox="0 0 ${ZONE.l} ${ZONE.h}">${traces}</svg>`;
+}
+
+/** Une ligne de légende : le même trait que dans le graphique. */
+export function signe(genre: Genre): string {
+  if (genre === 'points') return '<circle cx="20" cy="6" r="4"/>';
+  if (genre === 'aire') return '<path class="aire" d="M4 1H36V11H4Z"/>';
+  if (genre === 'fleches') return '<path class="fleches" d="M2 6H28"/><path class="pointe" d="M38 6L27 1V11Z"/>';
+  return `<path class="${genre}" d="M2 6H38"/>${genre === 'calcul' ? '<circle cx="20" cy="6" r="4"/>' : ''}`;
+}
+export function legende(vue: Vue): string {
+  if (estTableau(vue)) return '';
+  return vue.series.filter((s) => s.nom).map((s) => `<li><svg viewBox="0 0 40 12" aria-hidden="true">${signe(s.genre)}</svg>${echapper(s.nom)}</li>`).join('');
 }
 
 export const CADRE = `0 0 ${L} ${H}`;
