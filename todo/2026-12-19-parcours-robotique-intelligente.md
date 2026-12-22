@@ -192,3 +192,11 @@ Décision de l’auteur, le même jour : « Lance toutes les corrections ». L�
       et en anglais, puis relues par des agents distincts ; calculs refaits, corrections appliquées.
 - [ ] À confirmer par l’auteur (cours 22) : après la recharge du bac, un opérateur donne l’ordre de repartir.
 - [ ] À vérifier (cours 14) : la caméra 3D distingue-t-elle une rondelle (2,5 mm) de deux empilées (5 mm) ?
+- [x] Demande de l’auteur (22 décembre 2026, « Améliore la qualité pédagogique ») : les 23 cours relus comme par un étudiant
+      débutant, puis repris en français et en anglais. Situation avant la méthode, symboles nommés, compléments raccourcis,
+      questions de récitation changées en cas, schéma 10 du cours 10 redessiné. Relus ensuite par trois agents distincts.
+      Les difficultés viennent d’une relecture, pas d’un essai avec un étudiant.
+- [x] Erreur corrigée (cours 16) : tf2 ne refuse pas un repère à deux parents, il suit l’un ou l’autre selon la date.
+- [x] Étude de cas : seuil de collision simulé de 1,5 N·m et accélération de 3 m/s², pour que la fausse alarme se calcule ;
+      quatre essais annoncés comme supposés réussis, faute de mesures dans le cours.
+- [ ] Encore longs : douze compléments du cours 21 et cinq du cours 13 dépassent 180 mots (calculs, sécurité).
