@@ -131,6 +131,7 @@ node scripts/svg-en-webp.mjs contenu/superieur/simulation/<leçon>
 - Dans un calcul de volet, chaque ligne se lit seule : le script retire le « = » de tête d’une ligne qui en contient un autre.
 - « Négatif » et « positif » admettent 0 en français : écris « strictement » quand la condition l’exige.
 - Un fait réel et grave se limite à ce que dit la source ; ce que nous en calculons s’annonce « notre calcul ».
+- Un calcul très sensible aux arrondis change d’une machine à l’autre : dans la référence, garde la conclusion (« plus de 1 »), pas le nombre.
 - N’invente pas le titre anglais d’une leçon à venir : « une autre leçon, sur … » suffit.
 
 ## Programmes

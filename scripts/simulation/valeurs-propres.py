@@ -36,7 +36,8 @@ def masses(x0, milieu, t):
 
 
 def polynome(n):
-    """Chaîne de n masses : racines du polynôme caractéristique (entiers exacts, puis np.roots) contre eigvalsh."""
+    """Chaîne de n masses : racines du polynôme caractéristique (entiers exacts, puis np.roots) contre eigvalsh.
+    L’écart exact change d’une machine à l’autre (1,13 ou 1,55 pour n = 40) : seul le seuil de la leçon est gardé."""
     a, b = [1], [-1, 2]
     for _ in range(n - 1):  # p(n) = (2 − λ) · p(n−1) − p(n−2), plus haute puissance d'abord
         p = [2 * v for v in [0, *b]]
@@ -44,7 +45,7 @@ def polynome(n):
         a, b = b, [u - v for u, v in zip(p, [0, 0, *a])]
     vraies = np.linalg.eigvalsh(2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1))
     racines = np.roots([float(v) for v in b])
-    return {"bornes": [net(vraies[0]), net(vraies[-1])], "reste_max": round(float(max(np.abs(racines - v).min() for v in vraies)), 2)}
+    return {"bornes": [net(vraies[0]), net(vraies[-1])], "manque_plus_de_1": bool(max(np.abs(racines - v).min() for v in vraies) > 1)}
 
 
 A = np.array([[-0.15, 0.05], [0.05, -0.15]])

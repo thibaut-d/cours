@@ -31,7 +31,7 @@ describe('directions conservées et deux masses, comparées à Python', () => {
     expect(python.croissance_passagere.max).toBeCloseTo(2.02, 2);
     expect(python.croissance_passagere.t).toBeCloseTo(0.68, 2);
     expect(python.croissance_passagere.a_4).toBeCloseTo(0.14, 2);
-    expect(python.polynome_40.reste_max).toBeGreaterThan(1);
+    expect(python.polynome_40.manque_plus_de_1).toBe(true);
     expect(python.polynome_40.bornes[0]).toBeGreaterThan(0);
     expect(python.polynome_40.bornes[1]).toBeLessThan(4);
     expect(python.chaine.valeurs.map((v) => v.toFixed(3))).toEqual(['0.022', '0.089', '0.198']);
