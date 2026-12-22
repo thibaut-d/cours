@@ -2,7 +2,17 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { analyserRetours, hoteSur, messageEchec, numeroSur, presenter, type Retour } from '../src/retours/lecture';
+import {
+  analyserRetours,
+  hoteSur,
+  messageEchec,
+  messageSuppression,
+  numeroSur,
+  plageSure,
+  presenter,
+  presenterCompte,
+  type Retour,
+} from '../src/retours/lecture';
 import { chargerLecon } from '../src/retours/lecons';
 
 const racine = fileURLToPath(new URL('..', import.meta.url));
@@ -26,16 +36,21 @@ function lireHote(): string {
   return hote;
 }
 
-/** Lance le script du conteneur par SSH. Rien de ce que SSH écrit n'est affiché : cela pourrait nommer l'hôte. */
+/** Lance le script du conteneur par SSH, et lève une erreur s'il échoue. */
+function appeler(hote: string, argument: string): string {
+  return execFileSync('ssh', ['-o', 'BatchMode=yes', '--', hote, `${COMMANDE_DISTANTE} ${argument}`], {
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024, // 10 000 retours de 1 000 caractères, en ASCII échappé
+    timeout: 60_000,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+}
+
+/** Comme `appeler`, mais un échec arrête tout. Rien de ce que SSH écrit n'est affiché : cela pourrait nommer l'hôte. */
 function distant(hote: string, argument: string): string {
   try {
-    return execFileSync('ssh', ['-o', 'BatchMode=yes', '--', hote, `${COMMANDE_DISTANTE} ${argument}`], {
-      encoding: 'utf8',
-      maxBuffer: 256 * 1024 * 1024, // 10 000 retours de 1 000 caractères, en ASCII échappé
-      timeout: 60_000,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    });
+    return appeler(hote, argument);
   } catch (e) {
     const status = (e as { status?: number | null }).status;
     echec(messageEchec(status, argument));
@@ -60,11 +75,20 @@ if (commande === undefined) {
   }
   console.log(presenter(analyse.retours, (r: Retour) => chargerLecon(contenu, r)));
   if (analyse.ignores > 0) console.log(`\n${analyse.ignores} retour(s) mal formé(s) ignoré(s).`);
+  console.log(`\n${presenterCompte(() => appeler(hote, 'compter'))}`);
 } else if (commande === 'traiter' && reste.length === 0) {
   const n = numeroSur(numero);
   if (n === undefined) echec('Usage : pnpm retours traiter <numéro> (entier strictement positif).', 2);
   distant(lireHote(), `traiter ${n}`);
   console.log(`Retour ${n} marqué comme traité.`);
+} else if (commande === 'supprimer' && reste.length === 0) {
+  const plage = plageSure(numero);
+  if (plage === undefined) {
+    echec('Usage : pnpm retours supprimer <n> ou <n>-<m> (entiers strictement positifs, m au moins égal à n).', 2);
+  }
+  const message = messageSuppression(distant(lireHote(), `supprimer ${plage}`));
+  if (message === undefined) echec('Réponse inattendue du serveur : vérifier avec `pnpm retours` ce qui a été supprimé.');
+  console.log(message);
 } else {
-  echec('Usage : pnpm retours | pnpm retours traiter <numéro>', 2);
+  echec('Usage : pnpm retours | pnpm retours traiter <n> | pnpm retours supprimer <n> ou <n>-<m>', 2);
 }

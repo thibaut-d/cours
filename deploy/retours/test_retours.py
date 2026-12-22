@@ -57,11 +57,10 @@ class TestRetours(unittest.TestCase):
             corps = urlencode(champs)
         connexion = http.client.HTTPConnection('127.0.0.1', self.serveur.server_port, timeout=5)
         try:
-            connexion.request('POST', ROUTE, corps, {
-                'Origin': origine,
-                'X-Seedwy-IP': adresse,
-                'Content-Type': type_contenu or 'application/x-www-form-urlencoded',
-            })
+            entetes = {'Origin': origine, 'Content-Type': type_contenu or 'application/x-www-form-urlencoded'}
+            if adresse is not None:
+                entetes['X-Seedwy-IP'] = adresse
+            connexion.request('POST', ROUTE, corps, entetes)
             reponse = connexion.getresponse()
             return reponse.status, reponse.read().decode('utf-8')
         finally:
@@ -143,6 +142,24 @@ class TestRetours(unittest.TestCase):
         for numero in range(100):
             self.assertEqual(self.envoyer(adresse=f'192.0.2.{numero // 30 + 10}')[0], 204)
         self.assertEqual(self.envoyer(adresse='192.0.2.200')[0], 429)
+
+    def test_limite_par_reseau_en_ipv6(self):
+        for n in range(30):
+            self.assertEqual(self.envoyer(adresse=f'2001:db8:0:1::{n + 1:x}')[0], 204)
+        self.assertEqual(self.envoyer(adresse='2001:db8:0:1:ffff::1')[0], 429)
+        self.assertEqual(self.envoyer(adresse='2001:db8:0:2::1')[0], 204)
+
+    def test_ipv4_ecrite_en_ipv6_compte_comme_ipv4(self):
+        for _ in range(30):
+            self.assertEqual(self.envoyer(adresse='::ffff:192.0.2.1')[0], 204)
+        self.assertEqual(self.envoyer(adresse='192.0.2.1')[0], 429)
+        self.assertEqual(self.envoyer(adresse='::ffff:192.0.2.2')[0], 204)
+
+    def test_adresse_absente_ou_fausse(self):
+        for adresse in (None, '', 'inconnue', '192.0.2.1, 192.0.2.2'):
+            with self.subTest(adresse):
+                self.assertEqual(self.envoyer(adresse=adresse)[0], 400)
+        self.assertEqual(self.lister(), [])
 
     def test_injection_sql_inoffensive(self):
         piege = "'); DROP TABLE retours;--"
@@ -227,6 +244,56 @@ class TestBase(unittest.TestCase):
             self.assertEqual([r['texte'] for r in base.lister(copie)], ['Récent'])
         finally:
             copie.close()
+
+    def test_ajouter_purge_d_abord_les_vieux_retours(self):
+        ancien_maximum = base.MAXIMUM
+        self.addCleanup(setattr, base, 'MAXIMUM', ancien_maximum)
+        base.MAXIMUM = 2
+        base.ajouter(self.cx, {**REFERENCE, 'texte': 'Vieux'}, MAINTENANT - timedelta(days=366))
+        base.ajouter(self.cx, {**REFERENCE, 'texte': 'Récent'}, MAINTENANT - timedelta(days=364))
+        base.ajouter(self.cx, {**REFERENCE, 'texte': 'Nouveau'}, MAINTENANT)
+        self.assertEqual([r['texte'] for r in base.lister(self.cx)], ['Récent', 'Nouveau'])
+        with self.assertRaises(base.BasePleine):
+            base.ajouter(self.cx, REFERENCE, MAINTENANT)
+
+    def test_supprimer(self):
+        numeros = [base.ajouter(self.cx, REFERENCE, MAINTENANT) for _ in range(5)]
+        base.traiter(self.cx, numeros[1], MAINTENANT)
+        self.assertEqual(base.supprimer(self.cx, numeros[1], numeros[2]), 2)
+        self.assertEqual(base.supprimer(self.cx, numeros[1], numeros[2]), 0)
+        self.assertEqual([r['id'] for r in base.lister(self.cx)], [numeros[0], numeros[3], numeros[4]])
+        self.assertEqual(base.supprimer(self.cx, numeros[0], numeros[0]), 1)
+        self.assertEqual(base.compter(self.cx), 2)
+
+    def test_compter_inclut_les_retours_traites(self):
+        self.assertEqual(base.compter(self.cx), 0)
+        numero = base.ajouter(self.cx, REFERENCE, MAINTENANT)
+        base.ajouter(self.cx, REFERENCE, MAINTENANT)
+        base.traiter(self.cx, numero, MAINTENANT)
+        self.assertEqual(base.compter(self.cx), 2)
+
+    def test_commandes_supprimer_et_compter(self):
+        env = {**os.environ, 'RETOURS_BASE': self.chemin}
+        for _ in range(4):
+            base.ajouter(self.cx, REFERENCE, MAINTENANT)
+
+        def lancer(*arguments):
+            sortie = subprocess.run([sys.executable, '-B', str(ICI / 'retours.py'), *arguments],
+                                    env=env, capture_output=True, timeout=30)
+            return sortie.returncode, sortie.stdout.decode('ascii').strip()
+
+        self.assertEqual(lancer('compter'), (0, '4'))
+        self.assertEqual(lancer('supprimer', '1'), (0, '1'))
+        self.assertEqual(lancer('supprimer', '1'), (3, ''))
+        for faux in ('0', '0-2', '3-2', '-1', '2-', '2-3-4', '2 3', 'tout', '', '²', '02'):
+            with self.subTest(faux):
+                self.assertEqual(lancer('supprimer', faux), (2, ''))
+        self.assertEqual(lancer('supprimer'), (2, ''))
+        self.assertEqual(lancer('supprimer', '2', '3'), (2, ''))
+        self.assertEqual(lancer('compter'), (0, '3'))
+        self.assertEqual(lancer('supprimer', '9' * 30), (3, ''))
+        self.assertEqual(lancer('supprimer', '2-' + '9' * 30), (0, '3'))
+        self.assertEqual(lancer('compter'), (0, '0'))
 
     def test_parcourir_rend_les_lignes_une_a_une(self):
         base.ajouter(self.cx, REFERENCE, MAINTENANT)

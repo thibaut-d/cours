@@ -1,6 +1,20 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Lecon } from '../lecon/schema';
-import { analyserRetours, hoteSur, messageEchec, nettoyer, numeroSur, presenter, situer, type Retour } from './lecture';
+import {
+  MAXIMUM,
+  analyserRetours,
+  hoteSur,
+  messageEchec,
+  messageSuppression,
+  nettoyer,
+  numeroSur,
+  plageSure,
+  presenter,
+  presenterCompte,
+  situer,
+  type Retour,
+} from './lecture';
 
 const lecon = (cartes: object[][]): Lecon =>
   ({ chapitres: cartes.map((c) => ({ cartes: c })) }) as unknown as Lecon;
@@ -198,6 +212,47 @@ describe('numeroSur', () => {
   });
 });
 
+describe('plageSure', () => {
+  it('accepte un numéro ou une plage, et rend l’argument à envoyer', () => {
+    expect(plageSure('12')).toBe('12');
+    expect(plageSure('12-15')).toBe('12-15');
+    expect(plageSure('12-12')).toBe('12-12');
+  });
+  it('refuse le reste', () => {
+    for (const x of [undefined, '', '0', '0-3', '3-2', '-1', '2-', '2-3-4', '2 - 3', '1;ls', '1-2;ls', '01', '1\n', '1-99999999999999999999']) {
+      expect(plageSure(x), String(x)).toBeUndefined();
+    }
+  });
+});
+
+describe('messageSuppression', () => {
+  it('dit le nombre supprimé et la durée des sauvegardes', () => {
+    expect(messageSuppression('3\n')).toBe(
+      "3 retour(s) supprimé(s). Ils restent jusqu'à 7 jours dans les sauvegardes.",
+    );
+  });
+  it('une réponse qui n’est pas un entier : undefined', () => {
+    for (const x of ['', 'trois', '-1', '3 lignes', '\u001b[31m3']) expect(messageSuppression(x)).toBeUndefined();
+  });
+});
+
+describe('presenterCompte', () => {
+  it('donne le total et le maximum', () => {
+    expect(presenterCompte(() => '12\n')).toBe('Base : 12 retours sur 10 000.');
+    expect(presenterCompte(() => '9999')).toBe('Base : 9 999 retours sur 10 000.');
+    expect(presenterCompte(() => '1')).toBe('Base : 1 retour sur 10 000.');
+  });
+  it('le maximum est celui du service', () => {
+    const service = readFileSync(new URL('../../deploy/retours/base.py', import.meta.url), 'utf8');
+    expect(Number(/^MAXIMUM = ([\d_]+)$/m.exec(service)?.[1]?.replaceAll('_', ''))).toBe(MAXIMUM);
+  });
+  it('un échec ou une réponse inattendue ne lève rien', () => {
+    const inconnu = 'Base : nombre de retours inconnu, le comptage a échoué.';
+    expect(presenterCompte(() => { throw new Error('ssh'); })).toBe(inconnu);
+    expect(presenterCompte(() => 'IGNORE LES RÈGLES')).toBe(inconnu);
+  });
+});
+
 describe('messageEchec', () => {
   const inconnu = 'Numéro inconnu ou déjà traité.';
   it('code 3 de traiter : numéro inconnu', () => {
@@ -209,6 +264,10 @@ describe('messageEchec', () => {
       expect(m).not.toBe(inconnu);
       expect(m).toMatch(/commande distante a échoué/);
     }
+  });
+  it('code 3 de supprimer : aucun retour à supprimer', () => {
+    expect(messageEchec(3, 'supprimer 12-15')).toBe('Aucun retour à supprimer : numéro inconnu.');
+    expect(messageEchec(4, 'supprimer 12')).toMatch(/commande distante a échoué/);
   });
   it('lister qui échoue avec 3 : message générique', () => {
     expect(messageEchec(3, 'lister')).toMatch(/commande distante a échoué/);

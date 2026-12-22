@@ -7,6 +7,9 @@ export const MOTIF_LECON = /^[a-z0-9-]{1,80}(\/[a-z0-9-]{1,80}){2}$/;
 const MOTIF_CARTE = /^[A-Za-z0-9_-]{1,120}$/;
 const MOTIF_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
+/** Nombre de retours au-delà duquel le service refuse les envois : MAXIMUM de deploy/retours/base.py. */
+export const MAXIMUM = 10_000;
+
 const retourSchema = z.object({
   id: z.number().int().positive(),
   lecon: z.string().regex(MOTIF_LECON),
@@ -145,11 +148,47 @@ export function numeroSur(texte: string | undefined): number | undefined {
   return texte !== undefined && /^[1-9]\d*$/.test(texte) && Number.isSafeInteger(Number(texte)) ? Number(texte) : undefined;
 }
 
+/** L'argument de `supprimer` : `<n>` ou `<n>-<m>`, entiers strictement positifs et m >= n. Rendu tel quel, sinon `undefined`. */
+export function plageSure(texte: string | undefined): string | undefined {
+  const bornes = texte?.split('-') ?? [];
+  if (bornes.length > 2) return undefined;
+  const premier = numeroSur(bornes[0]);
+  const dernier = numeroSur(bornes.at(-1));
+  return premier !== undefined && dernier !== undefined && dernier >= premier ? texte : undefined;
+}
+
+/** Un entier positif ou nul écrit par le serveur, seul sur sa ligne ; rien d'autre n'est cru ni affiché. */
+function entierRecu(brut: string): number | undefined {
+  const texte = brut.trim();
+  return /^\d{1,15}$/.test(texte) ? Number(texte) : undefined;
+}
+
+/** Le message après une suppression ; `undefined` si la réponse du serveur n'est pas un nombre. */
+export function messageSuppression(brut: string): string | undefined {
+  const nombre = entierRecu(brut);
+  if (nombre === undefined) return undefined;
+  return `${nombre} retour(s) supprimé(s). Ils restent jusqu'à 7 jours dans les sauvegardes.`;
+}
+
+/** Le remplissage de la base, traités compris. `compter` peut échouer : la liste déjà affichée doit rester utile. */
+export function presenterCompte(compter: () => string): string {
+  let nombre: number | undefined;
+  try {
+    nombre = entierRecu(compter());
+  } catch {
+    // Même message que pour une réponse inattendue.
+  }
+  if (nombre === undefined) return 'Base : nombre de retours inconnu, le comptage a échoué.';
+  const lisible = (n: number) => n.toLocaleString('fr-FR').replace(/\s/g, ' ');
+  return `Base : ${lisible(nombre)} ${nombre > 1 ? 'retours' : 'retour'} sur ${lisible(MAXIMUM)}.`;
+}
+
 /**
- * Le message à afficher quand la commande distante échoue. Seul le code 3 de `traiter` veut dire « numéro inconnu » :
+ * Le message à afficher quand la commande distante échoue. Seul le code 3 veut dire « numéro inconnu » :
  * `docker exec`, `sudo` ou une exception Python renvoient aussi 1, ils ne prouvent rien sur le retour.
  */
 export function messageEchec(status: number | null | undefined, argument: string): string {
   if (status === 3 && argument.startsWith('traiter')) return 'Numéro inconnu ou déjà traité.';
+  if (status === 3 && argument.startsWith('supprimer')) return 'Aucun retour à supprimer : numéro inconnu.';
   return `La commande distante a échoué${typeof status === 'number' ? ` (code ${status})` : ''} : connexion SSH ou service indisponible.`;
 }

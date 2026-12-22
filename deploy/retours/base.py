@@ -1,4 +1,4 @@
-"""Base SQLite des retours des lecteurs : schéma, ajout, liste, traitement, entretien."""
+"""Base SQLite des retours des lecteurs : schéma, ajout, liste, traitement, suppression, entretien."""
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -50,11 +50,22 @@ def ouvrir(chemin, lecture_seule=False):
     return cx
 
 
+def purger(cx, maintenant):
+    """Supprime les retours de plus de 12 mois, traités ou non."""
+    cx.execute('DELETE FROM retours WHERE recu_le < ?', (horodatage(maintenant - CONSERVATION),))
+
+
+def compter(cx):
+    """Rend le nombre de retours de la base, traités compris : c'est lui que limite MAXIMUM."""
+    return cx.execute('SELECT COUNT(*) FROM retours').fetchone()[0]
+
+
 def ajouter(cx, retour, maintenant):
-    """Enregistre un retour déjà validé et rend son numéro ; le contrôle du maximum et l'insertion sont atomiques."""
+    """Enregistre un retour déjà validé et rend son numéro ; purge, contrôle du maximum et insertion sont atomiques."""
     cx.execute('BEGIN IMMEDIATE')
     try:
-        if cx.execute('SELECT COUNT(*) FROM retours').fetchone()[0] >= MAXIMUM:
+        purger(cx, maintenant)
+        if compter(cx) >= MAXIMUM:
             raise BasePleine()
         curseur = cx.execute(
             'INSERT INTO retours (lecon, langue, carte, mot, type, texte, recu_le) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -86,9 +97,14 @@ def traiter(cx, numero, maintenant):
     return curseur.rowcount > 0
 
 
+def supprimer(cx, premier, dernier):
+    """Efface les retours numérotés de `premier` à `dernier` compris, traités ou non, et rend leur nombre."""
+    return cx.execute('DELETE FROM retours WHERE id BETWEEN ? AND ?', (premier, dernier)).rowcount
+
+
 def entretenir(cx, dossier, maintenant):
-    """Supprime les retours de plus de 12 mois, puis copie la base et ne garde que les dernières copies."""
-    cx.execute('DELETE FROM retours WHERE recu_le < ?', (horodatage(maintenant - CONSERVATION),))
+    """Purge les vieux retours, puis copie la base et ne garde que les dernières copies."""
+    purger(cx, maintenant)
     dossier = Path(dossier)
     copie = dossier / f'retours-{maintenant.astimezone(timezone.utc):%Y-%m-%d}.db'
     copie.unlink(missing_ok=True)

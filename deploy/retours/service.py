@@ -3,7 +3,7 @@
 from collections import defaultdict, deque
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
 import os
 import re
 import sqlite3
@@ -31,6 +31,13 @@ LANGUE = re.compile(r'fr|en')
 CARTE = re.compile(r'[A-Za-z0-9_-]{1,120}')
 
 
+def expediteur(adresse):
+    """Rend ce que compte la limite : l'adresse IPv4, ou le réseau /64 en IPv6, dont un abonné change à volonté."""
+    if adresse.version == 4:
+        return adresse
+    return adresse.ipv4_mapped or ip_network((adresse, 64), strict=False)
+
+
 class Limite:
     def __init__(self):
         self.par_adresse = defaultdict(deque)
@@ -38,6 +45,7 @@ class Limite:
         self.verrou = Lock()
 
     def accepte(self, adresse):
+        adresse = expediteur(adresse)
         with self.verrou:
             maintenant = monotonic()
             for file in (*self.par_adresse.values(), self.globale):
