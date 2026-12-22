@@ -65,6 +65,9 @@ Chaque leçon part d’un problème concret. Les nombres ci-dessous sont des exe
 | 3 | Le théorème de Pythagore | 4e | Nommer l’hypoténuse, calculer un côté, utiliser la racine carrée | La diagonale d’un écran |
 | 4 | Le théorème de Thalès | 3e | Voir que les rapports restent égaux quand un triangle grandit | L’ombre d’un arbre |
 
+Les leçons 1 et 2 sont écrites. Elles suivent la règle des fiches de sixième : une phrase courte par carte. Les médiatrices et
+le cercle circonscrit d’un triangle, au programme de sixième, ne sont pas traités : ils auront leur propre leçon.
+
 ### Le cœur : le triangle rectangle
 
 | N° | Leçon | Public | Ce que l’élève saura faire | Fil concret |
@@ -105,7 +108,7 @@ aussi. Son premier chapitre traite le cosinus seul.
    sont pas au programme de seconde.
 4. Leçons 10 et 11, demandées par l’auteur avant la leçon 9. **Écrites le 22 décembre 2026, en brouillon.** Puis la leçon 9,
    **écrite le 22 décembre 2026, en brouillon.** Elle laisse de côté l’équation de cercle et le vecteur normal.
-5. Leçons 1 et 2, qui ouvrent aussi les maths de sixième.
+5. Leçons 1 et 2, qui ouvrent aussi les maths de sixième. **Écrites le 22 décembre 2026, en brouillon.**
 6. Page de parcours, une fois les leçons 5 à 8 en ligne. Leçon 12 si l’auteur la veut.
 
 ## Les difficultés à traiter par le dessin

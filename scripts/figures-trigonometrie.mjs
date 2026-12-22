@@ -527,7 +527,7 @@ const herbe = '#e4f3e1';
 }
 
 // ---------------------------------------------------------------- Leçon « Le cercle trigonométrique » (1re)
-const cer = {}, fct = {}, add = {}, psa = {};
+const cer = {}, fct = {}, add = {}, psa = {}, agt = {}, prp = {};
 {
   const X = 270, Y = 300, R = 205;
   const M = (a, l = R, x = X, y = Y) => vers([x, y], l, a);
@@ -799,11 +799,146 @@ const cer = {}, fct = {}, add = {}, psa = {};
   const oA = [330, 430], oB = [330 + 4 * 62, 430], oH = [330 - 2 * 62, 430], oC = [oH[0], 430 - 3.4 * 62];
   psa['24-projection-angle-obtus'] = secteur(...oA, 0, 180 - (Math.atan(1.7) * 180) / PI, 50) + ligne(oH[0] - 70, 430, ...oA, gris, 5, '10 10') + ligne(...oC, ...oH, gris, 6, '12 10') + droitEn(oH, oA, oC, 24) + fleche(...oA, ...oB, ADJ) + fleche(...oA, ...oC, HYP) + ligne(...oA, ...oH, OPP, 14) + point(oH) + point(oA) + textes([[oA[0], 482, 'A'], [oB[0] + 26, 445, 'B'], [oC[0], oC[1] - 18, 'C'], [oH[0] - 28, 478, 'H']], { taille: 42 }) + texte(258, 535, 'AH = 2', { c: OPP, taille: 38 }) + texte(470, 482, 'AB = 4', { c: ADJ, taille: 38 }) + prod(500, 160, 'AB', 'AC', '', { ca: ADJ, cb: HYP, taille: 44 }) + textes([[600, 235, '= −AB × AH']], { taille: 42 }) + texte(600, 320, '= −8', { taille: 54, c: ANGLE });
 
+  // -------------------------------------------------------------- Leçon « Angles et triangles » (6e)
+  /** Nom d'angle avec son chapeau, centré en x. */
+  const chapeau = (x, y, t, { c = ANGLE, taille = 60 } = {}) => { const w = larg(t, taille); return texte(x, y, t, { c, taille }) + `<path d="M${r(x - w / 2)} ${r(y - taille * 0.84)}L${r(x)} ${r(y - taille * 1.1)}L${r(x + w / 2)} ${r(y - taille * 0.84)}" fill="none" stroke="${c}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>`; };
+  const ouvre = (S, de, a, l, { l2 = l, ray = 80, c = ANGLE, fond = fondAngle, trait = encre } = {}) => (a - de === 90 ? droitEn(S, vers(S, 50, de), vers(S, 50, a), 36) : secteur(...S, de, a, ray, c, fond)) + ligne(...S, ...vers(S, l, de), trait, 9) + ligne(...S, ...vers(S, l2, a), trait, 9);
+  const dansAngle = (S, d, l, t, o = {}) => { const p = vers(S, l, d); return texte(p[0], p[1] + (o.taille ?? 40) * 0.35, t, { c: ANGLE, taille: 40, ...o }); };
+  /** Triangle : base [AB] horizontale de longueur l, angles a en A et b en B. Rend [A, B, C]. */
+  const parAngles = (A, l, a, b) => { const k = (l * Math.sin(rad(b))) / Math.sin(rad(a + b)); return [A, [A[0] + l, A[1]], vers(A, k, a)]; };
+  /** Secteur au sommet S, entre les directions de P et de Q. */
+  const coin = (S, P, Q, ray, c = ANGLE, fond = fondAngle) => { const d = (T) => ((Math.atan2(S[1] - T[1], T[0] - S[0]) * 180) / PI + 360) % 360; let [u, v] = [d(P), d(Q)].sort((x, y) => x - y); if (v - u > 180) [u, v] = [v, u + 360]; return secteur(...S, u, v, ray, c, fond); };
+  const contour = ([A, B, C2], c = encre, ep = 9) => ligne(...A, ...B, c, ep) + ligne(...B, ...C2, c, ep) + ligne(...A, ...C2, c, ep);
+  const nomsABC = ([A, B, C2]) => textes([[A[0] - 30, A[1] + 18, 'A'], [B[0] + 32, B[1] + 18, 'B'], [C2[0], C2[1] - 20, 'C']], { taille: 44 });
+  /** Trait de codage au milieu de [PQ]. */
+  const code = (P, Q, c = OPP) => { const m = entre(P, Q, 0.5), l = Math.hypot(Q[0] - P[0], Q[1] - P[1]), n = [(-(Q[1] - P[1]) * 16) / l, ((Q[0] - P[0]) * 16) / l]; return ligne(m[0] - n[0], m[1] - n[1], m[0] + n[0], m[1] + n[1], c, 6); };
+
+  /** Petit trait sur l'arc d'un angle, pour coder des angles égaux. */
+  const mi = (S, P, Q) => { const a = (T) => ((Math.atan2(S[1] - T[1], T[0] - S[0]) * 180) / PI + 360) % 360; const [u, v] = [a(P), a(Q)].sort((x, y) => x - y); return v - u > 180 ? (u + v) / 2 + 180 : (u + v) / 2; };
+  const codeA = (S, a, ray, c = OPP) => ligne(...vers(S, ray - 13, a), ...vers(S, ray + 13, a), c, 6);
+  const codeCoin = (S, P, Q, ray) => codeA(S, mi(S, P, Q), ray);
+  const mesure = (S, P, Q, l, tx, o) => dansAngle(S, mi(S, P, Q), l, tx, o);
+  /** Fait tourner des points autour du premier, de a degrés. */
+  const penche = (pts, a) => pts.map((p) => { const x = p[0] - pts[0][0], y = pts[0][1] - p[1]; return vers(pts[0], Math.hypot(x, y), (Math.atan2(y, x) * 180) / PI + a); });
+  let s0 = [140, 440];
+  agt['01-angle'] = ouvre(s0, 0, 42, 560, { ray: 150 }) + point(s0, OPP, 14) + texte(150, 510, 'sommet', { c: OPP, taille: 44 }) + textes([[520, 500, 'côté'], [330, 200, 'côté']], { taille: 44 }) + dansAngle(s0, 20, 240, 'angle', { taille: 48 });
+  s0 = [130, 430];
+  agt['02-noter-un-angle'] = ouvre(s0, 0, 50, 390, { ray: 90 }) + [s0, vers(s0, 320, 0), vers(s0, 320, 50)].map((p) => point(p)).join('') + texte(100, 480, 'B', { c: OPP, taille: 52 }) + textes([[450, 490, 'C'], [300, 160, 'A']], { taille: 52 }) + chapeau(620, 240, 'ABC', { taille: 80 }) + textes([[620, 330, 'le sommet B'], [620, 380, 'est au milieu']], { taille: 38, c: OPP });
+  agt['03-cotes-prolonges'] = ouvre([70, 420], 0, 40, 190, { ray: 80 }) + ouvre([380, 420], 0, 40, 370, { ray: 80 }) + textes([[205, 385, '40°'], [515, 385, '40°']], { c: ANGLE, taille: 44 }) + textes([[165, 490, 'côtés courts'], [565, 490, 'côtés longs']], { taille: 38 }) + texte(400, 100, 'le même angle', { c: ANGLE, taille: 52 });
+  s0 = [130, 500];
+  agt['04-degre'] = secteur(...s0, 0, 90, 330, ANGLE, '#fbfcfe') + secteur(...s0, 0, 10, 330) + Array.from({ length: 8 }, (_, i) => ligne(...s0, ...vers(s0, 330, 10 * (i + 1)), pale, 3)).join('') + ligne(...s0, ...vers(s0, 390, 0), encre, 9) + ligne(...s0, ...vers(s0, 390, 90), encre, 9) + droitEn(s0, vers(s0, 50, 0), vers(s0, 50, 90), 36) + texte(560, 455, '10°', { c: ANGLE, taille: 48 }) + textes([[600, 170, 'angle droit :']], { taille: 44 }) + texte(600, 250, '90°', { c: ANGLE, taille: 72 });
+  const trois = (l) => l.map(([x, a, n, t, c]) => ouvre([x, 380], 0, a, 165, { ray: 55 }) + texte(x + 60, 460, n, { taille: 42 }) + texte(x + 60, 520, t, { c, taille: 36 })).join('');
+  agt['05-aigu-droit-obtus'] = trois([[60, 50, 'aigu', '50°', ADJ], [330, 90, 'droit', '90°', ANGLE], [610, 130, 'obtus', '130°', OPP]]);
+  const plein = [660, 250];
+  agt['06-nul-plat-plein'] = ligne(50, 250, 210, 250, encre, 9) + point([50, 250], encre, 12) + secteur(400, 250, 0, 180, 62) + ligne(290, 250, 510, 250, encre, 9) + point([400, 250], encre, 12) + `<circle cx="660" cy="250" r="62" fill="${fondAngle}" stroke="${ANGLE}" stroke-width="5"/>` + ligne(...plein, 775, 250, encre, 9) + point(plein, encre, 12) + textes([[130, 390, 'nul'], [400, 390, 'plat'], [660, 390, 'plein']], { taille: 46 }) + textes([[130, 460, '0°'], [400, 460, '180°'], [660, 460, '360°']], { c: ANGLE, taille: 48 });
+  s0 = [130, 470];
+  agt['07-angles-adjacents'] = secteur(...s0, 0, 35, 130, ADJ, menthe) + secteur(...s0, 35, 80, 130, OPP, peche) + [0, 35, 80].map((a) => ligne(...s0, ...vers(s0, 400, a), encre, 9)).join('') + dansAngle(s0, 17, 200, '35°', { c: ADJ, taille: 46 }) + dansAngle(s0, 57, 200, '45°', { c: OPP, taille: 46 }) + texte(490, 215, 'côté commun', { taille: 36, ancre: 'start' }) + texte(640, 400, '35 + 45 = 80', { taille: 40 });
+  s0 = [380, 380];
+  agt['08-angles-supplementaires'] = secteur(...s0, 0, 50, 90, ADJ, menthe) + secteur(...s0, 50, 180, 90, OPP, peche) + ligne(60, 380, 740, 380, encre, 9) + ligne(...s0, ...vers(s0, 340, 50), encre, 9) + point(s0, encre, 12) + texte(520, 345, '50°', { c: ADJ, taille: 50 }) + texte(270, 280, '130°', { c: OPP, taille: 50 }) + texte(400, 510, '50° + 130° = 180°', { c: ANGLE, taille: 52 });
+  s0 = [400, 270];
+  agt['09-opposes-par-le-sommet'] = secteur(...s0, 0, 40, 100) + secteur(...s0, 180, 220, 100) + ligne(80, 270, 720, 270, encre, 9) + ligne(...vers(s0, 310, 40), ...vers(s0, 310, 220), encre, 9) + point(s0, encre, 12) + codeA(s0, 20, 100) + codeA(s0, 200, 100) + textes([[575, 250, '40°'], [225, 325, '40°']], { c: ANGLE, taille: 50 }) + texte(400, 555, 'deux angles égaux', { taille: 46, c: ANGLE });
+
+  const cR = [400, 470], RR = 330, trente = [0, 30, 60, 90, 120, 150, 180];
+  /** Rapporteur à deux graduations : celle de l'intérieur part de la droite, celle de l'extérieur part de la gauche. */
+  const rapporteur = (cInt = gris, cExt = gris) => `<path d="M${cR[0] - RR} ${cR[1]}A${RR} ${RR} 0 0 1 ${cR[0] + RR} ${cR[1]}Z" fill="#fbfcfe" stroke="${encre}" stroke-width="5"/>` + Array.from({ length: 17 }, (_, i) => 10 * (i + 1)).map((a) => ligne(...vers(cR, RR - (a % 30 ? 14 : 22), a), ...vers(cR, RR, a), encre, 4)).join('')
+    + textes(trente.map((a) => { const p = vers(cR, RR - 48, a); return [p[0], p[1] + (a % 180 ? 11 : -10), String(180 - a)]; }), { c: cExt, taille: 30 }) + textes(trente.map((a) => { const p = vers(cR, RR - 104, a); return [p[0], p[1] + (a % 180 ? 11 : -10), String(a)]; }), { c: cInt, taille: 30 }) + point(cR, OPP, 12);
+  agt['10-rapporteur'] = rapporteur() + texte(400, 545, 'centre', { c: OPP, taille: 42 }) + fleche(626, 560, 626, 482, ADJ) + fleche(118, 560, 118, 482, ADJ) + textes([[700, 560, 'zéro'], [195, 560, 'zéro']], { c: ADJ, taille: 42 });
+  const lu = (a) => { const p = vers(cR, RR - 104, a); return `<circle cx="${r(p[0])}" cy="${r(p[1])}" r="36" fill="#fff" stroke="${ANGLE}" stroke-width="5"/>` + texte(p[0], p[1] + 12, a, { c: ANGLE, taille: 34 }); };
+  const cotesR = (a) => ligne(...cR, 770, cR[1], ADJ, 9) + ligne(...cR, ...vers(cR, 385, a), ADJ, 9) + point(cR, OPP, 12);
+  agt['11-mesurer'] = rapporteur(ANGLE, pale) + secteur(...cR, 0, 60, 80) + cotesR(60) + lu(60) + `<circle cx="${r(vers(cR, RR - 46, 60)[0])}" cy="${r(vers(cR, RR - 46, 60)[1])}" r="27" fill="#fff" stroke="${pale}" stroke-width="4"/>` + texte(vers(cR, RR - 46, 60)[0], vers(cR, RR - 46, 60)[1] + 10, 120, { c: gris, taille: 28 }) + texte(400, 550, 'zéro à droite : lis 60°', { c: ANGLE, taille: 46 });
+  agt['12-deux-graduations'] = rapporteur(ANGLE, pale) + secteur(...cR, 0, 150, 80) + cotesR(150) + lu(150) + `<circle cx="${r(vers(cR, RR - 40, 150)[0])}" cy="${r(vers(cR, RR - 40, 150)[1])}" r="25" fill="#fff" stroke="${gris}" stroke-width="4"/>` + texte(vers(cR, RR - 40, 150)[0], vers(cR, RR - 40, 150)[1] + 10, 30, { c: gris, taille: 28 }) + texte(400, 550, '150°, pas 30° : angle obtus', { c: ANGLE, taille: 44 });
+  s0 = [360, 420];
+  agt['13-estimer-d-abord'] = ouvre(s0, 0, 125, 330, { ray: 90 }) + ligne(...s0, ...vers(s0, 330, 90), OPP, 6, '14 12') + texte(395, 110, 'angle droit', { c: OPP, taille: 38, ancre: 'start' }) + texte(400, 520, 'plus de 90°, moins de 180°', { c: ANGLE, taille: 46 });
+  const pas = (x, n) => cadre(x, 90, 236, 380, '#fbfcfe', '#c3ccd8') + `<circle cx="${x + 38}" cy="130" r="24" fill="${encre}"/>` + texte(x + 38, 142, n, { c: '#ffffff', taille: 32 });
+  const b0 = (x) => [x + 32, 400];
+  const b1 = (x) => [x + 105, 400], R14 = 95;
+  agt['14-construire-un-angle'] = pas(28, '1') + pas(282, '2') + pas(536, '3') + `<path d="M${b1(282)[0] - R14} 400A${R14} ${R14} 0 0 1 ${b1(282)[0] + R14} 400Z" fill="${ciel}" stroke="${HYP}" stroke-width="4"/>` + [30, 60, 90, 120, 150].map((a) => ligne(...vers(b1(282), R14 - 14, a), ...vers(b1(282), R14, a), HYP, 4)).join('') + [28, 282].map((x) => ligne(...b1(x), x + 225, 400, encre, 8) + point(b1(x), encre, 11)).join('') + point(vers(b1(282), R14, 50), OPP, 12) + dansAngle(b1(282), 50, 142, '50°', { c: OPP, taille: 38 }) + ouvre(b1(536), 0, 50, 120, { l2: 175, ray: 45 }) + point(b1(536), encre, 11) + point(vers(b1(536), R14, 50), OPP, 12) + dansAngle(b1(536), 20, 88, '50°', { taille: 36 }) + textes([[146, 530, 'un côté'], [400, 530, 'un repère'], [654, 530, 'l’autre côté']], { taille: 36 });
+  agt['28-angle-penche'] = `<g transform="translate(0 -45) rotate(-10 ${cR.join(' ')})">` + rapporteur(pale, ANGLE) + secteur(...cR, 60, 180, 80) + ligne(...cR, 30, cR[1], ADJ, 9) + ligne(...cR, ...vers(cR, 385, 60), ADJ, 9) + point(cR, OPP, 12) + `<circle cx="${r(vers(cR, RR - 48, 60)[0])}" cy="${r(vers(cR, RR - 48, 60)[1])}" r="38" fill="#fff" stroke="${ANGLE}" stroke-width="5"/>` + texte(vers(cR, RR - 48, 60)[0], vers(cR, RR - 48, 60)[1] + 12, 120, { c: ANGLE, taille: 34 }) + '</g>' + texte(440, 565, 'zéro à gauche : lis 120°', { c: ANGLE, taille: 44 });
+  s0 = [130, 460];
+  agt['15-bissectrice'] = secteur(...s0, 0, 35, 130, ADJ, menthe) + secteur(...s0, 35, 70, 130, ADJ, menthe) + ligne(...s0, ...vers(s0, 430, 0), encre, 9) + ligne(...s0, ...vers(s0, 430, 70), encre, 9) + ligne(...s0, ...vers(s0, 520, 35), OPP, 8) + codeA(s0, 17.5, 130) + codeA(s0, 52.5, 130) + dansAngle(s0, 17, 200, '35°', { c: ADJ, taille: 46 }) + dansAngle(s0, 53, 200, '35°', { c: ADJ, taille: 46 }) + texte(520, 130, 'bissectrice', { c: OPP, taille: 42 }) + texte(640, 400, '70 ÷ 2 = 35', { taille: 40 });
+
+  const tri = parAngles([190, 460], 430, 70, 50);
+  const troisCoins = (t, ray) => coin(t[0], t[1], t[2], ray, ADJ, menthe) + coin(t[1], t[0], t[2], ray, HYP, ciel) + coin(t[2], t[0], t[1], ray, OPP, peche);
+  agt['16-trois-angles'] = troisCoins(tri, 80) + contour(tri) + nomsABC(tri) + textes([[400, 540, '3 sommets, 3 côtés, 3 angles']], { taille: 42 });
+  const petit3 = parAngles([50, 400], 300, 70, 50), F = [590, 400];
+  agt['17-somme-180'] = troisCoins(petit3, 62) + contour(petit3, encre, 7) + fleche(385, 300, 440, 300) + secteur(...F, 0, 70, 120, ADJ, menthe) + secteur(...F, 70, 130, 120, OPP, peche) + secteur(...F, 130, 180, 120, HYP, ciel) + ligne(440, 400, 740, 400, encre, 7) + texte(150, 380, '70°', { c: ADJ, taille: 36 }) + texte(255, 385, '50°', { c: HYP, taille: 36 }) + texte(150, 252, '60°', { c: OPP, taille: 36 }) + texte(400, 520, '70° + 50° + 60° = 180°', { c: ANGLE, taille: 52 });
+  const t18 = penche(parAngles([90, 470], 400, 65, 40), 20);
+  agt['18-troisieme-angle'] = coin(t18[0], t18[1], t18[2], 60, ADJ, menthe) + coin(t18[1], t18[0], t18[2], 75, HYP, ciel) + coin(t18[2], t18[0], t18[1], 60) + contour(t18) + mesure(t18[0], t18[1], t18[2], 112, '65°', { c: ADJ, taille: 42 }) + mesure(t18[1], t18[0], t18[2], 125, '40°', { c: HYP, taille: 40 }) + mesure(t18[2], t18[0], t18[1], 95, '?', { taille: 54 }) + textes([[625, 230, '65 + 40 = 105'], [625, 310, '180 − 105']], { taille: 42 }) + texte(625, 400, '= 75°', { c: ANGLE, taille: 56 });
+  const t19 = penche([[70, 310], [450, 310], [450, 310 - 380 * Math.tan(rad(35))]], -20);
+  agt['19-triangle-rectangle'] = coin(t19[0], t19[1], t19[2], 90, ADJ, menthe) + coin(t19[2], t19[0], t19[1], 62, HYP, ciel) + droitEn(t19[1], t19[0], t19[2], 34) + contour(t19) + mesure(t19[0], t19[1], t19[2], 145, '35°', { c: ADJ, taille: 42 }) + mesure(t19[2], t19[0], t19[1], 108, '55°', { c: HYP, taille: 40 }) + texte(655, 310, '35° + 55°', { taille: 42 }) + texte(655, 385, '= 90°', { c: ANGLE, taille: 52 });
+  const t20 = parAngles([170, 460], 400, 65, 65);
+  const iso = (t) => code(t[0], t[2]) + code(t[1], t[2]);
+  agt['20-triangle-isocele'] = coin(t20[0], t20[1], t20[2], 70) + coin(t20[1], t20[0], t20[2], 70) + contour(t20) + iso(t20) + codeCoin(t20[0], t20[1], t20[2], 70) + codeCoin(t20[1], t20[0], t20[2], 70) + textes([[295, 430, '65°'], [447, 430, '65°']], { c: ANGLE, taille: 42 }) + textes([[370, 520, 'la base']], { taille: 40 }) + texte(620, 160, 'deux côtés égaux', { c: OPP, taille: 34 });
+  const t21 = parAngles([70, 480], 270, 70, 70);
+  agt['21-calculer-dans-un-isocele'] = coin(t21[2], t21[0], t21[1], 95, OPP, peche) + coin(t21[0], t21[1], t21[2], 58) + coin(t21[1], t21[0], t21[2], 58) + contour(t21) + iso(t21) + texte(205, 270, '40°', { c: OPP, taille: 40 }) + codeCoin(t21[0], t21[1], t21[2], 58) + codeCoin(t21[1], t21[0], t21[2], 58) + textes([[164, 455, '?'], [246, 455, '?']], { c: ANGLE, taille: 44 }) + textes([[580, 220, '180 − 40 = 140'], [580, 300, '140 ÷ 2']], { taille: 44 }) + texte(580, 390, '= 70°', { c: ANGLE, taille: 58 });
+  const t22 = parAngles([190, 460], 420, 60, 60);
+  agt['22-triangle-equilateral'] = coin(t22[0], t22[1], t22[2], 72) + coin(t22[1], t22[0], t22[2], 72) + coin(t22[2], t22[0], t22[1], 72) + contour(t22) + iso(t22) + code(t22[0], t22[1]) + [0, 1, 2].map((i) => codeCoin(t22[i], t22[(i + 1) % 3], t22[(i + 2) % 3], 72)).join('') + textes([[318, 425, '60°'], [482, 425, '60°'], [400, 245, '60°']], { c: ANGLE, taille: 44 }) + texte(400, 550, '180 ÷ 3 = 60', { taille: 46 });
+  const t23 = parAngles([110, 450], 510, 50, 60);
+  agt['23-construire-un-triangle'] = coin(t23[0], t23[1], t23[2], 80, ADJ, menthe) + coin(t23[1], t23[0], t23[2], 80, HYP, ciel) + ligne(...t23[0], ...vers(t23[0], 560, 50), ADJ, 7) + ligne(...t23[1], ...vers(t23[1], 500, 120), HYP, 7) + ligne(...t23[0], ...t23[1], encre, 10) + point(t23[2], OPP, 14) + textes([[80, 468, 'A'], [652, 468, 'B']], { taille: 44 }) + texte(t23[2][0] + 60, t23[2][1] + 14, 'C', { c: OPP, taille: 48 }) + texte(365, 515, '6 cm', { taille: 46 }) + texte(245, 420, '50°', { c: ADJ, taille: 42 }) + texte(490, 415, '60°', { c: HYP, taille: 42 });
+  const u24 = 66, P24 = [100, 400], Q24 = [100 + 9 * u24, 400];
+  const arcDe = (O, ray, a, b, c) => `<path d="M${vers(O, ray, a).map(r).join(' ')}A${ray} ${ray} 0 0 0 ${vers(O, ray, b).map(r).join(' ')}" fill="none" stroke="${c}" stroke-width="7"/>`;
+  agt['24-trois-longueurs'] = arcDe(P24, 3 * u24, -8, 75, ADJ) + arcDe(Q24, 4 * u24, 105, 188, HYP) + ligne(...P24, ...Q24, encre, 9) + ligne(...P24, ...vers(P24, 3 * u24, 40), ADJ, 7, '12 10') + ligne(...Q24, ...vers(Q24, 4 * u24, 140), HYP, 7, '12 10') + point(P24) + point(Q24) + texte(120, 300, '3 cm', { c: ADJ, taille: 38 }) + texte(630, 285, '4 cm', { c: HYP, taille: 38 }) + texte(400, 482, '9 cm', { taille: 44 }) + texte(400, 550, '3 + 4 = 7 : trop court', { c: OPP, taille: 48 });
+  const A27 = [130, 450], u27 = 60, B27 = [130 + 9 * u27, 450], C27 = [130 + (46 / 9) * u27, 450 - Math.sqrt(36 - (46 / 9) ** 2) * u27], d27 = (O) => (Math.atan2(O[1] - C27[1], C27[0] - O[0]) * 180) / PI;
+  agt['27-construire-au-compas'] = arcDe(A27, 6 * u27, d27(A27) - 14, d27(A27) + 16, ADJ) + arcDe(B27, 5 * u27, d27(B27) - 18, d27(B27) + 16, HYP) + ligne(...A27, ...C27, ADJ, 7, '12 10') + ligne(...B27, ...C27, HYP, 7, '12 10') + ligne(...A27, ...B27, encre, 9) + point(A27) + point(B27) + point(C27, OPP, 13) + textes([[96, 466, 'A'], [706, 466, 'B']], { taille: 44 }) + texte(C27[0] - 4, C27[1] - 62, 'C', { c: OPP, taille: 48 }) + texte(245, 330, '6 cm', { c: ADJ, taille: 42 }) + texte(620, 330, '5 cm', { c: HYP, taille: 42 }) + texte(400, 520, '9 cm', { taille: 44 });
+  const toit = parAngles([130, 330], 540, 35, 35);
+  agt['25-pente-du-toit'] = cadre(180, 330, 440, 190, '#fbfcfe', encre, 0) + cadre(365, 400, 70, 120, peche, encre, 0) + forme(toit, '#fff') + coin(toit[0], toit[1], toit[2], 90, ADJ, menthe) + coin(toit[1], toit[0], toit[2], 90, ADJ, menthe) + coin(toit[2], toit[0], toit[1], 55) + contour(toit) + codeCoin(toit[0], toit[1], toit[2], 90) + codeCoin(toit[1], toit[0], toit[2], 90) + textes([[282, 314, '35°'], [518, 314, '35°']], { c: ADJ, taille: 42 }) + texte(400, 270, '?', { c: ANGLE, taille: 52 }) + texte(400, 572, '180 − 35 − 35 = 110', { taille: 40, c: ANGLE });
+  const semb = (x, b) => { const h = b * Math.tan(rad(35)), P = [x, 430], Q = [x + b, 430], S = [x + b, 430 - h], k = b / 380; return coin(P, Q, S, 90 * k + 20, ADJ, menthe) + coin(S, P, Q, 45 * k + 18, HYP, ciel) + droitEn(Q, P, S, 26 * k + 10) + contour([P, Q, S], encre, 8); };
+  agt['26-memes-angles'] = semb(40, 260) + semb(370, 380) + textes([[176, 412, '35°'], [535, 408, '35°']], { c: ADJ, taille: 34 }) + textes([[262, 340, '55°'], [700, 272, '55°']], { c: HYP, taille: 34 }) + texte(400, 100, 'mêmes angles, même forme', { c: ANGLE, taille: 48 }) + textes([[170, 500, 'petit'], [560, 500, 'grand']], { taille: 42 });
+
+  // -------------------------------------------------------------- Leçon « Proportionnalité et échelles » (6e)
+  /** Tableau : une ligne par grandeur, nom et unité à gauche. Rend le dessin et le centre de chaque colonne. */
+  const tableau = (y, lignes, { x = 50, l1 = 270, l = 700, h = 100, cs = [HYP, ADJ], t = 44 } = {}) => { const n = lignes[0].length - 1, w = (l - l1) / n, cx2 = (i) => x + l1 + w * (i + 0.5); return { cx: cx2, bas: y + 2 * h, s: cadre(x, y, l, h, ciel, 'none', 0) + cadre(x, y + h, l, h, menthe, 'none', 0) + cadre(x, y, l, 2 * h, 'none', encre, 0) + ligne(x, y + h, x + l, y + h, encre, 4) + Array.from({ length: n }, (_, i) => ligne(x + l1 + w * i, y, x + l1 + w * i, y + 2 * h, encre, 4)).join('') + lignes.map((v, i) => texte(x + 18, y + h * (i + 0.5) + 13, v[0], { c: cs[i], taille: 36, ancre: 'start' }) + textes(v.slice(1).map((q, j) => [cx2(j), y + h * (i + 0.5) + 15, q]), { c: cs[i], taille: t })).join('') }; };
+  /** Flèche courbe de la colonne i à la colonne j, au-dessus (h < 0) ou au-dessous du tableau. */
+  const saut = (x1, x2, y, h, t, c = OPP) => { const sens = x2 > x1 ? 1 : -1, a = 12 * sens; return `<path d="M${r(x1 + a)} ${y}Q${r((x1 + x2) / 2)} ${y + 2 * h} ${r(x2 - a)} ${y}" fill="none" stroke="${c}" stroke-width="6"/>` + `<path transform="translate(${r(x2 - a)} ${y}) rotate(${r((Math.atan2(-2 * h, (x2 - x1) / 2 - a) * 180) / PI)})" d="M6 0L-20 -12V12Z" fill="${c}"/>` + texte((x1 + x2) / 2, y + h + (h < 0 ? -16 : 48), t, { c, taille: 44 }); };
+  const deuxSauts = (T, y, i, j, t, k = 1) => saut(T.cx(i), T.cx(j), y - 8, -62 * k, t) + saut(T.cx(i), T.cx(j), T.bas + 8, 62 * k, t);
+
+  prp['01-grandeurs'] = rangs([['le prix', '6 €', OPP, peche], ['la masse', '2 kg', HYP, ciel], ['la durée', '15 min', ADJ, menthe], ['la longueur', '3 m', ANGLE, fondAngle]]);
+  let T = tableau(210, [['masse (kg)', '2', '4'], ['prix (€)', '6', '12']]);
+  prp['02-proportionnelles'] = T.s + deuxSauts(T, 210, 0, 1, '× 2');
+  prp['03-prix-au-kilo'] = T.s + textes([[T.cx(0), 475, '6 ÷ 2 = 3'], [T.cx(1), 475, '12 ÷ 4 = 3']], { c: OPP, taille: 40 }) + texte(400, 130, 'toujours 3 € par kilo', { c: OPP, taille: 50 });
+  const barre2 = (x, h, c, f, t, n) => cadre(x, 480 - h, 110, h, f, c, 6) + texte(x + 55, 465 - h, t, { c, taille: 38 }) + texte(x + 55, 530, n, { taille: 40 });
+  prp['04-pas-proportionnel'] = ligne(60, 480, 740, 480, gris, 5) + barre2(110, 165, HYP, ciel, '110 cm', '5 ans') + barre2(330, 210, ADJ, menthe, '140 cm', '10 ans') + barre2(570, 330, gris, '#f3f4f6', '220 cm', '10 ans') + ligne(560, 170, 690, 470, OPP, 9) + ligne(690, 170, 560, 470, OPP, 9) + texte(250, 100, 'l’âge × 2,', { taille: 40 }) + texte(250, 150, 'pas la taille', { taille: 40 });
+  const loc = (x, n, tot) => cadre(x, 330, 130, 130, peche, OPP, 0) + Array.from({ length: n }, (_, i) => cadre(x, 278 - i * 52, 130, 52, menthe, ADJ, 0)).join('') + texte(x + 65, 408, '5 €', { c: OPP, taille: 40 }) + textes(Array.from({ length: n }, (_, i) => [x + 65, 317 - i * 52, '2 €']), { c: ADJ, taille: 34 }) + texte(x + 65, 520, `${n} h : ${tot} €`, { taille: 40 });
+  prp['05-prix-fixe'] = loc(90, 1, 7) + loc(300, 2, 9) + textes([[620, 220, 'durée × 2'], [620, 290, '7 × 2 = 14']], { taille: 40 }) + texte(620, 370, 'mais 9 €', { c: OPP, taille: 48 });
+  T = tableau(150, [['masse (kg)', '2', '4', '7'], ['prix (€)', '5', '10', '14']], { l1: 230 });
+  prp['06-verifier-un-tableau'] = T.s + textes([[T.cx(0), 410, '2,50 €'], [T.cx(1), 410, '2,50 €']], { c: ADJ, taille: 40 }) + texte(T.cx(2), 410, '2 €', { c: OPP, taille: 40 }) + texte(68, 410, 'prix au kilo', { taille: 34, ancre: 'start' }) + texte(400, 520, 'pas proportionnel', { c: OPP, taille: 50 });
+
+  T = tableau(210, [['masse (kg)', '2', '6'], ['prix (€)', '5', '?']]);
+  prp['07-faire-un-tableau'] = T.s + textes([[185, 150, 'grandeur et unité']], { c: ANGLE, taille: 38 }) + fleche(185, 165, 185, 203, ANGLE) + texte(T.cx(1), 510, 'à trouver', { c: OPP, taille: 40 }) + fleche(T.cx(1), 470, T.cx(1), 420, OPP);
+  T = tableau(210, [['masse (kg)', '2', '6'], ['prix (€)', '5', '15']]);
+  prp['08-multiplier'] = T.s + deuxSauts(T, 210, 0, 1, '× 3');
+  T = tableau(170, [['masse (kg)', '2', '6', '8'], ['prix (€)', '5', '15', '20']], { l1: 230 });
+  prp['09-additionner'] = T.s + [[0, 220, '+'], [1, 220, '='], [0, 320, '+'], [1, 320, '=']].map(([i, y, t]) => `<circle cx="${r(T.cx(i) + 78.3)}" cy="${y}" r="23" fill="#fff" stroke="${OPP}" stroke-width="4"/>` + texte(T.cx(i) + 78.3, y + 13, t, { c: OPP, taille: 40 })).join('') + textes([[400, 460, '2 kg + 6 kg = 8 kg'], [400, 525, '5 € + 15 € = 20 €']], { taille: 44 });
+  T = tableau(210, [['cahiers', '4', '1', '7'], ['prix (€)', '10', '2,50', '17,50']], { l1: 200, t: 40 });
+  prp['10-retour-a-l-unite'] = T.s + deuxSauts(T, 210, 0, 1, '÷ 4') + deuxSauts(T, 210, 1, 2, '× 7');
+  const essai = (y, bon) => { const Q = tableau(y, [['masse (kg)', '2', '3'], ['prix (€)', '6', bon ? '9' : '7']], { h: 72, l1: 230, l: 470, x: 40, t: 40 }); return Q.s; };
+  prp['11-ne-pas-ajouter'] = essai(70, false) + essai(340, true) + textes([[650, 130, 'faux :'], [650, 180, '6 + 1 = 7']], { c: OPP, taille: 40 }) + textes([[650, 400, 'juste :'], [650, 450, '3 € × 3 = 9 €']], { c: ADJ, taille: 38 });
+  prp['12-choisir-la-methode'] = rangs([['2 kg → 6 kg', 'multiplier par 3', HYP, ciel], ['3 kg et 5 kg → 8 kg', 'additionner', ADJ, menthe], ['4 cahiers → 7 cahiers', 'passer par 1', OPP, peche]]);
+  T = tableau(130, [['personnes', '4', '2', '6'], ['farine (g)', '200', '100', '300']], { l1: 230 });
+  prp['13-recette'] = T.s + saut(T.cx(0), T.cx(1), 122, -45, '÷ 2') + saut(T.cx(0), T.cx(1), 338, 45, '÷ 2') + textes([[400, 500, '6 personnes = 4 + 2'], [400, 560, '200 g + 100 g = 300 g']], { taille: 44, c: ADJ });
+
+  /** Plan de la chambre : 7 × 6 carreaux de k pixels ; lit 4 × 1,8 et bureau 2,4 × 1,2. */
+  const chambre = (x, y, k, meubles = true) => cadre(x, y, 7 * k, 6 * k, '#fff', encre, 0) + (meubles ? cadre(x, y, 4 * k, 1.8 * k, ciel, HYP, 0) + cadre(x + 4 * k, y, 2.4 * k, 1.2 * k, peche, OPP, 0) : '');
+  prp['14-plan'] = chambre(40, 100, 64) + chambre(560, 292, 27) + textes([[264, 540, 'la chambre'], [655, 540, 'le plan']], { taille: 42 }) + fleche(500, 370, 550, 370) + textes([[655, 115, 'toutes les'], [655, 155, 'longueurs']], { taille: 36 }) + texte(655, 225, '÷ 50', { c: ANGLE, taille: 50 });
+  prp['15-echelle'] = texte(400, 130, 'échelle 1/50', { c: ANGLE, taille: 64 }) + cadre(60, 222, 13.6, 14, HYP, 'none', 0) + texte(100, 244, '1 cm sur le plan', { c: HYP, taille: 44, ancre: 'start' }) + fleche(400, 285, 400, 365) + texte(430, 340, '× 50', { taille: 42, ancre: 'start' }) + cadre(60, 423, 680, 14, ADJ, 'none', 0) + texte(400, 505, '50 cm en réalité', { c: ADJ, taille: 44 });
+  prp['16-du-plan-au-reel'] = cadre(80, 130, 320, 144, ciel, HYP, 0) + texte(240, 218, 'lit', { c: HYP, taille: 46 }) + ligne(80, 310, 400, 310, encre, 6) + texte(240, 365, '4 cm', { taille: 46 }) + textes([[600, 190, '4 × 50'], [600, 260, '= 200 cm']], { taille: 46 }) + texte(600, 350, '= 2 m', { c: ADJ, taille: 58 }) + texte(400, 500, 'échelle 1/50 : multiplie par 50', { c: ANGLE, taille: 42 });
+  prp['17-du-reel-au-plan'] = ligne(90, 150, 710, 150, ADJ, 16) + texte(400, 110, 'mur de 3,5 m', { c: ADJ, taille: 46 }) + textes([[400, 235, '3,5 m = 350 cm'], [400, 310, '350 ÷ 50 = 7']], { taille: 46 }) + ligne(290, 390, 510, 390, HYP, 16) + texte(400, 455, '7 cm sur le plan', { c: HYP, taille: 46 }) + texte(400, 545, 'échelle 1/50 : divise par 50', { c: ANGLE, taille: 42 });
+  prp['18-convertir-d-abord'] = cadre(45, 60, 710, 215, '#fdf1ec', OPP) + textes([[400, 135, '3,5 ÷ 50 = 0,07']], { taille: 46 }) + texte(400, 225, 'des mètres : pas pratique', { c: OPP, taille: 40 }) + cadre(45, 315, 710, 225, menthe, ADJ) + textes([[400, 385, '3,5 m = 350 cm'], [400, 445, '350 ÷ 50 = 7']], { taille: 46 }) + texte(400, 510, 'des centimètres : 7 cm', { c: ADJ, taille: 40 });
+  T = tableau(170, [['plan (cm)', '2', '1'], ['réel (cm)', '400', '200']]);
+  prp['19-trouver-l-echelle'] = T.s + deuxSauts(T, 170, 0, 1, '÷ 2') + texte(400, 575, 'échelle 1/200', { c: ANGLE, taille: 50 });
+  prp['20-echelle-graphique'] = ligne(120, 330, 680, 170, ADJ, 7, '16 12') + point([120, 330], OPP, 15) + point([680, 170], OPP, 15) + texte(130, 395, 'école', { taille: 42 }) + texte(660, 125, 'piscine', { taille: 42 }) + texte(390, 215, '6 cm', { c: ADJ, taille: 46 }) + ligne(300, 480, 494.1, 480, encre, 10) + ligne(300, 462, 300, 498, encre, 6) + ligne(494.1, 462, 494.1, 498, encre, 6) + texte(397, 455, '2 cm', { taille: 38 }) + texte(397, 550, '500 m', { c: HYP, taille: 46 });
+  prp['21-comparer-deux-echelles'] = chambre(50, 90, 56) + chambre(530, 258, 28) + textes([[246, 490, '1/50'], [628, 490, '1/100']], { c: ANGLE, taille: 52 }) + textes([[246, 550, '7 cm de large'], [628, 550, '3,5 cm de large']], { taille: 36 });
+  const coinPlan = (x, b) => { const h = b * Math.tan(rad(35)), P = [x, 420], Q = [x + b, 420], S = [x + b, 420 - h]; return coin(P, Q, S, b * 0.24) + droitEn(Q, P, S, b * 0.08) + contour([P, Q, S], encre, 8); };
+  prp['22-angles-conserves'] = coinPlan(50, 420) + coinPlan(550, 210) + textes([[215, 400, '35°'], [650, 402, '35°']], { c: ANGLE, taille: 36 }) + textes([[260, 490, 'toboggan'], [655, 490, 'dessin']], { taille: 42 }) + texte(400, 85, 'longueurs divisées par 2', { taille: 42 }) + texte(400, 560, 'angles inchangés', { c: ANGLE, taille: 46 });
+  prp['23-chambre'] = chambre(60, 110, 68) + texte(196, 185, 'lit', { c: HYP, taille: 42 }) + texte(414, 165, 'bureau', { c: OPP, taille: 36 }) + textes([[196, 90, '4 cm'], [414, 90, '2,4 cm']], { taille: 38 }) + texte(298, 575, 'mur : 7 cm', { taille: 42 }) + textes([[660, 230, '4 + 2,4'], [660, 295, '= 6,4 cm']], { taille: 42 }) + texte(660, 390, 'ça passe', { c: ADJ, taille: 46 });
+
   // Le trait du radical couvre seulement le nombre : √3/2 ne peut pas se lire « racine de 3/2 ».
-  for (const lot of [res, cer, fct, add, psa]) for (const k of Object.keys(lot)) lot[k] = lot[k].replace(/√(\d+)/g, '√<tspan text-decoration="overline">$1</tspan>');
+  for (const lot of [res, cer, fct, add, psa, agt, prp]) for (const k of Object.keys(lot)) lot[k] = lot[k].replace(/√(\d+)/g, '√<tspan text-decoration="overline">$1</tspan>');
 }
 
 const lecons = {
+  'contenu/6e/mathematiques/proportionnalite-et-echelles': prp,
+  'contenu/6e/mathematiques/angles-et-triangles': agt,
   'contenu/1re/mathematiques/produit-scalaire-et-al-kashi': psa,
   'contenu/tle/mathematiques/additionner-des-angles': add,
   'contenu/tle/mathematiques/fonctions-sinus-et-cosinus': fct,
