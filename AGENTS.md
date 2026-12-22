@@ -176,6 +176,8 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
   règles** : `pnpm valider` avertit ; au-delà, découper en chapitres ou en leçons. **Au supérieur, aucune
   limite de longueur** (décision de l'auteur du 2026-12-17) : un sujet reste une seule grande leçon découpée
   en chapitres, même longue, plutôt que plusieurs leçons plus difficiles à trouver.
+- **Pas de page de parcours pour le collège et le lycée** (décision de l’auteur du 2026-12-22) : l’élève suit les cours
+  de sa classe, pas une suite de leçons étalée sur plusieurs années.
 - **Supérieur, notamment master et ingénieur (décision du 2026-12-11)** : choisir le nombre de cartes d’après
   les prérequis, le raisonnement et les décisions à maîtriser. La leçon s’ouvre sur une introduction visible
   qui présente la situation, les connaissances supposées et ce que le lecteur saura réaliser. Chaque chapitre

@@ -109,7 +109,7 @@ aussi. Son premier chapitre traite le cosinus seul.
 4. Leçons 10 et 11, demandées par l’auteur avant la leçon 9. **Écrites le 22 décembre 2026, en brouillon.** Puis la leçon 9,
    **écrite le 22 décembre 2026, en brouillon.** Elle laisse de côté l’équation de cercle et le vecteur normal.
 5. Leçons 1 et 2, qui ouvrent aussi les maths de sixième. **Écrites le 22 décembre 2026, en brouillon.**
-6. Page de parcours, une fois les leçons 5 à 8 en ligne. Leçon 12 si l’auteur la veut.
+6. Leçon 12 si l’auteur la veut.
 
 ## Les difficultés à traiter par le dessin
 
@@ -134,7 +134,8 @@ aussi. Son premier chapitre traite le cosinus seul.
   Validé par l’auteur le 22 décembre 2026 (AGENTS.md § 7). Script : `scripts/figures-trigonometrie.mjs`.
 - Une animation « cercle vers courbe » aiderait les leçons 8 et 10. Elle demanderait du développement. Une suite de
   schémas suffit pour commencer.
-- Page de parcours : prévoir un sujet `trigonometrie` dans `src/lecon/sujets.ts`, comme pour la robotique.
+- Pas de page de parcours ni de sujet `trigonometrie` (décision de l’auteur, 22 décembre 2026) : un élève suit les cours de sa
+  classe. L’ordre des onze leçons sert à les écrire, pas à les présenter à l’élève.
 - Une ligne de calcul de plus de 28 caractères défile sur téléphone : couper les calculs étape par étape.
 - Pas de TP. Exercices et questions corrigées seulement, relus par un agent distinct qui refait chaque calcul.
 

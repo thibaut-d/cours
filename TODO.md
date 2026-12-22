@@ -29,7 +29,7 @@
   du parcours sont toutes écrites.
 - Fait le 22 décembre 2026, en brouillon : « Angles et triangles » et « Proportionnalité et échelles » (6e), relues par un agent
   distinct. Les onze leçons du parcours sont écrites.
-- [ ] Page de parcours. Leçon du supérieur sur arcsin, arccos et arctan, facultative.
+- [ ] Leçon du supérieur sur arcsin, arccos et arctan, facultative. Pas de page de parcours (décision de l’auteur, 22 décembre).
 
 **Ensuite, le reste des maths de sixième.** Le site n’en a aucune leçon. À écrire d’après le
 [programme de 2025](https://www.education.gouv.fr/sites/default/files/ensel620_annexe2-v2.pdf) :
