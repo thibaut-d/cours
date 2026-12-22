@@ -372,6 +372,62 @@ D['50-donnee-inventee'] = [
   B(20, 360, 420, 160, ['R-1045', '504'], 'orange'), A(440, 440, 510, 440, '#9a5a12'), B(510, 380, 200, 120, ['no tool', 'call'], 'orange', 28), KO(745, 440),
 ];
 
+// ---------- Schémas ajoutés à la relecture du 2026-12-22
+D['51-chemin-requete'] = [
+  B(20, 60, 180, 130, 'client', 'grey'), A(200, 125, 255, 125),
+  B(255, 60, 250, 130, ['gateway', 'cuts at 30 s'], 'dark'), A(505, 125, 560, 125),
+  B(560, 60, 220, 130, ['orders', 'API'], 'teal'), A(670, 190, 670, 320),
+  B(560, 320, 220, 130, ['payment', 'service'], 'teal'), A(560, 385, 505, 385),
+  B(255, 320, 250, 130, ['pool · 10', 'was 40'], 'orange'), A(255, 385, 200, 385),
+  B(20, 320, 180, 130, 'database', 'grey'),
+  T(400, 535, 'no answer in 30 s → 504', { fs: 34, bold: true, color: '#9a5a12' }),
+];
+{
+  const L = (y, x1, x2, s, c = '#17475f') => [A(x1, y, x2, y, c), T(400, y - 22, s, { fs: 28, bold: true, color: c })];
+  D['52-echange-complet'] = [
+    B(20, 20, 180, 70, 'client', 'dark'), B(600, 20, 180, 70, 'server', 'dark'),
+    `<line x1="110" y1="90" x2="110" y2="580" stroke="#b9c9d0" stroke-width="4" stroke-dasharray="10 8"/>`,
+    `<line x1="690" y1="90" x2="690" y2="580" stroke="#b9c9d0" stroke-width="4" stroke-dasharray="10 8"/>`,
+    ...L(160, 110, 690, 'id 5 · server/discover'), ...L(240, 690, 110, 'id 5 · versions', '#0f6e64'),
+    ...L(330, 110, 690, 'id 6 · tools/list'), ...L(410, 690, 110, 'id 6 · 4 tools', '#0f6e64'),
+    ...L(500, 110, 690, 'id 7 · tools/call R-1042'), ...L(570, 690, 110, 'id 7 · 504 · 30 004 ms', '#0f6e64'),
+  ];
+}
+{
+  const x0 = 40, k = 720 / 30004;
+  const wait = 29960 * k, xt = x0 + 30000 * k;
+  D['53-duree-decomposee'] = [
+    T(400, 50, 'R-1042 · 504 · 30 004 ms', { fs: 36, bold: true }),
+    `<rect x="${x0}" y="200" width="${wait.toFixed(1)}" height="130" rx="8" fill="#17475f"/>`,
+    `<rect x="${(x0 + wait).toFixed(1)}" y="200" width="${(44 * k + 10).toFixed(1)}" height="130" fill="#9a5a12"/>`,
+    T(380, 265, 'pool wait · 29 960 ms', { fs: 34, bold: true, color: '#ffffff' }),
+    A(640, 440, 750, 340, '#9a5a12'), T(500, 470, 'rest · 44 ms', { fs: 32, bold: true, color: '#9a5a12' }),
+    `<line x1="${xt.toFixed(1)}" y1="140" x2="${xt.toFixed(1)}" y2="390" stroke="#9a5a12" stroke-width="4" stroke-dasharray="12 8"/>`,
+    T(745, 115, '30 s timeout', { fs: 30, color: '#9a5a12', bold: true, anchor: 'end' }),
+    T(400, 555, 'almost all the time spent waiting', { fs: 30, bold: true, color: '#17475f' }),
+  ];
+}
+D['54-contrat-trace-requete'] = [
+  B(20, 40, 320, 130, ['input', 'R- + 4 digits'], 'grey'), A(340, 105, 420, 105),
+  B(420, 40, 360, 130, 'trace_requete', 'dark', 32),
+  A(520, 170, 220, 240, '#0f6e64'), A(680, 170, 600, 240, '#9a5a12'),
+  B(20, 240, 370, 340, ['output', 'requete', 'statut', 'duree_ms', 'attente_pool_ms'], 'teal', 30),
+  B(410, 240, 370, 340, ['refuses or flags', 'unknown request', 'malformed ref', 'ambiguous duration', 'fraction of ms'], 'orange', 28),
+];
+D['55-deux-serveurs'] = [
+  B(20, 50, 260, 150, ['incident', 'chercher_logs'], 'dark'), A(280, 125, 340, 125),
+  B(340, 50, 440, 150, ['mcp__incident__', 'chercher_logs'], 'teal'),
+  B(20, 280, 260, 150, ['tickets', 'chercher_logs'], 'dark'), A(280, 355, 340, 355),
+  B(340, 280, 440, 150, ['mcp__tickets__', 'chercher_logs'], 'teal'),
+  T(400, 530, 'same tool name, two full names', { fs: 32, bold: true, color: '#0f6e64' }),
+];
+D['56-allowed-tools'] = [
+  B(20, 20, 760, 90, 'allowed_tools · 4 incident tools', 'dark', 32),
+  B(20, 150, 440, 120, ['listed tool', 'dontAsk'], 'teal'), A(460, 210, 530, 210, '#0f6e64'), T(640, 210, 'runs', { fs: 34, bold: true, color: '#0f6e64' }),
+  B(20, 300, 440, 120, ['other tool', 'default mode'], 'grey'), A(460, 360, 530, 360), T(650, 360, ['canUseTool', 'decides'], { fs: 32, bold: true }),
+  B(20, 450, 440, 120, ['other tool', 'dontAsk'], 'orange'), A(460, 510, 530, 510, '#9a5a12'), T(640, 510, 'denied', { fs: 34, bold: true, color: '#9a5a12' }),
+];
+
 for (const [nom, parts] of Object.entries(D)) {
   fs.writeFileSync(path.join(out, `${nom}.svg`), svg(parts.join('\n')));
 }
