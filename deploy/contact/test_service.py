@@ -1,4 +1,5 @@
 import http.client
+from ipaddress import ip_address
 from threading import Thread
 import unittest
 from urllib.parse import urlencode
@@ -90,6 +91,20 @@ class TestContact(unittest.TestCase):
         self.assertEqual(self.envoyer()[0], 200)
         self.assertEqual(self.envoyer()[0], 429)
         self.assertEqual(len(self.recus), 2)
+
+    def test_compte_les_visiteurs_ipv6_par_reseau_64(self):
+        limite = Limite()
+        for fin in ('1', '2', 'ffff:1'):
+            self.assertTrue(limite.accepte(ip_address(f'2001:db8:0:1::{fin}')))
+        self.assertFalse(limite.accepte(ip_address('2001:db8:0:1::4')))
+        self.assertTrue(limite.accepte(ip_address('2001:db8:0:2::1')))
+
+    def test_compte_les_visiteurs_ipv4_un_par_un(self):
+        limite = Limite()
+        for adresse in ('192.0.2.1', '::ffff:192.0.2.1', '192.0.2.1'):
+            self.assertTrue(limite.accepte(ip_address(adresse)))
+        self.assertFalse(limite.accepte(ip_address('192.0.2.1')))
+        self.assertTrue(limite.accepte(ip_address('192.0.2.2')))
 
     def test_ne_signale_pas_de_succes_si_le_mx_est_indisponible(self):
         def echec(_mail):

@@ -6,7 +6,7 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
 import os
 import smtplib
 import socket
@@ -28,6 +28,13 @@ FENETRE = 600
 CONNEXION_TLS = ssl.create_default_context()
 
 
+def expediteur(adresse):
+    """Rend ce que compte la limite : l'adresse IPv4, ou le réseau /64 en IPv6, dont un abonné change à volonté."""
+    if adresse.version == 4:
+        return adresse
+    return adresse.ipv4_mapped or ip_network((adresse, 64), strict=False)
+
+
 class Limite:
     def __init__(self):
         self.par_adresse = defaultdict(deque)
@@ -35,6 +42,7 @@ class Limite:
         self.verrou = Lock()
 
     def accepte(self, adresse):
+        adresse = expediteur(adresse)
         with self.verrou:
             maintenant = monotonic()
             for file in (*self.par_adresse.values(), self.globale):
