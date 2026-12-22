@@ -18,9 +18,10 @@
   agent distinct.
 - Fait le 22 décembre 2026, en brouillon : les prérequis « Le théorème de Pythagore » (4e) et « Le théorème de Thalès » (3e),
   relus par un agent distinct.
-- [ ] Relecture des quatre leçons par l’auteur.
-- [ ] Lycée : « La trigonométrie pour résoudre » (2de), « Le cercle trigonométrique » et « Produit scalaire et Al-Kashi »
-  (1re), « Les fonctions sinus et cosinus » et « Additionner des angles » (terminale).
+- Fait le 22 décembre 2026, en brouillon : « La trigonométrie pour résoudre » (2de) et « Le cercle trigonométrique » (1re),
+  relues par un agent distinct.
+- [ ] Relecture des six leçons par l’auteur.
+- [ ] Lycée, suite : « Produit scalaire et Al-Kashi » (1re), « Les fonctions sinus et cosinus » et « Additionner des angles » (terminale).
 - [ ] Sixième, première marche : « Angles et triangles », « Proportionnalité et échelles ».
 - [ ] Page de parcours. Leçon du supérieur sur arcsin, arccos et arctan, facultative.
 
