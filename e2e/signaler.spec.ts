@@ -239,11 +239,63 @@ test("pendant un envoi, le focus reste dans le formulaire : Échap ferme", async
   await formulaire(page).getByRole('radio').first().press('Space');
   await page.keyboard.press('Enter');
   await expect(formulaire(page).getByRole('button', { name: 'Envoyer' })).toBeDisabled();
-  await expect(formulaire(page).getByRole('button', { name: 'Annuler' })).toBeFocused();
+  const zone = page.locator('#signalement-zone');
+  await expect(zone).toBeFocused();
+  await expect(zone).toHaveRole('group');
+  await expect(zone).toHaveAccessibleName("Qu'est-ce qui ne va pas ?");
+  await expect(zone).toHaveCSS('outline-style', 'none');
   await page.keyboard.press('Escape');
   await expect(formulaire(page)).toBeHidden();
   await expect(bouton).toBeFocused();
+  await bouton.click();
+  await expect(formulaire(page).getByRole('textbox')).toBeEditable(); // l'annulation rend la saisie
   ouvrir();
+});
+
+test("une touche Entrée maintenue n'annule pas l'envoi", async ({ page }) => {
+  let ouvrir!: () => void;
+  const porte = new Promise<void>((resolve) => (ouvrir = resolve));
+  const envois = await simuler(page, async (route) => {
+    await porte;
+    await route.fulfill({ status: 503 });
+  });
+  await page.goto(fiche);
+  await boutonDeCarte(page, 'carte-1-3').click();
+  const champ = formulaire(page).getByRole('textbox');
+  await champ.fill('Mon texte gardé');
+  await formulaire(page).getByRole('radio', { name: 'Il y a une erreur' }).check();
+  await page.keyboard.down('Enter');
+  await expect(formulaire(page).getByRole('button', { name: 'Envoyer' })).toBeDisabled();
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(formulaire(page)).toBeVisible();
+  await expect(champ).toHaveValue('Mon texte gardé');
+  await expect(champ).not.toBeEditable();
+  expect(envois).toHaveLength(1);
+  ouvrir();
+  await expect(etat(page)).toHaveText(/L'envoi n'a pas marché/);
+  await expect(champ).toHaveValue('Mon texte gardé');
+  await expect(champ).toBeEditable();
+  expect(envois).toHaveLength(1);
+});
+
+test('les caractères de contrôle refusés par le service ne partent pas', async ({ page }) => {
+  const envois = await simuler(page);
+  await page.goto(fiche);
+  await boutonDeCarte(page, 'carte-1-2').click();
+  const champ = formulaire(page).getByRole('textbox');
+  const saisir = (valeur: string) => champ.evaluate((el: HTMLTextAreaElement, v) => (el.value = v), valeur);
+  await formulaire(page).getByRole('radio', { name: 'Autre' }).check();
+  await saisir('\u000b\u0085'); // rien d'écrit pour le service : refus expliqué, comme pour des espaces
+  await formulaire(page).getByRole('button', { name: 'Envoyer' }).click();
+  await expect(champ).toHaveAttribute('aria-invalid', 'true');
+  expect(envois).toHaveLength(0);
+  await formulaire(page).getByRole('radio', { name: 'Il y a une erreur' }).check();
+  await saisir('Un\u000b été\u007f\u009f\r\nà\tla\u001f mer');
+  await formulaire(page).getByRole('button', { name: 'Envoyer' }).click();
+  await expect(etat(page)).toHaveText("Merci, c'est envoyé.");
+  expect(envois).toHaveLength(1);
+  expect(envois[0]).toMatchObject({ texte: 'Un été\nà\tla mer' });
 });
 
 test('le focus après un envoi : bouton de la carte au succès, « Envoyer » à l\'échec', async ({ page }) => {

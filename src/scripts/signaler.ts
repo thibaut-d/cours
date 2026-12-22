@@ -4,6 +4,11 @@
 
 const DELAI_MS = 10_000;
 
+/** Le texte tel que le service l'accepte : sans autre caractère de contrôle que le saut de ligne et la tabulation. */
+function nettoyer(texte: string): string {
+  return texte.replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '').trim();
+}
+
 export function activerSignalements(racine: ParentNode = document): void {
   const zone = racine.querySelector<HTMLElement>('#signalement-zone');
   const formulaire = zone?.querySelector<HTMLFormElement>('#signalement');
@@ -60,6 +65,7 @@ export function activerSignalements(racine: ParentNode = document): void {
     annulation?.abort();
     annulation = undefined;
     envoyer.disabled = false;
+    texte.readOnly = false;
     formulaire!.reset();
     effacerRefus();
     accorderPrecision();
@@ -68,7 +74,7 @@ export function activerSignalements(racine: ParentNode = document): void {
     courant?.focus();
   }
 
-  async function transmettre(type: string, mot: string, carte: string): Promise<boolean> {
+  async function transmettre(type: string, precisions: string, mot: string, carte: string): Promise<boolean> {
     const controle = new AbortController();
     annulation = controle;
     const minuteur = setTimeout(() => controle.abort(), DELAI_MS);
@@ -77,7 +83,7 @@ export function activerSignalements(racine: ParentNode = document): void {
         method: 'POST',
         body: new URLSearchParams({
           lecon, langue, carte, mot, type,
-          texte: texte.value.trim(),
+          texte: precisions,
           site: formulaire!.querySelector<HTMLInputElement>('[name=site]')!.value,
         }),
         signal: controle.signal,
@@ -105,8 +111,9 @@ export function activerSignalements(racine: ParentNode = document): void {
     evenement.preventDefault();
     const type = typeChoisi();
     if (enCours() || !type || !courant) return;
-    if (type === 'autre' && !texte.value.trim()) {
-      // Seuls des espaces : le navigateur les accepte, le service non.
+    const precisions = nettoyer(texte.value);
+    if (type === 'autre' && !precisions) {
+      // Seuls des espaces ou des caractères invisibles : le navigateur les accepte, le service non.
       texte.setCustomValidity(preciserAutre);
       texte.setAttribute('aria-invalid', 'true');
       texte.focus();
@@ -116,13 +123,16 @@ export function activerSignalements(racine: ParentNode = document): void {
     const bouton = courant;
     const numeroEnvoi = numero;
     // Désactiver le bouton focalisé enverrait le focus hors du formulaire : Échap ne fermerait plus rien.
-    formulaire.querySelector<HTMLButtonElement>('.signalement-annuler')!.focus();
+    // Le focus va sur la zone, pas sur « Annuler » : une touche Entrée maintenue couperait l'envoi.
+    zone.focus({ preventScroll: true });
     envoyer.disabled = true;
+    texte.readOnly = true;
     etat.textContent = '';
-    const reussi = await transmettre(type, bouton.dataset.mot ?? '', bouton.dataset.carte ?? '');
+    const reussi = await transmettre(type, precisions, bouton.dataset.mot ?? '', bouton.dataset.carte ?? '');
     if (numeroEnvoi !== numero) return; // fermé pendant l'envoi
     annulation = undefined;
     envoyer.disabled = false;
+    texte.readOnly = false;
     if (reussi) {
       formulaire.reset();
       accorderPrecision();
