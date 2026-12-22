@@ -76,7 +76,7 @@ Recherché en français et en anglais dans les 20 leçons.
 | Notion | Où | Pourquoi |
 |---|---|---|
 | Rétropropagation à travers une couche cachée | 45 | Traitée seulement dans l’atlas et les maths (61, 62), hors du parcours. **Ajoutée** : cartes « règle de la chaîne » et « filtre appris » |
-| Attention croisée | 47 | Utilisée en 50, 51 et 52, sans avoir sa carte |
+| Attention croisée | 47 | Utilisée en 50, 51 et 52, sans avoir sa carte. **Ajoutée** à la fin de la leçon |
 | Perte totale d’un détecteur | 52 | Classe + λ × boîte, la boîte pour les seuls positifs. Chaque terme est là, jamais la somme |
 | mAP | 53 | Présent, mais replié. C’est le chiffre que citent les articles. **Ajouté** : carte « mAP » |
 | Réglage des hyperparamètres | 45 | Échelle logarithmique, tirage au hasard plutôt que grille |
