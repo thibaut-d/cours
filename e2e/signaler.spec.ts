@@ -35,6 +35,18 @@ test('un signalement part avec sa carte', async ({ page }) => {
   ]);
 });
 
+test('le formulaire dit qui lit le message et combien de temps il est gardé', async ({ page }) => {
+  for (const [adresse, phrase] of [
+    [fiche, /lu par l'auteur du site et ses outils d'IA, puis effacé au bout d'un an environ/],
+    [anglais, /site's author and their AI tools read it, then it is deleted after about a year/],
+  ] as const) {
+    await page.goto(adresse);
+    await page.locator('button.signaler').first().click();
+    await expect(formulaire(page).getByText(phrase)).toBeVisible();
+    await expect(formulaire(page).getByRole('textbox')).toHaveAccessibleDescription(phrase);
+  }
+});
+
 test('sans texte, un choix suffit', async ({ page }) => {
   const envois = await simuler(page);
   await page.goto(fiche);

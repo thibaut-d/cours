@@ -35,6 +35,8 @@ modifie un cours automatiquement à l'arrivée d'un retour.
   - un texte facultatif de 1 000 caractères au plus, obligatoire pour « Autre ». Un lecteur dyslexique peut ainsi
     répondre sans écrire ;
   - le rappel « N'écris ni ton nom, ni celui de quelqu'un d'autre. » ;
+  - une phrase qui dit à quoi sert le message, qui le lit (l'auteur du site et ses outils d'IA) et quand il est
+    effacé (au bout d'un an environ). Texte validé par l'auteur le 2026-12-22 ;
   - « Envoyer » et « Annuler ».
 - Après l'envoi, « Merci, c'est envoyé. » remplace le formulaire. En cas d'échec, le texte saisi est conservé.
 - Textes en français et en anglais, selon la langue de la leçon. Utilisable au clavier et au lecteur d'écran.
@@ -59,6 +61,7 @@ Leçon, langue, ancre de la carte, mot-clé de la carte, type de retour, texte, 
 - Contrôles : origine, format, taille du corps, champs attendus, champ leurre, requêtes SQL paramétrées.
 - Limites sur dix minutes : 30 envois par adresse, car une classe entière partage souvent la même, et 100 au total.
   En IPv6, la limite compte par réseau /64, car un même abonné y change d'adresse à volonté.
+  En production, le réseau Docker cache l'adresse des visiteurs IPv6 : ils partagent tous la même limite de 30.
   La base refuse les envois au-delà de 10 000 retours, pour ne pas remplir le disque.
 - Une table `retours` et un numéro de version du schéma, pour pouvoir ajouter d'autres tables plus tard.
 - Une sauvegarde quotidienne par l'outil de copie de SQLite, sept copies gardées sur le VPS.
