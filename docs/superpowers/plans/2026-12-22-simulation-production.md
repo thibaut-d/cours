@@ -60,6 +60,19 @@ Ce que les relectures ont appris, à appliquer dès l’écriture des leçons su
 - Placer le simulateur avant la carte qui donne le résultat, sinon la prédiction ne sert à rien.
 - Faire varier le pas avant d’annoncer une précision.
 
+### Mesures de la vague 1
+
+| Lot | Leçon | Cartes | Programmes | Simulateurs | Points relevés à la relecture |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | M1, fonctions et échelles | 26 | 4 | 2 | 13 |
+| 1 | M2, cercle et sinusoïdes | 27 | 4 | 2 | 16 |
+| 1 | P1, grandeurs et unités | 26 | 4 | 1 | 12 |
+| 1 | I1, Python pour calculer | 27 | 6 | 2 | 13 |
+
+Lot 1 : une erreur de raisonnement (M2, le rôle d’une troisième mesure), une affirmation fausse (P1, « une erreur d’unité
+se verrait ») et une règle que la leçon ne suivait pas elle-même (M1, deux décades de données). Les nombres étaient justes, à
+deux arrondis près. Ces pièges sont ajoutés à la [consigne d’auteur](../../recettes/consigne-auteur-simulation.md).
+
 ## Circuit d’une leçon
 
 1. Relire la fiche du syllabus. Vérifier que chaque prérequis est vraiment enseigné ; corriger `programme.yaml` si besoin.

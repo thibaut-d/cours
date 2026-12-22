@@ -40,6 +40,10 @@ et la [recette générale](creer-une-lecon.md), qui priment. Modèle à égaler 
 - Une précision très flatteuse peut être une compensation : faire varier le pas avant de l’annoncer.
 - Une conclusion ne dit pas plus que la preuve. « Compatible avec » n’est pas « démontré ».
 - Le simulateur vient **avant** la carte qui donne le résultat.
+- Une carte utile à elle seule ne suppose pas la leçon du ballon : elle redit en une phrase ce qu’elle en reprend.
+- Une formule visible ne donne pas la réponse du simulateur de la même carte, le volet et l’introduction du chapitre non plus.
+- Un contrôle proposé au lecteur doit pouvoir échouer : le vérifier sur un cas faux.
+- L’unité accompagne le nombre à chaque fois (« 0,001 million », pas « 0,001 »).
 - Un renvoi nomme la carte (« la carte “module” »), jamais « la carte précédente ».
 - « Pas » désigne le pas de temps ou le pas d’espace, rien d’autre.
 
@@ -90,7 +94,7 @@ export default {
 
 Dans `plus` : paragraphes séparés par une ligne vide, `## intertitre`, liste `- terme: sens` (terme de 30 caractères au plus),
 formule `= …`. Une formule sur plusieurs lignes ne porte `= ` qu’à la première, sauf si la suivante prolonge le calcul. Viser
-28 caractères par ligne. Apostrophes typographiques. Ni emoji, ni italique, ni mot en capitales pour insister.
+28 caractères par ligne. Du code Python à plusieurs lignes va dans un programme ou un schéma, pas dans `plus` : il y perdrait ses retraits. Apostrophes typographiques. Ni emoji, ni italique, ni mot en capitales pour insister.
 
 Corriger ensuite le fichier `.mjs` et relancer, pas les YAML, tant que la leçon n’est pas publiée.
 
@@ -105,7 +109,7 @@ node scripts/svg-en-webp.mjs contenu/superieur/simulation/<leçon>
 
 - Un schéma par carte. Il **porte l’idée** : un lecteur qui ne regarde que lui doit apprendre quelque chose.
 - 800 × 600, textes d’au moins 28, dix textes au plus, en anglais (nombres avec un point). Courbes calculées, jamais dessinées à
-  l’œil. Repère à échelles égales dès qu’il y a un angle ou une longueur.
+  l’œil ; le script peut importer les calculs du simulateur (`../../src/lib/simulateurs/lecons/<leçon>.ts`). Repère à échelles égales dès qu’il y a un angle ou une longueur.
 - Couleur constante pour un même objet dans la leçon, et jamais seule à porter l’information : une étiquette l’accompagne.
 - Le premier script signale les textes superposés ou coupés. Il ne voit pas un trait qui barre un texte : **regarder chaque image**.
 
@@ -126,7 +130,8 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
 - L’explication ne contient que des nombres que le simulateur affiche. Un test `lecons/<leçon>.test.ts` le vérifie, et compare les calculs
   à Python : `scripts/simulation/<leçon>.py` imprime un JSON, écrit dans `references/<leçon>.json` par
   `pnpm verifier-code --ecrire <leçon>`.
-- Calculs purs, sans aléa, en moins de 50 ms.
+- Calculs purs, sans aléa, en moins de 50 ms. Imports relatifs avec leur extension (`../types.ts`), sauf dans les tests.
+- `nombre()` écrit le vrai signe moins. Un axe `log` de trois décades au plus montre aussi les traits 2 à 9.
 
 ## Contrôles de l’auteur
 

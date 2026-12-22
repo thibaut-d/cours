@@ -31,3 +31,35 @@ export const doubleFleche = (x1, x2, y, c = encre) => {
   return Fl(m, y, x1, y, c, 5) + Fl(m, y, x2, y, c, 5);
 };
 
+
+/** Texte (ou tout autre élément) détouré de blanc, pour le poser sur une grille. */
+export const halo = (t) => `<g stroke="#fff" stroke-width="12" stroke-linejoin="round" paint-order="stroke">${t}</g>`;
+export const croix = (x, y, k = 16, c = rouge) => Lg(x - k, y - k, x + k, y + k, c, 8) + Lg(x - k, y + k, x + k, y - k, c, 8);
+export const coche = (x, y, c = vert) => Ch([[x - 14, y], [x - 4, y + 12], [x + 16, y - 14]], c, 7);
+/** Ligne de programme, en chasse fixe. */
+export const Code = (x, y, t, { c = encre, s = 32, a = 'start' } = {}) =>
+  `<text x="${r(x)}" y="${r(y)}" font-family="Consolas, Menlo, monospace" font-size="${s}" fill="${c}" text-anchor="${a}" font-weight="700" xml:space="preserve">${t.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</text>`;
+/** Bloc de programme ; chaque ligne : [nombre de retraits, texte, couleur]. */
+export const Programme = (x, y, l, h, lignes, s = 32, pas = 50) =>
+  Bx(x, y, l, h, '#f1f5fb', clair) + lignes.map(([d, t, c], i) => Code(x + 24 + d * s * 1.6, y + 24 + s * 0.75 + i * pas, t, { c, s })).join('');
+/** Repère logarithmique (`lx`, `ly` : quels axes), même usage que `repere` ; `grille` trace les décades. */
+export function repereLog(x0, x1, y0, y1, { lx = true, ly = true, z } = {}) {
+  const [f, g] = [lx ? Math.log10 : (v) => v, ly ? Math.log10 : (v) => v];
+  const R = repere(f(x0), f(x1), g(y0), g(y1), z);
+  const X = (v) => R.X(f(v)), Y = (v) => R.Y(g(v));
+  const decades = (a, b) => suite(Math.round(Math.log10(a)), Math.round(Math.log10(b)), Math.round(Math.log10(b / a)), (k) => 10 ** Math.round(k));
+  const grille = (lx ? decades(x0, x1).map((v) => Lg(X(v), Y(y0), X(v), Y(y1), clair, 3)).join('') : '') + (ly ? decades(y0, y1).map((v) => Lg(X(x0), Y(v), X(x1), Y(v), clair, 3)).join('') : '');
+  return { X, Y, p: (v, w) => [X(v), Y(w)], axes: R.axes, grille };
+}
+/** Cercle de centre (cx, cy) : `p(angle, rayon)` donne un point, `arc` un arc dans le sens direct, `arcFleche` un arc à pointe. */
+export function cercle(cx, cy, R) {
+  const p = (u, k = R) => [cx + k * Math.cos(u), cy - k * Math.sin(u)];
+  const trait = (c = gris, e = 5) => `<circle cx="${r(cx)}" cy="${r(cy)}" r="${r(R)}" fill="none" stroke="${c}" stroke-width="${e}"/>`;
+  const arc = (u, v, k, c = violet, e = 7, d = '') => Ch(suite(u, v, 60, (w) => p(w, k)), c, e, d);
+  const arcFleche = (u, v, k, c = violet, e = 7) => {
+    const s = Math.sign(v - u), [a, b] = p(v, k), t = (-v * 180) / Math.PI - 90 * s;
+    return arc(u, v - (s * 18) / k, k, c, e) + `<path transform="translate(${r(a)} ${r(b)}) rotate(${r(t - (s * 9 * 180) / (Math.PI * k))})" d="M0 0L-26 -14V14Z" fill="${c}"/>`;
+  };
+  const axes = (k = R + 40) => Lg(cx - k, cy, cx + k, cy, clair, 4) + Lg(cx, cy - k, cx, cy + k, clair, 4);
+  return { p, trait, arc, arcFleche, axes };
+}

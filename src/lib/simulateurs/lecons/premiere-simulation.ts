@@ -1,6 +1,6 @@
-import type { Langue } from '../../libelles';
-import { volPasAPas, volPrecis, type Vol } from '../calculs';
-import { choix, nombre, type Definition, type Resultat } from '../types';
+import type { Langue } from '../../libelles.ts';
+import { volPasAPas, volPrecis, type Vol } from '../calculs.ts';
+import { choix, nombre, type Definition, type Resultat } from '../types.ts';
 
 function ballon(dt: number, cd: number, langue: Langue): Resultat {
   const fr = langue === 'fr';

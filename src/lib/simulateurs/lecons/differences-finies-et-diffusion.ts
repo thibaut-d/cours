@@ -1,6 +1,6 @@
-import type { Langue } from '../../libelles';
-import { avancerMur, murAuDepart, murExact, nombreDeMaille, type Theta } from '../calculs';
-import { choix, nombre, type Definition, type Reglage, type Resultat, type Valeurs } from '../types';
+import type { Langue } from '../../libelles.ts';
+import { avancerMur, murAuDepart, murExact, nombreDeMaille, type Theta } from '../calculs.ts';
+import { choix, nombre, type Definition, type Reglage, type Resultat, type Valeurs } from '../types.ts';
 
 const DUREE = 6 * 3600;
 const SCHEMAS: Theta[] = [0, 1, 0.5];

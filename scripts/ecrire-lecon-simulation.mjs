@@ -21,7 +21,7 @@ function controlerPlus(ou, t) {
   for (const bloc of t.split(/\n\s*\n/)) {
     const lignes = bloc.split('\n');
     if (bloc.startsWith('= ')) for (const x of lignes) if ([...x.replace(/^= /, '')].length > 30) noter(ou, `formule longue : ${x}`);
-    if (bloc.startsWith('- ')) for (const x of lignes) if (!/^- (.{1,30}?)\s?:\s+/.test(x)) noter(ou, `liste sans terme : ${x}`);
+    if (bloc.startsWith('- ')) for (const x of lignes) if (/^- [:;!?]/.test(x)) noter(ou, `la typographie casserait cette liste : ${x}`); else if (!/^- (.{1,30}?)\s?:\s+/.test(x)) noter(ou, `liste sans terme : ${x}`);
   }
 }
 
@@ -30,9 +30,11 @@ for (const [k, langue] of [[0, 'fr'], [1, 'en']]) {
   const t = (v, ou = '') => {
     const s = Array.isArray(v) ? v[k] : v;
     if (typeof s !== 'string' || !s.trim()) { noter(ou || langue, `texte ${langue} absent`); return ''; }
-    if (s.includes("'")) noter(ou || langue, `apostrophe droite : …${s.slice(Math.max(0, s.indexOf("'") - 20), s.indexOf("'") + 15)}…`);
-    if (langue === 'fr' && /\d\.\d/.test(s.replace(/https?:\S+/g, ''))) noter(ou, `point décimal en français : ${s.match(/.{0,15}\d\.\d.{0,10}/)[0]}`);
-    if (langue === 'en' && /\d,\d(?!\d\d)/.test(s)) noter(ou, `virgule décimale en anglais : ${s.match(/.{0,15}\d,\d.{0,10}/)[0]}`);
+    // Le code cité (« … », “…”, lignes « = ») garde ses apostrophes droites et ses points décimaux.
+    const prose = s.replace(/« [^»]*»|“[^”]*”|^=.*$/gm, '').replace(/https?:\S+/g, '');
+    if (prose.includes("'")) noter(ou || langue, `apostrophe droite : …${prose.slice(Math.max(0, prose.indexOf("'") - 20), prose.indexOf("'") + 15)}…`);
+    if (langue === 'fr' && /\d\.\d/.test(prose)) noter(ou, `point décimal en français : ${prose.match(/.{0,15}\d\.\d.{0,10}/)[0]}`);
+    if (langue === 'en' && /\d,\d(?!\d\d)/.test(prose)) noter(ou, `virgule décimale en anglais : ${prose.match(/.{0,15}\d,\d.{0,10}/)[0]}`);
     return s;
   };
   const d = {

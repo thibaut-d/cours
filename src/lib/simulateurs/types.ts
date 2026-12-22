@@ -1,6 +1,6 @@
 // Ce que décrit un simulateur : réglages, prédiction demandée au lecteur, états à dessiner.
-import type { Langue } from '../libelles';
-import type { Vue } from './dessin';
+import type { Langue } from '../libelles.ts';
+import type { Vue } from './dessin.ts';
 
 export type Bilingue = Record<Langue, string>;
 export type Valeurs = Record<string, number>;
@@ -24,10 +24,11 @@ export type Resultat = {
 };
 export type Definition = { titre: Bilingue; reglages: Record<string, Reglage>; prediction: Prediction; calculer: (v: Valeurs, langue: Langue) => Resultat };
 
+/** Nombre écrit dans la langue, avec le vrai signe moins ; jamais « −0,0 ». */
 export const nombre = (v: number, langue: Langue, chiffres = 1) =>
-  v.toLocaleString(langue, { minimumFractionDigits: chiffres, maximumFractionDigits: chiffres });
+  v.toLocaleString(langue, { minimumFractionDigits: chiffres, maximumFractionDigits: chiffres, signDisplay: 'negative' }).replace('-', '−');
 export const choix = (valeurs: number[], unite: string, chiffres = 0) =>
   valeurs.map((valeur) => {
-    const texte = (l: Langue) => `${valeur.toLocaleString(l, { minimumFractionDigits: chiffres })}${unite && ` ${unite}`}`;
+    const texte = (l: Langue) => `${valeur.toLocaleString(l, { minimumFractionDigits: chiffres }).replace('-', '−')}${unite && ` ${unite}`}`;
     return { valeur, nom: { fr: texte('fr'), en: texte('en') } };
   });
