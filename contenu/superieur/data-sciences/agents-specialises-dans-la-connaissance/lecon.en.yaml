@@ -9,12 +9,24 @@ langue: en
 statut: brouillon
 resume: Agentic RAG, graphs and memory · An agent that finds the right version of a document, cites its
   sources, searches again when the evidence is missing and knows how to answer “unknown”.
+illustration:
+  fichier: intro-dossier.webp
+  credit: generee
+  alt: An on-call desk at night. On the table, an open cardboard folder spills out loose sheets; in the foreground, two almost identical sheets lie side by side, one marked with an orange tab, the other with a blue tab. Behind them, a monitoring screen shows a flat line that suddenly rises into a red spike.
 introduction: |-
-  Since the last deployment, the orders API sometimes returns a 504 error. Your team asks a precise question: how many connections did the payment service pool allow at the time of the 504 errors? This pool is the set of connections that the payment service opens to its database. The orders API calls the payment service; when the pool is full, the request waits for a connection to become free. The incident file seems to contradict itself. One release note announces 40 connections, another announces a change from 40 to 10. Two requests failed after about 30 s. Which answer can you defend in front of the team, and with which documents?
+  Where are we? Since release v2.14 of the orders API was deployed, the gateway sometimes returns a 504 error. This code means that it waited for a service’s answer longer than its timeout, 30 s, and gave up. In the courses on LangGraph, Claude Agent SDK and MCP, the on-call engineer, the person on duty for incidents, hands this investigation to an agent that reads the logs and suggests checks.
+
+  The path of an order is short. The gateway receives the client’s request and forwards it to the orders API, which calls the payment service. That service takes its connections to its database from a pool: a fixed number of connections opened in advance, which each request borrows and then returns. When all of them are taken, the next request waits for a connection to become free. If no answer has come back after 30 s, the gateway cuts it off and returns 504.
+
+  The investigation is now stuck on a precise question: how many connections did the pool allow at the time of the 504 errors? The answer is in the team’s documents, and these documents seem to contradict each other. One release note announces 40 connections, another a change from 40 to 10. Two requests failed after about 30 s, a third succeeded. An on-call note, reserved for the operations team, must not be shown to everyone. Which answer can you defend in front of the team, and with which documents?
 
   A language model knows what a 504 error means in general. It does not know how your pool is configured. To answer, you need a knowledge-specialised agent: a system that searches the case file, keeps the right version, respects read permissions, cites each fact, searches again when the evidence is missing, and answers “unknown” when the file does not allow a conclusion. This course explains how each of these parts works, what it catches and what it lets through.
 
+  The course case file holds only eight documents, so that every calculation can be done by hand. A real team’s file holds far more, and nobody rereads it in full for every question: the search must be automatic, and each of its errors must be diagnosable.
+
   You know Python, vectors and the principle of an agent (a loop that chooses tools). By the end, you will be able to describe the path from a question to a cited answer, specify when the agent searches again or abstains, choose what it keeps from one question to the next, and design an evaluation that separates the effect of each part.
+
+  Each chapter removes an obstacle. Chapter 1 presents the case file and separates the two ways a wrong answer comes about. Chapter 2 removes, before any ranking, the documents of the wrong version and those the person is not allowed to read. Chapter 3 orders the remaining documents from most to least useful. Chapter 4 teaches the agent to search again, or to abstain, when the evidence is missing. Chapter 5 writes the cited answer and connects the documents to each other. Chapter 6 decides what the agent keeps from one question to the next. Chapter 7 measures the whole and defends an architecture.
 
   The incident and its documents are fictional. They are the same as in the courses on LangGraph, Claude Agent SDK, MCP and multi-agent systems: v2.14 of the orders API deployed at 14:02, first 504s at 14:07, a release note announcing a payment pool reduced from 40 to 10 connections (this deployment also carried the payment service configuration), a 30 s gateway timeout.
 sources:
@@ -52,17 +64,40 @@ sources:
 chapitres:
 - titre: Search before you answer
   introduction: The model knows what a connection pool is, but it does not know the size of yours. This
-    chapter sets out the principle of searching before answering, separates the two ways it fails, then
-    presents the investigation file and what each of its documents is worth.
+    chapter first states what the team is looking for, sets out the principle of searching before answering
+    and presents the investigation file. It then separates the two ways a wrong answer comes about, and
+    shows what each document is worth. By the end of the chapter, you can already write the defensible
+    answer to the team’s question.
   ensemble:
     type: mosaique
   cartes:
+  - motCle: connection pool
+    phrases:
+    - The connection pool is the set of connections that the payment service keeps open to its database. Each
+      request borrows one, then returns it.
+    - When all of them are taken, the next request queues. If no answer has come back after 30 s, the gateway gives up
+      and returns 504. The smaller the pool, the longer the queue grows when traffic rises.
+    - The pool size is therefore the value the team is looking for. It is the question mark in the diagram.
+    image:
+      fichier: 54-pool.webp
+      alt: "The request goes from the gateway to the orders API, then to the payment service, which takes a connection from the pool (“pool”, “? connections”) before reaching the database. Requests queue in front of the pool (“waiting requests”). A dashed arrow goes from the gateway to “504”, labelled “30 s limit”."
+      credit: originale
+    enSavoirPlus: |-
+      Opening a connection to a database takes time. A pool opens them once and reuses them from one request to the next. Its size is a trade-off: too small, and requests queue; too large, and the database receives more simultaneous connections than it serves well.
+
+      The investigation file, presented two cards further on, contains traces: the record of a request by the services it goes through. They measure this wait. Request R1 waited 29,950 ms for a free connection, out of 30,002 ms in total. The rest, outside the wait:
+
+      = 30,002 − 29,950 = 52 ms
+
+      Almost all of R1’s duration is therefore waiting for the pool. Still, the traces do not say how many connections the pool held: that is the whole problem of this course.
   - motCle: retrieval-augmented generation
     phrases:
     - Retrieval-augmented generation (RAG) combines two parts. A search engine selects passages from a case
       file. A generator, the language model, reads them to write the answer.
     - The model no longer needs to know the pool setting. It only has to read correctly the passage that
       gives it.
+    - This is decisive here, because the pool size changes from one version to the next. For the answers to
+      keep up, you just add the new note to the case file; the model does not need retraining.
     image:
       fichier: 01-rag.webp
       alt: "A question goes through the search engine, which keeps passages from the case file; the generator reads them and produces a cited answer. Diagram labels: question · search engine · passages · generator · cited answer · case file"
@@ -70,16 +105,44 @@ chapitres:
     enSavoirPlus: |-
       The term comes from Lewis et al. (2020). Their system combines a dense passage retriever with a generator. The authors speak of parametric memory for what the model learned during training, and of non-parametric memory for the document index, which you can update without retraining the model.
 
-      For the incident, this separation is decisive. The pool size changes with each version. If it lived in the model’s parameters, you would have to retrain the model at every deployment. With an index, you just add the release note.
+      For the incident, this separation is decisive. The pool size changes with each version. If it lived in the model’s parameters, you would have to retrain the model at every deployment. With an index, you just add the release note, called N14 in the case file presented on the next card.
 
       The course “Retrieval-augmented generation” presents the full pipeline; here, you follow the decisions of the agent that uses it.
+    enSavoirPlusImage:
+      fichier: 56-deux-memoires.webp
+      alt: "On the left, parametric memory (“parametric”): the model weights, fixed at training (“model weights”, “fixed at training”). On the right, non-parametric memory (“non-parametric”): the document index, updated at any time (“document index”, “updated any time”). A new release (“new release”, “pool 40 → 10”) requires retraining the model on the left (“retrain”, dashed arrow) but only adding N14 on the right (“add N14”)."
+      credit: originale
+  - motCle: investigation file
+    phrases:
+    - The agent’s case file holds eight documents. The release notes N13 and N14, the deployment history DEP,
+      the gateway documentation PAS, three request traces R1, R2 and R3, and an on-call note PRIVE reserved
+      for the operations team.
+    - A trace is the record of a request by the services it goes through, with its time, its status and its
+      duration. R1 and R3 got 504, R2 succeeded (status 200).
+    - Each document carries a version and an access level, public (readable by everyone) or reserved for the
+      operations team. These two fields will be used as filters. It is in these eight documents, and only
+      there, that the agent must find the pool size.
+    image:
+      fichier: 05-dossier.webp
+      alt: "The case file contains eight documents with their version and access. Diagram labels: DEP v2.14 · N13 v2.13 · N14 v2.14 · PAS all · R1 R2 R3 v2.14 · PRIVE team only"
+      credit: originale
+    enSavoirPlus: |-
+      Exact text of the documents, used for all the calculations in the course:
+
+      - DEP (v2.14, public): Deployment history: release v2.14 of the orders API is deployed at 14:02.
+      - N13 (v2.13, public): Release note v2.13: the payment service pool of connections holds 40 connections.
+      - N14 (v2.14, public): Release note v2.14: the size of the payment service pool of connections goes from 40 to 10 connections.
+      - PAS (all versions, public): Gateway documentation: the gateway forwards requests to the orders API, which calls the payment service. Gateway timeout: 30 s.
+      - R1 (v2.14, public): Trace R1 at 14:08:06: status 504 after 30,002 ms, upstream destination payment, pool wait 29,950 ms.
+      - R2 (v2.14, public): Trace R2 at 14:09:41: status 200 after 210 ms, order read without an upstream call.
+      - R3 (v2.14, public): Trace R3 at 14:12:17: status 504 after 30,006 ms, upstream destination payment, pool wait 29,960 ms.
+      - PRIVE (v2.14, operations team): On-call note: internal instructions of the operations team for the payment service.
   - motCle: retrieval error
     phrases:
     - The search engine can leave out the useful passage. The generator never sees it and answers with what
       it received, or with what it thinks it knows.
-    - Example of a failure. The v2.14 release note, called N14 in the case file, is not among the passages
-      kept. The model answers “40 connections”, read in N13, the v2.13 note, or taken from its general
-      memory.
+    - Example of a failure. Note N14 is not among the passages kept. The model answers “40 connections”,
+      read in N13, the note of the previous version, or taken from its general memory.
     image:
       fichier: 02-erreur-de-recherche.webp
       alt: "The search engine keeps passages without note N14; the generator answers 40, a wrong value. Diagram labels: question · search engine · N14 missed · generator · 40 connections"
@@ -120,32 +183,11 @@ chapitres:
       alt: "Each answer is logged with the question and the passages given, here N14, R1, R3 and PAS. Diagram labels: question · passages given · N14 · R1 · R3 · PAS · answer · log"
       credit: originale
     enSavoirPlus: |-
-      A useful log entry contains the question, the filters applied (version, role), the ordered list of passages with their identifiers, and the answer. Identifiers are enough if the case file is versioned; otherwise, also keep the text of the passages, which may change.
+      A useful log entry contains the question, the filters applied (version, role of the person asking, chapter 2), the ordered list of passages with their identifiers, and the answer. Identifiers are enough if the case file is versioned; otherwise, also keep the text of the passages, which may change.
 
       = answer 10 · passages given [N14, R1, R3, PAS] · version v2.14 · role public
 
       This log is then used for diagnosis (chapter 4) and evaluation (chapter 7).
-  - motCle: investigation file
-    phrases:
-    - The agent’s case file holds eight documents. The release notes N13 and N14, the deployment history DEP,
-      the gateway documentation PAS, three request traces R1, R2 and R3, and an on-call note PRIVE reserved
-      for the operations team.
-    - Each document carries a version and an access level. These two fields will be used as filters.
-    image:
-      fichier: 05-dossier.webp
-      alt: "The case file contains eight documents with their version and access. Diagram labels: DEP v2.14 · N13 v2.13 · N14 v2.14 · PAS all · R1 R2 R3 v2.14 · PRIVE team only"
-      credit: originale
-    enSavoirPlus: |-
-      Exact text of the documents, used for all the calculations in the course:
-
-      - DEP (v2.14, public): Deployment history: release v2.14 of the orders API is deployed at 14:02.
-      - N13 (v2.13, public): Release note v2.13: the payment service pool of connections holds 40 connections.
-      - N14 (v2.14, public): Release note v2.14: the size of the payment service pool of connections goes from 40 to 10 connections.
-      - PAS (all versions, public): Gateway documentation: the gateway forwards requests to the orders API, which calls the payment service. Gateway timeout: 30 s.
-      - R1 (v2.14, public): Trace R1 at 14:08:06: status 504 after 30,002 ms, upstream destination payment, pool wait 29,950 ms.
-      - R2 (v2.14, public): Trace R2 at 14:09:41: status 200 after 210 ms, order read without an upstream call.
-      - R3 (v2.14, public): Trace R3 at 14:12:17: status 504 after 30,006 ms, upstream destination payment, pool wait 29,960 ms.
-      - PRIVE (v2.14, operations team): On-call note: internal instructions of the operations team for the payment service.
   - motCle: traceable passage
     phrases:
     - A traceable passage keeps its identifier, its source, its version and its access scope. A citation can
@@ -164,11 +206,21 @@ chapitres:
       - access: the roles allowed to read the passage.
 
       Correcting a document while keeping the same identifier raises a memory problem (chapter 6): you then also need a revision.
+    exemple:
+      titre: An unlabelled exhibit proves nothing
+      image:
+        fichier: exemple-scelle.webp
+        alt: On a grey table, a clear bag sealed with red tape holds a USB stick; a blank cardboard tag with four boxes is tied to it with string. Behind it, a second sealed bag, empty and without a tag, lies askew.
+        credit: generee
+      phrases:
+      - A comparison with a criminal investigation. An exhibit carries a tag that says where it comes from, when it dates from and who may open it. An unlabelled bag, like the one at the back, could no longer serve as evidence, whatever it contains.
+      - A passage without metadata is in the same position. The agent can neither check where the sentence “from 40 to 10 connections” comes from, nor set it aside when it carries the wrong version.
   - motCle: level of evidence
     phrases:
     - Not all documents prove the same thing. N14 announces a change. DEP attests a deployment. R1 and R3
       measure what happened on two requests.
-    - None of these documents directly measures the active pool size on each instance. The defensible answer
+    - None of these documents directly measures the active pool size on each instance, that is, each running
+      copy of the payment service. The defensible answer
       says so. The v2.14 note announces 10 connections [N14] and v2.14 has been deployed since 14:02 [DEP],
       but the active size has not been measured.
     image:
@@ -179,6 +231,10 @@ chapitres:
       R1 appears at 14:08:06, after the 14:02 deployment: so you link this trace to version v2.14. In production, you would also need to check that the instance that handled R1 had actually received v2.14; a progressive rollout sometimes leaves two versions running side by side.
 
       In this answer, each fact carries in brackets the document that establishes it, and what no document establishes is stated as such. Chapter 5 teaches you to write this kind of sentence.
+    enSavoirPlusImage:
+      fichier: 55-chronologie.webp
+      alt: "Case file timeline (“case file timeline”): at 14:02, v2.14 is deployed (“v2.14 deployed”, DEP); at 14:08:06, R1 gets 504; at 14:09:41, R2 succeeds (200); at 14:12:17, R3 gets 504. At the bottom: the pool size at 14:08 is in no document (“pool size at 14:08: not in the file”)."
+      credit: originale
   questions:
   - question: The agent answers 40, and the passages given contain N13 but not N14. Which error is it?
     reponse: "A retrieval error, made worse by a version problem: N14 was not found and N13, from another version, got through. Chapter 2 shows the filter that would have removed it."
@@ -188,8 +244,13 @@ chapitres:
   - question: Is N14 enough to prove that the pool held 10 connections at 14:08?
     reponse: No. It announces a change. With DEP, you know that v2.14 was deployed. No document in the file
       measures the active size.
+  - question: R1 lasted 30,002 ms, of which 29,950 ms were spent waiting for the pool. What can you infer about the pool size?
+    reponse: No number. The trace shows that the request waited for a free connection almost until the gateway
+      timeout; it does not say how many connections the pool held.
 - titre: Prepare and filter
-  introduction: Before ranking anything, two decisions matter. How do you cut the documents into passages, so
+  introduction: In chapter 1, the wrong answer 40 came either from N13, a note of the wrong version that
+    reached the model, or from an incomplete reading of N14. Part of these failures is settled before any
+    ranking, by two decisions. How do you cut the documents into passages, so
     that related facts stay together? Which passages are allowed into the ranking, given the version under
     study and the permissions of the person asking?
   ensemble:
@@ -229,6 +290,8 @@ chapitres:
     phrases:
     - An investigation into v2.14 must not read the v2.13 note, even if it repeats the exact words of the
       question. The version filter removes it before any ranking.
+    - Why before? N13 uses the same words as N14. Left in the ranking, it can take one of the top places and
+      push a useful document out of the list sent to the model.
     - Out of eight documents, the version filter removes N13. Seven documents remain.
     image:
       fichier: 10-filtre-de-version.webp
@@ -242,8 +305,11 @@ chapitres:
       = keep if version = v2.14 or version = all
   - motCle: permission filter
     phrases:
-    - The permission filter removes the documents the person is not allowed to read. For the public role, it
-      removes the on-call note PRIVE.
+    - Each person who queries the agent has a role. In the course examples, the question is asked with the
+      public role, which gives no access to the documents reserved for the operations team.
+    - "The permission filter removes the documents the person is not allowed to read. For the public role, it
+      removes the on-call note PRIVE. It too acts before ranking: a model that has read a forbidden passage
+      can repeat it in its answer."
     - The two filters take you from eight documents to seven, then six accessible ones. The ranking only
       covers DEP, N14, PAS, R1, R2 and R3.
     image:
@@ -254,6 +320,15 @@ chapitres:
       The permission filter is applied before ranking for a security reason: a forbidden passage must reach neither the results list, nor the model, nor the log visible to the user. A model that has read a passage can repeat it, even if you ask it not to.
 
       The two exclusions are not of the same kind. N13 is off topic for this investigation, but readable. PRIVE may be relevant, but it is forbidden.
+    exemple:
+      titre: The locked drawer stays locked
+      image:
+        fichier: exemple-tiroir.webp
+        alt: A grey metal filing cabinet with four drawers. Three half-open drawers show hanging files; the bottom drawer, closed, is locked with a red padlock and carries a blank red plate.
+        credit: generee
+      phrases:
+      - A comparison. Three drawers are open to everyone; the bottom one, under padlock, holds the PRIVE note. You do not take its contents out and then hide them in the answer; you do not open it.
+      - The permission filter does the same. PRIVE enters neither the ranking, nor the passages given to the model, nor the log visible to the user.
     exercices:
     - type: choisir
       consigne: A member of the operations team is investigating v2.14. How many documents remain after the two
@@ -419,6 +494,8 @@ chapitres:
       This course calculates with the count and TF-IDF, which are easier to follow by hand. Elasticsearch uses BM25 by default (k1 = 1.2; b = 0.75); its weaknesses with synonyms are the same.
   - motCle: dense retrieval
     phrases:
+    - The previous methods only count identical words. A question asked with other words, “links” for
+      “connections”, finds nothing; the last card of the chapter shows it.
     - A dense encoder turns the question and the passages into meaning vectors, learned from pairs of a
       question and a relevant passage. Two texts with no word in common can then be close.
     - A variant to try out. Encoding “open links to the settlement module” might find N14 without any word in
@@ -481,6 +558,8 @@ chapitres:
       because they also contain the word “wait”, which N14 lacks. A domain rule puts release notes first for
       a question about a setting value. N14 moves to first place. Only the top passages are then sent to the
       model.
+    - A limit to remember. Reranking only reorders its input list; it cannot recover a passage that the first
+      step did not find.
     image:
       fichier: 23-reclassement.webp
       alt: "The first ranking gives R1, R3, N14; reranking puts N14 first, then R1, R3. Diagram labels: candidates R1 R3 N14 · rerank · N14 R1 R3 · first passages only"
@@ -503,6 +582,25 @@ chapitres:
       The difference from the dense encoder used for retrieval: that one encodes the question and the passage separately, which makes it possible to precompute the passage vectors. The cross-encoder cannot precompute anything: each pair is a new calculation.
 
       What to measure before adopting it: the time added per request, for 10 or 50 candidates, and the gain on the rank of the correct source. This course describes it without giving figures; its effect depends on the model and the case file.
+  - motCle: retrieval chain
+    phrases:
+    - The parts of this chapter and the previous one follow each other in a fixed order. The version and
+      permission filters bring the eight documents down to six. One or two ranking paths, by words and,
+      optionally, by meaning, each produce a list.
+    - RRF fusion merges these lists, reranking reorders the top candidates, and only the top passages go to
+      the generator. Each step sees only what the previous one left it.
+    image:
+      fichier: 57-chaine-de-recherche.webp
+      alt: "Eight documents (“8 docs”) go through the version and role filters (“filters”, “version · role”) and six remain (“6 docs”). Two paths start from there: exact words (“exact words”) and dense vectors (“dense vectors”, dashed frame, optional). They meet in RRF fusion (“RRF fusion”), then reranking (“rerank”) sends the top passages to the generator (“top passages to generator”)."
+      credit: originale
+    enSavoirPlus: |-
+      The order has a consequence for diagnosis: a document missing at one step is lost for all the following ones. When a good source is missing from the passages given, you go back up the chain to find the step that lost it.
+
+      - filters: it carries another version or a forbidden access.
+      - ranking: it has no term in common with the question, or too low a score.
+      - fusion and reranking: it was a candidate but was placed too low to be sent.
+
+      The dense path is dashed: this course describes it without measuring it. The next card shows a question that the lexical path alone finds at no step.
   - motCle: question with no shared word
     phrases:
     - Example of a failure. The question “How many open links are there to the settlement module?” asks the
@@ -526,6 +624,9 @@ chapitres:
   - question: Why keep a lexical path if dense retrieval understands meaning?
     reponse: For identifiers and versions, such as R1 and R3 or v2.13 and v2.14, which a meaning encoder can
       confuse.
+  - question: The PRIVE note may contain the right answer. Can reranking bring it up for the public role?
+    reponse: No. The permission filter removed it before ranking; reranking only sees the candidates that the
+      previous steps left it.
 - titre: Deciding to search again
   introduction: Until now, the search was done once. The question with no shared word shows the limit of this
     choice. In agentic RAG, the system looks at what it found, judges whether the evidence is enough, and
@@ -556,6 +657,9 @@ chapitres:
       question, a setting value.
     - The evidence is enough if a note of the right version is among the top two results and contains a
       readable final value. For N14, “from 40 to 10 connections” gives 10.
+    - The threshold of two is a choice of this course, not a general rule. The wider it is, the more a
+      poorly ranked note is accepted; the narrower it is, the more often the agent searches again. It is
+      tuned on the evaluation questions of chapter 7.
     image:
       fichier: 27-preuve-suffisante.webp
       alt: "The rule checks four conditions: a release note, of the right version, in the top two results, with a readable final value. Diagram labels: release note · right version · top 2 · final value · enough"
@@ -571,6 +675,8 @@ chapitres:
     phrases:
     - When the evidence is missing, the agent rewrites the question with the vocabulary of the case file. Here,
       it adds “size of the payment pool of connections”.
+    - How does it know what to add? The agent in this course handles only one type of question, the pool size.
+      Its rephrasing is therefore a fixed sentence, written in advance by the team.
     - The question about links to the settlement module then finds N14 first, ahead of R1, R3 and PAS.
     image:
       fichier: 28-reformulation.webp
@@ -719,6 +825,33 @@ chapitres:
       - the payment service processes more slowly
       reponse: the payment service processes more slowly
       indice: For each sentence, look for the passage that contains the measurement.
+  - motCle: defensible answer
+    phrases:
+    - The three previous cards are enough to answer the team’s question. The answer has three parts, in this
+      order.
+    - The cited facts. The v2.14 note announces a pool reduced from 40 to 10 connections [N14]. v2.14 is
+      deployed at 14:02 [DEP]. R1 and R3 fail with 504 after 30,002 and 30,006 ms [R1, R3]. The gateway
+      cuts off at 30 s [PAS].
+    - The interpretation, stated as such. These durations are consistent with a saturated pool, where
+      requests wait for a connection until the gateway timeout.
+    - What remains unknown. The active pool size has not been measured; that is the check to suggest to the
+      on-call engineer.
+    image:
+      fichier: 58-reponse-defendable.webp
+      alt: "Three frames. “facts”: “pool 40 → 10 announced [N14]”, “v2.14 deployed at 14:02 [DEP]”, “504 after 30 002 and 30 006 ms [R1] [R3]”, “gateway timeout 30 s [PAS]”. “interpretation”: “compatible with a full pool”. “unknown”: “active pool size: not measured”."
+      credit: originale
+    enSavoirPlus: |-
+      This answer does not say “the pool held 10 connections”. It says what each document establishes, and leaves the team the decision to measure the active size.
+
+      Check before sending, claim by claim:
+
+      - 40 and 10: present in N14.
+      - 14:02: present in DEP.
+      - 30,002 and 30,006: present in R1 and R3.
+      - 30 s: present in PAS.
+      - saturated pool: no document measures it; the sentence is therefore marked as an interpretation.
+
+      The evidence graph, on the next card, serves another kind of question: connecting documents that do not share the words of the question.
   - motCle: evidence graph
     phrases:
     - Some questions require connecting two documents. “Which component should you examine after R1 failed?”
@@ -740,6 +873,15 @@ chapitres:
       The conclusion about v2.14 relies on two more relations, also sourced: v2.14 reduces the payment pool [N14], and it is deployed at 14:02 [DEP].
 
       The path identifies a component to examine. It does not prove that this component is responsible. For R2, the trace says “without an upstream call”: the path search, which requires a sourced relation at every step, returns an empty list.
+    exemple:
+      titre: One string, one source
+      image:
+        fichier: exemple-tableau-enquete.webp
+        alt: An investigation corkboard. Six blank white cards are pinned up and connected by five red strings; a path of three strings goes from the bottom-left card to the top-right card. A small green clip hangs on each string, like a label.
+        credit: generee
+      phrases:
+      - A comparison with an investigator’s board. The cards are the entities, R1, payment, the orders API; the strings are the relations.
+      - The green clip on each string plays the role of the source. A string without a clip, a relation without a passage that establishes it, cannot enter a cited path.
   - motCle: direction of relations
     phrases:
     - A relation has a direction. “The orders API calls payment” does not mean “payment calls the API”.
@@ -786,6 +928,9 @@ chapitres:
   - question: Why cite per claim rather than at the end of the answer?
     reponse: To check each fact in its passage. A global list does not say which document supports which
       sentence.
+  - question: The answer says “the pool was saturated”. How do you correct it?
+    reponse: No document measures saturation. You keep the sentence, but as an interpretation (“the durations
+      are consistent with a saturated pool”), and add that the active pool size has not been measured.
   - question: Does the path R1 → payment ← orders API prove that the orders API caused the failure?
     reponse: No. It points to a component to examine. Responsibility requires other measurements.
   - question: Local or global search for “how many connections in v2.14”?
@@ -951,9 +1096,11 @@ chapitres:
     phrases:
     - A test set that contains only documented questions never measures abstention. You must add cases where
       the correct answer is “unknown”.
-    - Three cases for the pool question. With N14 present, the answer is 10 connections, source N14. With N14
-      removed, it is unknown, no source. N13 remains, but it carries v2.13, and the version filter sets it
-      aside. With N13 and N14 removed, the answer is the same, with no release note left in the file.
+    - Three cases for the pool question. Case 1, N14 present, expected answer 10 connections, source N14.
+      Case 2, N14 removed but N13 still there; the version filter sets N13 aside, expected answer unknown.
+      Case 3, N13 and N14 removed, no release note, expected answer unknown.
+    - If case 2 fails and case 3 passes, the defect comes from the version filter, not from the abstention
+      rule.
     image:
       fichier: 48-question-sans-reponse.webp
       alt: "Three test cases: N14 present gives 10; N14 removed gives unknown, because N13 has the wrong version; N13 and N14 removed give unknown, with no release note. Diagram labels: N14 present · 10 · N14 removed · unknown · wrong version · N13 and N14 removed · unknown · no release note"
@@ -1021,6 +1168,15 @@ chapitres:
       The rephrasing in this course was written while looking at Q6. Its success on Q6 therefore proves nothing about another question with other synonyms. Only unseen questions will tell.
 
       Good practice: write the held-out questions before looking at the results, with synonyms, similar codes (R1 and R3), different versions and unanswerable cases. Open them only once, for the final measurement.
+    exemple:
+      titre: The envelope you open only at the end
+      image:
+        fichier: exemple-enveloppes.webp
+        alt: On a wooden table, on the left, a stack of printed sheets with a pencil lying on top; on the right, set apart, a large kraft envelope closed with a red wax seal.
+        credit: generee
+      phrases:
+      - The sheets on the left, under the pencil, are the tuning questions. You reread them as often as you like while adjusting the evidence rule and the rephrasing.
+      - The sealed envelope holds the held-out questions. It is opened only once, for the final measurement; opening it earlier would amount to tuning the agent on the questions used to judge it.
   - motCle: evaluation rubric
     phrases:
     - Final exercise. Prepare twelve new questions on the case file, with synonyms, codes and unanswerable
