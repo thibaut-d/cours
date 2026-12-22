@@ -117,6 +117,11 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
   coude), robot **SCARA S4** à quatre axes, palettiseur à quatre axes.
 - Deux opérateurs travaillent dans l’allée voisine. Allée de 1,5 m de large entre le stock et la machine.
   Distance minimale de sécurité (cours 13) : DDS = 1 200 mm, S = 1 940 mm (décision de l’auteur, 22 décembre 2026).
+  Ralentir le bras de 1,0 à 0,25 m/s demande aussi de la place : 1 820 mm, et 2,06 m avec l’avance du bras. Le
+  ralentissement commence donc dès qu’une personne est à moins de 2,1 m le long de l’allée, si le bras s’arrête bien en
+  0,30 s. Avec les 0,50 s mesurés au cours 13, il faut environ 2,4 m : la distance se recalcule avec le temps d’arrêt mesuré.
+  Là où une personne peut surgir de plus près, une protection fixe reste. Ralentir ne suffit pas : forces et pressions se mesurent
+  (révision du 22 décembre 2026, à confirmer par l’auteur).
 - Noms des repères, partout identiques (noms ROS entre parenthèses) : monde W (`map`), odométrie
   (`odom`), base mobile B (`base_link`), base du bras A (`arm_base`), bride F (`flange`), outil T (`tcp` ;
   jamais `tool0`, qui est en général sur la bride, sans outil), caméra C (`camera`), pièce P (`part`), machine M (`machine`). Repères à main droite, z vers le
@@ -126,6 +131,10 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
   est à 750 mm de l’axe 1 (et à 0,95 m du centre de la base). Une dépose outil vertical y mettrait le centre du
   poignet à 750 mm, bras tendu (singularité du coude) : la pince **entre à l’horizontale** par l’ouverture,
   rondelle tenue à plat, centre du poignet vers 500 mm. Tous les cours suivent ce choix.
+- **Posture d’entrée du B6** (valeur simulée, fixée à la révision du 22 décembre 2026, à confirmer par l’auteur) : milieu de
+  l’ouverture à 0,275 m au-dessus de l’épaule, centre du poignet à cette hauteur et à 0,50 m de l’axe 1, coude haut.
+  L’avant-bras descend de 15° vers la pince, donc l’axe 5 est à 15°, loin de la singularité de poignet ; coude plié de 81,1°.
+  Le coude bas ne concerne que le bras jouet du cours 12.
 - **Table de reprise** (décision de l’auteur, 21 décembre 2026) : la pince verticale saisit la rondelle au bac, la pose
   à plat sur un plot de 20 mm de diamètre fixé sur la base mobile, à portée du bras, pivote de 90°, puis la ressaisit
   par le bord, pince à l’horizontale. Expliquée au cours 11. Elle coûte 1,8 s : le cycle sans prise ratée passe de
@@ -138,6 +147,8 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
 - Freinage de la base : 1,0 m/s² après 0,1 s de réaction, soit 0,84 m d’arrêt à 1,2 m/s et 0,075 m à 0,3 m/s.
 - Arrêt du bras B6 (simulé) : 0,30 s à 1,0 m/s au point outil, avec un freinage constant, donc 0,075 s à 0,25 m/s
   (cours 13, surveillance de vitesse et de séparation).
+  Dossier du cours 24 (simulé, révision du 22 décembre 2026) : arrêt mesuré en 0,50 s, zone de ralentissement de 2,4 m essayée,
+  personne pouvant surgir à 0,5 m, cadence annoncée de 430 par heure.
 - Poses de référence fixées par les cours 1 et 2 (simulées) : T_W_B = (4,0 ; 2,0 ; 0) m, cap 90° ; B au sol au
   milieu de l’essieu ; T_B_A = (0,20 ; 0 ; 0,45) m sans rotation ; machine M en (6, 5) m dans W ; pose
   d’observation T_A_F = (0,40 ; 0 ; 0,30) m, Rx(180°) ; caméra T_F_C = (0,06 ; 0 ; 0,04) m, Rz(90°) ;

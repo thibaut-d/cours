@@ -222,3 +222,9 @@ Décision de l’auteur, le même jour : « Lance toutes les corrections ». L�
 - [ ] Cours 22, sources à lire en entier : Kendall 1975, Zosel 1997, Nakamura 2012, Fantoni 2014, Monkman 2006 (notice ou
       résumé seulement). Prise d’un mastic par aiguilles : choix du cours, sans source directe.
 - [ ] Cartes ajoutées aux cours 14 et 23 : articles d’Ester, Schnabel, Al-Sharadqah, Snell, Kartmann et Little non lus en entier.
+- [x] Demande de l’auteur (22 décembre 2026) : « Revoit plutôt largement la qualité pédagogique du parcours ». Les 24 cours relus pour ce
+      qu’un étudiant apprend d’un cours à l’autre : ordre des cartes, décisions cachées dans les compléments, exercices, fins de
+      cours. Page du parcours découpée en sept parties et lien « Leçon suivante » ajouté. L’ordre des cours ne change pas.
+- [ ] À confirmer par l’auteur : posture d’entrée du B6 (ouverture à 0,275 m au-dessus de l’épaule) et zone de ralentissement dans
+      l’allée (2,1 m pour un arrêt en 0,30 s, 2,4 m pour 0,50 s). À trancher aussi : un seul lidar à l’avant voit-il les deux côtés
+      du bras quand la base est garée ? Détail dans le cahier des charges, « Fil rouge ».
