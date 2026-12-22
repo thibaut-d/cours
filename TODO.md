@@ -14,8 +14,9 @@
   l’auteur avec les figures SVG calculées par script.
 - Fait le 22 décembre 2026, en brouillon : « Cosinus, sinus, tangente » (4e et 3e) et « Retrouver un angle » (3e), relues par un
   agent distinct.
-- [ ] Relecture des deux leçons par l’auteur.
-- [ ] Prérequis : « Le théorème de Pythagore » (4e) et « Le théorème de Thalès » (3e).
+- Fait le 22 décembre 2026, en brouillon : les prérequis « Le théorème de Pythagore » (4e) et « Le théorème de Thalès » (3e),
+  relus par un agent distinct.
+- [ ] Relecture des quatre leçons par l’auteur.
 - [ ] Lycée : « La trigonométrie pour résoudre » (2de), « Le cercle trigonométrique » et « Produit scalaire et Al-Kashi »
   (1re), « Les fonctions sinus et cosinus » et « Additionner des angles » (terminale).
 - [ ] Sixième, première marche : « Angles et triangles », « Proportionnalité et échelles ».
