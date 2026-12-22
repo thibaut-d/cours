@@ -46,7 +46,7 @@ cinq rapports : [CNN et données](2026-12-22-vision-cours-de-reference/cnn.md) �
 | 44, couches successives | Trois couches 3 × 3 voient 7 pixels, pas « des motifs entiers de fissures » | « Premières, moyennes, dernières couches » | oui |
 | 45, bloc résiduel (replié) | Laisse croire que tout vient du gradient évanoui | Nuancer, d’après l’article de He et al. | oui |
 
-Mineurs, pas encore corrigés : « flux » et « flot » optique, « réceptif » et « récepteur », deux sens de « vitesse » en 51, notation de la
+Mineurs, corrigés aussi : « flux » et « flot » optique, « réceptif » et « récepteur », deux sens de « vitesse » en 51, notation de la
 convolution en 43, grilles LLaVA-NeXT, renvois faux en 46, 50 et 56.
 
 ## 2. Là où ils expliquent mieux, par priorité
