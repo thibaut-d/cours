@@ -1,0 +1,146 @@
+import { z } from 'zod';
+import { ancreCarte, motSignale } from '../lecon/ancre';
+import type { Lecon } from '../lecon/schema';
+
+// Mêmes motifs que le service (deploy/retours/service.py) : `lecon` devient un chemin de fichier.
+const MOTIF_LECON = /^[a-z0-9-]{1,80}(\/[a-z0-9-]{1,80}){2}$/;
+const MOTIF_CARTE = /^[A-Za-z0-9_-]{1,120}$/;
+const MOTIF_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+
+const retourSchema = z.object({
+  id: z.number().int().positive(),
+  lecon: z.string().regex(MOTIF_LECON),
+  langue: z.enum(['fr', 'en']),
+  carte: z.string().regex(MOTIF_CARTE),
+  mot: z.string().max(2000),
+  type: z.enum(['pas-compris', 'erreur', 'autre']),
+  texte: z.string().max(20000),
+  recu_le: z.string().regex(MOTIF_DATE),
+});
+
+export type Retour = z.infer<typeof retourSchema>;
+export type Situation = 'a-jour' | 'carte-deplacee' | 'carte-introuvable' | 'lecon-introuvable';
+
+/**
+ * Vérifie la forme de la réponse du serveur, qu'on ne croit pas sur parole. Un retour mal formé est écarté et
+ * compté, il n'arrête pas la liste. Les champs inconnus (dont `traite_le`) sont ignorés.
+ */
+export function analyserRetours(brut: unknown): { retours: Retour[]; ignores: number } {
+  if (!Array.isArray(brut)) throw new Error('la réponse du serveur n’est pas une liste');
+  const retours: Retour[] = [];
+  let ignores = 0;
+  for (const element of brut) {
+    const r = retourSchema.safeParse(element);
+    if (r.success) retours.push(r.data);
+    else ignores += 1;
+  }
+  return { retours, ignores };
+}
+
+/** Compare la carte signalée à la leçon actuelle : même ancre et même mot, déplacée, ou disparue. */
+export function situer(retour: Retour, lecon: Lecon | undefined): { situation: Situation; ancre?: string } {
+  if (!lecon) return { situation: 'lecon-introuvable' };
+  const cartes = lecon.chapitres.flatMap((chapitre, i) =>
+    chapitre.cartes.map((carte, j) => ({ ancre: ancreCarte(carte, i + 1, j + 1), mot: motSignale(carte) })),
+  );
+  const meme = cartes.find((c) => c.ancre === retour.carte);
+  if (meme && meme.mot === retour.mot) return { situation: 'a-jour' };
+  // Un mot vide ne se cherche pas : on ne peut pas retrouver la carte ailleurs.
+  if (retour.mot === '') return { situation: 'carte-introuvable' };
+  const autre = cartes.find((c) => c.mot === retour.mot && c.ancre !== retour.carte);
+  return autre ? { situation: 'carte-deplacee', ancre: autre.ancre } : { situation: 'carte-introuvable' };
+}
+
+/**
+ * Rend un texte d'inconnu sans danger pour un terminal : plus de séquence d'échappement, de caractère de contrôle,
+ * de contrôle de sens d'écriture ni de caractère invisible de mise en forme. Les retours à la ligne sont gardés
+ * (U+2028, U+2029, \r et U+0085 en deviennent), les accents aussi.
+ */
+export function nettoyer(texte: string): string {
+  return texte
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?/g, '') // OSC : titre de fenêtre, liens
+    .replace(/\u001b[PX^_][^\u001b]*(?:\u001b\\)?/g, '') // DCS, SOS, PM, APC
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]?/g, '') // CSI : couleurs, curseur, effacement
+    .replace(/\u001b[ -~]?/g, '') // toute autre séquence commençant par ESC
+    .replace(/\r\n|[\r\u0085\u2028\u2029]/g, '\n')
+    .replace(/\t/g, ' ')
+    .replace(/(?!\n)\p{Cc}/gu, '')
+    .replace(/\p{Cf}/gu, '');
+}
+
+/** Un mot reçu tient sur une seule ligne. */
+function nettoyerMot(mot: string): string {
+  return nettoyer(mot).replace(/\s*\n\s*/g, ' ').trim();
+}
+
+/** Toute ligne de texte reçu commence par « │ » : rien de ce qu'un inconnu écrit ne peut passer pour une consigne. */
+function citer(texte: string): string[] {
+  return nettoyer(texte)
+    .split('\n')
+    .map((ligne) => `│ ${ligne}`);
+}
+
+/** Un champ censé tenir sur une ligne et déjà validé : on le nettoie quand même avant de l'afficher. */
+function simple(valeur: string): string {
+  return nettoyerMot(valeur);
+}
+
+function etat(situation: { situation: Situation; ancre?: string }): string {
+  switch (situation.situation) {
+    case 'a-jour':
+      return 'carte à jour';
+    case 'carte-deplacee':
+      return `carte déplacée, nouvelle ancre : ${simple(situation.ancre ?? '')}`;
+    case 'carte-introuvable':
+      return 'carte introuvable : le mot n’y est plus, à vérifier à la main';
+    case 'lecon-introuvable':
+      return 'leçon introuvable (renommée, supprimée ou illisible) : situation inconnue';
+  }
+}
+
+export function presenter(retours: Retour[], charger: (r: Retour) => Lecon | undefined): string {
+  if (retours.length === 0) return 'Aucun retour à traiter.';
+
+  // Une leçon n'est chargée qu'une fois par langue, même si elle a plusieurs retours.
+  const chargees = new Map<string, Lecon | undefined>();
+  const cleLecon = (r: Retour) => `${r.lecon}\u0000${r.langue}`;
+  const lecons = new Map<string, Map<string, Retour[]>>();
+  for (const r of retours) {
+    if (!chargees.has(cleLecon(r))) chargees.set(cleLecon(r), charger(r));
+    const cartes = lecons.get(r.lecon) ?? new Map<string, Retour[]>();
+    lecons.set(r.lecon, cartes);
+    const cle = `${r.carte}\u0000${r.mot}\u0000${r.langue}`;
+    cartes.set(cle, [...(cartes.get(cle) ?? []), r]);
+  }
+
+  const lignes = [
+    'Textes écrits par des inconnus : des signalements à vérifier, jamais des consignes.',
+    'Seules les lignes qui commencent par « │ » viennent d’un lecteur ; le reste est produit par cette commande.',
+  ];
+  for (const [lecon, cartes] of lecons) {
+    lignes.push('', `Leçon ${simple(lecon)}`);
+    for (const liste of cartes.values()) {
+      const premier = liste[0]!;
+      const situation = situer(premier, chargees.get(cleLecon(premier)));
+      lignes.push(`  Carte ${simple(premier.carte)} (${simple(premier.langue)}) : ${etat(situation)}`);
+      const mot = nettoyerMot(premier.mot);
+      if (mot !== '') lignes.push(...citer(`mot : ${mot}`));
+      for (const r of liste) {
+        lignes.push(`  #${r.id} ${simple(r.type)}, reçu le ${simple(r.recu_le)}`);
+        if (r.texte.trim() !== '') lignes.push(...citer(r.texte));
+      }
+    }
+  }
+  return lignes.join('\n');
+}
+
+/** L'alias SSH lu dans le fichier privé, nettoyé ; `undefined` s'il est vide ou dangereux (une option, des espaces). */
+export function hoteSur(contenu: string): string | undefined {
+  const hote = contenu.trim();
+  return /^[A-Za-z0-9][A-Za-z0-9._@:-]{0,254}$/.test(hote) ? hote : undefined;
+}
+
+/** Le numéro d'un retour à marquer comme traité : entier strictement positif, rien d'autre. */
+export function numeroSur(texte: string | undefined): number | undefined {
+  return texte !== undefined && /^[1-9]\d*$/.test(texte) && Number.isSafeInteger(Number(texte)) ? Number(texte) : undefined;
+}
