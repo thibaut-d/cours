@@ -162,6 +162,9 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
 à part `professeurs`, `tout-public`. Deux leçons de même `matiere` partagent le même `matiereLibelle`
 (`pnpm valider` échoue sinon). Sur l'accueil, une classe montre aussi les leçons de son cycle. Champ facultatif `sujets` (liste fermée de `src/lecon/sujets.ts` : `nlp`, `llm`, `computer-vision`, `mlops`, `robotique`, `simulation`), filtrable sur l'accueil, identique dans toutes les langues d'une leçon. Modèles : les deux leçons de `contenu/6e/histoire/`.
 
+- **Parcours ou leçon de classe (décision de l’auteur du 2026-12-22)** : les parcours sont réservés, pour le moment, à des cours
+  plus complets, plutôt destinés aux adultes. Au collège et au lycée, chaque leçon va dans sa classe et sa matière, selon le
+  programme officiel. Ne pas lui donner un champ `sujets` qui la placerait dans un parcours.
 - **Entrées** : fichiers de `sources/` ou d'un dossier désigné par l'auteur (scans, fiches A4, PowerPoint), ou
   un sujet seul : chercher alors ce que le **programme officiel** attend à ce niveau (Bulletin officiel,
   Eduscol) et garder ces sources dans `sources:` de la leçon. Supérieur : l'ordre et les intitulés de l'auteur.
@@ -270,6 +273,9 @@ Décisions de l'auteur (2026-12-03). Conception :
   ([scripts/figures-trigonometrie.mjs](scripts/figures-trigonometrie.mjs)), pour que les angles et les longueurs soient
   exacts. Mêmes règles et même conversion (`schemas/`, `svg-en-webp.mjs`), textes en français. Les photos de situation
   restent produites par Codex.
+- **Optique, collège et lycée (validé par l’auteur le 2026-12-22)** : rayons, lentilles et ombres sont des SVG calculés et dessinés par
+  script (`scripts/figures-optique/`), pour que les tracés soient exacts. Mêmes règles et même conversion, textes en français.
+  Les photos restent produites par Codex.
 - **Parcours de simulation (architecture validée par l’auteur le 2026-12-22)** : les schémas sont des SVG écrits par script
   ([consigne d’auteur](docs/recettes/consigne-auteur-simulation.md)). Leurs courbes viennent des calculs testés des
   simulateurs (`src/lib/simulateurs/`), jamais d’un tracé à main levée. Mêmes règles et même conversion, textes en
