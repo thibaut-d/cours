@@ -47,7 +47,7 @@ cinq rapports : [CNN et données](2026-12-22-vision-cours-de-reference/cnn.md) �
 | 45, bloc résiduel (replié) | Laisse croire que tout vient du gradient évanoui | Nuancer, d’après l’article de He et al. | oui |
 
 Mineurs, pas encore corrigés : « flux » et « flot » optique, « réceptif » et « récepteur », deux sens de « vitesse » en 51, notation de la
-convolution en 43, « AP » sans suffixe en 53, grilles LLaVA-NeXT, renvois faux en 46, 50 et 56.
+convolution en 43, grilles LLaVA-NeXT, renvois faux en 46, 50 et 56.
 
 ## 2. Là où ils expliquent mieux, par priorité
 
@@ -78,7 +78,7 @@ Recherché en français et en anglais dans les 20 leçons.
 | Rétropropagation à travers une couche cachée | 45 | Traitée seulement dans l’atlas et les maths (61, 62), hors du parcours. **Ajoutée** : cartes « règle de la chaîne » et « filtre appris » |
 | Attention croisée | 47 | Utilisée en 50, 51 et 52, sans avoir sa carte |
 | Perte totale d’un détecteur | 52 | Classe + λ × boîte, la boîte pour les seuls positifs. Chaque terme est là, jamais la somme |
-| mAP | 53 | Présent, mais replié. C’est le chiffre que citent les articles |
+| mAP | 53 | Présent, mais replié. C’est le chiffre que citent les articles. **Ajouté** : carte « mAP » |
 | Réglage des hyperparamètres | 45 | Échelle logarithmique, tirage au hasard plutôt que grille |
 | Combien d’images annoter ? | 42 | Courbe d’apprentissage : première question d’un vrai projet |
 | Biais de collecte | 42 | Toutes les fissures filmées sous la pluie : le modèle a-t-il appris la fissure ou la pluie ? |
@@ -111,7 +111,7 @@ bilan d’erreur (59), le récit de l’atelier (60).
 ## 6. Ordre de travail proposé
 
 1. Fait : corriger les erreurs du § 1, en français et en anglais.
-2. Leçon 45 (filtre appris, rétropropagation) : fait, deux cartes à la fin du chapitre 2. Reste la leçon 53 (courbe, AP, mAP).
+2. Leçon 45 (filtre appris, rétropropagation) : fait, deux cartes à la fin du chapitre 2. Leçon 53 (courbe, AP, mAP) : fait, au chapitre 2.
 3. Les autres manques du § 3.
 4. Les images 4 à 12 du § 2.
 5. L’ordre du parcours et la leçon 50.
