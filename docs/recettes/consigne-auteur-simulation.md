@@ -113,6 +113,17 @@ node scripts/svg-en-webp.mjs contenu/superieur/simulation/<leçon>
 - Couleur constante pour un même objet dans la leçon, et jamais seule à porter l’information : une étiquette l’accompagne.
 - Le premier script signale les textes superposés ou coupés. Il ne voit pas un trait qui barre un texte : **regarder chaque image**.
 
+## Pièges trouvés au lot 2
+
+- Une définition se teste avec un contre-exemple : cherche un objet absurde qui la vérifie quand même.
+- L’histoire du début borne tous les nombres de la suite : relis cartes, volets et questions avec ses limites en tête.
+- Un résultat admis s’annonce (« on l’admet ici »). Une condition nécessaire (inversible, continue, a < 0) reste visible sur la carte.
+- Un contrôle proposé au lecteur s’essaie sur un cas faux : s’il répond « juste », il ne contrôle rien.
+- Une panne ou un silence annoncé s’exécute, avec exactement le fichier ou la commande de la carte.
+- Une lettre ne sert qu’à un objet dans le parcours : E est l’erreur, C la capacité thermique ; un équilibre s’écrit y_éq.
+- Une matrice en texte s’écrit [1 2 ; 3 4], dans les deux langues.
+- Dans une liste de volet, « terme: sens » : le sens ne commence jamais par « : », « ; », « ! » ou « ? ».
+
 ## Programmes
 
 Un à quatre par leçon (six pour les leçons de Python), dans `contenu/…/<leçon>/code/NN-mot.py`, vingt lignes au plus. Python 3.13, NumPy et

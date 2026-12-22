@@ -68,10 +68,18 @@ Ce que les relectures ont appris, à appliquer dès l’écriture des leçons su
 | 1 | M2, cercle et sinusoïdes | 27 | 4 | 2 | 16 |
 | 1 | P1, grandeurs et unités | 26 | 4 | 1 | 12 |
 | 1 | I1, Python pour calculer | 27 | 6 | 2 | 13 |
+| 2 | M3, dériver et intégrer | 28 | 4 | 2 | 26 |
+| 2 | M4, vecteurs, matrices et systèmes | 27 | 4 | 2 | 12 |
+| 2 | M5, bases, rang et projections | 26 | 4 | 2 | 13 |
+| 2 | I2, tableaux NumPy et figures | 27 | 6 | 2 | 12 |
 
 Lot 1 : une erreur de raisonnement (M2, le rôle d’une troisième mesure), une affirmation fausse (P1, « une erreur d’unité
 se verrait ») et une règle que la leçon ne suivait pas elle-même (M1, deux décades de données). Les nombres étaient justes, à
 deux arrondis près. Ces pièges sont ajoutés à la [consigne d’auteur](../../recettes/consigne-auteur-simulation.md).
+
+Lot 2 : aucun nombre faux, mais une définition incomplète (M5, une base prise hors de son sous-espace), une histoire que les
+cartes contredisaient (M5, les colis de moins de 10 kg), un contrôle qui ne pouvait pas échouer (M4, remettre x dans l’équation
+ne prouve pas l’unicité), une panne annoncée silencieuse alors que NumPy s’arrête (I2), et des résultats admis sans le dire (M3).
 
 ## Circuit d’une leçon
 
