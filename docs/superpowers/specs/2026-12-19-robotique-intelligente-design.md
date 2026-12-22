@@ -129,6 +129,8 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
   par le bord, pince à l’horizontale. Expliquée au cours 11. Elle coûte 1,8 s : le cycle sans prise ratée passe de
   5,4 à **7,2 s**, 3 s par nouvelle tentative au bac, soit 7,39 s à 94 % de réussite. La cible passe de 6 à **8 s**
   (450 par heure), ce qui garde un TRS visé de 90 % ; cible confirmée par l’auteur. La pince serre donc deux fois chaque rondelle.
+- **Reprise après la recharge du bac** (décision de l’auteur, 22 décembre 2026) : la cellule attend que la zone soit libre,
+  puis l’ordre d’un opérateur. Elle ne repart pas seule (cours 22).
 - Freinage de la base : 1,0 m/s² après 0,1 s de réaction, soit 0,84 m d’arrêt à 1,2 m/s et 0,075 m à 0,3 m/s.
 - Arrêt du bras B6 (simulé) : 0,30 s à 1,0 m/s au point outil, avec un freinage constant, donc 0,075 s à 0,25 m/s
   (cours 13, surveillance de vitesse et de séparation).

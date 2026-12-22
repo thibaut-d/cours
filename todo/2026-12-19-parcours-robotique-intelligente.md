@@ -190,7 +190,7 @@ Décision de l’auteur, le même jour : « Lance toutes les corrections ». L�
 - [ ] À vérifier dans les livres : Siciliano (convention classique) et Craig (« dextrous workspace »), non ouverts.
 - [x] **Décidé par l’auteur** (22 décembre 2026, « Oui, lance les 14 cartes et les dix reprises ») : rédigées en français
       et en anglais, puis relues par des agents distincts ; calculs refaits, corrections appliquées.
-- [ ] À confirmer par l’auteur (cours 22) : après la recharge du bac, un opérateur donne l’ordre de repartir.
+- [x] Confirmé par l’auteur (22 décembre 2026, cours 22) : après la recharge du bac, un opérateur donne l’ordre de repartir.
 - [ ] À vérifier (cours 14) : la caméra 3D distingue-t-elle une rondelle (2,5 mm) de deux empilées (5 mm) ?
 - [x] Demande de l’auteur (22 décembre 2026, « Améliore la qualité pédagogique ») : les 23 cours relus comme par un étudiant
       débutant, puis repris en français et en anglais. Situation avant la méthode, symboles nommés, compléments raccourcis,
