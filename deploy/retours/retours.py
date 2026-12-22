@@ -17,7 +17,11 @@ def main(arguments):
         if commande == 'lister' and len(arguments) == 1:
             cx = base.ouvrir(chemin, lecture_seule=True)
             try:
-                print(json.dumps(base.lister(cx), ensure_ascii=True))
+                sortie = sys.stdout
+                sortie.write('[')
+                for rang, retour in enumerate(base.parcourir(cx)):
+                    sortie.write((',' if rang else '') + json.dumps(retour, ensure_ascii=True))
+                sortie.write(']\n')
             finally:
                 cx.close()
         elif commande == 'traiter' and len(arguments) == 2 and arguments[1].isdecimal():

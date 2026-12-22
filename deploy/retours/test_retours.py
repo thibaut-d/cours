@@ -10,6 +10,8 @@ import sys
 import tempfile
 from threading import Thread
 import unittest
+from unittest import mock
+import sqlite3
 from urllib.parse import urlencode
 
 import base
@@ -161,8 +163,26 @@ class TestRetours(unittest.TestCase):
 
     def test_base_pleine(self):
         base.MAXIMUM = 2
-        self.assertEqual([self.envoyer()[0] for _ in range(3)], [204, 204, 503])
+        erreurs = io.StringIO()
+        with contextlib.redirect_stderr(erreurs):
+            self.assertEqual([self.envoyer()[0] for _ in range(3)], [204, 204, 503])
+        self.assertEqual(erreurs.getvalue().splitlines(), ['BasePleine: '])
         self.assertEqual(len(self.lister()), 2)
+
+    def test_echec_de_stockage_laisse_une_trace_sans_donnees(self):
+        erreurs = io.StringIO()
+        with mock.patch.object(base, 'ajouter', side_effect=sqlite3.OperationalError('disk I/O error')):
+            with contextlib.redirect_stderr(erreurs):
+                code = self.envoyer({'texte': 'Confidence secrete'}, adresse='203.0.113.9')[0]
+        self.assertEqual(code, 503)
+        self.assertEqual(erreurs.getvalue().splitlines(), ['OperationalError: disk I/O error'])
+        self.assertNotIn('Confidence', erreurs.getvalue())
+        self.assertNotIn('203.0.113.9', erreurs.getvalue())
+
+    def test_longueur_d_un_segment_de_lecon(self):
+        self.assertEqual(self.envoyer({'lecon': '/'.join(['a' * 80] * 3)})[0], 204)
+        self.assertEqual(self.envoyer({'lecon': '/'.join(['a' * 80, 'a' * 81, 'a'])})[0], 400)
+        self.assertEqual(len(self.lister()), 1)
 
     def test_adresse_ip_absente(self):
         sortie, erreurs = io.StringIO(), io.StringIO()
@@ -207,6 +227,12 @@ class TestBase(unittest.TestCase):
             self.assertEqual([r['texte'] for r in base.lister(copie)], ['Récent'])
         finally:
             copie.close()
+
+    def test_parcourir_rend_les_lignes_une_a_une(self):
+        base.ajouter(self.cx, REFERENCE, MAINTENANT)
+        parcours = base.parcourir(self.cx)
+        self.assertNotIsInstance(parcours, list)
+        self.assertEqual(list(parcours), base.lister(self.cx))
 
     def test_commandes(self):
         env = {**os.environ, 'RETOURS_BASE': self.chemin}

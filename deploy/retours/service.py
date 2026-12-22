@@ -7,6 +7,7 @@ from ipaddress import ip_address
 import os
 import re
 import sqlite3
+import sys
 from threading import Lock
 from time import monotonic
 from urllib.parse import parse_qs
@@ -25,7 +26,7 @@ MOT_MAX = 200
 TYPES = {'pas-compris', 'erreur', 'autre'}
 CHAMPS = {'lecon', 'langue', 'carte', 'mot', 'type', 'texte', 'site'}
 OBLIGATOIRES = {'lecon', 'langue', 'carte', 'mot', 'type'}
-LECON = re.compile(r'[a-z0-9-]+(/[a-z0-9-]+){2}')
+LECON = re.compile(r'[a-z0-9-]{1,80}(/[a-z0-9-]{1,80}){2}')
 LANGUE = re.compile(r'fr|en')
 CARTE = re.compile(r'[A-Za-z0-9_-]{1,120}')
 
@@ -124,7 +125,9 @@ class Retours(BaseHTTPRequestHandler):
                 base.ajouter(cx, retour, datetime.now(timezone.utc))
             finally:
                 cx.close()
-        except (base.BasePleine, sqlite3.Error):
+        except (base.BasePleine, sqlite3.Error) as erreur:
+            # Une seule ligne : le type et le message de l'exception, jamais le retour ni l'adresse.
+            print(f'{type(erreur).__name__}: {erreur}', file=sys.stderr)
             return self.repondre(503)
         return self.repondre(204)
 

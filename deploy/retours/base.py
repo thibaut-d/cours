@@ -70,9 +70,14 @@ def ajouter(cx, retour, maintenant):
         raise
 
 
+def parcourir(cx):
+    """Rend les retours non traités un par un, du plus ancien au plus récent, sans tout charger."""
+    for ligne in cx.execute(f'SELECT {", ".join(COLONNES)} FROM retours WHERE traite_le IS NULL ORDER BY id'):
+        yield dict(ligne)
+
+
 def lister(cx):
-    lignes = cx.execute(f'SELECT {", ".join(COLONNES)} FROM retours WHERE traite_le IS NULL ORDER BY id').fetchall()
-    return [dict(ligne) for ligne in lignes]
+    return list(parcourir(cx))
 
 
 def traiter(cx, numero, maintenant):
