@@ -191,7 +191,10 @@ Décision de l’auteur, le même jour : « Lance toutes les corrections ». L�
 - [x] **Décidé par l’auteur** (22 décembre 2026, « Oui, lance les 14 cartes et les dix reprises ») : rédigées en français
       et en anglais, puis relues par des agents distincts ; calculs refaits, corrections appliquées.
 - [x] Confirmé par l’auteur (22 décembre 2026, cours 22) : après la recharge du bac, un opérateur donne l’ordre de repartir.
-- [ ] À vérifier (cours 14) : la caméra 3D distingue-t-elle une rondelle (2,5 mm) de deux empilées (5 mm) ?
+- [x] Vérifié (22 décembre 2026, cours 14) : une caméra 3D distingue-t-elle une rondelle (2,5 mm) de deux empilées (5 mm) ?
+      Oui sur le papier (Photoneo PhoXi S : bruit de 0,05 mm entre 384 et 520 mm), mais aucune source lue ne le mesure sur
+      de l’acier brillant. Et 0,5 s d’acquisition dépasse les 0,34 s de marge du cycle. Le cours propose donc un capteur
+      laser fixe à la table de reprise, qui mesure pendant le pivot de la pince (choix à essayer sur les vraies pièces).
 - [x] Demande de l’auteur (22 décembre 2026, « Améliore la qualité pédagogique ») : les 23 cours relus comme par un étudiant
       débutant, puis repris en français et en anglais. Situation avant la méthode, symboles nommés, compléments raccourcis,
       questions de récitation changées en cas, schéma 10 du cours 10 redessiné. Relus ensuite par trois agents distincts.
