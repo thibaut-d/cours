@@ -203,3 +203,15 @@ Décision de l’auteur, le même jour : « Lance toutes les corrections ». L�
 - [x] Étude de cas : seuil de collision simulé de 1,5 N·m et accélération de 3 m/s², pour que la fausse alarme se calcule ;
       quatre essais annoncés comme supposés réussis, faute de mesures dans le cours.
 - [ ] Encore longs : douze compléments du cours 21 et cinq du cours 13 dépassent 180 mots (calculs, sécurité).
+- [x] Demande de l’auteur (22 décembre 2026) : « Est-ce que les schémas aident ? […] autant de schémas complémentaires dans la
+      partie en savoir plus et qu’on ne s’en prive pas ». Le format accepte plusieurs schémas par complément. Les 435 cartes
+      relues : 28 bloquaient, 38 schémas gênaient. Environ 490 schémas complémentaires ajoutés, 175 schémas principaux refaits,
+      cartes bloquantes réécrites ou coupées. Chaque cours vérifié par un agent distinct, pas par un étudiant.
+- [x] Bras à sept axes à l’entrée de la machine (cours 9 et 12) : tourner le coude vers le bas ne suffit pas, il faut l’écarter
+      sur le côté. Il reste alors 33 mm au mieux entre l’axe de l’avant-bras et les arêtes, sans compter son épaisseur.
+- [ ] **À trancher par l’auteur** (cours 13) : distance d’atteinte DDS pour un champ horizontal. Le cours calcule avec 1 120 mm
+      (1200 − 0,4 × H, règle de 2010). La fiche DGUV FBHM-072 de janvier 2026, qui cite l’édition 2025-10, demande 1 200 mm.
+      La norme n’a pas été lue. Avec 1 200 mm : S passe de 1 860 à 1 940 mm ; schémas 07, 12, 13, 18, 27, 28, 36 et 38 à
+      refaire, et 1 860 mm à changer aussi dans l’étude de cas.
+- [ ] Non recontrôlés à la source : fréquences annoncées d’ACT et OpenVLA, licences d’Isaac Sim, réglages par défaut de
+      MoveIt, 50 ms de cuRobo, 17 500 N/m (Roberts 2024, cours 21).
