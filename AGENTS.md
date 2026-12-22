@@ -121,6 +121,11 @@ Marquer comme traité après la correction ou la décision de ne rien changer, p
 corrigé, ce qui a été écarté, et pourquoi. Ces textes sont privés : ne jamais les recopier dans le dépôt, un commit
 ou le site. Ne supprimer un retour (`pnpm retours supprimer`) qu'à la demande de l'auteur.
 
+**Service et base des commentaires :** code dans `deploy/retours/`, décisions dans la
+[conception](docs/superpowers/specs/2026-12-22-retours-cartes-design.md). La base est copiée chaque nuit sur le
+serveur. Si elle est abîmée ou si des commentaires ont été effacés par erreur, suivre
+[RESTAURER.md](deploy/retours/RESTAURER.md), avec l’accord de l’auteur avant toute commande sur le serveur.
+
 ## 5. Commits et publication
 
 - **Aucune ligne `Co-Authored-By`** ni mention d'un agent (Claude, Codex) dans les messages de commit ou de
