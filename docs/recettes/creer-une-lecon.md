@@ -68,6 +68,11 @@ Pièges :
               Un schéma… (affiché après le premier paragraphe)
             alt: …
   ```
+  Plusieurs schémas : remplacer `enSavoirPlusImage` par la liste `enSavoirPlusImages` et écrire `!image`, seul entre
+  deux lignes vides, juste après chaque passage à illustrer (jamais en premier ni juste après un intertitre). Dans le
+  diaporama, chaque schéma ouvre une diapositive avec le texte qui l'introduit. Cette liste n'accepte que des fichiers déjà
+  livrés (SVG converti, par exemple), pas `aGenerer`.
+
   Une formule longue s'écrit sur plusieurs lignes : chaque ligne est affichée telle quelle et la formule ne se
   coupe jamais entre parenthèses ; les lignes de suite gardent leur indentation relative (code Python, JSON), seule leur
   marge commune est retirée ; en très grande taille de texte, c'est sa boîte qui défile. La phrase visible

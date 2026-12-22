@@ -1,5 +1,6 @@
 import type { Langue } from '../lib/libelles';
 import type { Lecon } from './schema';
+import { imagesEnSavoirPlus } from '../lib/en-savoir-plus';
 
 export type { Langue };
 
@@ -112,7 +113,9 @@ export function aligner(principale: Lecon, traduction: Lecon): string[] {
       comparerImage(lieu, a.image, b.image, messages);
       comparerImage(`${lieu}, exemple`, a.exemple?.image, b.exemple?.image, messages);
       if (a.exemple && b.exemple && a.exemple.avant !== b.exemple.avant) messages.push(`${lieu} : ordre de l’exemple différent`);
-      comparerImage(`${lieu}, en savoir plus`, a.enSavoirPlusImage, b.enSavoirPlusImage, messages);
+      const ia = imagesEnSavoirPlus<Image & object>(a);
+      const ib = imagesEnSavoirPlus<Image & object>(b);
+      for (let k = 0; k < Math.max(ia.length, ib.length); k++) comparerImage(`${lieu}, en savoir plus${k > 0 ? `, schéma ${k + 1}` : ''}`, ia[k], ib[k], messages);
     });
   }
   return messages;

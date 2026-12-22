@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blocsEnSavoirPlus } from './en-savoir-plus';
+import { blocsEnSavoirPlus, defautReperes, imagesEnSavoirPlus, segmentsEnSavoirPlus } from './en-savoir-plus';
 
 const NBSP = ' ';
 
@@ -82,5 +82,33 @@ describe('blocsEnSavoirPlus', () => {
     expect(blocsEnSavoirPlus('= {\n  "a": {\n    "b": 1\n  }\n}')).toEqual([
       { type: 'formule', texte: '{\n  "a": {\n    "b": 1\n  }\n}' },
     ]);
+  });
+});
+
+describe('plusieurs schémas dans un « en savoir plus »', () => {
+  const p = (texte: string) => ({ type: 'paragraphe', texte });
+  const enSavoirPlus = 'Départ.\n\n## Étape\n\nUn.\n\n!image\n\nSuite.\n\nDeux.\n\n!image\n\nFin.';
+
+  it('place chaque schéma après le bloc qui l’introduit, avec son intertitre', () => {
+    expect(segmentsEnSavoirPlus({ enSavoirPlus, enSavoirPlusImages: ['a', 'b'] })).toEqual([
+      { blocs: [p('Départ.')], apres: 0 },
+      { blocs: [{ type: 'intertitre', texte: 'Étape' }, p('Un.'), p('Suite.')], apres: 1, image: 'a' },
+      { blocs: [p('Deux.'), p('Fin.')], apres: 0, image: 'b' },
+    ]);
+  });
+
+  it('garde un schéma unique après le premier bloc', () => {
+    expect(segmentsEnSavoirPlus({ enSavoirPlus: 'Un.\n\nDeux.', enSavoirPlusImage: 'a' })).toEqual([{ blocs: [p('Un.'), p('Deux.')], apres: 0, image: 'a' }]);
+    expect(imagesEnSavoirPlus({ enSavoirPlusImage: 'a' })).toEqual(['a']);
+  });
+
+  it('signale un repère manquant, en trop ou mal placé', () => {
+    expect(defautReperes({ enSavoirPlus, enSavoirPlusImages: ['a', 'b'] })).toBeUndefined();
+    expect(defautReperes({ enSavoirPlus: 'Un.' })).toBeUndefined();
+    expect(defautReperes({ enSavoirPlus, enSavoirPlusImages: ['a'] })).toContain('2 repère(s)');
+    expect(defautReperes({ enSavoirPlus: 'Un.', enSavoirPlusImages: ['a'] })).toContain('0 repère(s)');
+    expect(defautReperes({ enSavoirPlus: '!image\n\nUn.', enSavoirPlusImages: ['a'] })).toContain('doit suivre');
+    expect(defautReperes({ enSavoirPlus: 'Un.\n\n## T\n\n!image', enSavoirPlusImages: ['a'] })).toContain('doit suivre');
+    expect(defautReperes({ enSavoirPlus: 'Un.\n\n!image', enSavoirPlusImage: 'z', enSavoirPlusImages: ['a'] })).toContain('ensemble');
   });
 });

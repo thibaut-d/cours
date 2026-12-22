@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { IDS_PUBLICS } from './publics';
 import { IDS_SUJETS } from './sujets';
+import { defautReperes } from '../lib/en-savoir-plus';
 import { simulations } from '../lib/simulations';
 
 const slug = z.string().regex(/^[a-z0-9-]+$/);
@@ -101,6 +102,8 @@ const carte = z
     enSavoirPlus: z.string().optional(),
     // Schéma ou image supplémentaire, affiché dans le « en savoir plus » (après son premier bloc).
     enSavoirPlusImage: image.optional(),
+    // Plusieurs schémas déjà livrés (pas de `aGenerer`) : chacun prend la place d'un repère « !image » du texte, dans l'ordre.
+    enSavoirPlusImages: z.array(imageFichier).min(1).optional(),
     notes: z.string().optional(),
     image: image.optional(),
     analyse: analyse.optional(),
@@ -109,6 +112,10 @@ const carte = z
   .refine((c) => !c.decoupage || ((c.image || c.picto) && c.decoupage.replaceAll('|', '') === c.motCle), {
     message: 'Le découpage doit reproduire exactement le mot-clé de la carte avec image ou pictogramme.',
     path: ['decoupage'],
+  })
+  .superRefine((c, ctx) => {
+    const message = defautReperes(c);
+    if (message) ctx.addIssue({ code: 'custom', message, path: ['enSavoirPlus'] });
   })
   .refine((c) => !c.formuleTex || c.formule?.trim(), {
     message: 'Une formule TeX exige aussi une formule en texte pour la lecture et le PowerPoint.',

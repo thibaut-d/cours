@@ -50,7 +50,7 @@ export function synchroniserAlts(manifeste, lecon) {
   if (lecon.illustration) alts.set(lecon.illustration.fichier, lecon.illustration.alt);
   for (const chapitre of lecon.chapitres)
     for (const carte of chapitre.cartes)
-      for (const image of [carte.image, carte.enSavoirPlusImage]) if (image?.fichier) alts.set(image.fichier, image.alt);
+      for (const image of [carte.image, carte.enSavoirPlusImage, ...(carte.enSavoirPlusImages ?? [])]) if (image?.fichier) alts.set(image.fichier, image.alt);
   return manifeste.map((e) => (alts.has(e.fichier) ? { ...e, alt: alts.get(e.fichier) } : e));
 }
 
@@ -60,7 +60,7 @@ function imagesUtilisees(lecon) {
   if (lecon.illustration) fichiers.add(lecon.illustration.fichier);
   for (const chapitre of lecon.chapitres)
     for (const carte of chapitre.cartes)
-      for (const image of [carte.image, carte.enSavoirPlusImage]) if (image?.fichier) fichiers.add(image.fichier);
+      for (const image of [carte.image, carte.enSavoirPlusImage, ...(carte.enSavoirPlusImages ?? [])]) if (image?.fichier) fichiers.add(image.fichier);
   return fichiers;
 }
 

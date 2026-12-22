@@ -47,7 +47,8 @@ plus » OK / à reprendre), avec une ligne de raison pour chaque « à… ».
   terminer par « aucun autre texte, lettre, chiffre, logo ». Une photo ou une reconstitution reste **sans
   aucun texte**.
 - **Schéma dans le « en savoir plus »** : ajoute `enSavoirPlusImage` (`aGenerer`, `alt`) à la carte quand un
-  schéma explique mieux que des mots ; il s'affiche après le premier bloc, que ce bloc doit introduire.
+  schéma explique mieux que des mots ; il s'affiche après le premier bloc, que ce bloc doit introduire. Pour plusieurs
+  schémas : liste `enSavoirPlusImages` et repères `!image` (recette « créer une leçon »).
 - Ne change ni les faits vérifiés, ni le découpage en chapitres, ni les questions (sauf si une réponse devient
   fausse), ni l'en-tête commenté. Vie privée : AGENTS.md § 4.
 

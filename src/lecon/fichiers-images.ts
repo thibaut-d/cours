@@ -1,5 +1,6 @@
 import type { ImageLecon } from './diapositives';
 import type { Lecon } from './schema';
+import { imagesEnSavoirPlus } from '../lib/en-savoir-plus';
 
 /** Chemins des images de la leçon (cartes, exemples, détails, questions), chacun une fois ; pas les images à générer. */
 export function fichiersImages(lecon: Lecon): Set<string> {
@@ -12,7 +13,7 @@ export function fichiersImages(lecon: Lecon): Set<string> {
     for (const carte of chapitre.cartes) {
       ajouter(carte.image);
       ajouter(carte.exemple?.image);
-      ajouter(carte.enSavoirPlusImage);
+      imagesEnSavoirPlus(carte).forEach(ajouter);
     }
     for (const q of chapitre.questions ?? []) ajouter(q.image);
   }

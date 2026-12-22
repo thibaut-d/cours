@@ -12,7 +12,7 @@ import { libellePublic } from './publics';
 import type { Lecon } from './schema';
 import type { Langue } from './versions';
 import { seChevauchent, type Boite } from '../lib/chevauchement';
-import { blocsEnSavoirPlus, type BlocEnSavoirPlus } from '../lib/en-savoir-plus';
+import { segmentsEnSavoirPlus, type BlocEnSavoirPlus } from '../lib/en-savoir-plus';
 import { analyseEnPoints } from '../lib/grammaire';
 
 export type Chapitre = Lecon['chapitres'][number];
@@ -459,7 +459,7 @@ function oterFin(page: Morceau[]): [Morceau[], Morceau] {
 type PremiereDetail =
   | { mode: 'sans' }
   | { mode: 'pile'; place: number; miseEnPage: MiseEnPageImage }
-  | { mode: 'cote'; largeurTexte: number; boite: number; cote: Omit<DetailCote, 'blocs'>; miseEnPage: MiseEnPageImage };
+  | { mode: 'cote'; largeurTexte: number; boite: number; texteMax: number; cote: Omit<DetailCote, 'blocs'>; miseEnPage: MiseEnPageImage };
 
 /** Hauteur d'une page dont les `n` premiers blocs sont à côté de l'image, les autres dessous, pleine largeur. */
 function hauteurCote(blocs: BlocEnSavoirPlus[], n: number, largeurTexte: number, boite: number): number {
@@ -470,11 +470,11 @@ function hauteurCote(blocs: BlocEnSavoirPlus[], n: number, largeurTexte: number,
 /**
  * Nombre de blocs à côté de l'image : le premier (avec le suivant si c'est un intertitre), puis autant qu'il
  * faut pour la page la moins haute (à hauteur égale, le plus possible à côté de l'image) ; jamais un
- * intertitre en dernier. 0 si le premier ne tient pas à côté de l'image.
+ * intertitre en dernier. 0 si le premier dépasse `texteMax`.
  */
 function blocsACote(blocs: BlocEnSavoirPlus[], p: Extract<PremiereDetail, { mode: 'cote' }>): number {
   const minimum = blocs[0]?.type === 'intertitre' ? 2 : 1;
-  if (blocs.length < minimum || hauteurPile(blocs.slice(0, minimum), p.largeurTexte) > p.boite) return 0;
+  if (blocs.length < minimum || hauteurPile(blocs.slice(0, minimum), p.largeurTexte) > p.texteMax) return 0;
   let meilleur = minimum;
   for (let n = minimum + 1; n <= blocs.length; n++) {
     if (blocs[n - 1]!.type === 'intertitre') continue;
@@ -510,24 +510,31 @@ type Repartition = { pages: BlocEnSavoirPlus[][]; premiere: PremiereDetail };
 
 /**
  * Répartit les blocs d'un détail en pages. Avec une image : à droite des premiers blocs si le premier est
- * court (un intertitre compte avec le bloc qu'il annonce), sinon après le premier bloc. Quand une image un peu
+ * court (un intertitre compte avec le bloc qu'il annonce) ; sinon encore à droite, d'un texte plus haut qu'elle,
+ * s'il tient sur la diapositive ; en dernier recours, après le premier bloc. Quand une image un peu
  * plus petite (jusqu'au tiers de la diapositive) fait tenir tout le détail sur une diapositive, elle l'emporte.
  */
 function repartirDetail(blocs: BlocEnSavoirPlus[], image: ImageLecon | undefined, ratios: RatiosImages): Repartition {
   if (!image) return repartir(blocs, { mode: 'sans' });
   const tete = blocs[0]?.type === 'intertitre' ? blocs.slice(0, 2) : blocs.slice(0, 1);
   const essais: PremiereDetail[] = [];
+  const hauts: PremiereDetail[] = [];
   for (let l = LARGEUR_IMAGE_COTE; l >= LARGEUR_IMAGE_REDUITE; l -= 25) {
     const c = imageCote(image, ratios, l);
     const cote: PremiereDetail = {
       mode: 'cote',
       largeurTexte: ZONE_LARGEUR - ECART_COLONNES - c.cote.largeur,
       boite: c.boite,
+      texteMax: c.boite,
       cote: c.cote,
       miseEnPage: c.miseEnPage,
     };
-    if (c.boite <= DISPONIBLE_DETAIL && blocsACote(tete, cote) > 0) essais.push(cote);
+    if (c.boite > DISPONIBLE_DETAIL) continue;
+    const haut: PremiereDetail = { ...cote, texteMax: DISPONIBLE_DETAIL };
+    if (blocsACote(tete, cote) > 0) essais.push(cote);
+    else if (blocsACote(tete, haut) > 0) hauts.push(haut);
   }
+  if (essais.length === 0) essais.push(...hauts);
   if (essais.length === 0) return repartir(blocs, { mode: 'pile', place: HAUTEUR_IMAGE_DETAIL + ECART, miseEnPage: miseEnPagePile(image, ratios) });
   const premier = repartir(blocs, essais[0]!);
   if (premier.pages.length === 1) return premier;
@@ -710,9 +717,9 @@ function diapositivesCarte(carte: CarteLecon, rang: number, total: number, ratio
     }
     else sorties.push(...pages);
   }
-  if (carte.enSavoirPlus) {
-    const img = carte.enSavoirPlusImage;
-    const { pages, premiere } = repartirDetail(blocsEnSavoirPlus(carte.enSavoirPlus), img, ratios);
+  // Chaque schéma ouvre une diapositive avec le texte qui l'introduit.
+  if (carte.enSavoirPlus) for (const [rangSegment, { blocs: blocsSegment, image: img }] of segmentsEnSavoirPlus<ImageLecon>(carte).entries()) {
+    const { pages, premiere } = repartirDetail(blocsSegment, img, ratios);
     pages.forEach((blocs, i) => {
       let image = {};
       if (i === 0 && img && premiere.mode === 'cote') {
@@ -720,7 +727,7 @@ function diapositivesCarte(carte: CarteLecon, rang: number, total: number, ratio
       } else if (i === 0 && img && premiere.mode === 'pile') {
         image = { image: img, miseEnPage: premiere.miseEnPage };
       }
-      sorties.push({ type: 'detail', carte, rang, blocs, suite: i > 0, ...image });
+      sorties.push({ type: 'detail', carte, rang, blocs, suite: rangSegment > 0 || i > 0, ...image });
     });
   }
   return sorties;
