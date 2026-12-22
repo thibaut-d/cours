@@ -68,7 +68,7 @@ Chaque point a son test dans la tâche indiquée.
 - HTTP : `POST /retours/envoyer`, corps `application/x-www-form-urlencoded`, champs `lecon`, `langue`, `carte`, `mot`,
   `type`, `texte`, `site` (leurre). Réponse 204 sans corps, sinon 400, 403, 404, 413, 415, 429 ou 503.
 - Commandes : `retours.py lister` (tableau JSON ASCII sur la sortie), `retours.py traiter <numéro>`,
-  `retours.py entretenir`. Code de sortie 1 si le numéro est inconnu.
+  `retours.py entretenir`. Code de sortie 3 si le numéro est inconnu.
 
 Schéma, avec `PRAGMA user_version = 1` :
 
@@ -238,8 +238,10 @@ Chaque commande sur le serveur attend l'accord de l'auteur. Le service s'install
 
 **Fichiers :** modifier `TODO.md` et la conception (statut, adresse du service, retour arrière).
 
-- [ ] **Avant tout : l'accès.** L'auteur crée `prive/retours-hote.txt` dans le dépôt principal, avec l'alias SSH du
-  serveur sur une seule ligne. Ce fichier n'est jamais versionné. Vérifier
+- [ ] **Avant tout : l'accès.** L'auteur crée `prive/retours-hote.txt`, avec l'alias SSH du serveur sur une seule ligne.
+  `pnpm retours` lit le dossier `prive/` de la copie d'où on le lance. Jusqu'à l'étape 5, seule cette copie de travail a
+  la commande : le fichier doit donc exister ici, et aussi dans le dépôt principal, qui servira après l'intégration.
+  Git ignore ce fichier dans les deux ; il n'est jamais versionné. Vérifier
   `ssh -o BatchMode=yes <alias> sudo -n docker ps` : la liste des conteneurs s'affiche, sans demande de mot de passe.
 - [ ] **Étape 1 : installer.** Créer `/srv/seedwy-retours`, y copier `compose.yml` et les trois `.py` du service
   (`base.py`, `service.py`, `retours.py`) en `644`. Créer `donnees/` en `700`, propriétaire `65534:65534`. Lancer
@@ -274,7 +276,7 @@ Chaque commande sur le serveur attend l'accord de l'auteur. Le service s'install
   (cible de `site/current`), utile au retour arrière. Lancer
   `node scripts/verifier-prive.mjs --commits origin/main..HEAD`, pousser sur `main`, puis suivre la publication.
 - [ ] **Étape 6 : vérifier en ligne.** Envoyer un retour depuis une vraie fiche, le lire avec `pnpm retours`, le
-  marquer comme traité.
+  marquer comme traité. Depuis l'intégration, `pnpm retours` marche aussi dans le dépôt principal.
 
 **Mettre à jour un `.py` du service :** copier le fichier, puis
 `docker compose -p seedwy-retours up -d --force-recreate`. Sans cette option, le conteneur garde l'ancien code.
@@ -282,7 +284,8 @@ Chaque commande sur le serveur attend l'accord de l'auteur. Le service s'install
 **Retour arrière,** dans cet ordre :
 
 1. Retirer le bouton tout de suite : `ROLLBACK_TO=<horodatage>` avec `scripts/deployer-vps.sh`, vers la version notée à
-   l'étape 5.
+   l'étape 5. Le script demande aussi `DEPLOY_HOST`, `DEPLOY_KEY` et `rsync` : il ne marche que depuis une machine qui
+   a la clé de déploiement. Sinon, passer directement au point 2, seul moyen de retirer le bouton.
 2. Annuler toute l'intégration dans `main` et pousser, sinon la publication suivante remettrait le bouton. Ne pas
    annuler le seul commit du bouton : `src/retours/` utilise du code qu'il a ajouté et ne marcherait plus.
 3. Remettre l'ancien fichier Caddy, valider, puis recharger.
