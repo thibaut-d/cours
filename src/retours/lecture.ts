@@ -101,7 +101,12 @@ function etat(situation: { situation: Situation; ancre?: string }): string {
   }
 }
 
-export function presenter(retours: Retour[], charger: (r: Retour) => Lecon | undefined): string {
+/** `lieu` rend le fichier et la ligne de la carte actuelle ; son ancre est absente si la carte est introuvable. */
+export function presenter(
+  retours: Retour[],
+  charger: (r: Retour) => Lecon | undefined,
+  lieu: (r: Retour, ancre: string | undefined) => string | undefined = () => undefined,
+): string {
   if (retours.length === 0) return 'Aucun retour à traiter.';
 
   // Une leçon n'est chargée qu'une fois par langue, même si elle a plusieurs retours.
@@ -126,6 +131,9 @@ export function presenter(retours: Retour[], charger: (r: Retour) => Lecon | und
       const premier = liste[0]!;
       const situation = situer(premier, chargees.get(cleLecon(premier)));
       lignes.push(`  Carte ${simple(premier.carte)} (${simple(premier.langue)}) : ${etat(situation)}`);
+      const ancre = situation.situation === 'a-jour' ? premier.carte : situation.ancre;
+      const fichier = lieu(premier, ancre);
+      if (fichier !== undefined) lignes.push(`  Fichier : ${simple(fichier)}`);
       const mot = nettoyerMot(premier.mot);
       if (mot !== '') lignes.push(...citer(`mot : ${mot}`));
       for (const r of liste) {

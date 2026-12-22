@@ -13,7 +13,7 @@ import {
   presenterCompte,
   type Retour,
 } from '../src/retours/lecture';
-import { chargerLecon } from '../src/retours/lecons';
+import { chargerLecon, lieuCarte } from '../src/retours/lecons';
 
 const racine = fileURLToPath(new URL('..', import.meta.url));
 const contenu = resolve(racine, 'contenu');
@@ -73,7 +73,13 @@ if (commande === undefined) {
   } catch {
     echec('La réponse du serveur n’a pas la forme attendue.');
   }
-  console.log(presenter(analyse.retours, (r: Retour) => chargerLecon(contenu, r)));
+  console.log(
+    presenter(
+      analyse.retours,
+      (r: Retour) => chargerLecon(contenu, r),
+      (r, ancre) => lieuCarte(contenu, r, ancre),
+    ),
+  );
   if (analyse.ignores > 0) console.log(`\n${analyse.ignores} retour(s) mal formé(s) ignoré(s).`);
   console.log(`\n${presenterCompte(() => appeler(hote, 'compter'))}`);
 } else if (commande === 'traiter' && reste.length === 0) {

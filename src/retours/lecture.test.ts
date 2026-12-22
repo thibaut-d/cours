@@ -149,6 +149,12 @@ describe('presenter', () => {
     expect(sortie).toMatch(/déplacée/);
     expect(sortie).toContain('carte-1-2');
   });
+  it('affiche le fichier de la carte actuelle, jamais celui de l’ancienne ancre', () => {
+    const lieu = (_: unknown, ancre: string | undefined) => `contenu/x.yaml:${ancre ?? 'aucune'}`;
+    expect(presenter([retour({ mot: 'delta' })], charger, lieu)).toContain('  Fichier : contenu/x.yaml:carte-1-2');
+    expect(presenter([retour({ mot: 'fjord' })], charger, lieu)).toContain('  Fichier : contenu/x.yaml:aucune');
+    expect(presenter([retour()], charger)).not.toContain('Fichier');
+  });
   it('signale une carte introuvable', () => {
     expect(presenter([retour({ mot: 'fjord' })], charger)).toMatch(/introuvable/);
   });
