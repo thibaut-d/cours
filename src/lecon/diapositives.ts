@@ -12,7 +12,7 @@ import { libellePublic } from './publics';
 import type { Lecon } from './schema';
 import type { Langue } from './versions';
 import { seChevauchent, type Boite } from '../lib/chevauchement';
-import { blocsEnSavoirPlus, type BlocEnSavoirPlus } from '../lib/en-savoir-plus';
+import { segmentsEnSavoirPlus, type BlocEnSavoirPlus } from '../lib/en-savoir-plus';
 import { analyseEnPoints } from '../lib/grammaire';
 
 export type Chapitre = Lecon['chapitres'][number];
@@ -710,9 +710,9 @@ function diapositivesCarte(carte: CarteLecon, rang: number, total: number, ratio
     }
     else sorties.push(...pages);
   }
-  if (carte.enSavoirPlus) {
-    const img = carte.enSavoirPlusImage;
-    const { pages, premiere } = repartirDetail(blocsEnSavoirPlus(carte.enSavoirPlus), img, ratios);
+  // Chaque schéma ouvre une diapositive avec le texte qui l'introduit.
+  if (carte.enSavoirPlus) for (const [rangSegment, { blocs: blocsSegment, image: img }] of segmentsEnSavoirPlus<ImageLecon>(carte).entries()) {
+    const { pages, premiere } = repartirDetail(blocsSegment, img, ratios);
     pages.forEach((blocs, i) => {
       let image = {};
       if (i === 0 && img && premiere.mode === 'cote') {
@@ -720,7 +720,7 @@ function diapositivesCarte(carte: CarteLecon, rang: number, total: number, ratio
       } else if (i === 0 && img && premiere.mode === 'pile') {
         image = { image: img, miseEnPage: premiere.miseEnPage };
       }
-      sorties.push({ type: 'detail', carte, rang, blocs, suite: i > 0, ...image });
+      sorties.push({ type: 'detail', carte, rang, blocs, suite: rangSegment > 0 || i > 0, ...image });
     });
   }
   return sorties;

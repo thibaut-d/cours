@@ -164,8 +164,12 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
   - **Le « en savoir plus »** (`enSavoirPlus`, replié) approfondit pour qui en a envie. Collège : il explique
     davantage **dans le programme** (le pourquoi, le comment, un exemple, un document), environ 30 à 60 mots,
     moins fourni qu'à la fac. Supérieur : 60 à 150 mots, comment ça marche, un exemple chiffré, la formule
-    s'il en existe une. Il peut porter un schéma ou une image (`enSavoirPlusImage`, affichée après son premier
-    bloc).
+    s'il en existe une.
+  - **Autant de schémas que nécessaire dans le « en savoir plus »** (décision de l'auteur du 2026-12-22) : ne pas
+    s'en priver quand ils font comprendre plus vite. Chacun montre une chose que le texte seul rend difficile à
+    voir (géométrie, étapes, évolution, comparaison) et suit le passage qui l'introduit. Un seul schéma :
+    `enSavoirPlusImage`, affiché après le premier bloc. Plusieurs : la liste `enSavoirPlusImages`, avec un repère
+    `!image` seul entre deux lignes vides à la place de chacun, dans le même ordre.
   - **Mise en page aérée** : blocs séparés par une ligne vide ; `## …` intertitre ; `= …` formule (une ligne
     par étape, l'auteur choisit les coupures) ; `- terme: sens` liste de définitions ; le reste en paragraphes
     courts. Format : `src/lib/en-savoir-plus.ts`.

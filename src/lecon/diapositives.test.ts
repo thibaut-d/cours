@@ -404,6 +404,16 @@ const DISPONIBLE_DETAIL = ZONE_HAUTEUR - ENTETE;
 const details = (plan: Diapositive[]) => plan.filter((d): d is Extract<Diapositive, { type: 'detail' }> => d.type === 'detail');
 
 describe('détail avec image', () => {
+  it('donne une diapositive à chaque schéma, sans perdre de texte', () => {
+    const autre = { ...IMAGE, fichier: 'autre.webp' };
+    const carte: Carte = { motCle: 'm', enSavoirPlus: 'Départ.\n\nUn.\n\n!image\n\nDeux.\n\n!image\n\nFin.', enSavoirPlusImages: [IMAGE, autre] };
+    const ds = details(planDiapositives(lecon([{ titre: 'C', cartes: [carte] }]), 'fr', ratio43));
+    expect(ds.map((d) => d.image)).toEqual([undefined, IMAGE, autre]);
+    expect(ds.map((d) => d.suite)).toEqual([false, true, true]);
+    expect(ds.flatMap((d) => d.blocs).map((b) => (b.type === 'liste' ? '' : b.texte))).toEqual(['Départ.', 'Un.', 'Deux.', 'Fin.']);
+    for (const d of ds) expect(hauteurDetail(d)).toBeLessThanOrEqual(DISPONIBLE_DETAIL);
+  });
+
   it('place l’image à droite du texte quand le premier bloc est court', () => {
     const carte: Carte = { motCle: 'm', enSavoirPlus: 'Vue du ciel, la ville grandit le long des routes.', enSavoirPlusImage: IMAGE };
     const [d] = details(planDiapositives(lecon([{ titre: 'C', cartes: [carte] }]), 'fr', ratio43));

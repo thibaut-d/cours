@@ -32,6 +32,59 @@ function insecablesEntreParentheses(formule: string): string {
   return sortie;
 }
 
+/** Repère d'un schéma de `enSavoirPlusImages` : seul entre deux lignes vides, après le bloc qui l'introduit. */
+const REPERE = '!image';
+
+/** Une suite de blocs et son schéma, affiché après le bloc d'indice `apres`. */
+export type SegmentEnSavoirPlus<T> = { blocs: BlocEnSavoirPlus[]; image?: T; apres: number };
+
+type Detail<T> = {
+  enSavoirPlus?: string | undefined;
+  enSavoirPlusImage?: T | undefined;
+  enSavoirPlusImages?: T[] | undefined;
+};
+
+/** Tous les schémas d'un « en savoir plus », dans l'ordre d'affichage. */
+export function imagesEnSavoirPlus<T>(carte: Detail<T>): T[] {
+  return [...(carte.enSavoirPlusImage ? [carte.enSavoirPlusImage] : []), ...(carte.enSavoirPlusImages ?? [])];
+}
+
+/** Défaut de placement des schémas d'une carte, ou `undefined` : un repère par schéma, chacun après un texte. */
+export function defautReperes(carte: Detail<unknown>): string | undefined {
+  const blocs = blocsEnSavoirPlus(carte.enSavoirPlus ?? '');
+  const estRepere = (b: BlocEnSavoirPlus | undefined) => b?.type === 'paragraphe' && b.texte === REPERE;
+  const reperes = blocs.filter(estRepere).length;
+  const images = carte.enSavoirPlusImages?.length ?? 0;
+  if (carte.enSavoirPlusImage && images > 0) return 'enSavoirPlusImage et enSavoirPlusImages ne vont pas ensemble';
+  if (reperes !== images) return `${reperes} repère(s) « ${REPERE} » pour ${images} schéma(s) dans enSavoirPlusImages`;
+  if (blocs.some((b, i) => estRepere(b) && (i === 0 || blocs[i - 1]!.type === 'intertitre' || estRepere(blocs[i - 1]))))
+    return `chaque « ${REPERE} » doit suivre le texte qui l'introduit`;
+  return undefined;
+}
+
+/**
+ * Découpe un « en savoir plus » en segments d'un schéma au plus. Un segment commence au bloc qui introduit son
+ * schéma (avec l'intertitre qui l'annonce) ; la fiche les enchaîne, le diaporama les met en page un par un.
+ */
+export function segmentsEnSavoirPlus<T>(carte: Detail<T>): SegmentEnSavoirPlus<T>[] {
+  const blocs = blocsEnSavoirPlus(carte.enSavoirPlus ?? '');
+  if (!carte.enSavoirPlusImages?.length) {
+    return [{ blocs, apres: 0, ...(carte.enSavoirPlusImage ? { image: carte.enSavoirPlusImage } : {}) }];
+  }
+  const segments: SegmentEnSavoirPlus<T>[] = [{ blocs: [], apres: 0 }];
+  let suivante = 0;
+  for (const bloc of blocs) {
+    const courant = segments[segments.length - 1]!;
+    if (bloc.type !== 'paragraphe' || bloc.texte !== REPERE) {
+      courant.blocs.push(bloc);
+      continue;
+    }
+    const tete = courant.blocs.splice(courant.blocs[courant.blocs.length - 2]?.type === 'intertitre' ? -2 : -1);
+    segments.push({ blocs: tete, apres: tete.length - 1, image: carte.enSavoirPlusImages[suivante++]! });
+  }
+  return segments.filter((s) => s.blocs.length > 0);
+}
+
 export function blocsEnSavoirPlus(texte: string): BlocEnSavoirPlus[] {
   return texte
     .split(/\r?\n\s*\r?\n/)
