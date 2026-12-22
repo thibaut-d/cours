@@ -42,6 +42,11 @@ describe('leconSchema', () => {
     expect(leconSchema.safeParse({ ...base, illustration: { ...illustration, alt: '' } }).success).toBe(false);
   });
   it('accepte un brouillon avec image à générer', () => expect(leconSchema.safeParse(base).success).toBe(true));
+  it('refuse un champ inconnu sur un chapitre, qui serait ignoré sans bruit', () => {
+    const exercices = [{ type: 'toucher', phrase: 'la [chasse]' }];
+    const chapitre = { ...base.chapitres[0]!, exercices };
+    expect(leconSchema.safeParse({ ...base, chapitres: [chapitre] }).success).toBe(false);
+  });
   it('refuse une leçon publiée avec image à générer', () => {
     const r = leconSchema.safeParse({ ...base, statut: 'publie' });
     expect(r.success).toBe(false);

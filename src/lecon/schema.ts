@@ -147,7 +147,8 @@ const chapitre = z.object({
   ensemble: ensemble.optional(),
   formule: z.string().optional(),
   questions: z.array(z.object({ question: z.string(), reponse: z.string(), image: image.optional(), analyse: analyse.optional() })).optional(),
-});
+  // Strict : un champ inconnu (par exemple des `exercices`, qui se posent sur une carte) serait sinon ignoré sans erreur.
+}).strict();
 
 export const leconSchema = z
   .object({
