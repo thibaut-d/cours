@@ -56,15 +56,15 @@ convolution en 43, grilles LLaVA-NeXT, renvois faux en 46, 50 et 56.
 | 1 | 45 | d2l cache un filtre de bord et laisse la descente de gradient le retrouver | Carte « filtre appris », sur notre ligne 0, 0, 0, 1, 1, 1 : [0 ; 0 ; 0] → [−0,76 ; −0,01 ; 0,90] après 10 pas → [−1 ; 0 ; 1] après 50 (calcul refait). « Personne n’a écrit ce filtre. Les erreurs l’ont fabriqué. » |
 | 2 | 45 | CS231n dessine un circuit : valeurs à l’aller, gradients au retour | Même dessin avec nos nombres, à travers une couche cachée. « Chaque étape multiplie par sa propre pente. » |
 | 3 | 53 | Michigan pose un point précision–rappel par alerte, puis mesure l’aire | Tracer nos quatre alertes, puis 1/3 × 1 + 1/3 × 2/3 = 5/9. Placer la courbe avant l’AP : elle arrive aujourd’hui 11 cartes après, et son dessin n’a pas de courbe |
-| 4 | 47 | 3Blue1Brown et le MIT montrent d’abord à quoi sert l’attention | Deux patchs blancs identiques, l’un sur un cône, l’autre sur une ligne peinte. Seuls les voisins les distinguent |
-| 5 | 56 | Le MIT pose plusieurs profondeurs sur un rayon et les projette dans l’autre vue | Colonnes 500, 550, 580, 625 : on voit pourquoi c’est une droite |
-| 6 | 55 | Columbia montre RANSAC sur une droite et des points faux | Trois essais dessinés ; le nombre de tirages passe dans le replié |
-| 7 | 43 | Columbia, MIT et Stanford demandent pourquoi un capteur nu ne voit rien | Trois cases : capteur nu, petit trou, lentille |
-| 8 | 54 | Le MIT regarde un bord droit par une petite fenêtre | Fissure droite : trois mouvements possibles. Fourche : un seul. Aujourd’hui replié |
-| 9 | 50 | Le MIT oppose « attirer » et « répartir » | Deux cercles : tout au même point, ou bien réparti. L’effondrement se voit |
-| 10 | 51 | Prédire en une fois donne la moyenne des images possibles | Un pas : gris 120. Pas à pas : 40 ou 200. Puis une bande de cinq vignettes, de la photo au bruit |
-| 11 | 54 | Kalman en images : une ellipse position–vitesse qui s’incline | « Plus loin que prévu, donc sans doute plus vite. » La vitesse passe de 5 à 5,25 |
-| 12 | 52 | CS231n : chaque case dépose un tampon | [1, 1, 1] → [1, 1, 2, 1, 2, 1, 1] : le damier apparaît |
+| 4 | 47 | 3Blue1Brown et le MIT montrent d’abord à quoi sert l’attention | Deux patchs blancs identiques, l’un sur un cône, l’autre sur une ligne peinte. Seuls les voisins les distinguent. **Fait** |
+| 5 | 56 | Le MIT pose plusieurs profondeurs sur un rayon et les projette dans l’autre vue | Colonnes 500, 550, 580, 625 : on voit pourquoi c’est une droite. **Fait** |
+| 6 | 55 | Columbia montre RANSAC sur une droite et des points faux | Trois essais dessinés ; le nombre de tirages passe dans le replié. **Fait** |
+| 7 | 43 | Columbia, MIT et Stanford demandent pourquoi un capteur nu ne voit rien | Trois cases : capteur nu, petit trou, lentille. **Fait** |
+| 8 | 54 | Le MIT regarde un bord droit par une petite fenêtre | Fissure droite : trois mouvements possibles. Fourche : un seul. Aujourd’hui replié. **Fait** |
+| 9 | 50 | Le MIT oppose « attirer » et « répartir » | Deux cercles : tout au même point, ou bien réparti. L’effondrement se voit. **Fait** |
+| 10 | 51 | Prédire en une fois donne la moyenne des images possibles | Un pas : gris 120. Pas à pas : 40 ou 200. Puis une bande de cinq vignettes, de la photo au bruit. **Fait** |
+| 11 | 54 | Kalman en images : une ellipse position–vitesse qui s’incline | « Plus loin que prévu, donc sans doute plus vite. » La vitesse passe de 5 à 5,25. **Fait** |
+| 12 | 52 | CS231n : chaque case dépose un tampon | [1, 1, 1] → [1, 1, 2, 1, 2, 1, 1] : le damier apparaît. **Fait** |
 
 La plupart remplacent une image ou une phrase ; elles n’allongent guère les leçons. Une quinzaine d’autres idées, plus
 fines, sont dans les cinq rapports.
@@ -113,5 +113,5 @@ bilan d’erreur (59), le récit de l’atelier (60).
 1. Fait : corriger les erreurs du § 1, en français et en anglais.
 2. Leçon 45 (filtre appris, rétropropagation) : fait, deux cartes à la fin du chapitre 2. Leçon 53 (courbe, AP, mAP) : fait, au chapitre 2.
 3. Les autres manques du § 3 : fait, sauf la liste « utiles, moins urgents ».
-4. Les images 4 à 12 du § 2.
+4. Les images 4 à 12 du § 2 : fait.
 5. L’ordre du parcours et la leçon 50.
