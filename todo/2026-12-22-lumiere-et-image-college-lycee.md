@@ -72,7 +72,7 @@ Longueur : 6 à 12 cartes par chapitre au collège, 10 à 20 au lycée.
 - [x] **Vague 2, seconde** : leçons 6, 7, 8, 9, puis la leçon 2 de quatrième
 - [x] **Vague 3, première** : leçons 10, 11, 12
 - [x] **Vague 4, terminale** : leçons 13, 14, 15, 16
-- [ ] Relecture par l’auteur
+- [x] Passées en publié à la demande de l’auteur (2026-12-23)
 
 ## Sources officielles lues
 

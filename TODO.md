@@ -12,8 +12,8 @@
 
 - [Conception et plan en 16 leçons](todo/2026-12-22-lumiere-et-image-college-lycee.md), validés par l’auteur. Chaque leçon va dans sa
   classe et sa matière. Ce n’est pas un parcours.
-- [x] Les 16 leçons sont écrites et relues par un agent distinct ; en ligne en brouillon.
-- [ ] Relecture par l’auteur, puis passage en publié.
+- [x] Les 16 leçons sont écrites et relues par un agent distinct.
+- [x] Passées en publié à la demande de l’auteur (2026-12-23).
 
 ## Mathématiques du collège au lycée (2026-12-22)
 
