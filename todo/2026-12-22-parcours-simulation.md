@@ -43,6 +43,8 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 1, lot 2 : M3, M4, M5, I2
 - [x] Vague 1, lot 3 : M6, M7, I3, M8
 - [ ] Vague 1, lot 4 : M9, P2, P3, P4
+  - 23 décembre 2026 : lots 1 à 3 en ligne. P2 et P4 écrites, contrôles automatiques passés, **pas encore relues**. M9 et P3 en cours d’écriture.
+  - Reste : finir M9 et P3, relire les quatre par un relecteur distinct, corriger, contrôles complets, examen des pages, publier.
 - [ ] **Validation de la vague 1 par l’auteur**
 - [ ] Vagues 2 à 4 : reste du tronc commun
 - [ ] Vagues 5 à 10 : spécialisations
