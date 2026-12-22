@@ -123,7 +123,7 @@ Relecture de compréhension du 21 décembre, par un lecteur qui n’avait pas é
 (Columbia, MIT, Stanford, Édimbourg, calib.io) : étapes sautées et nombres sans origine expliqués, trois erreurs de fond
 corrigées, 50 schémas ajoutés dans les « en savoir plus ».
 
-- [ ] Faire valider ces deux leçons par l’auteur avant de changer leur statut.
+- [x] Faire valider ces deux leçons par l’auteur : publiées le 22 décembre.
 
 **Comparaison aux cours de référence (22 décembre)**, à la demande de l’auteur : les 20 leçons face à CS231n, CS231A, MIT,
 Columbia, d2l et d’autres. [Synthèse](docs/relectures/2026-12-22-vision-cours-de-reference.md). Onze erreurs de fond corrigées le jour même (FR et EN).
