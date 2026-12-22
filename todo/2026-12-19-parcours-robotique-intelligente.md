@@ -209,9 +209,9 @@ Décision de l’auteur, le même jour : « Lance toutes les corrections ». L�
       cartes bloquantes réécrites ou coupées. Chaque cours vérifié par un agent distinct, pas par un étudiant.
 - [x] Bras à sept axes à l’entrée de la machine (cours 9 et 12) : tourner le coude vers le bas ne suffit pas, il faut l’écarter
       sur le côté. Il reste alors 33 mm au mieux entre l’axe de l’avant-bras et les arêtes, sans compter son épaisseur.
-- [ ] **À trancher par l’auteur** (cours 13) : distance d’atteinte DDS pour un champ horizontal. Le cours calcule avec 1 120 mm
-      (1200 − 0,4 × H, règle de 2010). La fiche DGUV FBHM-072 de janvier 2026, qui cite l’édition 2025-10, demande 1 200 mm.
-      La norme n’a pas été lue. Avec 1 200 mm : S passe de 1 860 à 1 940 mm ; schémas 07, 12, 13, 18, 27, 28, 36 et 38 à
-      refaire, et 1 860 mm à changer aussi dans l’étude de cas.
+- [x] **Décidé par l’auteur** (22 décembre 2026, « Ok go », cours 13) : distance d’atteinte DDS = 1 200 mm pour un champ
+      horizontal, au lieu de 1 120 mm (règle de 2010). Source : DGUV FBHM-072, janvier 2026, qui cite l’édition 2025-10.
+      S passe de 1 860 à 1 940 mm ; textes, huit schémas et étude de cas repris.
+- [ ] Article 9.3 de l’ISO 13855 (payante) non lu : y vérifier la valeur de 1 200 mm.
 - [ ] Non recontrôlés à la source : fréquences annoncées d’ACT et OpenVLA, licences d’Isaac Sim, réglages par défaut de
       MoveIt, 50 ms de cuRobo, 17 500 N/m (Roberts 2024, cours 21).

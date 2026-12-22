@@ -115,6 +115,7 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
 - Contre-exemples quand une leçon en a besoin : bras **B7** à sept axes (même famille, un axe de plus au
   coude), robot **SCARA S4** à quatre axes, palettiseur à quatre axes.
 - Deux opérateurs travaillent dans l’allée voisine. Allée de 1,5 m de large entre le stock et la machine.
+  Distance minimale de sécurité (cours 13) : DDS = 1 200 mm, S = 1 940 mm (décision de l’auteur, 22 décembre 2026).
 - Noms des repères, partout identiques (noms ROS entre parenthèses) : monde W (`map`), odométrie
   (`odom`), base mobile B (`base_link`), base du bras A (`arm_base`), bride F (`flange`), outil T (`tcp` ;
   jamais `tool0`, qui est en général sur la bride, sans outil), caméra C (`camera`), pièce P (`part`), machine M (`machine`). Repères à main droite, z vers le
