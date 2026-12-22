@@ -96,7 +96,7 @@ class TestRetours(unittest.TestCase):
     def test_refuse_les_champs_faux(self):
         faux = [
             {'type': 'inconnu'}, {'langue': 'de'}, {'lecon': '../secret'}, {'carte': '<b>'},
-            {'mot': 'm' * 201}, {'mot': ''}, {'site': 'robot'}, {'texte': 'a\x00b'},
+            {'mot': 'm' * 201}, {'mot': 'a\nb'}, {'mot': 'a\tb'}, {'site': 'robot'}, {'texte': 'a\x00b'},
         ]
         for modifications in faux:
             with self.subTest(modifications):
@@ -105,6 +105,13 @@ class TestRetours(unittest.TestCase):
         self.assertEqual(self.envoyer(corps=urlencode(REFERENCE) + '&mot=autre')[0], 400)
         self.assertEqual(self.envoyer(corps='lecon=6e%2Fhistoire%2Fessai-publie')[0], 400)
         self.assertEqual(self.lister(), [])
+
+    def test_mot_present_mais_peut_etre_vide(self):
+        self.assertEqual(self.envoyer({'mot': ''})[0], 204)
+        self.assertEqual(self.lister()[0]['mot'], '')
+        sans_mot = urlencode({cle: v for cle, v in REFERENCE.items() if cle != 'mot'})
+        self.assertEqual(self.envoyer(corps=sans_mot)[0], 400)
+        self.assertEqual(len(self.lister()), 1)
 
     def test_refuse_origine_format_taille(self):
         self.assertEqual(self.envoyer(origine='https://ailleurs.example')[0], 403)

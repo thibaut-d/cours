@@ -50,8 +50,9 @@ class Limite:
             return True
 
 
-def sans_controle(texte):
-    return not any((ord(c) < 32 and c not in '\n\t') or 127 <= ord(c) <= 159 for c in texte)
+def sans_controle(texte, saut_de_ligne=True):
+    permis = '\n\t' if saut_de_ligne else ''
+    return not any((ord(c) < 32 and c not in permis) or 127 <= ord(c) <= 159 for c in texte)
 
 
 def lire_retour(corps):
@@ -70,10 +71,10 @@ def lire_retour(corps):
         or not LANGUE.fullmatch(valeurs['langue'])
         or not CARTE.fullmatch(valeurs['carte'])
         or valeurs['type'] not in TYPES
-        or not 1 <= len(mot) <= MOT_MAX
+        or len(mot) > MOT_MAX
         or len(texte) > TEXTE_MAX
         or (valeurs['type'] == 'autre' and not texte)
-        or not sans_controle(mot)
+        or not sans_controle(valeurs['mot'], saut_de_ligne=False)
         or not sans_controle(texte)
     ):
         raise ValueError('Champ invalide')
