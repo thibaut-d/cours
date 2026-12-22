@@ -230,3 +230,22 @@ Décision de l’auteur, le même jour : « Lance toutes les corrections ». L�
       des charges, « Fil rouge ».
 - [ ] Avant de publier le cours 13 : relecture par un spécialiste de la sécurité des machines. Vérifier notamment qu’un seul lidar
       à l’avant voit les deux côtés du bras quand la base est garée.
+
+## Partie avancée (demande de l’auteur, 23 décembre 2026)
+
+Demande : la cinématique inverse doit avoir son cours, voire deux au-delà de six axes. Il manque la partie avancée : modéliser un
+robot en simulation (limites, boîtes et sphères de collision, mouvements et zones interdits, exemples ROS et Isaac sur plusieurs
+architectures), éviter les collisions en environnement contraint, simuler avant d’agir, apprentissage par renforcement, LLM (projet
+RoboBench de l’auteur, annonces d’Anthropic), modèles du monde et JEPA. Découpage proposé, en attente de son accord :
+
+- [ ] Cinématique inverse à six axes, après « Piloter les articulations ou piloter l’outil ».
+- [ ] Cinématique inverse au-delà de six axes : bras à sept axes, base mobile avec bras.
+- [ ] Modéliser un robot pour la simulation, après « Limites articulaires ».
+- [ ] Éviter les collisions en milieu contraint, après « Planifier et éviter les obstacles ».
+- [ ] Simuler avant d’agir : commande prédictive, tirage de trajectoires, planification de tâches, filtre de sécurité.
+- [ ] Apprentissage par renforcement, après « Robots qui apprennent ».
+- [ ] Un LLM aux commandes d’un robot : outils, niveaux d’observation, juge, limites.
+- [ ] Modèles du monde et JEPA.
+
+Sources déjà lues : Anthropic, « Project Fetch » (12 novembre 2025) et « Phase two » (18 juin 2026). À lire : « Claude plays robotics »
+(9 juillet 2026), Model Hardware Standard (décembre 2026, vu seulement dans la presse), V-JEPA 2 (arXiv 2506.09985) et ses critiques.
