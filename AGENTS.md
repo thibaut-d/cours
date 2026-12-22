@@ -160,7 +160,7 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
 `lecon.yaml` remplace l'ancien `niveau`. Valeurs (`src/lecon/publics.ts`) : classes `cp`, `ce1`, `ce2`, `cm1`,
 `cm2`, `6e`, `5e`, `4e`, `3e`, `2de`, `1re`, `tle` ; cycles `primaire`, `college`, `lycee`, `superieur` ;
 à part `professeurs`, `tout-public`. Deux leçons de même `matiere` partagent le même `matiereLibelle`
-(`pnpm valider` échoue sinon). Sur l'accueil, une classe montre aussi les leçons de son cycle. Champ facultatif `sujets` (liste fermée de `src/lecon/sujets.ts` : `nlp`, `llm`, `computer-vision`, `mlops`, `robotique`), filtrable sur l'accueil, identique dans toutes les langues d'une leçon. Modèles : les deux leçons de `contenu/6e/histoire/`.
+(`pnpm valider` échoue sinon). Sur l'accueil, une classe montre aussi les leçons de son cycle. Champ facultatif `sujets` (liste fermée de `src/lecon/sujets.ts` : `nlp`, `llm`, `computer-vision`, `mlops`, `robotique`, `simulation`), filtrable sur l'accueil, identique dans toutes les langues d'une leçon. Modèles : les deux leçons de `contenu/6e/histoire/`.
 
 - **Entrées** : fichiers de `sources/` ou d'un dossier désigné par l'auteur (scans, fiches A4, PowerPoint), ou
   un sujet seul : chercher alors ce que le **programme officiel** attend à ce niveau (Bulletin officiel,
@@ -268,6 +268,10 @@ Décisions de l'auteur (2026-12-03). Conception :
   ([scripts/figures-trigonometrie.mjs](scripts/figures-trigonometrie.mjs)), pour que les angles et les longueurs soient
   exacts. Mêmes règles et même conversion (`schemas/`, `svg-en-webp.mjs`), textes en français. Les photos de situation
   restent produites par Codex.
+- **Parcours de simulation (architecture validée par l’auteur le 2026-12-22)** : les schémas sont des SVG écrits par script
+  ([scripts/figures-simulation.mjs](scripts/figures-simulation.mjs)). Leurs courbes viennent des calculs testés des
+  simulateurs (`src/lib/simulateurs/`), jamais d’un tracé à main levée. Mêmes règles et même conversion, textes en
+  anglais dans les deux versions. Les photos restent produites par Codex.
 - **Commande** : dans `lecon.yaml`, une image à faire est décrite par `aGenerer` (prompt complet et autonome :
   ce que l'image montre exactement, format, ce qui ne doit pas y figurer) et `alt`.
 - **Tout type de visuel** : photo, reconstitution, infographie, schéma. **Le HTML reste préféré** quand il

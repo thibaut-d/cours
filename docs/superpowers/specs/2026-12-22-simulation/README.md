@@ -1,6 +1,6 @@
 # Parcours « Modélisation, simulation et calcul scientifique » : conception
 
-22 décembre 2026. **En attente de la validation de l’architecture par l’auteur. Aucune leçon n’est écrite.**
+22 décembre 2026. **Architecture validée par l’auteur le 22 décembre 2026. Pilote de deux leçons en brouillon.**
 [Suivi](../../../../todo/2026-12-22-parcours-simulation.md).
 
 ## L’essentiel

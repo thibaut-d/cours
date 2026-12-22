@@ -2,9 +2,11 @@
 
 ## Parcours « Modélisation, simulation et calcul scientifique » (2026-12-22)
 
-- Fait : audit du catalogue et conception complète, 118 leçons dont un tronc commun de 59. Aucune leçon écrite.
+- Fait : audit, conception validée (118 leçons, tronc commun de 59) et pilote de deux leçons en brouillon,
+  [Une première simulation](contenu/superieur/simulation/premiere-simulation/lecon.yaml) et
+  [Différences finies pour la diffusion](contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml).
   [Suivi](todo/2026-12-22-parcours-simulation.md), [conception](docs/superpowers/specs/2026-12-22-simulation/README.md).
-- [ ] **Validation de l’architecture par l’auteur**, puis pilote de deux leçons.
+- [ ] **Validation du pilote par l’auteur, sur le site**, avant la vague 1.
 
 ## Mathématiques du collège au lycée (2026-12-22)
 

@@ -3,6 +3,7 @@ import { IDS_PUBLICS } from './publics';
 import { IDS_SUJETS } from './sujets';
 import { defautReperes } from '../lib/en-savoir-plus';
 import { simulations } from '../lib/simulations';
+import { simulateurs } from '../lib/simulateurs';
 
 const slug = z.string().regex(/^[a-z0-9-]+$/);
 const texte = z.string().min(1);
@@ -76,7 +77,9 @@ const carte = z
     phrases: z.array(z.string()).optional(),
     points: z.array(z.string()).optional(),
     formule: z.string().optional(),
-    simulation: z.enum(simulations).optional(),
+    simulation: z.enum([...simulations, ...simulateurs]).optional(),
+    // Programme Python montré sur la carte ; sa sortie, vérifiée par scripts/verifier-code.mjs, est dans le .txt voisin.
+    code: z.string().regex(/^code\/[a-z0-9-]+\.py$/).optional(),
     formuleTex: texte.optional(),
     profil: z.object({
       nom: texte,

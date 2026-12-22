@@ -4,8 +4,15 @@ Premier fichier à lire pour reprendre ce chantier. [Retour à TODO.md](../TODO.
 
 ## État
 
-**22 décembre 2026 : audit et conception terminés. En attente de la validation de l’architecture par l’auteur.**
-Aucune leçon ni aucun composant n’est écrit.
+**22 décembre 2026 : architecture validée, pilote de deux leçons en brouillon sur le site, en français et en anglais.
+En attente de la validation du pilote par l’auteur. Ne pas commencer la vague 1 avant.**
+
+- [Une première simulation, de bout en bout](../contenu/superieur/simulation/premiere-simulation/lecon.yaml) (D1)
+- [Différences finies pour la diffusion](../contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml) (E2)
+- [Mesures du pilote et leçons à en tirer](../docs/superpowers/plans/2026-12-22-simulation-production.md#mesures-du-pilote)
+
+Outils : `scripts/figures-simulation.mjs` (schémas), `pnpm verifier-code` (programmes Python),
+`src/lib/simulateurs/` (simulateurs), `scripts/simulation/reference.py` (valeurs de référence).
 
 ## Documents
 
@@ -27,9 +34,9 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 
 - [x] Audit, recherche, programme, objectifs, graphe, itinéraires, inventaire, durées, feuille de route
 - [x] Relecture du programme par un agent distinct, puis corrections
-- [ ] **Validation de l’architecture par l’auteur**
-- [ ] Vague 0 : pilote D1 et E2
-- [ ] Validation du pilote par l’auteur
+- [x] Validation de l’architecture par l’auteur
+- [x] Vague 0 : pilote D1 et E2
+- [ ] **Validation du pilote par l’auteur, sur le site**
 - [ ] Vagues 1 à 4 : tronc commun
 - [ ] Vagues 5 à 10 : spécialisations
 
@@ -40,7 +47,9 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - 22 décembre 2026 : créer ce parcours, de la terminale scientifique au master, avec des ouvertures vers la recherche.
   Audit et conception d’abord ; attendre la validation de l’architecture avant d’écrire les cours.
 
-### Prises en son nom, à confirmer avec l’architecture
+- 22 décembre 2026 : « Continue », en réponse à la demande de validation de l’architecture et de lancement du pilote.
+
+### Prises en son nom, acceptées avec l’architecture
 
 - Un tronc commun, puis sept spécialisations, au lieu des 18 parties à la suite.
 - Quatre cas suivis : pièce chauffée, oscillateur, ballon, guichet.
@@ -50,6 +59,12 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - Simulations en TypeScript testées contre Python ; pas de Python dans le navigateur au départ.
 - Leçons communes avec la vision et la trigonométrie écrites une seule fois.
 - Pilote de deux leçons avant toute production en nombre.
+
+### Prises pendant le pilote, à confirmer
+
+- E2 paraît avant ses prérequis : elle reste en brouillon et le dit au lecteur.
+- Programmes et simulateurs n’apparaissent que sur la fiche, pas dans le diaporama, le PDF ni le PowerPoint.
+- Coefficient de traînée du ballon supposé constant, 0,25 : la leçon le dit, la source citée montre qu’il varie.
 
 ### Avis de relecture non suivis
 

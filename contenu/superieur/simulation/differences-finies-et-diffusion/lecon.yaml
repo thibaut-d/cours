@@ -1,0 +1,960 @@
+# Leçon en brouillon (pilote du parcours, leçon E2). Elle paraît avant les leçons qui la précèdent dans le
+# parcours (E1, S2, L4, O2) : l’introduction le dit et rappelle ce qu’il faut savoir.
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : licence et école d’ingénieurs. Frontière : la chaleur est un modèle donné ici ; les ondes, le transport,
+# les volumes finis et les éléments finis ont leurs propres leçons.
+# Cas suivi « le mur » : 20 cm, diffusivité 8e-7 m²/s (valeur choisie, plausible pour un béton), 20 °C au départ,
+# 5 °C dehors, 20 °C dedans.
+# Nombres : programmes de code/, contrôlés par scripts/verifier-code.mjs. Schémas : scripts/figures-simulation.mjs.
+titre: Différences finies pour la diffusion
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 60
+langue: fr
+statut: brouillon
+resume: Le froid entre dans un mur. Remplace l’équation de la chaleur par un calcul sur 21 points, évite
+  l’explosion, choisis un schéma implicite, puis prouve que ton programme est juste.
+sources:
+  - libelle: LeVeque · Finite Difference Methods for Ordinary and Partial Differential Equations, SIAM (2007)
+    url: https://doi.org/10.1137/1.9780898717839
+  - libelle: Crank et Nicolson · A practical method for numerical evaluation of solutions of partial differential
+      equations of the heat-conduction type (1947)
+    url: https://doi.org/10.1017/S0305004100023197
+  - libelle: "Charney, Fjørtoft et von Neumann · Numerical Integration of the Barotropic Vorticity Equation,
+      Tellus (1950) : analyse de stabilité par ondes"
+    url: https://doi.org/10.1111/j.2153-3490.1950.tb00336.x
+  - libelle: Lax et Richtmyer · Survey of the stability of linear finite difference equations (1956)
+    url: https://doi.org/10.1002/cpa.3160090206
+  - libelle: Rannacher · Finite element solution of diffusion problems with irregular data (1984)
+    url: https://doi.org/10.1007/BF01390130
+  - libelle: Østerby · Five Ways of Reducing the Crank–Nicolson Oscillations, BIT (2003)
+    url: https://doi.org/10.1023/B:BITN.0000009942.00540.94
+  - libelle: Roache · Code Verification by the Method of Manufactured Solutions (2001)
+    url: https://doi.org/10.1115/1.1436090
+  - libelle: SciPy · scipy.linalg.solve_banded
+    url: https://docs.scipy.org/doc/scipy/reference/generated/scipy.linalg.solve_banded.html
+introduction: >-
+  Un soir, la température extérieure tombe d’un coup à 5 °C. Le mur de ta maison est encore à 20 °C. Combien
+  de temps avant que le froid le traverse et que ton chauffage le sente ?
+
+
+  La physique donne une équation, mais elle porte sur une infinité de points et d’instants. Un ordinateur n’en
+  traite qu’un nombre fini. La méthode des différences finies remplace le mur par 21 points et le temps par
+  des pas. Un piège attend : avec un pas à peine trop grand, le même programme annonce plus de cent millions
+  de degrés.
+
+
+  Cette leçon fait partie d’un parcours en cours d’écriture, et celles qui la précèdent n’existent pas encore.
+  Il te faut savoir ce qu’est une dérivée seconde, un développement de Taylor et un système d’équations
+  linéaires, et lire un court programme Python avec NumPy. Une démonstration facultative utilise
+  l’exponentielle complexe. La méthode d’Euler est présentée dans « Une première simulation, de bout en bout
+  ».
+
+
+  À la fin, tu sauras écrire trois schémas, c’est-à-dire trois règles de calcul pour passer d’un instant au
+  suivant, prévoir lequel explose, choisir le bon pas et prouver que ton programme résout bien l’équation. Les
+  données du mur sont choisies pour l’exemple.
+chapitres:
+  - titre: Découper l’espace
+    introduction: On commence par oublier le temps. Comment décrire la température d’un mur avec quelques nombres,
+      et comment ces nombres disent-ils si un point va chauffer ou refroidir ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: le mur
+        phrases:
+          - Le mur fait 20 cm d’épaisseur. Au départ, il est à 20 °C partout.
+          - La face gauche passe d’un coup à 5 °C et y reste. La face droite, côté pièce, reste à 20 °C.
+          - On cherche la température T à chaque profondeur x et à chaque instant t.
+        image:
+          fichier: 01-mur.webp
+          credit: originale
+          alt: Coupe d’un mur de 20 cm à 20 °C. À gauche, la nuit à 5 °C ; à droite, la pièce à 20 °C. Une flèche montre
+            le froid qui entre.
+        enSavoirPlus: >-
+          Trois informations suffisent pour que le problème ait une seule solution :
+
+
+          - condition initiale: 20 °C partout à t = 0
+
+          - condition à gauche: 5 °C à tout instant
+
+          - condition à droite: 20 °C à tout instant
+
+
+          ## Ce que ce modèle simplifie
+
+
+          La chaleur ne circule que dans l’épaisseur, le matériau est uniforme, et les faces prennent aussitôt
+          la température voulue. En réalité, l’air ralentit l’échange à la surface. Le saut brutal de 20 à 5
+          °C au départ jouera un rôle au chapitre 4.
+      - motCle: équation de la chaleur (heat equation)
+        phrases:
+          - "Trace la température le long du mur. Un point plus chaud que ses alentours forme une bosse : il
+            refroidit. Un point plus froid forme un creux : il se réchauffe."
+          - La dérivée seconde mesure cette courbure. Plus elle est forte, plus la température change vite.
+          - Là où la courbe est droite, rien ne change. α, la diffusivité, dit à quelle vitesse le matériau
+            égalise les températures.
+        formule: ∂T/∂t = α · ∂²T/∂x²
+        formuleTex: \dfrac{\partial T}{\partial t} = \alpha\,\dfrac{\partial^2 T}{\partial x^2}
+        image:
+          fichier: 02-equation.webp
+          credit: originale
+          alt: "À gauche, une bosse de température avec une flèche vers le bas. À droite, un creux avec une flèche vers
+            le haut. En dessous : une ligne droite ne change pas."
+        enSavoirPlus: |-
+          - ∂T/∂t: vitesse à laquelle T change, en un point fixé
+          - ∂²T/∂x²: courbure de T le long du mur, à un instant fixé
+          - α: diffusivité du matériau, en m²/s
+
+          On prend α = 8 × 10⁻⁷ m²/s, une valeur plausible pour un béton.
+
+          ## Vérifier les unités
+
+          À droite : m²/s × °C/m² = °C/s. À gauche : °C/s. L’équation est cohérente.
+
+          La même équation décrit une goutte d’encre dans l’eau calme : c’est une équation de diffusion.
+      - motCle: maillage (grid)
+        phrases:
+          - "On ne garde que 21 points, espacés de Δx = 1 cm : c’est le maillage. Chaque point s’appelle un
+            nœud."
+          - "Les nœuds 0 et 20 sont sur les faces : leur température est imposée."
+          - Il reste 19 températures inconnues, au lieu d’une infinité.
+        image:
+          fichier: 03-maillage.webp
+          credit: originale
+          alt: Le mur coupé en 20 cases par 21 nœuds. Les deux nœuds des bords sont rouges, les 19 autres sont bleus.
+        enSavoirPlus: >-
+          Attention au décompte : 20 cases, mais 21 nœuds. Se tromper d’une unité est l’une des fautes les
+          plus fréquentes dans ces programmes.
+
+
+          = x_i = i · Δx
+
+          Δx = L / N = 20 cm / 20
+
+
+          On note T_i la température au nœud i. En Python, c’est un tableau de 21 nombres : T[0] est la face
+          froide, T[20] la face de la pièce, et T[1:-1] désigne les 19 nœuds intérieurs.
+
+
+          Entre deux nœuds, le calcul ne sait rien. On relie les points par des segments pour dessiner la
+          courbe.
+      - motCle: trois points
+        phrases:
+          - "Compare un nœud à la moyenne de ses deux voisins, T_g à gauche et T_d à droite : cela suffit pour
+            estimer la courbure."
+          - "Ici 19 °C, entre 12 et 20 °C. La moyenne des voisins vaut 16 °C : le nœud est au-dessus, il
+            refroidit."
+          - "Le calcul : 12 − 2 × 19 + 20 = −6 °C, à diviser par (1 cm)²."
+        formule: ∂²T/∂x² ≈ (T_g − 2T + T_d) / Δx²
+        formuleTex: \dfrac{\partial^2 T}{\partial x^2} \approx \dfrac{T_g - 2T + T_d}{\Delta x^2}
+        code: code/01-trois-points.py
+        image:
+          fichier: 04-trois-points.webp
+          credit: originale
+          alt: Trois nœuds à 12, 19 et 20 °C. Une flèche descend de 19 °C vers la moyenne des voisins, 16 °C.
+        enSavoirPlus: >-
+          ## D’où vient la formule
+
+
+          Écris les développements de Taylor à gauche et à droite, puis ajoute-les. Les dérivées premières
+          s’annulent :
+
+
+          = T_g + T_d ≈ 2T + Δx² · T″
+
+
+          Le premier terme oublié vaut Δx²/12 fois la dérivée quatrième. L’erreur est donc proportionnelle à
+          Δx² : on dit que la formule est d’ordre 2.
+
+
+          ## Ce que montre le programme
+
+
+          Il l’essaie sur eˣ en 0, dont la dérivée seconde vaut 1. Quand h est divisé par deux, l’erreur est
+          divisée par quatre : 0,003338, 0,000834, 0,000208.
+      - motCle: méthode des lignes (method of lines)
+        phrases:
+          - "Écris la formule des trois points à chaque nœud intérieur : tu obtiens 19 équations, une par
+            nœud."
+          - Chacune dit à quelle vitesse sa température change, en fonction de ses deux voisins.
+          - L’espace est découpé, le temps pas encore. C’est la méthode des lignes.
+        formule: dT_i/dt = α (T_g − 2T_i + T_d) / Δx²
+        formuleTex: \dfrac{dT_i}{dt} = \alpha\,\dfrac{T_{i-1} - 2T_i + T_{i+1}}{\Delta x^2}
+        image:
+          fichier: 05-lignes.webp
+          credit: originale
+          alt: Un tableau de coefficients. La diagonale vaut −2, les cases juste à côté valent 1, toutes les autres 0.
+            Chaque ligne est un nœud.
+        enSavoirPlus: >-
+          Les coefficients se rangent dans une matrice presque vide. Chaque ligne n’a que trois cases remplies
+          au plus : on dit qu’elle est tridiagonale. Le dessin en montre 7 lignes sur 19.
+
+
+          Les faces ne sont pas des inconnues. Leurs températures passent de l’autre côté de l’équation, dans
+          les lignes des nœuds 1 et 19.
+
+
+          ## Pourquoi c’est utile
+
+
+          On retombe sur des équations différentielles ordinaires, comme pour le ballon de la leçon « Une
+          première simulation, de bout en bout ». Toutes les méthodes connues pour avancer dans le temps
+          deviennent utilisables. Le choix de la méthode fait l’objet des chapitres 2 et 4.
+      - motCle: équilibre
+        phrases:
+          - Après très longtemps, plus rien ne change. Sans source de chaleur, chaque nœud vaut alors
+            exactement la moyenne de ses voisins.
+          - "Le profil est donc une droite, de 5 à 20 °C. Au milieu : 12,5 °C."
+          - Si le mur est chauffé dans toute son épaisseur, la courbe se bombe.
+        image:
+          fichier: 06-equilibre.webp
+          credit: originale
+          alt: "Deux profils entre 5 et 20 °C : une droite sans source, une courbe bombée quand le mur est chauffé de
+            l’intérieur."
+        enSavoirPlus: >-
+          Quand le temps disparaît, il reste une équation dite de Poisson. Avec une source q, en °C/s :
+
+
+          = α · T″ + q = 0
+
+
+          Sur le maillage, elle devient :
+
+
+          = T_i = (T_g + T_d) / 2 + s
+
+          s = qΔx² / (2α)
+
+
+          C’est un système de 19 équations linéaires, à résoudre une seule fois. La force de la source du
+          dessin est choisie pour l’exemple.
+
+
+          ## Un bon test
+
+
+          Cette droite est la réponse vers laquelle toute simulation du mur doit aller. Si la tienne se
+          stabilise ailleurs, elle contient une erreur.
+    questions:
+      - question: Un nœud est à 15 °C, ses voisins à 14 et 18 °C. Va-t-il chauffer ou refroidir ?
+        reponse: "La moyenne des voisins vaut 16 °C. Le nœud est en dessous : il se réchauffe."
+      - question: Tu divises Δx par 3. Par combien l’erreur de la formule des trois points est-elle divisée, à peu
+          près ?
+        reponse: Par 9, car l’erreur est proportionnelle à Δx².
+  - titre: Avancer explicitement
+    introduction: "Il faut maintenant avancer dans le temps. On prend la méthode la plus simple, celle d’Euler :
+      on regarde la situation présente, on en déduit la vitesse de changement, on avance d’un pas."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: schéma explicite (explicit scheme)
+        phrases:
+          - "La nouvelle température d’un nœud se calcule avec trois valeurs déjà connues : la sienne et
+            celles de ses voisins."
+          - "Une formule directe, nœud par nœud : le schéma est dit explicite."
+          - Tout tient dans un seul nombre, r = α Δt / Δx², où Δt est le pas de temps. Ici, avec Δt = 60 s, r
+            = 0,48.
+        formule: T_i ← T_i + r (T_g − 2T_i + T_d)
+        formuleTex: T_i^{n+1} = T_i^n + r\,(T_{i-1}^n - 2T_i^n + T_{i+1}^n)
+        image:
+          fichier: 07-explicite.webp
+          credit: originale
+          alt: Deux rangées de nœuds, maintenant et ensuite. Trois nœuds connus en bas sont reliés à un seul nouveau
+            nœud en haut.
+        enSavoirPlus: >-
+          Dans la formule complète, n est le numéro du pas de temps et i celui du nœud.
+
+
+          ## Calculer r
+
+
+          = r = 8×10⁻⁷ × 60 / 0,01²
+
+          r = 0,48
+
+
+          r n’a pas d’unité : m²/s × s / m². Sa racine √r compare la distance que la chaleur parcourt pendant
+          un pas, environ √(αΔt), à la largeur d’une case.
+
+
+          Reprends les trois points du chapitre 1. En 60 s, le nœud à 19 °C change de 0,48 × (−6) = −2,9 °C :
+          il passe à 16,1 °C.
+      - motCle: un mélange
+        phrases:
+          - "Réécris la formule : la nouvelle valeur est un mélange de 48 % du voisin de gauche, 4 % du nœud
+            et 48 % du voisin de droite."
+          - Un mélange reste toujours entre la plus petite et la plus grande valeur. Ici, jamais sous 5 °C ni
+            au-dessus de 20 °C.
+          - "Retiens la part du nœud : 1 − 2r. Elle est presque nulle."
+        formule: T_i ← r·T_g + (1 − 2r)·T_i + r·T_d
+        formuleTex: T_i \leftarrow r\,T_{i-1} + (1-2r)\,T_i + r\,T_{i+1}
+        image:
+          fichier: 08-melange.webp
+          credit: originale
+          alt: "Trois barres : 48 % pour le voisin de gauche, 4 % pour le nœud, 48 % pour le voisin de droite, avec r =
+            0,48."
+        enSavoirPlus: >-
+          Les trois parts s’ajoutent toujours à 1 : r + (1 − 2r) + r = 1.
+
+
+          ## Et si r dépasse 0,5 ?
+
+
+          La part du nœud devient négative. Avec r = 0,52, elle vaut −4 %. Ce n’est plus un mélange : la
+          nouvelle valeur peut sortir de l’intervalle de départ.
+
+
+          La diffusion réelle ne crée jamais une température plus basse que toutes celles déjà présentes. Un
+          calcul qui le fait n’est pas « un peu imprécis », il décrit autre chose. Le chapitre 3 montre la
+          suite.
+      - motCle: trois pas à la main
+        phrases:
+          - "Premier pas, nœud 1 : 0,48 × 5 + 0,04 × 20 + 0,48 × 20 = 12,80 °C. Les autres nœuds ne bougent
+            pas encore."
+          - Au deuxième pas, le nœud 2 commence à refroidir ; au troisième, le nœud 3.
+          - Le froid avance d’un nœud par pas, jamais plus.
+        image:
+          fichier: 09-a-la-main.webp
+          credit: originale
+          alt: Profils près de la face froide pendant les trois premières minutes. Le nœud 1 vaut 12,80 °C après 1
+            minute et 10,84 °C après 3 minutes ; le nœud 2 vaut 16,27 °C après 3 minutes.
+        enSavoirPlus: >-
+          Les premières valeurs, à vérifier à la calculatrice :
+
+
+          - après 1 pas: 12,80 ; 20 ; 20 °C
+
+          - après 2 pas: 12,51 ; 16,54 ; 20 °C
+
+          - après 3 pas: 10,84 ; 16,27 ; 18,34 °C
+
+
+          ## Une petite bizarrerie
+
+
+          Le nœud 1 perd 7,2 °C, puis 0,3 °C, puis 1,7 °C. Cette irrégularité vient du calcul, pas du mur : r
+          est proche de 0,5 et le départ est brutal. Elle s’efface en quelques dizaines de pas. C’est un
+          premier signe du danger à venir.
+      - motCle: profils de température
+        phrases:
+          - "Le programme répète ce pas 360 fois : six heures simulées."
+          - Après 1 h, le milieu du mur n’a perdu que 2,8 °C. Après 6 h, le profil est presque la droite
+            d’équilibre.
+          - Il affiche les nœuds 1, 5, 10 et 15. Une seule ligne met à jour les 19 nœuds.
+        code: code/02-explicite.py
+        image:
+          fichier: 10-profils.webp
+          credit: originale
+          alt: Profils de température au départ, à 1 h, 2 h et 6 h. Ils passent d’une marche à une droite.
+        enSavoirPlus: >-
+          T[2:] contient les voisins de droite, T[:-2] ceux de gauche, T[1:-1] les nœuds intérieurs. NumPy
+          calcule tout le côté droit avant de modifier T : aucun nœud n’utilise par erreur une valeur déjà
+          mise à jour.
+
+
+          ## Contrôler le résultat
+
+
+          La droite d’équilibre donne 5,75, 8,75, 12,5 et 16,25 °C aux nœuds affichés. Après 6 h, le programme
+          annonce 5,77, 8,84, 12,63 et 16,34 °C : on s’en approche par le haut, comme prévu.
+
+
+          Pour ce mur, une solution exacte existe sous forme de série. L’écart final est de 0,002 °C.
+      - motCle: temps de réponse
+        phrases:
+          - "La pièce perd de la chaleur à travers le mur. Cette perte part de zéro et monte vers une valeur
+            finale : la moitié est atteinte après 1,9 h, 90 % après 4,2 h."
+          - Un calcul rapide, L²/α, donne 13,9 h, où L est l’épaisseur. Il indique des heures, pas des minutes
+            ni des jours.
+          - "Mur deux fois plus épais : quatre fois plus de temps."
+        image:
+          fichier: 11-reponse.webp
+          credit: originale
+          alt: "La chaleur prise à la pièce monte de zéro vers sa valeur finale : 50 % à 1,9 h, 90 % à 4,2 h. Une ligne
+            repère L²/α, à 13,9 h."
+        enSavoirPlus: >-
+          La chaleur que la pièce cède au mur dépend de la pente de T contre la face intérieure. Au départ, la
+          pente y est nulle : la pièce ne sent rien. Il faut attendre 0,9 h pour atteindre 10 % de la perte
+          finale.
+
+
+          ## Lire L²/α
+
+
+          = 0,20² / 8×10⁻⁷ = 50 000 s
+
+          = 13,9 h
+
+
+          C’est le seul temps que l’on peut former avec L et α. La théorie précise que les écarts à
+          l’équilibre décroissent avec un temps caractéristique de L²/(π²α), soit 1,4 h. D’où une réponse en
+          quelques heures.
+    questions:
+      - question: Avec r = 0,25, quelle part le nœud garde-t-il de sa propre température ?
+        reponse: 1 − 2 × 0,25 = 50 %. Chaque voisin apporte 25 %.
+      - question: Le mur passe de 20 à 40 cm, avec le même matériau. Au bout de combien de temps atteint-il 90 % de la
+          perte finale ?
+        reponse: "Quatre fois plus tard : 4 × 4,2, soit environ 17 h."
+  - titre: La limite de stabilité
+    introduction: Le pas de 60 s marche très bien. Pour aller un peu plus vite, tu essaies 65 s. Rien d’autre ne
+      change dans le programme. Ce chapitre explique pourquoi le résultat devient absurde, et comment le
+      prévoir.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: instabilité (instability)
+        phrases:
+          - "Avec un pas de 65 s, le profil se couvre de dents de scie : un nœud trop chaud, le suivant trop
+            froid."
+          - Elles grandissent à chaque pas, sans fin. Le calcul est instable.
+          - Fais ta prédiction, puis lance la simulation pour voir quand elles deviennent visibles.
+        simulation: mur-stabilite
+        image:
+          fichier: 12-dents.webp
+          credit: originale
+          alt: Après 1 h 21 avec un pas de 65 s, le profil calculé zigzague de part et d’autre de la solution exacte, en
+            tirets.
+        enSavoirPlus: >-
+          L’erreur de pas du ballon, dans « Une première simulation », diminuait doucement avec le pas.
+          Celle-ci est d’une autre nature : à 60 s, tout va bien ; à 65 s, tout est perdu.
+
+
+          ## Pourquoi c’est dangereux
+
+
+          Pendant la première demi-heure, le profil semble presque normal. Les dents deviennent nettes vers
+          trois quarts d’heure. Un programme arrêté trop tôt semblerait correct. Deux réflexes utiles :
+
+
+          - vérifier que les températures restent entre 5 et 20 °C
+
+          - calculer r avant de lancer le programme
+      - motCle: facteur d’amplification (amplification factor)
+        phrases:
+          - "Prends une dent de scie seule : +1, −1, +1, −1. À chaque pas, le schéma la multiplie par 1 − 4r."
+          - "Avec r = 0,48, le facteur vaut −0,92 : la dent change de signe et rétrécit."
+          - "Avec r = 0,52, il vaut −1,08 : elle change de signe et grandit."
+        formule: facteur = 1 − 4r
+        formuleTex: G = 1 - 4r
+        image:
+          fichier: 13-facteur.webp
+          credit: originale
+          alt: Une dent suivie pas à pas. En haut, elle alterne et rétrécit avec r = 0,48. En bas, elle alterne et
+            grandit avec r = 0,52.
+        enSavoirPlus: >-
+          Le calcul tient en une ligne. Un nœud vaut +1, ses deux voisins −1 :
+
+
+          = 1 + r × (−1 − 2 − 1)
+
+          = 1 − 4r
+
+
+          ## De minuscule à géant
+
+
+          Une dent de 0,001 °C multipliée par 1,08 à chaque pas double tous les 9 pas. Elle dépasse 1 °C après
+          90 pas, soit 1 h 38. Après 6 h et 332 pas, elle aurait été multipliée par cent milliards.
+
+
+          Dans notre mur, le départ brutal crée des dents bien plus grandes : elles se voient plus tôt. Les
+          bords fixes ralentissent un peu leur croissance : environ 7 % par pas au lieu de 8 %.
+      - motCle: analyse de von Neumann
+        phrases:
+          - Tout profil est une somme d’ondes, des plus longues aux plus courtes. Chaque onde a son propre
+            facteur G.
+          - Le schéma est stable si aucun facteur ne sort de la bande entre −1 et 1.
+          - "La dent de scie est l’onde la plus courte (θ = 180° dans la formule) : c’est toujours elle qui
+            sort la première."
+        formule: G = 1 − 4r · sin²(θ/2)
+        formuleTex: G(\theta) = 1 - 4r\,\sin^2\dfrac{\theta}{2}
+        image:
+          fichier: 14-von-neumann.webp
+          credit: originale
+          alt: Le facteur G selon l’onde, des longues ondes aux dents de scie. Pour r = 0,25 et 0,5 il reste dans la
+            bande de −1 à 1 ; pour 0,6 il en sort.
+        enSavoirPlus: >-
+          θ est l’angle dont l’onde tourne d’un nœud au suivant : proche de 0 pour une onde longue, 180° pour
+          la dent de scie.
+
+
+          ## La démonstration
+
+
+          Remplace la température du nœud j par l’onde e^(iθ·j). Ici, i n’est plus un numéro de nœud : c’est
+          l’unité imaginaire, avec i² = −1. On obtient :
+
+
+          = G = 1 + r(e^(−iθ) + e^(iθ) − 2)
+
+          G = 1 − 2r(1 − cos θ)
+
+          G = 1 − 4r sin²(θ/2)
+
+
+          Le pire cas est θ = 180°. Il faut 1 − 4r ≥ −1, donc r ≤ ½.
+
+
+          Cette analyse suppose une équation linéaire à coefficients constants et des bords sans effet : un
+          mur infini, par exemple.
+      - motCle: pas maximal
+        phrases:
+          - "r ≤ ½ fixe le plus grand pas permis : Δt ≤ Δx² / (2α). Avec des cases de 1 cm, 62,5 s."
+          - "Avec des cases deux fois plus fines, le pas doit être quatre fois plus petit : 15,6 s."
+          - "Affiner coûte donc cher : deux fois plus de nœuds et quatre fois plus de pas, huit fois plus de
+            calculs."
+        formule: Δt ≤ Δx² / (2α)
+        formuleTex: \Delta t \le \dfrac{\Delta x^2}{2\alpha}
+        image:
+          fichier: 15-pas-maximal.webp
+          credit: originale
+          alt: "Le plus grand pas permis : 250 s pour des cases de 2 cm, 62,5 s pour 1 cm, 15,6 s pour 0,5 cm."
+        enSavoirPlus: >-
+          = Δt ≤ 0,01² / (2 × 8×10⁻⁷)
+
+          Δt ≤ 62,5 s
+
+
+          Pour des cases de 1 mm, la limite tombe à 0,6 s : il faut environ 35 000 pas pour simuler six
+          heures, alors que la température ne change presque plus à la fin.
+
+
+          ## En deux ou trois dimensions
+
+
+          Chaque direction ajoute sa part. Avec la même largeur Δx partout, la condition devient r ≤ ¼ en 2D
+          et r ≤ ⅙ en 3D.
+
+
+          On voudrait choisir le pas selon la précision voulue, pas selon la stabilité. C’est ce que permet le
+          chapitre 4.
+      - motCle: consistant + stable (Lax)
+        phrases:
+          - "Consistant : quand Δx et Δt diminuent, le schéma tend vers la bonne équation."
+          - "Stable : sur une durée fixée, les erreurs restent sous une borne qui ne dépend pas de la finesse
+            des pas."
+          - "Pour un problème d’évolution linéaire bien posé et un schéma consistant, stable équivaut à
+            convergent : le calcul tend vers la solution exacte."
+        image:
+          fichier: 16-lax.webp
+          credit: originale
+          alt: Deux conditions, consistant et stable, mènent ensemble à la convergence vers la solution exacte.
+        enSavoirPlus: >-
+          C’est le théorème d’équivalence de Lax. Bien posé veut dire : une solution existe, elle est unique,
+          et un petit changement des données la modifie peu.
+
+
+          ## Quand il manque une condition
+
+
+          - consistant mais instable: r = 0,52. Affiner en gardant ce r ajoute des pas, et l’explosion empire.
+
+          - stable mais non consistant: tu entres dans le programme la moitié de la bonne diffusivité. Le
+          calcul est lisse, et tend vers la solution d’une autre équation.
+
+
+          ## Ses limites
+
+
+          Le théorème ne dit rien des équations non linéaires, ni de la taille de l’erreur pour ton maillage à
+          toi.
+    questions:
+      - question: α = 1 × 10⁻⁶ m²/s et Δx = 2 cm. Quel est le plus grand pas de temps stable du schéma explicite ?
+        reponse: 0,02² / (2 × 10⁻⁶) = 200 s.
+      - question: Avec r = 0,52, ton calcul reste entre 5 et 20 °C pendant 30 minutes simulées. Peux-tu lui faire
+          confiance pour 6 heures ?
+        reponse: "Non. Les dents de scie grandissent déjà, même si aucune valeur n’est encore impossible. r dépasse ½
+          : elles finiront par tout envahir."
+  - titre: Avancer implicitement
+    introduction: "Le schéma explicite regarde le présent pour deviner la suite. On peut faire l’inverse :
+      chercher les nouvelles températures qui s’accordent entre elles. Chaque pas demande plus de travail,
+      mais la limite sur le pas disparaît."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: schéma implicite (implicit scheme)
+        phrases:
+          - On calcule la courbure avec les nouvelles températures, pas encore connues.
+          - "Chaque équation relie donc trois inconnues : le nœud et ses deux voisins. On ne peut plus
+            calculer un nœud seul."
+          - Il faut résoudre les 19 équations ensemble, à chaque pas. C’est la méthode d’Euler implicite.
+        formule: (1 + 2r)·T_i − r·(T_g + T_d) = ancien T_i
+        formuleTex: (1+2r)\,T_i^{n+1} - r\,(T_{i-1}^{n+1} + T_{i+1}^{n+1}) = T_i^n
+        image:
+          fichier: 17-implicite.webp
+          credit: originale
+          alt: Deux rangées de nœuds. Trois nouvelles valeurs inconnues, en haut, sont reliées à une seule valeur
+            connue, en bas.
+        enSavoirPlus: >-
+          Dans la formule en texte, T_i, T_g et T_d sont les nouvelles valeurs.
+
+
+          ## Pourquoi il n’explose pas
+
+
+          Suis de nouveau une dent de scie. Son facteur est maintenant :
+
+
+          = G = 1 / (1 + 4r)
+
+
+          Il est toujours entre 0 et 1, quel que soit r. Toutes les autres ondes sont aussi réduites. On dit
+          que le schéma est inconditionnellement stable.
+
+
+          Stable ne veut pas dire précis. Avec un pas énorme, le calcul reste sage, mais il peut être loin de
+          la vérité tant que la température change encore vite.
+      - motCle: système tridiagonal
+        phrases:
+          - Résoudre 19 équations à chaque pas semble lourd. Mais chaque ligne n’a que trois coefficients au
+            plus.
+          - Une descente élimine une inconnue par ligne ; une remontée donne toutes les valeurs.
+          - Le coût reste proportionnel au nombre de nœuds, comme pour le schéma explicite.
+        image:
+          fichier: 18-tridiagonal.webp
+          credit: originale
+          alt: Une matrice à trois diagonales. À gauche, une flèche descend pour éliminer ; à droite, une flèche remonte
+            pour déduire.
+        enSavoirPlus: >-
+          C’est l’élimination de Gauss, réduite aux seules cases utiles. On l’appelle algorithme de Thomas.
+
+
+          ## L’économie
+
+
+          Pour n nœuds, il faut environ 8n opérations. L’élimination ordinaire en demande environ ⅔ n³. Pour n
+          = 1 000 :
+
+
+          - Thomas: 8 000 opérations
+
+          - Gauss ordinaire: 670 millions
+
+
+          ## En deux ou trois dimensions
+
+
+          Chaque nœud a 4 ou 6 voisins : la matrice reste presque vide, mais n’est plus tridiagonale. On la
+          range sous forme creuse et on utilise souvent une méthode itérative, comme le gradient conjugué.
+      - motCle: Crank-Nicolson
+        phrases:
+          - "Le schéma de Crank-Nicolson fait la moyenne : moitié de la courbure présente, moitié de la
+            nouvelle."
+          - L’erreur en temps devient proportionnelle à Δt², au lieu de Δt.
+          - Le programme avance par pas de 10 min, dix fois plus grands qu’avant. Après 6 h, il est à moins de
+            0,001 °C de la solution exacte.
+        code: code/03-crank-nicolson.py
+        image:
+          fichier: 19-crank.webp
+          credit: originale
+          alt: Deux rangées de nœuds. Trois valeurs connues en bas et trois inconnues en haut sont toutes reliées au
+            même nœud.
+        enSavoirPlus: >-
+          Le programme range les trois diagonales dans A, une par ligne. solve_banded((1, 1), A, b) résout le
+          système : (1, 1) signifie une diagonale de chaque côté de la principale. b contient tout ce qui est
+          connu, y compris les deux faces.
+
+
+          ## Le gain
+
+
+          À 6 h, avec un pas de 600 s :
+
+
+          - Euler implicite: erreur de 0,036 °C
+
+          - Crank-Nicolson: erreur de 0,0003 °C
+
+
+          La moyenne entre le début et la fin du pas représente mieux ce qui se passe pendant le pas :
+          l’erreur principale en temps s’annule.
+
+
+          Attention, 0,0003 °C est en partie un heureux hasard : les erreurs d’espace et de temps se
+          compensent. Avec un pas très petit, il reste 0,0009 °C, l’erreur due aux cases de 1 cm.
+      - motCle: trois facteurs
+        phrases:
+          - Compare le facteur G des trois schémas quand le pas grandit.
+          - "Explicite : il sort de la bande, le calcul explose. Euler implicite : il tend vers 0, les dents
+            disparaissent."
+          - "Crank-Nicolson : il reste dans la bande, mais s’approche de −1. Que devient alors le calcul avec
+            un pas d’une heure ? Prédis, puis essaie."
+        simulation: mur-implicite
+        image:
+          fichier: 20-facteurs.webp
+          credit: originale
+          alt: Le facteur G selon la taille du pas. L’explicite sort sous −1, Euler implicite tend vers 0,
+            Crank-Nicolson tend vers −1.
+        enSavoirPlus: >-
+          Pose z = 4r sin²(θ/2). Les trois facteurs s’écrivent :
+
+
+          - explicite: 1 − z
+
+          - Euler implicite: 1 / (1 + z)
+
+          - Crank-Nicolson: (1 − z/2) / (1 + z/2)
+
+
+          ## Avec un pas d’une heure
+
+
+          r = 28,8, donc z = 115 pour la dent de scie :
+
+
+          = explicite : −114
+
+          Euler implicite : 0,009
+
+          Crank-Nicolson : −0,97
+
+
+          Avec Crank-Nicolson, une dent garde 97 % de sa hauteur à chaque pas. La stabilité interdit qu’elle
+          grandisse ; elle ne promet pas qu’elle disparaisse vite.
+      - motCle: stable mais faux
+        phrases:
+          - Avec un seul pas d’une heure, Crank-Nicolson annonce −3,1 °C dans le mur, alors que rien n’est
+            sous 5 °C.
+          - Euler implicite, moins précis en théorie, donne ici un profil plausible.
+          - "Remède courant : quelques pas d’Euler implicite pour lisser le départ, puis Crank-Nicolson."
+        image:
+          fichier: 21-oscille.webp
+          credit: originale
+          alt: Après un pas d’une heure, Crank-Nicolson plonge à −3,1 °C, sous les 5 °C du dehors. Euler implicite reste
+            au-dessus de 5 °C et suit la forme de la solution exacte.
+        enSavoirPlus: >-
+          Le saut brutal de 20 à 5 °C contient beaucoup de dents de scie. Crank-Nicolson ne sait pas les
+          effacer avec un grand pas.
+
+
+          ## Le remède en chiffres
+
+
+          Garde des pas d’une heure, mais remplace les deux premiers par quatre demi-pas d’Euler implicite. À
+          6 h, l’erreur passe de 4,7 à 0,01 °C, et aucune valeur ne sort des bornes. L’idée est due à
+          Rannacher ; le nombre de pas remplacés varie selon les auteurs.
+
+
+          ## Une règle prudente
+
+
+          Avec r ≤ 1, Crank-Nicolson reste ici un mélange à parts positives : aucune valeur impossible.
+          Au-delà, il peut osciller. Le pas de 600 s de la carte « Crank-Nicolson », avec r = 4,8, passe
+          brièvement à 4,1 °C au premier pas.
+      - motCle: choisir un schéma
+        phrases:
+          - "Explicite : simple, idéal pour des pas courts ou un premier essai. Limite : r ≤ ½."
+          - "Euler implicite : toujours stable, efface les dents. Bon choix pour un départ brutal ou pour
+            l’équilibre final."
+          - "Crank-Nicolson : le plus précis des trois quand la solution est lisse."
+        image:
+          fichier: 22-comparer.webp
+          credit: originale
+          alt: "Un tableau. Explicite : stable si r ≤ ½, erreur en temps proportionnelle à Δt. Euler implicite :
+            toujours stable, Δt. Crank-Nicolson : toujours stable, Δt²."
+        enSavoirPlus: >-
+          Les trois ont la même erreur d’espace, proportionnelle à Δx². Pour simuler six heures sur des cases
+          de 1 cm :
+
+
+          - explicite, 60 s: 360 pas, erreur 0,002 °C
+
+          - Euler implicite, 600 s: 36 pas, erreur 0,036 °C
+
+          - Crank-Nicolson, 600 s: 36 pas, erreur sous 0,001 °C
+
+
+          L’écart est mesuré à 6 h, sur tous les nœuds.
+
+
+          ## Le bon réflexe
+
+
+          Demande d’abord : de quelle durée est le phénomène que je veux voir ? Prends un pas nettement plus
+          petit. S’il dépasse la limite explicite, passe à un schéma implicite.
+    questions:
+      - question: Un schéma est inconditionnellement stable. Peux-tu prendre n’importe quel pas de temps ?
+        reponse: Le calcul n’explosera pas, mais il peut être faux. Le pas doit encore être assez petit pour suivre le
+          phénomène.
+      - question: Ton calcul Crank-Nicolson zigzague près d’un bord mis brusquement à une nouvelle température. Que
+          fais-tu ?
+        reponse: Commencer par quelques pas d’Euler implicite, ou réduire le pas de temps.
+      - question: Pourquoi un pas implicite ne coûte-t-il pas beaucoup plus cher qu’un pas explicite, en une dimension
+          ?
+        reponse: Chaque équation ne relie que trois nœuds. Une descente et une remontée suffisent, avec quelques
+          opérations par nœud.
+  - titre: Vérifier avec une solution inventée
+    introduction: Ton programme donne une courbe lisse et crédible. Est-elle juste ? Un signe faux ou un temps mal
+      choisi peut passer inaperçu. Ce chapitre donne un test sévère, qui marche même quand on ne connaît
+      aucune solution exacte.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: solution fabriquée (manufactured solution)
+        phrases:
+          - "Renverse le problème : choisis d’abord la réponse u, puis cherche la question. Pour alléger, on
+            prend ici α = 1 et un mur de longueur 1."
+          - Mets u dans l’équation. Ce qui dépasse devient une source de chaleur f.
+          - "Donne f au programme : il doit retrouver u, à une petite erreur près, qui diminue quand on
+            affine."
+        formule: f = ∂u/∂t − ∂²u/∂x²
+        formuleTex: f = \dfrac{\partial u}{\partial t} - \dfrac{\partial^2 u}{\partial x^2}
+        image:
+          fichier: 23-inventer.webp
+          credit: originale
+          alt: "Quatre étapes en cercle : choisir u, en tirer la source f, calculer, comparer à u, qui est la réponse."
+        enSavoirPlus: >-
+          La température de départ et celles des deux bords se lisent aussi sur u.
+
+
+          u n’a pas besoin d’être réaliste. Il faut seulement qu’elle soit :
+
+
+          - lisse: pour que l’ordre annoncé soit visible
+
+          - facile à dériver: pour obtenir f sans erreur
+
+          - assez variée: pour que chaque terme de l’équation compte
+
+
+          Une droite, par exemple, ne testerait rien : sa dérivée seconde est nulle, et un mauvais coefficient
+          de diffusion passerait inaperçu.
+      - motCle: notre réponse choisie
+        phrases:
+          - "On choisit u = cos t × sin πx : une arche qui baisse avec le temps, nulle sur les deux bords."
+          - "En dérivant, on trouve la source : f = (π² cos t − sin t) × sin πx."
+          - On lance le calcul de t = 0 à t = 1. À la fin, on mesure le plus grand écart avec u.
+        formule: u = cos t · sin πx
+        formuleTex: u(x,t) = \cos t\,\sin \pi x
+        image:
+          fichier: 24-solution-inventee.webp
+          credit: originale
+          alt: L’arche choisie aux instants 0, 0,5 et 1. Elle s’abaisse, et ses deux bouts restent à zéro. Des points
+            marquent les nœuds.
+        enSavoirPlus: >-
+          ## Le calcul de f
+
+
+          = ∂u/∂t = −sin t sin πx
+
+          ∂²u/∂x² = −π² cos t sin πx
+
+
+          On soustrait :
+
+
+          = f = (π² cos t − sin t) sin πx
+
+
+          Le schéma reçoit maintenant une source. Crank-Nicolson en prend aussi la moyenne : la moitié de f au
+          début du pas, la moitié à la fin. Retiens ce détail, il va compter.
+      - motCle: ordre observé (observed order)
+        phrases:
+          - "Une erreur petite ne suffit pas : il faut qu’elle diminue au rythme promis."
+          - "Divise Δx et Δt par deux. Crank-Nicolson promet une erreur divisée par quatre : 0,0052, puis
+            0,0013, puis 0,00032."
+          - L’ordre observé vaut 2, comme annoncé. Avec le défaut de la carte suivante, il tombe à 1.
+        formule: p = log₂(erreur / erreur suivante)
+        formuleTex: p = \log_2 \dfrac{e(\Delta x)}{e(\Delta x/2)}
+        code: code/04-ordre.py
+        image:
+          fichier: 25-ordre.webp
+          credit: originale
+          alt: L’erreur selon le nombre de cases, de 10 à 80, en échelles logarithmiques. Une pente d’ordre 2, et une
+            pente plus douce, d’ordre 1, due à un défaut.
+        enSavoirPlus: >-
+          La première ligne affichée est le programme juste, la seconde celui qui a un défaut. Chaque ligne
+          donne quatre erreurs, pour 10, 20, 40 et 80 cases, puis les ordres observés.
+
+
+          ## Lire l’ordre
+
+
+          = p = log₂(0,0052 / 0,0013)
+
+          p = log₂(4) = 2
+
+
+          Sur des échelles logarithmiques, une erreur proportionnelle à Δx² donne une droite. Sa pente donne
+          l’ordre.
+
+
+          Il faut plusieurs maillages : avec un seul, impossible de mesurer un rythme. Et il faut réduire Δx
+          et Δt ensemble, sinon l’une des deux erreurs cesse de baisser et cache l’autre.
+      - motCle: défaut caché
+        phrases:
+          - "Le défaut : le programme lit la source une seule fois, au début du pas, au lieu de faire la
+            moyenne."
+          - "Avec 80 cases, l’erreur n’est que de 0,005 : sur un graphique, la courbe semble parfaite."
+          - "Seul l’ordre le trahit : 1 au lieu de 2."
+        image:
+          fichier: 26-panne.webp
+          credit: originale
+          alt: Deux lignes de temps. La bonne fait la moyenne de la source entre maintenant et ensuite ; la mauvaise ne
+            la lit qu’une fois, maintenant.
+        enSavoirPlus: >-
+          Le programme avec défaut est consistant et stable : il converge, et finira par donner la bonne
+          réponse. Mais il le fait bien moins vite. Avec 80 cases, son erreur est environ 66 fois plus grande
+          que celle du programme juste.
+
+
+          ## Où chercher quand l’ordre est mauvais
+
+
+          - ordre 1 au lieu de 2: un terme lu au mauvais instant, ou un bord mal traité
+
+          - ordre 0: l’erreur ne baisse plus ; un coefficient ou un signe est faux
+
+          - explosion: vérifie d’abord r
+
+
+          Corrige, puis relance exactement le même test.
+      - motCle: vérifier, puis valider
+        phrases:
+          - "Vérifier : est-ce que je résous bien les équations ? C’est une question de mathématiques ; la
+            solution fabriquée y répond."
+          - "Valider : est-ce que ce sont les bonnes équations ? Seules des mesures sur un vrai mur peuvent le
+            dire."
+          - Vérifie d’abord. Sinon, un défaut du programme passera pour un défaut du modèle.
+        image:
+          fichier: 27-verifier-valider.webp
+          credit: originale
+          alt: "Deux panneaux. Vérification : les équations sont-elles bien résolues ? Validation : sont-ce les bonnes
+            équations ? La première vient avant la seconde."
+        enSavoirPlus: >-
+          Le test de ce chapitre porte sur un programme à part. Pour vérifier celui du mur, ajoute-lui une
+          source et fais-lui passer le même test.
+
+
+          Ensuite, la validation demanderait des capteurs à plusieurs profondeurs, pendant une nuit froide.
+
+
+          Si l’écart est trop grand, le programme étant vérifié, on regarde le modèle :
+
+
+          - la diffusivité: mesurée, ou lue dans une table ?
+
+          - la face froide: vraiment à 5 °C dès le début ?
+
+          - le mur: une seule matière, ou un isolant et un enduit ?
+
+
+          ## Ce que tu sais faire
+
+
+          Découper le mur, avancer dans le temps, calculer r, choisir un schéma et mesurer l’ordre. Ces cinq
+          gestes servent pour d’autres équations, comme les ondes ou le transport d’un polluant.
+    questions:
+      - question: Ton erreur passe de 0,08 à 0,04, puis 0,02, quand tu divises les pas par deux. Ton schéma est
+          annoncé d’ordre 2. Que conclus-tu ?
+        reponse: L’ordre observé est 1. Le programme contient sans doute un défaut, même s’il converge.
+      - question: Ton programme passe le test de la solution fabriquée. Ses températures s’écartent pourtant de 3 °C
+          des mesures. Où cherches-tu ?
+        reponse: "Du côté du modèle et des données : diffusivité, conditions aux faces, couches du mur, et aussi les
+          capteurs."

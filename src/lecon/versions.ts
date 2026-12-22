@@ -107,6 +107,9 @@ export function aligner(principale: Lecon, traduction: Lecon): string[] {
       const lieu = `chapitre ${n}, carte ${i + 1}`;
       if (a.identifiant !== b.identifiant) messages.push(`${lieu} : identifiant différent entre les langues`);
       if (a.picto !== b.picto) messages.push(`${lieu} : picto « ${b.picto ?? ''} » au lieu de « ${a.picto ?? ''} »`);
+      for (const champ of ['simulation', 'code'] as const) {
+        if (a[champ] !== b[champ]) messages.push(`${lieu} : ${champ} différent entre les langues`);
+      }
       for (const champ of ['phrases', 'points', 'formule', 'formuleTex', 'motCle', 'enSavoirPlus'] as const) {
         if (!a[champ] !== !b[champ]) messages.push(`${lieu} : ${champ} présent d'un seul côté`);
       }

@@ -125,9 +125,17 @@ chapitres: […]
 ```
 
 - **Sujets** (facultatif) : étiquettes transversales filtrables sur l'accueil (rangée « Sujet »), prises dans
-  la liste fermée de `src/lecon/sujets.ts` (`nlp`, `llm`, `computer-vision`, `mlops`) ; un nouveau sujet s'ajoute dans
+  la liste fermée de `src/lecon/sujets.ts` (`nlp`, `llm`, `computer-vision`, `mlops`, `robotique`, `simulation`) ; un nouveau sujet s'ajoute dans
   ce fichier (identifiant et libellés fr et en). Mêmes sujets dans toutes les langues d'une leçon
   (`pnpm valider` le vérifie). Sans sujet, omettre le champ.
+- **Programme Python visible** (parcours de simulation) : `code: code/NN-mot.py` sur la carte. La fiche montre le programme
+  et sa sortie, gardée dans `code/NN-mot.txt`. Ne jamais écrire cette sortie à la main : `pnpm verifier-code --ecrire`
+  la produit, `pnpm verifier-code` la contrôle, y compris à la publication. Viser vingt lignes au plus, et expliquer
+  sur la carte ce qu’il faut y lire.
+- **Simulateur** (parcours de simulation) : `simulation: <identifiant>` parmi ceux de `src/lib/simulateurs/index.ts`. Le
+  lecteur prédit, règle, puis lit le verdict. Le placer sur la carte **avant** celle qui donne le résultat. Calculs
+  testés contre `scripts/simulation/reference.py`. Programmes et simulateurs n’apparaissent que sur la fiche, pas dans
+  le diaporama, le PDF ni le PowerPoint : la carte doit se comprendre sans eux.
 - **Pictogrammes** : `public/cours/pictos/<nom>.svg`, 24 × 24, `fill="currentColor"`, formes pleines simples. En
   créer un s'il manque, puis le regarder en grand (rendu de contrôle) : s'il ne se reconnaît pas à 96 px, le
   refaire plus simple.

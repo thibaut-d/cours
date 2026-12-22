@@ -1,7 +1,7 @@
 # Parcours de simulation : feuille de route
 
 [Conception](../specs/2026-12-22-simulation/README.md) · [Suivi](../../../todo/2026-12-22-parcours-simulation.md).
-**Rien ne commence avant la validation de l’architecture.**
+Architecture validée par l’auteur le 22 décembre 2026. **La vague 1 attend la validation du pilote.**
 
 ## Vagues
 
@@ -28,17 +28,37 @@ Après la vague 4, l’ordre peut changer si le script l’accepte.
 Leçons **D1** (première simulation) et **E2** (chaleur dans un mur). E2 arrive avant ses prérequis : elle reste en
 brouillon et l’annonce au lecteur.
 
-- [ ] Ajouter le sujet « Simulation et calcul scientifique ».
-- [ ] Moteur de simulation, gabarits `courbes` et `champ-1d`, testés contre Python.
-- [ ] Extrait de code avec sortie vérifiée.
-- [ ] Compléter AGENTS.md § 7 pour les schémas.
-- [ ] Écrire D1 et E2 en français, les faire relire par un agent distinct, puis les traduire.
-- [ ] Vérifier au clavier, sans JavaScript, sur téléphone et ordinateur.
-- [ ] Noter le temps passé, le nombre de cartes et les défauts trouvés.
+- [x] Ajouter le sujet « Simulation et calcul scientifique ».
+- [x] Moteur de simulation, testé contre Python. Un seul dessin de courbes suffit pour les deux leçons.
+- [x] Extrait de code avec sortie vérifiée.
+- [x] Compléter AGENTS.md § 7 pour les schémas.
+- [x] Écrire D1 et E2 en français, les faire relire par un agent distinct, puis les traduire.
+- [x] Vérifier au clavier, sans JavaScript, sur téléphone et ordinateur.
+- [x] Noter le nombre de cartes et les défauts trouvés : [mesures du pilote](#mesures-du-pilote).
 - [ ] **Validation de l’auteur sur le site avant la vague 1.**
 
 La forme est revue si une erreur de fond passe les relectures, si une simulation est inutilisable sur téléphone, ou si
 l’auteur trouve les cartes trop chargées.
+
+### Mesures du pilote
+
+| | D1, le ballon | E2, le mur |
+| --- | ---: | ---: |
+| Cartes et schémas | 24 | 27 |
+| Programmes vérifiés | 4 | 4 |
+| Simulateurs | 2 | 2 |
+| Points relevés à la relecture scientifique | 21 | 20 |
+
+Une troisième relecture, des deux langues, a relevé 24 autres points. Presque tous ont été corrigés. Le temps passé n’a pas été mesuré.
+
+Ce que les relectures ont appris, à appliquer dès l’écriture des leçons suivantes :
+
+- Aucun nombre recopié d’un programme n’était faux. Les erreurs étaient dans les **phrases** : « rien ne se voit pendant une
+  heure » (les dents se voient dès 45 minutes), une conclusion plus forte que la preuve, une erreur très petite due en
+  partie à une compensation. Calculer aussi ce que disent les phrases.
+- Définir chaque symbole d’une formule dans le texte visible, pas seulement dans « en savoir plus ».
+- Placer le simulateur avant la carte qui donne le résultat, sinon la prédiction ne sert à rien.
+- Faire varier le pas avant d’annoncer une précision.
 
 ## Circuit d’une leçon
 

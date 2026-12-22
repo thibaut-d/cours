@@ -1,0 +1,938 @@
+# Leçon en brouillon (pilote du parcours, leçon E2). Elle paraît avant les leçons qui la précèdent dans le
+# parcours (E1, S2, L4, O2) : l’introduction le dit et rappelle ce qu’il faut savoir.
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : licence et école d’ingénieurs. Frontière : la chaleur est un modèle donné ici ; les ondes, le transport,
+# les volumes finis et les éléments finis ont leurs propres leçons.
+# Cas suivi « le mur » : 20 cm, diffusivité 8e-7 m²/s (valeur choisie, plausible pour un béton), 20 °C au départ,
+# 5 °C dehors, 20 °C dedans.
+# Nombres : programmes de code/, contrôlés par scripts/verifier-code.mjs. Schémas : scripts/figures-simulation.mjs.
+titre: Finite differences for diffusion
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 60
+langue: en
+statut: brouillon
+resume: Cold enters a wall. Replace the heat equation with a calculation on 21 points, avoid the blow-up,
+  choose an implicit scheme, then prove that your program is right.
+sources:
+  - libelle: LeVeque · Finite Difference Methods for Ordinary and Partial Differential Equations, SIAM (2007)
+    url: https://doi.org/10.1137/1.9780898717839
+  - libelle: Crank and Nicolson · A practical method for numerical evaluation of solutions of partial differential
+      equations of the heat-conduction type (1947)
+    url: https://doi.org/10.1017/S0305004100023197
+  - libelle: "Charney, Fjørtoft and von Neumann · Numerical Integration of the Barotropic Vorticity Equation,
+      Tellus (1950): stability analysis with waves"
+    url: https://doi.org/10.1111/j.2153-3490.1950.tb00336.x
+  - libelle: Lax and Richtmyer · Survey of the stability of linear finite difference equations (1956)
+    url: https://doi.org/10.1002/cpa.3160090206
+  - libelle: Rannacher · Finite element solution of diffusion problems with irregular data (1984)
+    url: https://doi.org/10.1007/BF01390130
+  - libelle: Østerby · Five Ways of Reducing the Crank–Nicolson Oscillations, BIT (2003)
+    url: https://doi.org/10.1023/B:BITN.0000009942.00540.94
+  - libelle: Roache · Code Verification by the Method of Manufactured Solutions (2001)
+    url: https://doi.org/10.1115/1.1436090
+  - libelle: SciPy · scipy.linalg.solve_banded
+    url: https://docs.scipy.org/doc/scipy/reference/generated/scipy.linalg.solve_banded.html
+introduction: >-
+  One evening, the outdoor temperature suddenly drops to 5 °C. The wall of your house is still at 20 °C. How
+  long before the cold crosses it and your heating notices?
+
+
+  Physics gives an equation, but it covers infinitely many points and instants. A computer only handles a
+  finite number. The finite difference method replaces the wall with 21 points and time with steps. A trap
+  awaits: with a step only slightly too large, the same program predicts more than a hundred million degrees.
+
+
+  This lesson belongs to a course that is still being written, and the lessons before it do not exist yet. You
+  need to know what a second derivative, a Taylor expansion and a system of linear equations are, and to read
+  a short Python program using NumPy. One optional proof uses the complex exponential. Euler’s method is
+  introduced in “A first simulation, from start to finish”.
+
+
+  By the end, you will be able to write three schemes, that is, three calculation rules for going from one
+  instant to the next, predict which one blows up, choose the right step and prove that your program really
+  solves the equation. The wall’s data are chosen for the example.
+chapitres:
+  - titre: Cut up space
+    introduction: We start by forgetting time. How can a few numbers describe the temperature of a wall, and how
+      do they tell whether a point will warm up or cool down?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the wall
+        phrases:
+          - The wall is 20 cm thick. At the start, it is at 20 °C everywhere.
+          - The left face suddenly drops to 5 °C and stays there. The right face, on the room side, stays at
+            20 °C.
+          - We want the temperature T at every depth x and every time t.
+        image:
+          fichier: 01-mur.webp
+          credit: originale
+          alt: Cross-section of a 20 cm wall at 20 °C. On the left, the night at 5 °C; on the right, the room at 20 °C.
+            An arrow shows the cold entering.
+        enSavoirPlus: >-
+          Three pieces of information are enough for the problem to have a single solution:
+
+
+          - initial condition: 20 °C everywhere at t = 0
+
+          - left condition: 5 °C at all times
+
+          - right condition: 20 °C at all times
+
+
+          ## What this model simplifies
+
+
+          Heat only flows through the thickness, the material is uniform, and the faces take the required
+          temperature at once. In reality, the air slows the exchange at the surface. The sudden jump from 20
+          to 5 °C at the start will matter in chapter 4.
+      - motCle: heat equation
+        phrases:
+          - "Plot the temperature along the wall. A point hotter than its surroundings makes a bump: it cools.
+            A colder point makes a dip: it warms up."
+          - The second derivative measures this curvature. The stronger it is, the faster the temperature
+            changes.
+          - Where the curve is straight, nothing changes. α, the diffusivity, says how fast the material evens
+            out temperatures.
+        formule: ∂T/∂t = α · ∂²T/∂x²
+        formuleTex: \dfrac{\partial T}{\partial t} = \alpha\,\dfrac{\partial^2 T}{\partial x^2}
+        image:
+          fichier: 02-equation.webp
+          credit: originale
+          alt: "On the left, a temperature bump with a downward arrow. On the right, a dip with an upward arrow. Below:
+            a straight line does not change."
+        enSavoirPlus: |-
+          - ∂T/∂t: how fast T changes, at a fixed point
+          - ∂²T/∂x²: curvature of T along the wall, at a fixed time
+          - α: diffusivity of the material, in m²/s
+
+          We take α = 8 × 10⁻⁷ m²/s, a plausible value for concrete.
+
+          ## Check the units
+
+          On the right: m²/s × °C/m² = °C/s. On the left: °C/s. The equation is consistent.
+
+          The same equation describes a drop of ink in still water: it is a diffusion equation.
+      - motCle: grid
+        phrases:
+          - "We keep only 21 points, Δx = 1 cm apart: this is the grid. Each point is called a node."
+          - "Nodes 0 and 20 are on the faces: their temperature is imposed."
+          - That leaves 19 unknown temperatures, instead of infinitely many.
+        image:
+          fichier: 03-maillage.webp
+          credit: originale
+          alt: The wall cut into 20 cells by 21 nodes. The two edge nodes are red, the 19 others are blue.
+        enSavoirPlus: >-
+          Watch the count: 20 cells, but 21 nodes. Being off by one is one of the most common mistakes in
+          these programs.
+
+
+          = x_i = i · Δx
+
+          Δx = L / N = 20 cm / 20
+
+
+          We write T_i for the temperature at node i. In Python, it is an array of 21 numbers: T[0] is the
+          cold face, T[20] the room face, and T[1:-1] means the 19 interior nodes.
+
+
+          Between two nodes, the calculation knows nothing. We join the points with segments to draw the
+          curve.
+      - motCle: three points
+        phrases:
+          - "Compare a node with the average of its two neighbours, T_l on the left and T_r on the right: that
+            is enough to estimate the curvature."
+          - "Here 19 °C, between 12 and 20 °C. The neighbours’ average is 16 °C: the node is above it, so it
+            cools."
+          - "The calculation: 12 − 2 × 19 + 20 = −6 °C, divided by (1 cm)²."
+        formule: ∂²T/∂x² ≈ (T_l − 2T + T_r) / Δx²
+        formuleTex: \dfrac{\partial^2 T}{\partial x^2} \approx \dfrac{T_l - 2T + T_r}{\Delta x^2}
+        code: code/01-trois-points.py
+        image:
+          fichier: 04-trois-points.webp
+          credit: originale
+          alt: Three nodes at 12, 19 and 20 °C. An arrow goes down from 19 °C to the neighbours’ average, 16 °C.
+        enSavoirPlus: >-
+          ## Where the formula comes from
+
+
+          Write the Taylor expansions on the left and on the right, then add them. The first derivatives
+          cancel:
+
+
+          = T_l + T_r ≈ 2T + Δx² · T″
+
+
+          The first term left out is Δx²/12 times the fourth derivative. The error is therefore proportional
+          to Δx²: we say the formula is second order.
+
+
+          ## What the program shows
+
+
+          It tries the formula on eˣ at 0, whose second derivative is 1. When h is halved, the error is
+          divided by four: 0.003338, 0.000834, 0.000208.
+      - motCle: method of lines
+        phrases:
+          - "Write the three-point formula at every interior node: you get 19 equations, one per node."
+          - Each one says how fast its temperature changes, depending on its two neighbours.
+          - Space is cut up, time is not yet. This is the method of lines.
+        formule: dT_i/dt = α (T_l − 2T_i + T_r) / Δx²
+        formuleTex: \dfrac{dT_i}{dt} = \alpha\,\dfrac{T_{i-1} - 2T_i + T_{i+1}}{\Delta x^2}
+        image:
+          fichier: 05-lignes.webp
+          credit: originale
+          alt: A table of coefficients. The diagonal is −2, the cells right beside it are 1, all others are 0. Each row
+            is one node.
+        enSavoirPlus: >-
+          The coefficients fit in an almost empty matrix. Each row has at most three filled cells: we call it
+          tridiagonal. The drawing shows 7 rows out of 19.
+
+
+          The faces are not unknowns. Their temperatures move to the other side of the equation, in the rows
+          of nodes 1 and 19.
+
+
+          ## Why it is useful
+
+
+          We are back to ordinary differential equations, as with the ball in the lesson “A first simulation,
+          from start to finish”. Every known method for moving forward in time can be used. Choosing the
+          method is the subject of chapters 2 and 4.
+      - motCle: steady state
+        phrases:
+          - After a very long time, nothing changes any more. With no heat source, each node then equals
+            exactly the average of its neighbours.
+          - "The profile is therefore a straight line, from 5 to 20 °C. In the middle: 12.5 °C."
+          - If the wall is heated throughout its thickness, the curve bulges.
+        image:
+          fichier: 06-equilibre.webp
+          credit: originale
+          alt: "Two profiles between 5 and 20 °C: a straight line without a source, a bulging curve when the wall is
+            heated from inside."
+        enSavoirPlus: >-
+          When time disappears, what remains is called a Poisson equation. With a source q, in °C/s:
+
+
+          = α · T″ + q = 0
+
+
+          On the grid, it becomes:
+
+
+          = T_i = (T_l + T_r) / 2 + s
+
+          s = qΔx² / (2α)
+
+
+          This is a system of 19 linear equations, to be solved only once. The strength of the source in the
+          drawing is chosen for the example.
+
+
+          ## A good test
+
+
+          This straight line is the answer that any simulation of the wall must approach. If yours settles
+          elsewhere, it contains an error.
+    questions:
+      - question: A node is at 15 °C, its neighbours at 14 and 18 °C. Will it warm up or cool down?
+        reponse: "The neighbours’ average is 16 °C. The node is below it: it warms up."
+      - question: You divide Δx by 3. By how much is the error of the three-point formula divided, roughly?
+        reponse: By 9, because the error is proportional to Δx².
+  - titre: Move forward explicitly
+    introduction: "Now we must move forward in time. We take the simplest method, Euler’s: look at the present
+      situation, deduce the rate of change, move forward one step."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: explicit scheme
+        phrases:
+          - "A node’s new temperature is calculated from three values we already know: its own and its
+            neighbours’."
+          - "A direct formula, node by node: the scheme is called explicit."
+          - Everything rests on a single number, r = α Δt / Δx², where Δt is the time step. Here, with Δt = 60
+            s, r = 0.48.
+        formule: T_i ← T_i + r (T_l − 2T_i + T_r)
+        formuleTex: T_i^{n+1} = T_i^n + r\,(T_{i-1}^n - 2T_i^n + T_{i+1}^n)
+        image:
+          fichier: 07-explicite.webp
+          credit: originale
+          alt: Two rows of nodes, now and next. Three known nodes at the bottom are linked to a single new node at the
+            top.
+        enSavoirPlus: >-
+          In the full formula, n is the number of the time step and i that of the node.
+
+
+          ## Calculate r
+
+
+          = r = 8×10⁻⁷ × 60 / 0.01²
+
+          r = 0.48
+
+
+          r has no unit: m²/s × s / m². Its root √r compares the distance heat travels during one step, about
+          √(αΔt), with the width of a cell.
+
+
+          Take the three points from chapter 1. In 60 s, the 19 °C node changes by 0.48 × (−6) = −2.9 °C: it
+          goes to 16.1 °C.
+      - motCle: a mix
+        phrases:
+          - "Rewrite the formula: the new value is a mix of 48% of the left neighbour, 4% of the node and 48%
+            of the right neighbour."
+          - A mix always stays between the smallest and the largest value. Here, never below 5 °C or above 20
+            °C.
+          - "Remember the node’s own share: 1 − 2r. It is almost zero."
+        formule: T_i ← r·T_l + (1 − 2r)·T_i + r·T_r
+        formuleTex: T_i \leftarrow r\,T_{i-1} + (1-2r)\,T_i + r\,T_{i+1}
+        image:
+          fichier: 08-melange.webp
+          credit: originale
+          alt: "Three bars: 48% for the left neighbour, 4% for the node, 48% for the right neighbour, with r = 0.48."
+        enSavoirPlus: >-
+          The three shares always add up to 1: r + (1 − 2r) + r = 1.
+
+
+          ## What if r goes above 0.5?
+
+
+          The node’s share becomes negative. With r = 0.52, it is −4%. It is no longer a mix: the new value
+          can leave the starting range.
+
+
+          Real diffusion never creates a temperature lower than all those already present. A calculation that
+          does so is not “slightly imprecise”: it describes something else. Chapter 3 shows what happens next.
+      - motCle: three steps by hand
+        phrases:
+          - "First step, node 1: 0.48 × 5 + 0.04 × 20 + 0.48 × 20 = 12.80 °C. The other nodes do not move yet."
+          - At the second step, node 2 starts to cool; at the third, node 3.
+          - The cold moves one node per step, never more.
+        image:
+          fichier: 09-a-la-main.webp
+          credit: originale
+          alt: Profiles near the cold face during the first three minutes. Node 1 is at 12.80 °C after 1 minute and
+            10.84 °C after 3 minutes; node 2 is at 16.27 °C after 3 minutes.
+        enSavoirPlus: >-
+          The first values, to check with a calculator:
+
+
+          - after 1 step: 12.80; 20; 20 °C
+
+          - after 2 steps: 12.51; 16.54; 20 °C
+
+          - after 3 steps: 10.84; 16.27; 18.34 °C
+
+
+          ## A small oddity
+
+
+          Node 1 loses 7.2 °C, then 0.3 °C, then 1.7 °C. This unevenness comes from the calculation, not from
+          the wall: r is close to 0.5 and the start is sudden. It fades within a few dozen steps. It is a
+          first sign of the danger ahead.
+      - motCle: temperature profiles
+        phrases:
+          - "The program repeats this step 360 times: six simulated hours."
+          - After 1 h, the middle of the wall has only lost 2.8 °C. After 6 h, the profile is almost the
+            steady straight line.
+          - It prints nodes 1, 5, 10 and 15. A single line updates all 19 nodes.
+        code: code/02-explicite.py
+        image:
+          fichier: 10-profils.webp
+          credit: originale
+          alt: Temperature profiles at the start, at 1 h, 2 h and 6 h. They go from a step to a straight line.
+        enSavoirPlus: >-
+          T[2:] holds the right neighbours, T[:-2] the left ones, T[1:-1] the interior nodes. NumPy calculates
+          the whole right-hand side before changing T: no node uses an already updated value by mistake.
+
+
+          ## Check the result
+
+
+          The steady line gives 5.75, 8.75, 12.5 and 16.25 °C at the printed nodes. After 6 h, the program
+          gives 5.77, 8.84, 12.63 and 16.34 °C: we approach it from above, as expected.
+
+
+          For this wall, an exact solution exists as a series. The final gap is 0.002 °C.
+      - motCle: response time
+        phrases:
+          - "The room loses heat through the wall. This loss starts from zero and rises to a final value: half
+            is reached after 1.9 h, 90% after 4.2 h."
+          - A quick calculation, L²/α, gives 13.9 h, where L is the thickness. It tells us hours, not minutes
+            or days.
+          - "A wall twice as thick: four times as long."
+        image:
+          fichier: 11-reponse.webp
+          credit: originale
+          alt: "The heat drawn from the room rises from zero to its final value: 50% at 1.9 h, 90% at 4.2 h. A line
+            marks L²/α, at 13.9 h."
+        enSavoirPlus: >-
+          The heat the room gives to the wall depends on the slope of T against the inner face. At the start,
+          the slope there is zero: the room feels nothing. It takes 0.9 h to reach 10% of the final loss.
+
+
+          ## Reading L²/α
+
+
+          = 0.20² / 8×10⁻⁷ = 50,000 s
+
+          = 13.9 h
+
+
+          It is the only time we can form from L and α. Theory adds that gaps from the steady state decay with
+          a characteristic time of L²/(π²α), or 1.4 h. Hence a response within a few hours.
+    questions:
+      - question: With r = 0.25, what share of its own temperature does the node keep?
+        reponse: 1 − 2 × 0.25 = 50%. Each neighbour brings 25%.
+      - question: The wall goes from 20 to 40 cm, with the same material. How long does it take to reach 90% of the
+          final loss?
+        reponse: "Four times later: 4 × 4.2, or about 17 h."
+  - titre: The stability limit
+    introduction: The 60 s step works very well. To go a little faster, you try 65 s. Nothing else changes in the
+      program. This chapter explains why the result becomes absurd, and how to predict it.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: instability
+        phrases:
+          - "With a 65 s step, the profile fills with sawteeth: one node too hot, the next too cold."
+          - They grow at every step, without end. The calculation is unstable.
+          - Make your prediction, then run the simulation to see when they become visible.
+        simulation: mur-stabilite
+        image:
+          fichier: 12-dents.webp
+          credit: originale
+          alt: After 1 h 21 with a 65 s step, the calculated profile zigzags on both sides of the exact solution, shown
+            dashed.
+        enSavoirPlus: >-
+          The ball’s step error, in “A first simulation”, shrank gently with the step. This one is of another
+          kind: at 60 s, all is well; at 65 s, all is lost.
+
+
+          ## Why it is dangerous
+
+
+          During the first half hour, the profile looks almost normal. The teeth become clear after about
+          three quarters of an hour. A program stopped too early would seem correct. Two useful habits:
+
+
+          - check that temperatures stay between 5 and 20 °C
+
+          - calculate r before running the program
+      - motCle: amplification factor
+        phrases:
+          - "Take a sawtooth on its own: +1, −1, +1, −1. At each step, the scheme multiplies it by 1 − 4r."
+          - "With r = 0.48, the factor is −0.92: the tooth flips sign and shrinks."
+          - "With r = 0.52, it is −1.08: it flips sign and grows."
+        formule: factor = 1 − 4r
+        formuleTex: G = 1 - 4r
+        image:
+          fichier: 13-facteur.webp
+          credit: originale
+          alt: One tooth followed step by step. At the top, it alternates and shrinks with r = 0.48. At the bottom, it
+            alternates and grows with r = 0.52.
+        enSavoirPlus: >-
+          The calculation fits on one line. A node is +1, its two neighbours −1:
+
+
+          = 1 + r × (−1 − 2 − 1)
+
+          = 1 − 4r
+
+
+          ## From tiny to giant
+
+
+          A 0.001 °C tooth multiplied by 1.08 at each step doubles every 9 steps. It passes 1 °C after 90
+          steps, or 1 h 38. After 6 h and 332 steps, it would have been multiplied by a hundred billion.
+
+
+          In our wall, the sudden start creates much larger teeth: they show earlier. The fixed edges slow
+          their growth slightly: about 7% per step instead of 8%.
+      - motCle: von Neumann analysis
+        phrases:
+          - Any profile is a sum of waves, from the longest to the shortest. Each wave has its own factor G.
+          - The scheme is stable if no factor leaves the band between −1 and 1.
+          - "The sawtooth is the shortest wave (θ = 180° in the formula): it is always the first to leave."
+        formule: G = 1 − 4r · sin²(θ/2)
+        formuleTex: G(\theta) = 1 - 4r\,\sin^2\dfrac{\theta}{2}
+        image:
+          fichier: 14-von-neumann.webp
+          credit: originale
+          alt: Factor G for each wave, from long waves to sawteeth. For r = 0.25 and 0.5 it stays in the band from −1 to
+            1; for 0.6 it leaves it.
+        enSavoirPlus: >-
+          θ is the angle by which the wave turns from one node to the next: near 0 for a long wave, 180° for
+          the sawtooth.
+
+
+          ## The proof
+
+
+          Replace the temperature of node j with the wave e^(iθ·j). Here i is no longer a node number: it is
+          the imaginary unit, with i² = −1. This gives:
+
+
+          = G = 1 + r(e^(−iθ) + e^(iθ) − 2)
+
+          G = 1 − 2r(1 − cos θ)
+
+          G = 1 − 4r sin²(θ/2)
+
+
+          The worst case is θ = 180°. We need 1 − 4r ≥ −1, so r ≤ ½.
+
+
+          This analysis assumes a linear equation with constant coefficients and edges that have no effect: an
+          infinite wall, for example.
+      - motCle: largest step
+        phrases:
+          - "r ≤ ½ sets the largest step allowed: Δt ≤ Δx² / (2α). With 1 cm cells, 62.5 s."
+          - "With cells half as wide, the step must be four times smaller: 15.6 s."
+          - "Refining is therefore expensive: twice the nodes and four times the steps, eight times the
+            calculations."
+        formule: Δt ≤ Δx² / (2α)
+        formuleTex: \Delta t \le \dfrac{\Delta x^2}{2\alpha}
+        image:
+          fichier: 15-pas-maximal.webp
+          credit: originale
+          alt: "The largest step allowed: 250 s for 2 cm cells, 62.5 s for 1 cm, 15.6 s for 0.5 cm."
+        enSavoirPlus: >-
+          = Δt ≤ 0.01² / (2 × 8×10⁻⁷)
+
+          Δt ≤ 62.5 s
+
+
+          For 1 mm cells, the limit falls to 0.6 s: it takes about 35,000 steps to simulate six hours,
+          although the temperature hardly changes any more by the end.
+
+
+          ## In two or three dimensions
+
+
+          Each direction adds its share. With the same width Δx everywhere, the condition becomes r ≤ ¼ in 2D
+          and r ≤ ⅙ in 3D.
+
+
+          We would like to choose the step for the precision we want, not for stability. That is what chapter
+          4 allows.
+      - motCle: consistent + stable (Lax)
+        phrases:
+          - "Consistent: as Δx and Δt shrink, the scheme approaches the right equation."
+          - "Stable: over a fixed duration, errors stay below a bound that does not depend on how fine the
+            steps are."
+          - "Take a well-posed linear problem that evolves in time, and a consistent scheme. The scheme is
+            convergent exactly when it is stable: the calculation then approaches the exact solution."
+        image:
+          fichier: 16-lax.webp
+          credit: originale
+          alt: Two conditions, consistent and stable, lead together to convergence to the exact solution.
+        enSavoirPlus: >-
+          This is the Lax equivalence theorem. Well-posed means: a solution exists, it is unique, and a small
+          change in the data changes it only a little.
+
+
+          ## When one condition is missing
+
+
+          - consistent but unstable: r = 0.52. Refining while keeping this r adds steps, and the blow-up gets
+          worse.
+
+          - stable but not consistent: you enter half the right diffusivity in the program. The calculation is
+          smooth, and approaches the solution of another equation.
+
+
+          ## Its limits
+
+
+          The theorem says nothing about non-linear equations, nor about the size of the error on your own
+          grid.
+    questions:
+      - question: α = 1 × 10⁻⁶ m²/s and Δx = 2 cm. What is the largest stable time step of the explicit scheme?
+        reponse: 0.02² / (2 × 10⁻⁶) = 200 s.
+      - question: With r = 0.52, your calculation stays between 5 and 20 °C for 30 simulated minutes. Can you trust it
+          for 6 hours?
+        reponse: "No. The sawteeth are already growing, even if no value is impossible yet. r is above ½: they will
+          end up taking over."
+  - titre: Move forward implicitly
+    introduction: "The explicit scheme looks at the present to guess what follows. We can do the opposite: look
+      for new temperatures that agree with each other. Each step takes more work, but the limit on the step
+      disappears."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: implicit scheme
+        phrases:
+          - We calculate the curvature with the new temperatures, which are not yet known.
+          - "So each equation links three unknowns: the node and its two neighbours. We can no longer
+            calculate one node alone."
+          - The 19 equations must be solved together, at every step. This is the implicit Euler method.
+        formule: (1 + 2r)·T_i − r·(T_l + T_r) = old T_i
+        formuleTex: (1+2r)\,T_i^{n+1} - r\,(T_{i-1}^{n+1} + T_{i+1}^{n+1}) = T_i^n
+        image:
+          fichier: 17-implicite.webp
+          credit: originale
+          alt: Two rows of nodes. Three unknown new values, at the top, are linked to a single known value, at the
+            bottom.
+        enSavoirPlus: >-
+          In the text formula, T_i, T_l and T_r are the new values.
+
+
+          ## Why it does not blow up
+
+
+          Follow a sawtooth again. Its factor is now:
+
+
+          = G = 1 / (1 + 4r)
+
+
+          It is always between 0 and 1, whatever r is. All other waves are reduced too. We say the scheme is
+          unconditionally stable.
+
+
+          Stable does not mean precise. With a huge step, the calculation behaves well, but it can be far from
+          the truth while the temperature is still changing fast.
+      - motCle: tridiagonal system
+        phrases:
+          - Solving 19 equations at every step sounds heavy. But each row has at most three coefficients.
+          - One sweep down eliminates one unknown per row; one sweep up gives all the values.
+          - The cost stays proportional to the number of nodes, as with the explicit scheme.
+        image:
+          fichier: 18-tridiagonal.webp
+          credit: originale
+          alt: A matrix with three diagonals. On the left, an arrow goes down to eliminate; on the right, an arrow goes
+            up to deduce.
+        enSavoirPlus: >-
+          This is Gaussian elimination, limited to the useful cells. It is called the Thomas algorithm.
+
+
+          ## What we save
+
+
+          For n nodes, it takes about 8n operations. Ordinary elimination takes about ⅔ n³. For n = 1,000:
+
+
+          - Thomas: 8,000 operations
+
+          - ordinary Gauss: 670 million
+
+
+          ## In two or three dimensions
+
+
+          Each node has 4 or 6 neighbours: the matrix stays almost empty, but is no longer tridiagonal. We
+          store it in sparse form and often use an iterative method, such as the conjugate gradient.
+      - motCle: Crank–Nicolson
+        phrases:
+          - "The Crank–Nicolson scheme takes the average: half the present curvature, half the new one."
+          - The time error becomes proportional to Δt², instead of Δt.
+          - The program moves in 10 min steps, ten times larger than before. After 6 h, it is within 0.001 °C
+            of the exact solution.
+        code: code/03-crank-nicolson.py
+        image:
+          fichier: 19-crank.webp
+          credit: originale
+          alt: Two rows of nodes. Three known values at the bottom and three unknown ones at the top are all linked to
+            the same node.
+        enSavoirPlus: >-
+          The program stores the three diagonals in A, one per row. solve_banded((1, 1), A, b) solves the
+          system: (1, 1) means one diagonal on each side of the main one. b holds everything that is known,
+          including the two faces.
+
+
+          ## The gain
+
+
+          At 6 h, with a 600 s step:
+
+
+          - implicit Euler: error of 0.036 °C
+
+          - Crank–Nicolson: error of 0.0003 °C
+
+
+          The average between the start and the end of the step better represents what happens during the
+          step: the main time error cancels out.
+
+
+          Beware, 0.0003 °C is partly good luck: the space and time errors offset each other. With a very
+          small step, 0.0009 °C remains, the error due to the 1 cm cells.
+      - motCle: three factors
+        phrases:
+          - Compare the factor G of the three schemes as the step grows.
+          - "Explicit: it leaves the band, the calculation blows up. Implicit Euler: it tends to 0, the teeth
+            vanish."
+          - "Crank–Nicolson: it stays in the band, but approaches −1. What then happens to the calculation
+            with a one-hour step? Predict, then try."
+        simulation: mur-implicite
+        image:
+          fichier: 20-facteurs.webp
+          credit: originale
+          alt: Factor G against step size. The explicit scheme drops below −1, implicit Euler tends to 0, Crank–Nicolson
+            tends to −1.
+        enSavoirPlus: >-
+          Let z = 4r sin²(θ/2). The three factors are:
+
+
+          - explicit: 1 − z
+
+          - implicit Euler: 1 / (1 + z)
+
+          - Crank–Nicolson: (1 − z/2) / (1 + z/2)
+
+
+          ## With a one-hour step
+
+
+          r = 28.8, so z = 115 for the sawtooth:
+
+
+          = explicit: −114
+
+          implicit Euler: 0.009
+
+          Crank–Nicolson: −0.97
+
+
+          With Crank–Nicolson, a tooth keeps 97% of its height at each step. Stability forbids it to grow; it
+          does not promise that it will vanish quickly.
+      - motCle: stable but wrong
+        phrases:
+          - With a single one-hour step, Crank–Nicolson gives −3.1 °C in the wall, although nothing is below 5
+            °C.
+          - Implicit Euler, less precise in theory, gives a plausible profile here.
+          - "A common remedy: a few implicit Euler steps to smooth the start, then Crank–Nicolson."
+        image:
+          fichier: 21-oscille.webp
+          credit: originale
+          alt: After a one-hour step, Crank–Nicolson plunges to −3.1 °C, below the 5 °C outside. Implicit Euler stays
+            above 5 °C and follows the shape of the exact solution.
+        enSavoirPlus: >-
+          The sudden jump from 20 to 5 °C contains many sawteeth. Crank–Nicolson cannot remove them with a
+          large step.
+
+
+          ## The remedy in numbers
+
+
+          Keep one-hour steps, but replace the first two with four implicit Euler half-steps. At 6 h, the
+          error goes from 4.7 to 0.01 °C, and no value leaves the bounds. The idea is due to Rannacher; the
+          number of steps replaced varies between authors.
+
+
+          ## A cautious rule
+
+
+          With r ≤ 1, Crank–Nicolson remains a mix with positive shares here: no impossible value. Beyond
+          that, it can oscillate. The 600 s step of the “Crank–Nicolson” card, with r = 4.8, briefly drops to
+          4.1 °C at the first step.
+      - motCle: choose a scheme
+        phrases:
+          - "Explicit: simple, ideal for short steps or a first try. Limit: r ≤ ½."
+          - "Implicit Euler: always stable, removes the teeth. A good choice for a sudden start or for the
+            final steady state."
+          - "Crank–Nicolson: the most precise of the three when the solution is smooth."
+        image:
+          fichier: 22-comparer.webp
+          credit: originale
+          alt: "A table. Explicit: stable if r ≤ ½, time error proportional to Δt. Implicit Euler: always stable, Δt.
+            Crank–Nicolson: always stable, Δt²."
+        enSavoirPlus: >-
+          All three have the same space error, proportional to Δx². To simulate six hours with 1 cm cells:
+
+
+          - explicit, 60 s: 360 steps, error 0.002 °C
+
+          - implicit Euler, 600 s: 36 steps, error 0.036 °C
+
+          - Crank–Nicolson, 600 s: 36 steps, error under 0.001 °C
+
+
+          The gap is measured at 6 h, over all nodes.
+
+
+          ## The right habit
+
+
+          First ask: how long is the phenomenon I want to see? Choose a time step well below that. If it is
+          above the explicit limit, move to an implicit scheme.
+    questions:
+      - question: A scheme is unconditionally stable. Can you take any time step?
+        reponse: The calculation will not blow up, but it can be wrong. The step must still be small enough to follow
+          the phenomenon.
+      - question: Your Crank–Nicolson calculation zigzags near an edge suddenly set to a new temperature. What do you
+          do?
+        reponse: Start with a few implicit Euler steps, or reduce the time step.
+      - question: Why does an implicit step not cost much more than an explicit one, in one dimension?
+        reponse: Each equation links only three nodes. One sweep down and one sweep up are enough, with a few
+          operations per node.
+  - titre: Check with a made-up solution
+    introduction: Your program gives a smooth, believable curve. Is it right? A wrong sign or a badly chosen time
+      can go unnoticed. This chapter gives a strict test, which works even when no exact solution is known.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: manufactured solution
+        phrases:
+          - "Turn the problem around: first choose the answer u, then look for the question. To keep it light,
+            we take α = 1 and a wall of length 1 here."
+          - Put u into the equation. What is left over becomes a heat source f.
+          - "Give f to the program: it must find u again, up to a small error that shrinks as we refine."
+        formule: f = ∂u/∂t − ∂²u/∂x²
+        formuleTex: f = \dfrac{\partial u}{\partial t} - \dfrac{\partial^2 u}{\partial x^2}
+        image:
+          fichier: 23-inventer.webp
+          credit: originale
+          alt: "Four stages in a circle: choose u, get the source f, calculate, compare with u, which is the answer."
+        enSavoirPlus: >-
+          The starting temperature and those of the two edges are also read from u.
+
+
+          u does not need to be realistic. It only needs to be:
+
+
+          - smooth: so that the promised order is visible
+
+          - easy to differentiate: to obtain f without mistakes
+
+          - varied enough: so that every term of the equation counts
+
+
+          A straight line, for example, would test nothing: its second derivative is zero, and a wrong
+          diffusion coefficient would go unnoticed.
+      - motCle: our chosen answer
+        phrases:
+          - "We choose u = cos t × sin πx: an arch that sinks with time, zero at both edges."
+          - "By differentiating, we find the source: f = (π² cos t − sin t) × sin πx."
+          - We run the calculation from t = 0 to t = 1. At the end, we measure the largest gap from u.
+        formule: u = cos t · sin πx
+        formuleTex: u(x,t) = \cos t\,\sin \pi x
+        image:
+          fichier: 24-solution-inventee.webp
+          credit: originale
+          alt: The chosen arch at times 0, 0.5 and 1. It sinks, and both ends stay at zero. Dots mark the nodes.
+        enSavoirPlus: >-
+          ## Calculating f
+
+
+          = ∂u/∂t = −sin t sin πx
+
+          ∂²u/∂x² = −π² cos t sin πx
+
+
+          We subtract:
+
+
+          = f = (π² cos t − sin t) sin πx
+
+
+          The scheme now receives a source. Crank–Nicolson averages it too: half of f at the start of the
+          step, half at the end. Remember this detail, it will matter.
+      - motCle: observed order
+        phrases:
+          - "A small error is not enough: it must shrink at the promised rate."
+          - "Halve Δx and Δt. Crank–Nicolson promises an error divided by four: 0.0052, then 0.0013, then
+            0.00032."
+          - The observed order is 2, as promised. With the bug of the next card, it falls to 1.
+        formule: p = log₂(error / next error)
+        formuleTex: p = \log_2 \dfrac{e(\Delta x)}{e(\Delta x/2)}
+        code: code/04-ordre.py
+        image:
+          fichier: 25-ordre.webp
+          credit: originale
+          alt: Error against the number of cells, from 10 to 80, on log scales. A second-order slope, and a gentler
+            first-order slope caused by a bug.
+        enSavoirPlus: >-
+          The first line printed is the correct program, the second the one with a bug. Each line gives four
+          errors, for 10, 20, 40 and 80 cells, then the observed orders.
+
+
+          ## Reading the order
+
+
+          = p = log₂(0.0052 / 0.0013)
+
+          p = log₂(4) = 2
+
+
+          On log scales, an error proportional to Δx² gives a straight line. Its slope gives the order.
+
+
+          You need several grids: with only one, you cannot measure a rate. And you must reduce Δx and Δt
+          together, otherwise one of the two errors stops shrinking and hides the other.
+      - motCle: hidden bug
+        phrases:
+          - "The bug: the program reads the source only once, at the start of the step, instead of averaging
+            it."
+          - "With 80 cells, the error is only 0.005: on a graph, the curve looks perfect."
+          - "Only the order gives it away: 1 instead of 2."
+        image:
+          fichier: 26-panne.webp
+          credit: originale
+          alt: Two timelines. The correct one averages the source between now and next; the wrong one reads it only
+            once, now.
+        enSavoirPlus: >-
+          The program with the bug is consistent and stable: it converges, and will end up giving the right
+          answer. But it does so much more slowly. With 80 cells, its error is about 66 times larger than that
+          of the correct program.
+
+
+          ## Where to look when the order is wrong
+
+
+          - order 1 instead of 2: a term read at the wrong time, or an edge handled badly
+
+          - order 0: the error stops shrinking; a coefficient or a sign is wrong
+
+          - blow-up: check r first
+
+
+          Fix it, then run exactly the same test again.
+      - motCle: verify, then validate
+        phrases:
+          - "Verify: am I solving the equations correctly? It is a mathematical question; the manufactured
+            solution answers it."
+          - "Validate: are these the right equations? Only measurements on a real wall can tell."
+          - Verify first. Otherwise a bug in the program will pass for a flaw in the model.
+        image:
+          fichier: 27-verifier-valider.webp
+          credit: originale
+          alt: "Two panels. Verification: are the equations solved right? Validation: are they the right equations? The
+            first comes before the second."
+        enSavoirPlus: >-
+          The test in this chapter is on a separate program. To verify the wall’s, add a source to it and put
+          it through the same test.
+
+
+          Then validation would need sensors at several depths, during a cold night.
+
+
+          If the gap is too large, and the program has been verified, we look at the model:
+
+
+          - diffusivity: measured, or read from a table?
+
+          - cold face: really at 5 °C from the start?
+
+          - wall: a single material, or insulation and plaster?
+
+
+          ## What you can now do
+
+
+          Cut up the wall, move forward in time, calculate r, choose a scheme and measure the order. These
+          five skills carry over to other equations, such as waves or the transport of a pollutant.
+    questions:
+      - question: Your error goes from 0.08 to 0.04, then 0.02, as you halve the steps. Your scheme is supposed to be
+          second order. What do you conclude?
+        reponse: The observed order is 1. The program probably contains a bug, even though it converges.
+      - question: Your program passes the manufactured solution test. Yet its temperatures are 3 °C away from the
+          measurements. Where do you look?
+        reponse: "At the model and the data: diffusivity, conditions at the faces, layers of the wall, and also the
+          sensors."

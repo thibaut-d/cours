@@ -81,6 +81,11 @@ for (const fichier of fichiers) {
       for (const o of imagesOrphelines(readdirSync(dirname(fichier)), imagesParDossier.get(dirname(fichier)) ?? [])) {
         problemes.push(`image utilisée par aucune carte (ligne « image: » perdue ?) : ${o}`);
       }
+      for (const programme of r.data.chapitres.flatMap((chap) => chap.cartes.flatMap((c) => c.code ?? []))) {
+        for (const f of [programme, programme.replace(/\.py$/, '.txt')]) {
+          if (!existsSync(join(dirname(fichier), f))) problemes.push(`programme ou sortie introuvable : ${f}`);
+        }
+      }
       for (const p of pictos(r.data)) {
         if (!existsSync(join('public', 'cours', 'pictos', `${p}.svg`))) problemes.push(`pictogramme introuvable : public/cours/pictos/${p}.svg`);
       }

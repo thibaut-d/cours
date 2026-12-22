@@ -8,6 +8,7 @@ export const SUJETS = [
   { id: 'computer-vision', fr: 'Vision par ordinateur', en: 'Computer vision' },
   { id: 'mlops', fr: 'MLOps', en: 'MLOps' },
   { id: 'robotique', fr: 'Robotique intelligente', en: 'Intelligent robotics' },
+  { id: 'simulation', fr: 'Simulation et calcul scientifique', en: 'Simulation and scientific computing' },
 ] as const satisfies readonly { id: string; fr: string; en: string }[];
 
 export type SujetId = (typeof SUJETS)[number]['id'];

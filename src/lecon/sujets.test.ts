@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { IDS_SUJETS, libelleSujet, SUJETS } from './sujets';
 
 describe('sujets', () => {
-  it('ids dans l’ordre', () => expect([...IDS_SUJETS]).toEqual(['nlp', 'llm', 'computer-vision', 'mlops', 'robotique']));
+  it('ids dans l’ordre', () => expect([...IDS_SUJETS]).toEqual(['nlp', 'llm', 'computer-vision', 'mlops', 'robotique', 'simulation']));
   it('libellés français', () => {
     expect(libelleSujet('computer-vision', 'fr')).toBe('Vision par ordinateur');
     expect(libelleSujet('llm', 'fr')).toBe('LLM');
