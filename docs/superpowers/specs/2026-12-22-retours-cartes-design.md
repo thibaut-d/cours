@@ -66,6 +66,7 @@ Leçon, langue, ancre de la carte, mot-clé de la carte, type de retour, texte, 
   La base refuse les envois au-delà de 10 000 retours, pour ne pas remplir le disque.
 - Une table `retours` et un numéro de version du schéma, pour pouvoir ajouter d'autres tables plus tard.
 - Une sauvegarde quotidienne par l'outil de copie de SQLite, sept copies gardées sur le VPS.
+  [Marche à suivre pour restaurer](../../../deploy/retours/RESTAURER.md), essayée le 2026-12-22 sur une base factice.
 
 ## Lecture par les agents
 
