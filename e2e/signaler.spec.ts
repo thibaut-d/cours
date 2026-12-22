@@ -279,6 +279,46 @@ test("une touche Entrée maintenue n'annule pas l'envoi", async ({ page }) => {
   expect(envois).toHaveLength(1);
 });
 
+for (const [statut, issue] of [[204, 'succès'], [503, 'échec']] as const) {
+  test(`une touche Entrée maintenue n'envoie qu'une fois : ${issue} immédiat`, async ({ page }) => {
+    const envois = await simuler(page, (route) => route.fulfill({ status: statut }));
+    await page.goto(fiche);
+    await boutonDeCarte(page, 'carte-1-3').click();
+    const champ = formulaire(page).getByRole('textbox');
+    await champ.fill('Mon texte gardé');
+    await formulaire(page).getByRole('radio', { name: 'Il y a une erreur' }).check();
+    await page.keyboard.down('Enter');
+    const message = statut === 204 ? "Merci, c'est envoyé." : /L'envoi n'a pas marché/;
+    await expect(etat(page)).toHaveText(message);
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.down('Enter'); // répétition automatique de la touche
+      await page.waitForTimeout(30);
+    }
+    await page.keyboard.up('Enter');
+    expect(envois).toHaveLength(1);
+    await expect(etat(page)).toHaveText(message);
+    if (statut === 204) {
+      await expect(formulaire(page)).toBeHidden();
+    } else {
+      await expect(champ).toHaveValue('Mon texte gardé');
+      await page.keyboard.press('Enter'); // une nouvelle frappe réessaie
+      await expect.poll(() => envois.length).toBe(2);
+    }
+  });
+}
+
+test('dans le texte, Entrée maintenue ajoute des lignes', async ({ page }) => {
+  const envois = await simuler(page);
+  await page.goto(fiche);
+  await boutonDeCarte(page, 'carte-1-3').click();
+  const champ = formulaire(page).getByRole('textbox');
+  await champ.fill('a');
+  for (let i = 0; i < 3; i++) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(champ).toHaveValue('a\n\n\n');
+  expect(envois).toHaveLength(0);
+});
+
 test('les caractères de contrôle refusés par le service ne partent pas', async ({ page }) => {
   const envois = await simuler(page);
   await page.goto(fiche);

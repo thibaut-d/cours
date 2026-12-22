@@ -38,8 +38,16 @@ export function activerSignalements(racine: ParentNode = document): void {
     texte.setCustomValidity('');
   };
 
+  // Entrée maintenue : seule la première frappe compte. Sinon elle renvoie en boucle après un échec, ou rouvre un
+  // formulaire vide après un succès. Dans le texte, elle continue d'ajouter des lignes.
+  const ignorerRepetition = (evenement: KeyboardEvent) => {
+    if (evenement.key === 'Enter' && evenement.repeat && evenement.target !== texte) evenement.preventDefault();
+  };
+  formulaire.addEventListener('keydown', ignorerRepetition);
+
   for (const bouton of boutons) {
     bouton.hidden = false;
+    bouton.addEventListener('keydown', ignorerRepetition);
     const mot = bouton.dataset.mot;
     if (mot) bouton.setAttribute('aria-label', `${bouton.textContent?.trim()} : ${mot}`);
     bouton.addEventListener('click', () => ouvrir(bouton));
