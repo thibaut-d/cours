@@ -1,7 +1,7 @@
 # Parcours « Trigonométrie, du collège au lycée » : étude et plan proposé
 
-Étude du 22 décembre 2026, demandée par l’auteur comme priorité. Le plan attend sa validation ; aucune leçon n’est
-écrite. [Retour au suivi](../TODO.md).
+Étude du 22 décembre 2026, demandée par l’auteur comme priorité. **Plan et figures SVG validés
+par l’auteur le même jour.** [Retour au suivi](../TODO.md).
 
 ## L’essentiel
 
@@ -123,9 +123,8 @@ aussi. Son premier chapitre traite le cosinus seul.
 - Rien à développer pour écrire les leçons. Les formules (`formule`, `formuleTex`), les exercices `choisir` et
   `ecrire`, les questions corrigées et les publics de la 6e à la terminale existent.
 - Les figures doivent être exactes : un angle annoncé à 35° doit mesurer 35°. Une image générée par IA ne le garantit pas.
-  Proposition : figures géométriques calculées et dessinées en SVG par un script, photos de situation par Codex.
-  **À valider par l’auteur** : AGENTS.md § 7 réserve aujourd’hui les SVG dessinés par Claude aux cours de conception du
-  supérieur.
+  Choix retenu : figures géométriques calculées et dessinées en SVG par un script, photos de situation par Codex.
+  Validé par l’auteur le 22 décembre 2026 (AGENTS.md § 7). Script : `scripts/figures-trigonometrie.mjs`.
 - Une animation « cercle vers courbe » aiderait les leçons 8 et 10. Elle demanderait du développement. Une suite de
   schémas suffit pour commencer.
 - Page de parcours : prévoir un sujet `trigonometrie` dans `src/lecon/sujets.ts`, comme pour la robotique.

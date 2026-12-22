@@ -246,6 +246,11 @@ Décisions de l'auteur (2026-12-03). Conception :
   Claude**. Le SVG est la source, versionnée dans `schemas/NN-mot.svg` du dossier de la leçon ;
   `node scripts/svg-en-webp.mjs <leçon>` contrôle ses règles (viewBox 800 × 600, fond blanc, police d’au moins
   28, dix textes au plus) et écrit `NN-mot.webp`, que `lecon.yaml` cite avec `credit: originale`.
+- **Figures de mathématiques (décision de l’auteur du 2026-12-22)** : dans le parcours de trigonométrie, du collège au
+  lycée, les figures géométriques sont des SVG calculés et dessinés par script
+  ([scripts/figures-trigonometrie.mjs](scripts/figures-trigonometrie.mjs)), pour que les angles et les longueurs soient
+  exacts. Mêmes règles et même conversion (`schemas/`, `svg-en-webp.mjs`), textes en français. Les photos de situation
+  restent produites par Codex.
 - **Commande** : dans `lecon.yaml`, une image à faire est décrite par `aGenerer` (prompt complet et autonome :
   ce que l'image montre exactement, format, ce qui ne doit pas y figurer) et `alt`.
 - **Tout type de visuel** : photo, reconstitution, infographie, schéma. **Le HTML reste préféré** quand il
