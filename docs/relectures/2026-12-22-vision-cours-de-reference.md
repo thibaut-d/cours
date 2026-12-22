@@ -115,4 +115,5 @@ bilan d’erreur (59), le récit de l’atelier (60).
 3. Les autres manques du § 3 : fait, sauf la liste « utiles, moins urgents ».
 4. Les images 4 à 12 du § 2 : fait.
 5. La leçon 50 : fait, une seule leçon rangée en quatre blocs, les deux cartes sur le vocabulaire ouvert réunies (35 cartes).
-   Reste l’ordre du parcours.
+   L’ordre du parcours : fait. Nouveaux numéros : géométrie de la caméra 56 (avant 59), profondeur et 3D 57 (avant 56),
+   contrôle visuel 59 (avant 60), choisir une méthode 60 (avant 57). Le reste de ce document garde les anciens numéros.

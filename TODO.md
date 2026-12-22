@@ -64,7 +64,7 @@ chiffre sans source.
      dynamique), SAM 2 ;
    - suivi vidéo : modèles vidéo (convolution 3D, TimeSformer, VideoMAE) ;
    - profondeur et 3D : nuages de points (PointNet), champs de radiance (NeRF) et 3D Gaussian Splatting.
-4. [x] **Nouvelle leçon de synthèse** `vision-choisir-une-methode` (ordre 57, bilingue) : à partir de
+4. [x] **Nouvelle leçon de synthèse** `vision-choisir-une-methode` (ordre 60, bilingue) : à partir de
    situations décrites, choisir la sortie, la méthode, la métrique et le protocole de validation, puis
    justifier ce choix. Dix situations au moins, des questions de comparaison (supervisé ou anomalie,
    CNN ou ViT, YOLO ou DETR, stéréo passive ou active), et chaque réponse renvoie à la leçon qui la traite.
@@ -94,7 +94,7 @@ corrigées, 50 schémas ajoutés dans les « en savoir plus ».
 **Comparaison aux cours de référence (22 décembre)**, à la demande de l’auteur : les 20 leçons face à CS231n, CS231A, MIT,
 Columbia, d2l et d’autres. [Synthèse](docs/relectures/2026-12-22-vision-cours-de-reference.md). Onze erreurs de fond corrigées le jour même (FR et EN).
 
-- [ ] Point 5 du § 6 : l’ordre du parcours (leçons 55 à 60), après accord de l’auteur. Le reste du § 6 est fait. Les points mineurs du § 1 sont corrigés.
+- [x] Ordre du parcours, décidé par l’auteur (22 décembre) : après « De la caméra à la carte » (55) viennent la géométrie de la caméra (56), la profondeur et la 3D (57), la vision sans réseau (58), le contrôle visuel (59), puis la synthèse (60). Tout le § 6 est fait. Les points mineurs du § 1 sont corrigés.
 - [x] Décision de l’auteur (22 décembre) : la leçon « Après le ViT » reste entière, rangée en quatre blocs (grandes images, sans étiquettes, image et texte, détecter à la demande). Fait en FR et EN.
 
 ## Parcours « Robotique intelligente » (2026-12-19)
