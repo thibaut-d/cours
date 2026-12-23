@@ -182,7 +182,7 @@ parcours a son schéma. Deux leçons bilingues ajoutées en brouillon, relues pa
   23 décembre 2026 : à revérifier quand le calendrier du règlement sur l’IA change.
 - [x] Chapitre « action dans une vidéo » et suivi d’un seul objet dans « Suivre un défaut dans une vidéo ».
 - [x] Schémas de volet : quatre leçons sur les transformers, « Choisir une méthode de vision », puis les sept brouillons.
-- [ ] Images aériennes et satellite : 3 ou 4 cartes, moins prioritaire.
+- [x] Images aériennes et satellite : chapitre « Voir la route depuis le ciel » (4 cartes) dans « Détecter et segmenter plusieurs objets ».
 
 **Comparaison aux cours de référence (22 décembre)**, à la demande de l’auteur : les 20 leçons face à CS231n, CS231A, MIT,
 Columbia, d2l et d’autres. [Synthèse](docs/relectures/2026-12-22-vision-cours-de-reference.md). Onze erreurs de fond corrigées le jour même (FR et EN).
