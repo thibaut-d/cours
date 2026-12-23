@@ -179,8 +179,8 @@ parcours a son schéma. Deux leçons bilingues ajoutées en brouillon, relues pa
   71 à 87. Les cinq leçons citées nulle part ont chacune un renvoi.
 - [x] Leçon « Protéger les personnes et le modèle » (68, brouillon, 13 cartes), relue par un agent distinct. Droit au
   23 décembre 2026 : à revérifier quand le calendrier du règlement sur l’IA change.
-- [ ] Chapitre « action dans une vidéo » et suivi d’un seul objet dans « Suivre un défaut dans une vidéo ».
-- [ ] Schémas de volet : quatre leçons sur les transformers, « Choisir une méthode de vision », puis les sept brouillons.
+- [x] Chapitre « action dans une vidéo » et suivi d’un seul objet dans « Suivre un défaut dans une vidéo ».
+- [x] Schémas de volet : quatre leçons sur les transformers, « Choisir une méthode de vision », puis les sept brouillons.
 - [ ] Images aériennes et satellite : 3 ou 4 cartes, moins prioritaire.
 
 **Comparaison aux cours de référence (22 décembre)**, à la demande de l’auteur : les 20 leçons face à CS231n, CS231A, MIT,
