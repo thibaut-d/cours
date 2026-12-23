@@ -29,8 +29,9 @@ const controler = () => {
 };
 
 for (const lecon of lecons) {
-  const { default: figures } = await import(`./figures-simulation/${lecon}.mjs`);
-  const dossier = path.join('contenu/superieur/simulation', lecon, 'schemas');
+  // Une leçon d’une autre matière indique où elle se trouve (`export const matiere`).
+  const { default: figures, matiere = 'simulation' } = await import(`./figures-simulation/${lecon}.mjs`);
+  const dossier = path.join('contenu/superieur', matiere, lecon, 'schemas');
   fs.mkdirSync(dossier, { recursive: true });
   for (const [nom, corps] of Object.entries(figures)) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" font-family="Segoe UI, Arial, sans-serif"><rect width="800" height="600" fill="#ffffff"/>${corps}</svg>\n`;
