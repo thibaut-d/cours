@@ -46,7 +46,7 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 1, lot 3 : M6, M7, I3, M8
 - [x] Vague 1, lot 4 : M9, P2, P3, P4
 - [x] Validation de la vague 1 par l’auteur
-- [ ] Vague 2, lot 1 : M10, M11, I4, N1
+- [x] Vague 2, lot 1 : M10, M11, I4, N1
 - [ ] Vague 2, lot 2 : M12, P5, I5, O1
 - [ ] Vague 2, lot 3 : P6, L1, N2, N3
 - [ ] Vague 2, lot 4 : O2, N4

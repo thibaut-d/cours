@@ -99,6 +99,20 @@ l’énergie), une cause fausse dans l’explication d’un simulateur (P3, la v
 qu’elle annonce (M9, une coupe pour reconnaître une cuvette), une source citée qui dit autre chose que la leçon sans que ce soit signalé
 (P3, la place du pic) et une promesse d’une leçon en ligne oubliée (P4, les 17,9 h).
 
+### Mesures de la vague 2
+
+| Lot | Leçon | Cartes | Programmes | Simulateurs | Points relevés à la relecture |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | M10, champs, divergence, rotationnel | 27 | 4 | 2 | 16 |
+| 1 | M11, hasard et lois | 34 | 4 | 2 | 20 |
+| 1 | I4, algorithmes et coût | 27 | 6 | 2 | 15 |
+| 1 | N1, erreur et convergence | 27 | 4 | 1 | 16 |
+
+Lot 1 : aucun résultat de programme faux, mais une règle plus forte que sa définition (I4, le O qui « annonce le gagnant »), des
+« partout » et des « rien ne bouge » démentis par le calcul ou par l’image (M10, I4), une cause affirmée sans preuve (I4, un temps
+mesuré), un simulateur contredit par ses propres points au réglage de départ (N1) et des conditions absentes (M11, la loi normale n’est
+qu’un modèle ; N1, une portée sans air). Les axes des simulateurs acceptent une première graduation, `debut` (M11, « −1 client »).
+
 ## Circuit d’une leçon
 
 1. Relire la fiche du syllabus. Vérifier que chaque prérequis est vraiment enseigné ; corriger `programme.yaml` si besoin.

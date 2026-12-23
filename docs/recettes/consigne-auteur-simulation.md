@@ -164,6 +164,15 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
 - Calculs purs, sans aléa, en moins de 50 ms. Imports relatifs avec leur extension (`../types.ts`), sauf dans les tests.
 - `nombre()` écrit le vrai signe moins. Un axe `log` de trois décades au plus montre aussi les traits 2 à 9.
 
+- Le texte reste vrai devant ce que voit le lecteur, à tous les réglages, d’abord à celui de départ. S’il vient d’un modèle ou d’un
+  plafond, il le dit (« Dans le modèle, … »). Pour un comptage, `debut: 0` évite une graduation négative.
+
+## Avant d’affirmer
+
+- « Partout », « aucun », « toujours », « rien ne bouge » : à vérifier par calcul, bords et cas rares compris, puis sur l’image.
+- Une cause n’est écrite que si elle est vérifiée ; sinon, « a pu ».
+- Un résultat admis est annoncé comme admis. Un nombre sans air, avant arrondi, au pire ou en moyenne le dit sur la carte.
+
 ## Contrôles de l’auteur
 
 Pour la leçon écrite : figures sans défaut et regardées, `pnpm check`, `pnpm vitest run src/lib/simulateurs`, `pnpm valider`,

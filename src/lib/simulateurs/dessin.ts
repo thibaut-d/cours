@@ -8,8 +8,8 @@ import type { Point } from './calculs.ts';
  */
 export type Genre = 'calcul' | 'reference' | 'second' | 'points' | 'aire' | 'fleches';
 export type Serie = { nom: string; genre: Genre; points: Point[] };
-/** Avec `log`, `min` et `max` sont des puissances de dix exactes ; `pas` compte alors en décades. */
-export type Axe = { min: number; max: number; pas: number; nom: string; log?: boolean };
+/** Avec `log`, `min` et `max` sont des puissances de dix exactes ; `pas` compte alors en décades. `debut` : première graduation, si ce n’est pas `min`. */
+export type Axe = { min: number; max: number; pas: number; nom: string; log?: boolean; debut?: number };
 /** `egal` : même échelle sur les deux axes (l’axe x est élargi autour de son milieu). */
 export type Dessin = { x: Axe; y: Axe; series: Serie[]; egal?: boolean };
 /** Quand un graphique n’apprend rien : au plus 8 lignes et 4 colonnes de textes courts. `fort` : ligne mise en avant. */
@@ -29,7 +29,7 @@ function graduations(a: Axe): number[] {
     for (let e = Math.round(Math.log10(a.min)); e <= Math.round(Math.log10(a.max)); e += a.pas) sortie.push(10 ** e);
     return sortie;
   }
-  for (let v = a.min; v <= a.max + 1e-9 * a.pas; v += a.pas) sortie.push(Number(v.toPrecision(10)));
+  for (let v = a.debut ?? a.min; v <= a.max + 1e-9 * a.pas; v += a.pas) sortie.push(Number(v.toPrecision(10)));
   return sortie;
 }
 
