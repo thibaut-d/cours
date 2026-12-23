@@ -146,9 +146,17 @@ valeur exacte, que le lecteur n’a pas (N4).
 | 1 | F1, Fourier et la convolution | 27 | 4 | 2 | 13 |
 | 1 | S1, simuler une équation différentielle | 27 | 4 | 1 | 7 |
 | 1 | A1, tirer au hasard | 27 | 4 | 1 | 11 |
+| 2 | L3, SVD et ACP | 26 | 4 | 1 | 10 |
+| 2 | F2, échantillonnage et FFT | 27 | 4 | 2 | 14 |
+| 2 | S3, espace de phase et équilibres | 27 | 4 | 1 | 13 |
+| 2 | E1, comprendre une EDP | 28 | 4 | 2 | 9 |
 
 Lot 1 : un nombre visible faux, un rebond à 29 m donné pour un pas de 12 ms (17,7 m en réalité, S1). Sinon, des précisions chanceuses
 (S1), une marge qui oubliait l’erreur sur τ (L2), une lettre à deux sens (A1), un simulateur qui décrivait un sommet hors du dessin (F1).
+
+Lot 2 : un théorème énoncé sans une de ses conditions, que la leçon contredisait elle-même (S3), un résultat du système linéarisé
+attribué au vrai système (S3), un seuil juste atteint donné pour suffisant (F2), un exemple trop favorable non signalé (E1), un
+nombre de causes déduit d’un nombre de motifs (L3).
 
 ## Circuit d’une leçon
 

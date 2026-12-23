@@ -185,6 +185,9 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
 - Une très bonne précision se teste avec des réglages voisins : elle peut être un coup de chance.
 - Une marge dit ce qu’elle suppose connu exactement, et ce que coûte une erreur sur cette valeur.
 - Une formule visible, avec les nombres visibles, redonne le résultat annoncé.
+- Un théorème s’essaie sur les cas de la leçon : si l’un d’eux remplit les conditions écrites sans donner la conclusion, il en manque une.
+- Un résultat du modèle simplifié (linéarisé, par exemple) le dit, sur la carte et sur l’image.
+- Un choix fait après avoir vu les données se lit sur la carte, pas seulement dans un volet.
 - Une marge d’erreur annoncée au lecteur se calcule avec ce qu’il possède, pas avec la valeur exacte.
 
 ## Contrôles de l’auteur

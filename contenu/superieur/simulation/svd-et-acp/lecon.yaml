@@ -1,0 +1,1323 @@
+# Leçon en brouillon (vague 3, leçon L3, tronc commun).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : licence. Frontière : la régularisation est en R1, la réduction de modèles en N6, la SVD aléatoire en L5.
+# Inventés, et dits comme tels : la salle aux mille thermomètres (quatre causes connues, bruit normal de 0,2 °C, graine 2026),
+# la plaque « 5249 » du simulateur, les écarts types de la météo (2 °C, 10 %, 5 hPa, corrélation −0,8).
+# Repris : les trois pesées de « Bases, rang et projections », les deux capteurs de « Du hasard aux données »
+# (0,04 et 0,024 °C²), la norme et κ de « Résoudre un système linéaire », A = U · D · Vᵀ avec le D du théorème spectral.
+# Lettres : σ₁, σ₂… valeurs singulières (σ sans indice est un écart type ailleurs) ; s écart type mesuré ; k nombre de couches.
+# Signe : la plus grande coordonnée de v, en taille, est positive (carte « signe », programme 01-svd.py, cartes de la salle).
+# Nombres absents des programmes affichés : calculés par scripts/simulation/svd-et-acp.py, clé « lecon » du JSON de référence
+# (écart aux températures sans bruit, tableau non centré, corrélations des cartes, machine, 200 bruits purs, capteur bruyant,
+# source mobile, station météo, rangs de la carte 24), et clé « plaque » pour les règles à 90 % et 95 %.
+titre: SVD, ACP et pseudo-inverse
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 33
+langue: fr
+statut: brouillon
+resume: Mille capteurs racontent-ils mille choses différentes ? Apprends à décomposer n’importe quel tableau
+  en quelques couches, à garder les plus utiles, et à résoudre un système dégénéré en sachant ce que tu
+  ignores.
+sources:
+  - libelle: "Driscoll et Braun · Fundamentals of Numerical Computation, section 7.3 : existence de la SVD,
+      valeurs singulières uniques, vecteurs singuliers non uniques, norme et conditionnement"
+    url: https://tobydriscoll.net/fnc-julia/matrixanaly/svd.html
+  - libelle: "Driscoll et Braun · section 7.5 : meilleure approximation de rang k, image compressée, choix de k"
+    url: https://tobydriscoll.net/fnc-julia/matrixanaly/dimreduce.html
+  - libelle: "N. Higham · What Is the Singular Value Decomposition? : théorème d’Eckart et Young dans les deux normes"
+    url: https://nhigham.com/2020/10/13/what-is-the-singular-value-decomposition/
+  - libelle: "N. Higham · What Is the Pseudoinverse of a Matrix? : formule par la SVD, solution des moindres
+      carrés de plus petite norme"
+    url: https://nhigham.com/2023/07/25/what-is-the-pseudoinverse-of-a-matrix/
+  - libelle: "Stanford, CS168 · cours 9 : couches de rang 1, choix de k selon l’usage, lien entre ACP et SVD"
+    url: https://web.stanford.edu/class/cs168/l/l9.pdf
+  - libelle: "Cornell, CS 3220 · Marschner, notes sur la SVD : pseudo-inverse, rang numérique d’une matrice bruitée"
+    url: https://www.cs.cornell.edu/courses/cs3220/2010sp/notes/svd.pdf
+  - libelle: "Penn State, STAT 505 · leçon 11 : composantes principales, données réduites ou non, choix du nombre
+      de composantes"
+    url: https://online.stat.psu.edu/stat505/Lesson11
+  - libelle: "Vershynin · Introduction to the non-asymptotic analysis of random matrices, corollaire 5.35 : plus
+      grand étirement d’un tableau de bruit"
+    url: https://arxiv.org/abs/1011.3027
+  - libelle: "scikit-learn · PCA : données centrées mais non réduites, variance avec n − 1"
+    url: https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.PCA.html
+  - libelle: "NumPy 2.3 · linalg.svd : forme rendue, ordre décroissant"
+    url: https://numpy.org/doc/2.3/reference/generated/numpy.linalg.svd.html
+  - libelle: "NumPy 2.3 · linalg.matrix_rank : seuil par défaut, et quand en choisir un autre"
+    url: https://numpy.org/doc/2.3/reference/generated/numpy.linalg.matrix_rank.html
+  - libelle: "NumPy 2.3 · linalg.pinv : seuil par défaut de 10⁻¹⁵, réglage rtol"
+    url: https://numpy.org/doc/2.3/reference/generated/numpy.linalg.pinv.html
+introduction: >-
+  Une grande salle contient mille thermomètres, un par mètre carré. Pendant une journée, on les lit toutes les
+  6 minutes : 240 lectures, 240 000 nombres. Mais deux thermomètres voisins disent presque la même chose.
+  Mille capteurs racontent-ils mille choses différentes ?
+
+
+  Pour répondre, il faut découper le tableau en couches, de la plus forte à la plus faible, puis décider où
+  s’arrêter. Le même outil compresse une image, trouve les directions où des données varient le plus, et donne
+  une réponse raisonnable à un système qui en a une infinité.
+
+
+  Il te faut le rang et la projection de « Bases, rang et projections », les matrices symétriques de « Valeurs
+  propres et directions privilégiées », le conditionnement de « Résoudre un système linéaire », « Moindres
+  carrés et QR », et la covariance de « Du hasard aux données ». Les quatre programmes utilisent NumPy. Tu
+  peux les sauter sans perdre le fil.
+
+
+  À la fin, tu sauras compresser des données et résoudre un système dégénéré, en choisissant ce que tu
+  ignores. La salle est inventée : nous connaissons ses causes, ce qui permet de vérifier.
+chapitres:
+  - titre: Tourner, étirer, tourner
+    introduction: "Le tableau de la salle a 240 lignes et 1 000 colonnes. Il n’est pas carré : pas de valeurs
+      propres. Il faut une description qui marche pour toute matrice. On la découvre sur une matrice 2 × 2,
+      puis on revient à la salle."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: tableau de mesures
+        phrases:
+          - La salle mesure 40 m sur 25 m. Une ligne du tableau A est un instant ; une colonne est un
+            thermomètre. Chaque nombre est en °C, avec un bruit de 0,2 °C.
+          - "Nous avons fabriqué ces relevés avec quatre causes : le chauffage, à gauche ; le soleil, par les
+            fenêtres du bas ; la porte, à droite ; et une petite machine, au milieu."
+          - "Un lecteur qui ne reçoit que le tableau peut-il retrouver le nombre de causes ? Garde cette
+            question : la dernière carte y répond."
+        image:
+          fichier: 01-tableau.webp
+          credit: originale
+          alt: "Titre : mille thermomètres dans une salle. Plan vu de dessus, avec mille points réguliers. À gauche, le
+            chauffage (heating) ; en bas, des fenêtres ensoleillées (sunny windows) ; à droite, la porte
+            (door) ; un carré au milieu. Texte : une machine au milieu ; 240 lectures."
+        enSavoirPlus: >-
+          Voici les quatre causes, telles que nous les avons écrites :
+
+
+          - le chauffage: +3 °C au plus, entre 6 h et 18 h, plus faible loin du mur
+
+          - le soleil: +2 °C au plus, vers 13 h
+
+          - la porte: −2 °C au plus, ouverte pendant trois heures séparées
+
+          - la machine: +0,2 °C au plus, une heure sur deux, sur quelques mètres
+
+
+          S’y ajoutent une température de base de 18 °C et le bruit du thermomètre.
+
+
+          ## Ici, une cause = une carte × un horaire
+
+
+          Chaque cause a une carte (où elle agit) et un horaire (quand elle agit). Sa part du tableau est le
+          produit des deux. Ce type de tableau est très simple : toutes ses lignes ont la même forme. C’est
+          notre choix : une source qui se déplace ne s’écrirait pas ainsi. Le chapitre 2 appelle ces tableaux
+          des couches.
+      - motCle: du cercle à l’ellipse
+        phrases:
+          - Prends A = [1,2 0,4 ; 1,1 1,2] et toutes les flèches de longueur 1. Elles forment un cercle. A les
+            envoie sur un ovale, une ellipse.
+          - "Deux flèches de départ sont remarquables : v₁ = (0,8 ; 0,6) et v₂ = (−0,6 ; 0,8). Elles font un
+            angle droit, et leurs images aussi. Ce sont les deux demi-axes de l’ellipse."
+          - Ce n’est pas banal. Les flèches (1 ; 0) et (0 ; 1) font aussi un angle droit, mais leurs images,
+            (1,2 ; 1,1) et (0,4 ; 1,2), n’en font pas.
+        image:
+          fichier: 02-cercle.webp
+          credit: originale
+          alt: "Titre : angle droit au départ, angle droit à l’arrivée. À gauche, un cercle avec v₁ et v₂ à angle droit
+            : longueurs 1 et 1. Une flèche A mène à une ellipse penchée, dont les deux demi-axes, à angle
+            droit, ont pour longueurs 2 et 0,5."
+        enSavoirPlus: >-
+          Calcule les deux images :
+
+
+          = A · v₁
+
+          = (0,96 + 0,24 ;
+
+          0,88 + 0,72)
+
+          = (1,2 ; 1,6)
+
+
+          = A · v₂
+
+          = (−0,72 + 0,32 ;
+
+          −0,66 + 0,96)
+
+          = (−0,4 ; 0,3)
+
+
+          Leur produit scalaire : 1,2 × (−0,4) + 1,6 × 0,3 = 0. L’angle est bien droit.
+
+
+          ## Pourquoi cela arrive-t-il ?
+
+
+          v₁ est la flèche que A allonge le plus. Si l’image de v₂ penchait vers celle de v₁, un petit mélange
+          des deux flèches donnerait une image encore plus longue. Ce serait contradictoire.
+
+
+          ## Pas des vecteurs propres
+
+
+          A · v₁ n’est pas sur la droite de v₁. Ici, on accepte que la flèche tourne. On demande seulement que
+          l’angle droit soit gardé.
+      - motCle: valeur singulière (singular value)
+        phrases:
+          - "v₁ devient (1,2 ; 1,6), de longueur 2. v₂ devient (−0,4 ; 0,3), de longueur 0,5. Ces deux
+            allongements sont les valeurs singulières de A : σ₁ = 2 et σ₂ = 0,5 (σ se lit « sigma »)."
+          - Elles ne sont jamais négatives, et on les range de la plus grande à la plus petite.
+          - u₁ = (0,6 ; 0,8) et u₂ = (−0,8 ; 0,6) sont les directions d’arrivée, de longueur 1. Les v et les u
+            s’appellent les vecteurs singuliers.
+        formule: A · v₁ = σ₁ · u₁ ; A · v₂ = σ₂ · u₂
+        formuleTex: A\,v_1 = \sigma_1\,u_1, \quad A\,v_2 = \sigma_2\,u_2
+        image:
+          fichier: 03-valeurs.webp
+          credit: originale
+          alt: "Titre : deux entrées, deux allongements. En haut, v₁ = (0,8 ; 0,6) devient une longue flèche, (1,2 ;
+            1,6), avec σ₁ = 2. En bas, v₂ = (−0,6 ; 0,8) devient une petite flèche, (−0,4 ; 0,3), avec σ₂ =
+            0,5."
+        enSavoirPlus: >-
+          Tu connais déjà ces nombres. Dans « Résoudre un système linéaire », la norme est le plus grand
+          allongement, et κ compare le plus grand au plus petit :
+
+
+          = ‖A‖ = σ₁ = 2
+
+          κ(A) = σ₁ / σ₂ = 4
+
+
+          ## Le lien avec les valeurs propres
+
+
+          Si A est symétrique, ses valeurs singulières sont les tailles de ses valeurs propres. Pour la
+          matrice des ressorts K : 3 et 1. Pour [1 2 ; 2 1], de valeurs propres 3 et −1 : 3 et 1 aussi. Le
+          signe passe dans u.
+
+
+          Pour une matrice quelconque, les σ² sont des valeurs propres de Aᵀ · A. Ici, 4 et 0,25. Le dernier
+          chapitre dira pourquoi on ne les calcule pas ainsi.
+
+
+          ## Une lettre, deux sens
+
+
+          Dans « Du hasard aux données », σ sans numéro est un écart type. Ici, σ porte toujours un numéro.
+      - motCle: décomposition en valeurs singulières (SVD)
+        phrases:
+          - "Toute matrice fait trois gestes. Vᵀ tourne : v₁ et v₂ se couchent sur les axes. D étire chaque
+            axe, ici par 2 et par 0,5. U tourne : les axes vont sur u₁ et u₂."
+          - U range les u en colonnes. V range les v en colonnes, et Vᵀ est sa transposée. D porte les valeurs
+            singulières sur sa diagonale, avec des zéros ailleurs.
+          - "Une telle écriture existe pour toute matrice : on l’admet ici. Un des deux tours peut contenir un
+            miroir."
+        formule: A = U · D · Vᵀ
+        formuleTex: A = U\,D\,V^\top
+        image:
+          fichier: 04-svd.webp
+          credit: originale
+          alt: "Titre : tourner, étirer, tourner. Quatre dessins : un cercle avec deux flèches penchées ; après Vᵀ, les
+            flèches sont sur les axes ; après D, une ellipse couchée ; après U, une ellipse penchée. En bas :
+            A = U · D · Vᵀ, à lire de droite à gauche."
+        enSavoirPlus: >-
+          Suis la flèche x = (1 ; 0) :
+
+
+          = Vᵀ · x = (0,8 ; −0,6)
+
+          puis D : (1,6 ; −0,3)
+
+          puis U : (0,96 + 0,24 ;
+
+          1,28 − 0,18) = (1,2 ; 1,1)
+
+
+          C’est la première colonne de A.
+
+
+          ## Pourquoi ces gestes sont-ils sûrs ?
+
+
+          U et V gardent les longueurs et les angles, comme la matrice Q de « Moindres carrés et QR ». Tout ce
+          que A déforme est donc dans D.
+
+
+          ## Le même D qu’avant ?
+
+
+          Pour une matrice symétrique, le théorème spectral donne A = Q · D · Qᵀ : le même tour à l’aller et
+          au retour. La SVD autorise deux tours différents. C’est ce qui la rend possible pour toute matrice.
+      - motCle: SVD d’un tableau rectangulaire
+        phrases:
+          - La salle donne un tableau de 240 × 1 000. Il n’a pas de valeurs propres, mais il a une SVD.
+          - "Les v ont 1 000 nombres, un par capteur : ce sont des cartes de la salle. Les u ont 240 nombres,
+            un par instant : ce sont des horaires."
+          - Un tableau n’a jamais plus de valeurs singulières que son plus petit côté, ici 240. Le nombre de
+            celles qui ne sont pas nulles est le rang.
+        image:
+          fichier: 05-rectangle.webp
+          credit: originale
+          alt: "Titre : tout tableau, toute forme. Des rectangles : A, 240 × 1000, égale U, D et Vᵀ. U et D : 240 × 240
+            chacun. Vᵀ : 240 × 1000. En bas : au plus 240 allongements ; D : des zéros hors de la diagonale."
+        enSavoirPlus: >-
+          Mille capteurs ne peuvent donc pas raconter plus de 240 choses en 240 lectures. C’est une limite du
+          tableau, pas encore une réponse sur la salle.
+
+
+          ## La forme courte
+
+
+          On peut aussi écrire V en entier, de taille 1 000 × 1 000. Les 760 directions en plus seraient
+          multipliées par zéro. On les laisse de côté. En Python, c’est le rôle de full_matrices=False :
+
+
+          - U.shape: (240, 240)
+
+          - sig.shape: (240,), les valeurs singulières seules
+
+          - Vt.shape: (240, 1000), déjà transposé
+
+
+          Sans cette option, NumPy fabrique le grand V : un million de nombres, inutiles ici.
+
+
+          ## Le rang, vu autrement
+
+
+          Une valeur singulière nulle écrase une direction : elle est dans le noyau. Compter les autres, c’est
+          compter les directions qui survivent.
+      - motCle: signe des vecteurs singuliers
+        phrases:
+          - "Retourne v₁ et u₁ ensemble : A ne change pas. Deux ordinateurs peuvent donc rendre des signes
+            opposés, et avoir raison tous les deux."
+          - "Pour comparer, on fixe une règle. La nôtre : la plus grande coordonnée de v, en taille, est
+            positive. Le programme l’applique."
+          - Il affiche les valeurs singulières, les v en lignes, les u en colonnes, si le produit redonne A,
+            puis le conditionnement κ = σ₁ / σ₂, calculé de deux façons. Les valeurs singulières, elles, ne
+            dépendent d’aucun choix.
+        code: code/01-svd.py
+        image:
+          fichier: 06-signe.webp
+          credit: originale
+          alt: "Titre : retourne les deux flèches, même matrice A. Deux flèches pleines, v₁ et u₁, et en tirets leurs
+            opposées, −v₁ et −u₁. En bas : A·v₁ = 2·u₁ et A·(−v₁) = 2·(−u₁)."
+        enSavoirPlus: >-
+          Le programme lit chaque v, cherche sa plus grande coordonnée en taille, et retourne le couple si
+          elle est négative. S’il retournait v seul, le produit ne redonnerait plus A.
+
+
+          La règle a une faiblesse : si deux coordonnées ont la même taille, un arrondi décide laquelle gagne.
+          Il faut alors une autre règle.
+
+
+          ## Quand les valeurs sont égales
+
+
+          Si σ₁ = σ₂, ce ne sont plus seulement les signes qui sont libres. L’ellipse est un cercle, et
+          n’importe quelle paire de demi-axes à angle droit convient. Prends A = [2 0 ; 0 2] : toutes les
+          directions sont allongées par 2.
+
+
+          Si deux valeurs sont presque égales, un petit bruit peut faire beaucoup tourner leurs vecteurs.
+          Avant de donner un sens à v₂, regarde donc si σ₂ est bien séparée de σ₁ et de σ₃.
+    questions:
+      - question: A = [3 0 ; 0 −5]. Donne ses valeurs singulières et son conditionnement.
+        reponse: "Les allongements sont 5 et 3 : σ₁ = 5, σ₂ = 3. Le signe moins ne compte pas dans une longueur, il
+          passe dans u₁. κ = 5 / 3 ≈ 1,67."
+      - question: Un tableau a 50 lectures de 8 capteurs. Combien de valeurs singulières au plus ? Que veut dire «
+          trois sont nulles » ?
+        reponse: "Au plus 8, le plus petit côté. Si trois sont nulles, il en reste 5 : le rang vaut 5. Trois
+          directions indépendantes de l’espace des capteurs sont écrasées sur 0."
+      - question: Ton collègue trouve le même σ₁ que toi, mais son v₁ est l’opposé du tien. Qui s’est trompé ?
+        reponse: "Peut-être personne. Regarde son u₁ : s’il est lui aussi l’opposé du tien, les deux réponses
+          décrivent la même matrice. Si seul v₁ est retourné, l’une des deux est fausse."
+  - titre: Garder l’essentiel
+    introduction: "Trois gestes décrivent une matrice. Relis maintenant la même formule autrement : comme une pile
+      de couches, de la plus forte à la plus faible. Peut-on jeter le bas de la pile sans rien perdre
+      d’important ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: couche de rang 1
+        phrases:
+          - "Multiplie une colonne u par une ligne vᵀ : tu obtiens un tableau dont toutes les lignes sont
+            parallèles. Son rang est 1."
+          - La SVD écrit A comme une somme de ces tableaux, chacun multiplié par sa valeur singulière.
+            Appelons-les des couches. Pour notre matrice 2 × 2, il y en a deux.
+          - La première couche, avec σ₁ = 2, ressemble déjà à A. La seconde, avec σ₂ = 0,5, corrige les
+            détails.
+        formule: A = σ₁ · u₁ · v₁ᵀ + σ₂ · u₂ · v₂ᵀ + …
+        formuleTex: A = \sigma_1 u_1 v_1^\top + \sigma_2 u_2 v_2^\top + \dots
+        image:
+          fichier: 07-couche.webp
+          credit: originale
+          alt: "Titre : une matrice est une somme de couches. Couche 1 : lignes (0,96 ; 0,72) et (1,28 ; 0,96). Plus
+            couche 2 : lignes (0,24 ; −0,32) et (−0,18 ; 0,24). Égale A : lignes (1,2 ; 0,4) et (1,1 ; 1,2).
+            Dans chaque couche, les lignes sont parallèles : 1,28 / 0,96 = 0,96 / 0,72."
+        enSavoirPlus: >-
+          Construis la première couche. Chaque case est un produit de trois nombres :
+
+
+          = 2 × 0,6 × 0,8 = 0,96
+
+          2 × 0,6 × 0,6 = 0,72
+
+          2 × 0,8 × 0,8 = 1,28
+
+          2 × 0,8 × 0,6 = 0,96
+
+
+          ## Dans la salle
+
+
+          Une couche est une carte (v) multipliée par un horaire (u) et par une force (σ). C’est exactement la
+          forme d’une cause simple : un endroit, un moment, une intensité.
+
+
+          ## Pourquoi la somme redonne A
+
+
+          Applique la somme à v₁. Comme v₁ · v₁ = 1 et v₂ · v₁ = 0, il ne reste que σ₁ · u₁, donc A · v₁. De
+          même pour v₂. Deux matrices qui font la même chose à toutes les flèches d’une base sont égales.
+      - motCle: une image en couches
+        phrases:
+          - "Une image en gris est un tableau de nombres : 0 pour le blanc, 1 pour le noir. Celle-ci, dessinée
+            pour cette leçon, a 28 lignes et 44 colonnes. Elle montre une plaque sur un mur."
+          - Elle est donc la somme de 28 couches au plus. On garde les plus fortes, on les additionne, et on
+            regarde.
+          - Pour compter les erreurs, le simulateur prend pour noir chaque pixel qui atteint 0,5, et pour
+            blanc les autres. Il ne regarde que les pixels noirs ou blancs de la plaque. Combien de couches
+            faut-il pour n’avoir aucune erreur ?
+        simulation: plaque-en-couches
+        image:
+          fichier: 08-plaque.webp
+          credit: originale
+          alt: "Titre : 28 lignes, 44 colonnes. Une image en gros pixels : un mur gris rayé, plus sombre à droite, et
+            une plaque blanche bordée qui porte le nombre 5249. En bas : 0 est blanc, 1 est noir ; combien de
+            couches lui faut-il ?"
+        enSavoirPlus: >-
+          Deux réglages :
+
+
+          - couches gardées: 1, 3, 6, 14 ou 28
+
+          - plaque: droite, ou penchée de 20°
+
+
+          ## Lire le dessin
+
+
+          Plus un pixel est sombre, plus il contient de traits, de 0 à 3. Une valeur peut sortir de
+          l’intervalle de 0 à 1 : elle est alors dessinée blanche ou noire.
+
+
+          ## Lire les nombres
+
+
+          Garder une couche demande son horaire et sa carte, donc ici u et v, plus sa valeur singulière :
+
+
+          = 28 + 44 + 1 = 73 nombres
+
+
+          L’image entière en a 28 × 44. Compare les deux : au-delà d’un certain nombre de couches, cette
+          compression coûte plus cher que l’image.
+
+
+          Le mur ne compte pas dans les erreurs. Regarde-le quand même : il se reconstruit à son propre
+          rythme.
+      - motCle: approximation de rang faible (low-rank approximation)
+        phrases:
+          - "Garde les k premières couches et jette les autres : tu obtiens Aₖ, de rang k au plus. Peut-on
+            faire mieux avec un autre tableau de rang k ? Non. C’est le théorème d’Eckart et Young, admis
+            ici."
+          - L’erreur est connue d’avance. Mesurée par la norme, le plus grand allongement, elle vaut la
+            première valeur singulière jetée.
+          - Avec 3 couches de l’image droite, cette erreur est σ₄ = 4,25, contre σ₁ = 17,1.
+        formule: ‖A − Aₖ‖ = σₖ₊₁
+        formuleTex: \lVert A - A_k\rVert = \sigma_{k+1}
+        image:
+          fichier: 09-meilleure.webp
+          credit: originale
+          alt: "Titre : garder 3 couches de l’image. Dix barres de plus en plus basses. Les trois premières, gardées,
+            commencent à σ₁ = 17,1. La quatrième, première jetée, vaut 4,25. Les autres sont jetées aussi. En
+            bas : plus grande erreur, sur toutes les entrées : 4,25."
+        enSavoirPlus: >-
+          Il existe une autre mesure d’erreur : la racine de la somme des carrés de toutes les cases. Aₖ est
+          aussi la meilleure dans ce sens, et l’erreur devient :
+
+
+          = √(σₖ₊₁² + σₖ₊₂² + …)
+
+
+          Le plus grand allongement regarde la pire direction. La somme des carrés regarde toutes les cases
+          ensemble. Aₖ n’est pas toujours seule en tête : d’autres tableaux de rang k peuvent faire aussi
+          bien, jamais mieux.
+
+
+          ## La part gardée
+
+
+          Avec cette seconde mesure, on calcule la part des carrés gardée :
+
+
+          = (σ₁² + … + σₖ²)
+
+          / (somme de tous les σ²)
+
+
+          Pour l’image droite : 72 % avec une couche, 87 % avec trois.
+
+
+          ## « Meilleure » pour qui ?
+
+
+          Pour ces deux mesures, pas pour l’œil. Le théorème ignore ce qui est écrit sur la plaque. Un pixel
+          du mur compte autant qu’un pixel d’un chiffre.
+      - motCle: choisir le nombre de couches
+        phrases:
+          - Aucun pourcentage ne convient partout. Sur la plaque droite, la règle « garder 90 % des carrés »
+            s’arrête à 4 couches, et laisse 34 pixels faux. Six couches n’en laissent aucun. Penchée, il en
+            faut 14.
+          - Pose plutôt trois questions. Quelle erreur est permise ? La réponse utile reste-t-elle juste ? Que
+            pourrait fabriquer le bruit seul ?
+          - La SVD aime les lignes et les colonnes. Un motif penché demande plus de couches, même s’il est
+            aussi simple pour l’œil.
+        image:
+          fichier: 10-combien.webp
+          credit: originale
+          alt: "Titre : combien de couches ? trois questions. Erreur permise : s’arrêter quand le σ suivant passe
+            dessous. Tâche : essayer, la réponse est-elle encore juste ? Bruit : jeter ce que le bruit seul
+            pourrait fabriquer. En bas : pas de pourcentage magique."
+        enSavoirPlus: >-
+          Compare les deux plaques à 6 couches :
+
+
+          - droite: 97 % des carrés, 0 pixel faux
+
+          - penchée: 87 % des carrés, 25 pixels faux
+
+
+          ## Un cas sans compression
+
+
+          Une image toute blanche, sauf une diagonale noire de 28 pixels. Pour l’œil, c’est un simple trait.
+          Mais ses 28 valeurs singulières valent toutes 1 : aucune couche n’est plus forte qu’une autre, et il
+          les faut toutes.
+
+
+          ## Quand la compression paie-t-elle ?
+
+
+          Avec n lignes, p colonnes et k couches, on garde k · (n + p + 1) nombres au lieu de n · p. Pour la
+          salle, trois couches et les mille moyennes du chapitre suivant demandent :
+
+
+          = 3 × 1 241 + 1 000
+
+          = 4 723 nombres
+
+
+          C’est 51 fois moins que 240 000. Encore faut-il que trois couches suffisent. La suite le vérifie.
+    questions:
+      - question: Une matrice a pour valeurs singulières 10, 4, 1 et 0,5. Quelle erreur fait-on en gardant deux
+          couches ? Peut-on faire mieux avec un autre tableau de rang 2 ?
+        reponse: "L’erreur, mesurée par le plus grand allongement, est la première valeur jetée : 1. Aucun autre
+          tableau de rang 2 ne fait moins : c’est le théorème d’Eckart et Young."
+      - question: Une image a 1 000 × 1 500 pixels. Combien de nombres faut-il pour 50 couches ? Que gagne-t-on ?
+        reponse: "50 × (1 000 + 1 500 + 1) = 125 050 nombres, au lieu de 1 500 000 : douze fois moins. Reste à
+          regarder si l’image sert encore à ce que tu veux en faire."
+      - question: "Un guide dit : « Garde toujours 90 %. » Que réponds-tu ?"
+        reponse: Que ce nombre ne connaît pas ton usage. Sur la plaque droite, il s’arrête à 4 couches et laisse 34
+          pixels faux. Je fixe plutôt une erreur permise, j’essaie la tâche, et je compare au bruit.
+  - titre: L’analyse en composantes principales
+    introduction: "Reviens à la salle. On ne veut plus seulement compresser le tableau : on veut comprendre ce qui
+      fait varier les températures. Dans quelle direction les mesures bougent-elles le plus ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: centrer les données
+        phrases:
+          - Chaque lecture est un point. Avec deux capteurs, un point du plan ; avec mille, un point dans un
+            espace de dimension 1 000. Ensemble, les lectures forment un nuage.
+          - "La SVD part de l’origine. Si le nuage en est loin, la première direction montre surtout sa
+            moyenne. Dans la salle, elle dirait seulement : « il fait environ 19 °C »."
+          - Pour étudier ce qui varie, retire d’abord à chaque colonne sa moyenne. On dit qu’on centre les
+            données. C’est la première étape de l’analyse en composantes principales, ou ACP.
+        image:
+          fichier: 11-centrer.webp
+          credit: originale
+          alt: "Titre : retirer d’abord la moyenne. Un nuage de points penché, loin de l’origine ; axes : capteur 1,
+            capteur 2. Une flèche va de 0 à la moyenne : non centré, elle montre la moyenne. Une autre part de
+            la moyenne : centré, elle suit le nuage."
+        enSavoirPlus: >-
+          Essayons les deux sur la salle :
+
+
+          - sans centrer: σ₁ = 9 122 °C, soit 99,9 % des carrés
+
+          - centré: σ₁ = 370 °C
+
+
+          Le premier résultat a l’air superbe. Mais sa carte v₁ est presque plate : ses mille nombres vont
+          tous de 0,030 à 0,034. Elle ne montre rien de ce qui change.
+
+
+          ## Centrer quoi ?
+
+
+          Les colonnes, une par une. Chaque capteur est comparé à sa propre moyenne sur la journée. Centrer
+          les lignes répondrait à une autre question.
+
+
+          ## Et la SVD sans centrer ?
+
+
+          Elle a ses usages : compresser une image, ou un tableau de textes presque rempli de zéros, que
+          centrer remplirait. On l’appelle alors SVD tronquée, pas ACP.
+
+
+          Garde les moyennes : il faut les ajouter pour revenir aux températures.
+      - motCle: composante principale (principal component)
+        phrases:
+          - La première composante principale est la direction où le nuage varie le plus. La deuxième varie le
+            plus parmi celles qui lui sont perpendiculaires, et ainsi de suite.
+          - Ce sont les v de la SVD du tableau centré. La variance le long de la composante k est σₖ² / (n −
+            1), avec n le nombre de lectures.
+          - "Pour les deux capteurs de « Du hasard aux données » : 0,064 °C² le long de la première, 0,016 le
+            long de la seconde. La première porte 80 % de la variance."
+        formule: part de la composante k = σₖ² / (σ₁² + σ₂² + …)
+        formuleTex: \text{part de } k = \frac{\sigma_k^2}{\sigma_1^2 + \sigma_2^2 + \dots}
+        image:
+          fichier: 12-composante.webp
+          credit: originale
+          alt: "Titre : la direction qui varie le plus. Un nuage de points penché ; axes : capteur A, capteur B. Une
+            longue flèche suit le nuage : composante 1, 80 % de la variance. Une flèche plus courte, à angle
+            droit : composante 2, 20 %."
+        enSavoirPlus: >-
+          Les deux capteurs ont pour matrice de covariance [0,04 0,024 ; 0,024 0,04]. Ses directions propres
+          sont (1 ; 1) et (1 ; −1) :
+
+
+          = 0,04 + 0,024 = 0,064
+
+          0,04 − 0,024 = 0,016
+
+          0,064 / 0,080 = 80 %
+
+
+          ## Deux chemins, même réponse
+
+
+          Note X le tableau centré. La matrice de covariance des données est Xᵀ · X / (n − 1). Avec X = U · D
+          · Vᵀ, il reste :
+
+
+          = V · D² · Vᵀ / (n − 1)
+
+
+          Les v sont donc ses directions propres, et les σ² / (n − 1) ses valeurs propres. On passe par la SVD
+          de X, sans former Xᵀ · X.
+
+
+          ## n ou n − 1 ?
+
+
+          n − 1, comme dans « Du hasard aux données ». La part de chaque composante ne change pas avec ce
+          choix.
+      - motCle: coordonnée sur une composante (score)
+        phrases:
+          - "Projette une lecture sur la première composante : un seul nombre, z₁, remplace les deux mesures.
+            C’est sa coordonnée, ou score."
+          - "Exemple : le capteur A est à 0,50 °C au-dessus de sa moyenne, le capteur B à 0,18. Avec v₁ =
+            (0,707 ; 0,707), z₁ = 0,707 × 0,50 + 0,707 × 0,18 ≈ 0,48 °C."
+          - "Ce qui reste, à angle droit, est perdu : ici 0,23 °C. Dans la salle, chaque instant passe de
+            mille températures à k scores, si l’on garde k composantes."
+        formule: "z₁ = v₁ · (x − x̄), x : une lecture, x̄ : les moyennes"
+        formuleTex: "\\begin{gathered} z_1 = v_1 \\cdot (x - \\bar x) \\\\ x : \\text{lecture}, \\quad \\bar x :
+          \\text{moyennes} \\end{gathered}"
+        image:
+          fichier: 13-score.webp
+          credit: originale
+          alt: "Titre : un nombre au lieu de deux. Un nuage pâle et la droite de la composante 1. Un point, (0,50 ;
+            0,18) °C, est projeté sur la droite. De la moyenne à cette projection : z = 0,48 °C. Le trait en
+            tirets : perdu, 0,23 °C. En bas : z, position le long de la composante 1."
+        enSavoirPlus: >-
+          Vérifie avec Pythagore :
+
+
+          = 0,50² + 0,18² = 0,2824
+
+          0,481² + 0,226² ≈ 0,2824
+
+
+          ## Revenir en arrière
+
+
+          = x ≈ x̄ + z₁ · v₁
+
+
+          On trouve 0,34 °C au-dessus de la moyenne pour les deux capteurs, au lieu de 0,50 et 0,18.
+
+
+          ## Tous les scores d’un coup
+
+
+          Pour le tableau centré, les scores sont dans U · D : la colonne k contient les zₖ de tous les
+          instants. Rien à recalculer.
+
+
+          ## Dans d’autres cours
+
+
+          « Analyse de textes » utilise la même formule pour dessiner des milliers de textes sur une feuille :
+          384 nombres par texte deviennent 2. Les directions y sont rangées dans une matrice Wₖ.
+
+
+          Le signe d’un score suit celui de v. Retourner une composante retourne le graphique : ce n’est pas
+          une erreur.
+      - motCle: réduire les données (standardising)
+        phrases:
+          - "Une station mesure la température, l’humidité et la pression. L’ACP compare des variances : elle
+            dépend donc des unités."
+          - "Nos chiffres sont inventés : écarts types de 2 °C, 10 % et 5 hPa. L’humidité domine la première
+            composante. Écris la pression en pascals, 500 Pa : c’est la pression qui la remplit, à 99,96 % de
+            la variance. Le temps, lui, n’a pas changé."
+          - Quand les unités diffèrent, divise chaque colonne centrée par son écart type s. On dit qu’on
+            réduit les données.
+        image:
+          fichier: 14-reduire.webp
+          credit: originale
+          alt: "Titre : qu’est-ce qui remplit la composante 1 ? Trois barres, part de la variance. Pression en hPa :
+            humidité, 80 %. Pression en Pa : pression, 99,96 %. Données réduites (standardised) : température
+            et humidité (T and H), 60 %. En bas : même temps, autres unités ; diviser chaque colonne par son
+            s."
+        enSavoirPlus: >-
+          Dans notre exemple, température et humidité ont une corrélation de −0,8, et la pression n’est liée à
+          aucune des deux. Une fois les données réduites, chaque colonne a une variance de 1, et la matrice de
+          covariance devient celle des corrélations. Ses valeurs propres :
+
+
+          = 1 + 0,8 = 1,8
+
+          1 (la pression seule)
+
+          1 − 0,8 = 0,2
+
+          1,8 / 3 = 60 %
+
+
+          La première composante oppose température et humidité. Ce résultat ne dépend plus des unités.
+
+
+          ## Toujours réduire ?
+
+
+          Non. Dans la salle, tout est en °C. Réduire donnerait autant de poids à un capteur qui ne voit que
+          du bruit qu’à un capteur près du chauffage. Avec une même unité et des tailles comparables, centre
+          seulement.
+
+
+          Centrer toujours, réduire si les unités diffèrent, et dire ce que tu as fait : l’ACP de scikit-learn
+          centre, mais ne réduit pas.
+      - motCle: ACP de la salle
+        phrases:
+          - Le programme fabrique les relevés, les centre, puis calcule la SVD. Il affiche les cinq premières
+            valeurs singulières, en °C, et la part de variance de chaque composante.
+          - "La première porte 87,6 % de la variance. Les trois premières, 94 %. Ensuite, une chute : 49,4
+            puis 9,3, et tout se ressemble."
+          - "Avec trois composantes, on se trompe de 0,20 °C en moyenne quadratique : la taille du bruit.
+            Mille températures tiennent donc presque dans trois scores."
+        code: code/02-salle.py
+        image:
+          fichier: 15-salle.webp
+          credit: originale
+          alt: "Titre : les allongements de la salle, en °C. Cinq barres : 370,2 ; 86,7 ; 49,4 ; puis 9,3 et 9,2,
+            presque plates. Près de la première : 87,6 % de la variance. En bas : 3 composantes, 94 %."
+        enSavoirPlus: >-
+          Dans le programme, « lieux » contient les cartes des causes, « heures » leurs horaires, et « Ac » le
+          tableau centré. « part » est la part de chaque composante, et « A3 » la somme des trois premières
+          couches.
+
+
+          ## Où sont les 6 % restants ?
+
+
+          Dans 236 autres composantes, de 0,1 % ou moins chacune. Aucune ne sort du lot.
+
+
+          ## La moyenne quadratique
+
+
+          C’est la racine de la moyenne des carrés des écarts, sur les 240 000 cases. Pour obtenir 0,20 °C, on
+          compare A3 aux mesures.
+
+
+          ## Mieux que les mesures ?
+
+
+          Comme les données sont fabriquées, on peut aussi comparer A3 aux températures sans bruit. L’écart
+          tombe à 0,03 °C, contre 0,20 °C pour les mesures. Jeter les petites couches a retiré du bruit. En
+          vrai, tu n’aurais pas cette vérité pour le vérifier.
+      - motCle: composante et cause
+        phrases:
+          - "Dessine les v comme des cartes. La première ressemble au chauffage, la deuxième au soleil, la
+            troisième à la porte. Mais aucune n’est pure : la deuxième, par exemple, contient aussi du
+            chauffage, en négatif."
+          - C’est normal. Les composantes doivent être à angle droit ; les causes n’ont pas cette obligation.
+            Une composante est une direction de grande variance. Ce n’est pas une cause.
+          - Ce n’est pas non plus forcément la plus utile. La panne que tu cherches peut se cacher dans une
+            composante minuscule.
+        image:
+          fichier: 16-interpreter.webp
+          credit: originale
+          alt: "Titre : trois motifs vus de dessus. Trois cartes de la salle. Composante 1 : bleue à gauche, chauffage…
+            Composante 2 : bleue en bas, orange en haut à gauche, soleil… Composante 3 : une tache bleue à
+            droite, porte… En bas : aucune carte n’est une cause pure ; bleu : +, orange : −."
+        enSavoirPlus: >-
+          Nous connaissons les vraies cartes des causes. Voici leur corrélation avec celle de la composante 1
+          :
+
+
+          - chauffage: 0,93
+
+          - soleil: 0,35
+
+
+          Une carte du chauffage seul aurait une corrélation de 0 avec celle du soleil. La composante 1
+          mélange donc les deux. Quand le chauffage marche, vers 13 h, il y a aussi du soleil : les deux
+          horaires se ressemblent, et l’ACP réunit ce qui varie ensemble.
+
+
+          Attention avec la porte : la corrélation vaut −0,45, mais le chauffage seul donnerait déjà −0,34,
+          car les deux sont sur des murs opposés.
+
+
+          ## Comment nommer une composante ?
+
+
+          Regarde sa carte et son horaire, propose un nom, puis cherche une preuve ailleurs. Coupe le
+          chauffage un jour, et vois si la composante disparaît. Le graphique seul ne suffit pas.
+
+
+          ## Le signe d’une carte
+
+
+          Bleu et orange peuvent s’échanger. Seul compte le contraste : ces zones varient en sens contraires.
+          Ici, nous suivons la règle de la carte « signe des vecteurs singuliers ».
+      - motCle: relation courbe
+        phrases:
+          - "Une aiguille tourne. On mesure la position x et y de sa pointe. Un seul nombre décrit tout :
+            l’angle."
+          - L’ACP trouve pourtant deux composantes de 50 % chacune. Elle ne voit que des axes droits, et aucun
+            axe droit ne résume un cercle.
+          - "Une ACP qui demande beaucoup de composantes ne prouve donc pas que le phénomène est compliqué.
+            Dessine toujours les scores : une courbe se voit."
+        image:
+          fichier: 17-courbe.webp
+          credit: originale
+          alt: "Titre : un angle, deux composantes. Vingt-quatre points sur un cercle, avec deux flèches à angle droit.
+            Composante 1 : 50 %. Composante 2 : 50 %. Texte : pourtant, un seul angle dit tout ; l’ACP ne
+            connaît que des axes droits."
+        enSavoirPlus: >-
+          Prends des angles régulièrement répartis sur le tour, comme les 24 points de l’image. Les moyennes
+          de x = cos θ et de y = sin θ sont nulles. Leur covariance aussi, et leurs variances sont égales. Les
+          deux valeurs singulières sont donc égales : 50 % chacune.
+
+
+          C’est aussi le cas des valeurs égales de la carte « signe des vecteurs singuliers » : les deux
+          flèches de l’image pourraient tourner ensemble, sans rien changer.
+
+
+          ## Le même piège que ρ = 0
+
+
+          Dans « Du hasard aux données », un lien en U donnait une corrélation nulle. Même raison : covariance
+          et ACP ne voient que ce qui ressemble à une droite.
+
+
+          ## Que faire ?
+
+
+          Choisir une meilleure variable, ici l’angle. D’autres méthodes suivent les courbes : « Analyse de
+          textes » en nomme deux, t-SNE et UMAP, avec leurs propres pièges.
+    questions:
+      - question: Un tableau centré de 101 lectures a pour valeurs singulières 30, 10 et 0. Quelle est la variance le
+          long de la première composante, et sa part ?
+        reponse: "n − 1 = 100, donc la variance vaut 900 / 100 = 9. La part vaut 900 / (900 + 100) = 90 %. La
+          troisième valeur est nulle : les points sont dans un plan."
+      - question: Une ACP sur des tailles en mètres et des masses en grammes donne une première composante à 99,99 %.
+          Est-ce une découverte ?
+        reponse: Non. En grammes, la masse a une variance énorme, à cause de l’unité seule. Je réduis les colonnes,
+          puis je recommence.
+      - question: La première composante des ventes d’un magasin ressemble à la météo. Peux-tu écrire que la météo
+          cause les ventes ?
+        reponse: Pas avec l’ACP seule. Elle montre une direction où les ventes varient beaucoup, et peut-être un lien.
+          Une cause commune, comme la saison ou les vacances, peut l’expliquer. Il faut une autre preuve.
+      - question: Tu lances une ACP et tu oublies de centrer. Quel signe doit t’alerter ?
+        reponse: "Si la moyenne est grande devant les variations : une première composante proche de 100 %, dont la
+          carte ressemble à la moyenne des capteurs. Dans la salle, elle prenait 99,9 % des carrés avec une
+          carte presque plate."
+  - titre: Inverser ce qui ne s’inverse pas
+    introduction: Change de problème. Tu connais les mesures, tu cherches les causes. La SVD dit quelles
+      directions la matrice a écrasées. Que peut-on répondre quand l’information n’y est plus ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: système dégénéré
+        phrases:
+          - Reprends les trois pesées de « Bases, rang et projections ». Trois colis, de masses x₁, x₂, x₃.
+            Les balances donnent x₁ + x₂, puis x₂ + x₃, puis x₁ − x₃.
+          - "Les colis (5 ; 8 ; 7) kg et (6 ; 7 ; 8) kg donnent les mêmes lectures. La matrice A a pour
+            valeurs singulières 1,73, 1,73 et 0 : la direction (1 ; −1 ; 1) est écrasée."
+          - A n’a pas d’inverse. Selon les lectures, il y a une infinité de solutions, ou aucune.
+        formule: A = [1 1 0 ; 0 1 1 ; 1 0 −1]
+        formuleTex: A = \begin{pmatrix} 1 & 1 & 0 \\ 0 & 1 & 1 \\ 1 & 0 & -1 \end{pmatrix}
+        image:
+          fichier: 18-noyau.webp
+          credit: originale
+          alt: "Titre : deux chargements, les mêmes lectures. (5 ; 8 ; 7) kg et (6 ; 7 ; 8) kg mènent tous deux à (13 ;
+            15 ; −2). En bas : allongements 1,73, 1,73 et 0 ; la direction (1 ; −1 ; 1) est écrasée."
+        enSavoirPlus: >-
+          Vérifie l’écrasement :
+
+
+          = A · (1 ; −1 ; 1)
+
+          = (1 − 1 ; −1 + 1 ; 1 − 1)
+
+          = (0 ; 0 ; 0)
+
+
+          ## D’où vient 1,73 ?
+
+
+          Prends une direction à angle droit de (1 ; −1 ; 1), par exemple (1 ; 1 ; 0), de longueur √2 :
+
+
+          = A · (1 ; 1 ; 0)
+
+          = (2 ; 1 ; 1)
+
+          longueur √6
+
+          √6 / √2 = √3 ≈ 1,73
+
+
+          Toutes les directions de ce plan sont allongées par √3. Les deux premières valeurs singulières sont
+          égales : v₁ et v₂ ne sont donc pas uniques. Le plan, lui, l’est.
+
+
+          ## Et avec de vraies lectures ?
+
+
+          Les balances affichent (13,3 ; 15 ; −2). La troisième devrait être la première moins la deuxième,
+          soit −1,7. Ces lectures se contredisent : aucune solution exacte.
+      - motCle: pseudo-inverse A⁺ (pseudoinverse)
+        phrases:
+          - "Défais les trois gestes à l’envers : Uᵀ, puis l’inverse des allongements, puis V. Là où A
+            multipliait par 1,73, on divise par 1,73."
+          - "Une direction écrasée ne peut pas renaître. Pour un allongement nul, on ne divise pas : on met 0.
+            C’est un choix, pas une découverte."
+          - "On note D⁺ ce D retourné, et A⁺ le résultat : la pseudo-inverse. Elle existe pour toute matrice,
+            et elle est unique. Si A a un inverse, A⁺ est cet inverse."
+        formule: A⁺ = V · D⁺ · Uᵀ
+        formuleTex: A^+ = V\,D^+\,U^\top
+        image:
+          fichier: 19-pseudo-inverse.webp
+          credit: originale
+          alt: "Titre : défaire chaque allongement, sauf zéro. Dans A : × 1,73, × 1,73, × 0. Dans A⁺ : ÷ 1,73, ÷ 1,73, ×
+            0. En bas : A⁺ = V · D⁺ · Uᵀ ; la direction perdue reste à 0."
+        enSavoirPlus: >-
+          Pour nos pesées, A⁺ s’écrit simplement :
+
+
+          = A⁺ = Aᵀ / 3
+
+          = (1/3) ·
+
+          [1 0 1 ; 1 1 0 ; 0 1 −1]
+
+
+          C’est un cas particulier : toutes les valeurs singulières non nulles valent √3. Alors D⁺ = D / 3, et
+          A⁺ = V · D · Uᵀ / 3 = Aᵀ / 3. Ne l’applique pas à une autre matrice.
+
+
+          ## Unique, malgré les choix
+
+
+          v₁ et v₂ peuvent tourner dans leur plan, et les signes changer. A⁺ ne bouge pas : ces choix se
+          compensent dans le produit.
+
+
+          ## Ce qu’elle ne fait pas
+
+
+          A⁺ · A n’est pas l’identité ici. C’est la projection sur les directions que A laisse survivre. Pour
+          (5 ; 8 ; 7), elle rend (3,67 ; 9,33 ; 5,67) : la part de (1 ; −1 ; 1) est perdue.
+      - motCle: solution de plus petite norme
+        phrases:
+          - "x⁺ = A⁺ · b fait deux choses à la fois. Elle rend l’écart ‖A · x − b‖ le plus petit possible :
+            c’est une solution des moindres carrés. Et parmi toutes celles-ci, elle a la plus petite
+            longueur."
+          - Avec les lectures b = (13,3 ; 15 ; −2), on trouve x⁺ = (3,77 ; 9,43 ; 5,67) kg, de longueur 11,6.
+          - "Les vraies masses étaient (5 ; 8 ; 7). La pseudo-inverse ne les retrouve pas : la plus courte
+            n’est pas la plus vraie."
+        formule: x⁺ = A⁺ · b
+        formuleTex: x^+ = A^+\,b
+        image:
+          fichier: 20-petite-norme.webp
+          credit: originale
+          alt: "Titre : la plus courte de toutes les réponses. Une droite horizontale : mêmes lectures tout le long.
+            Depuis 0, une flèche verte à angle droit, de longueur 11,6. Deux traits en tirets plus longs, 13,5
+            et 18,1. En bas : x⁺ = (3,77 ; 9,43 ; 5,67) kg."
+        enSavoirPlus: >-
+          Avec A⁺ = Aᵀ / 3 :
+
+
+          = (13,3 − 2) / 3 ≈ 3,77
+
+          (13,3 + 15) / 3 ≈ 9,43
+
+          (15 + 2) / 3 ≈ 5,67
+
+
+          Contrôle : ces masses donnent les lectures (13,2 ; 15,1 ; −1,9), la projection trouvée dans « Bases,
+          rang et projections ».
+
+
+          ## Pourquoi la plus courte ?
+
+
+          Toutes les solutions s’écrivent :
+
+
+          = x⁺ + t · (1 ; −1 ; 1)
+
+
+          x⁺ ne contient rien de la direction écrasée. Les deux morceaux sont à angle droit. Pythagore :
+          ajouter le second ne peut qu’allonger. L’image prend t = 4 et t = 8.
+
+
+          ## Est-ce un bon choix ?
+
+
+          Seulement si « petit » a un sens pour ton problème. Sinon, ajoute une vraie information : une
+          quatrième pesée du colis 1 lèverait le doute.
+
+
+          np.linalg.lstsq rend la même solution, au seuil près.
+      - motCle: danger des petites valeurs singulières
+        phrases:
+          - "La balance à deux plateaux compte le colis 1 pour 1,001 fois sa masse. La dernière valeur
+            singulière n’est plus nulle : 0,00033. A a maintenant un inverse."
+          - "Les lectures exactes (13 ; 15 ; −1,995) redonnent bien (5 ; 8 ; 7). Ajoute 10 g à la dernière :
+            on trouve (15 ; −2 ; 17). Une masse négative !"
+          - Diviser par 0,00033, c’est multiplier par 3 000. Le bruit qui tombe dans cette direction est
+            multiplié d’autant.
+        image:
+          fichier: 21-petite.webp
+          credit: originale
+          alt: "Titre : 10 grammes de plus sur une lecture. Avant : barres 5, 8 et 7. Après : barres 15, −2 et 17. En
+            bas : masses en kg ; 1 / 0,00033 ≈ 3000."
+        enSavoirPlus: >-
+          Suis les 10 g. La direction u₃ des lectures est proche de (1 ; −1 ; −1) / √3, au signe près. Elle
+          reçoit donc 10 / √3 grammes :
+
+
+          = 0,01 / √3 ≈ 0,0058 kg
+
+          0,0058 × 3 000 ≈ 17,3 kg
+
+
+          Cet écart s’étale sur la direction v₃, proche de (1 ; −1 ; 1) / √3 :
+
+
+          = 17,3 / √3 ≈ 10 kg
+
+
+          Soit 10 kg sur chaque colis, avec les signes +, − et +. C’est bien ce qu’on observe.
+
+
+          ## Le conditionnement le disait
+
+
+          = κ = 1,73 / 0,00033
+
+          ≈ 5 200
+
+
+          Jusqu’à presque quatre chiffres perdus. Une lecture juste à 1 % près n’en a que deux.
+
+
+          ## Un inverse n’est pas une garantie
+
+
+          « A est inversible » est vrai ici, mais ne suffit pas. La question utile est : de combien A a-t-elle
+          écrasé la direction la plus faible, comparé au bruit ?
+      - motCle: couper les petites valeurs singulières
+        phrases:
+          - "Choisis un seuil : toute valeur singulière plus petite est traitée comme 0. Nos balances sont
+            réglées à 1 % près. Prenons donc 1 % de la plus grande, soit 0,017."
+          - "Le programme compare les deux réponses, avant et après les 10 g. À gauche, sans coupe utile : (5
+            ; 8 ; 7), puis (15 ; −2 ; 17). À droite, avec coupe : (3,67 ; 9,33 ; 5,67), et presque rien ne
+            bouge."
+          - Tu échanges une réponse folle contre une réponse stable, mais incomplète. Dis toujours quelle
+            direction tu as abandonnée.
+        code: code/03-pesees.py
+        image:
+          fichier: 22-couper.webp
+          credit: originale
+          alt: "Titre : plus petit allongement mis à 0. Avant : barres 3,67, 9,33 et 5,67. Avec 10 g de plus : 3,67,
+            9,33 et 5,66. En bas : stable, mais pas les vraies masses (5 ; 8 ; 7) ; on a renoncé à une
+            direction."
+        enSavoirPlus: >-
+          Le programme affiche d’abord la solution de la carte « solution de plus petite norme ». Puis, avec
+          1,001, les trois valeurs singulières. Viennent les deux comparaisons, et enfin deux rangs, expliqués
+          au chapitre suivant.
+
+
+          ## Le réglage à connaître
+
+
+          Dans np.linalg.pinv, rtol est le seuil, compté en part de la plus grande valeur singulière. Avec
+          rtol=0.01, il vaut ici 0,017.
+
+
+          Sans rien préciser, NumPy 2.3 prend 10⁻¹⁵. C’est assez pour un vrai zéro taché d’arrondis. C’est
+          beaucoup trop petit pour 0,00033 : la colonne de gauche le montre.
+
+
+          Dans « Bases, rang et projections », le seuil était 0,01, un nombre fixe. Ici, il suit la taille de
+          A. Pour ces pesées, les deux donnent le rang 2.
+
+
+          ## Ce que l’on perd
+
+
+          L’écart avec les vraies masses est (1,33 ; −1,33 ; 1,33) kg, à très peu près le long de la direction
+          coupée. Aucun calcul ne peut le corriger. Une mesure de plus, si.
+    questions:
+      - question: A = [2 0 ; 0 0]. Donne A⁺, puis x⁺ pour b = (6 ; 1).
+        reponse: "On inverse 2 et on laisse 0 : A⁺ = [0,5 0 ; 0 0]. Donc x⁺ = (3 ; 0). Le 1 de b est hors de portée de
+          A. Toutes les réponses (3 ; t) font le même écart ; la plus courte a t = 0."
+      - question: On cherche deux nombres de somme 10. Que répond la pseudo-inverse ? Est-ce la vérité ?
+        reponse: "La solution la plus courte : (5 ; 5), de longueur 7,07. Par exemple, (4 ; 6) est plus longue : 7,21.
+          Rien ne dit que les vrais nombres étaient égaux. C’est un choix quand on n’a pas d’autre
+          information."
+      - question: Un système a pour valeurs singulières 100, 20 et 0,001. Tes mesures ont un bruit de 0,1 environ.
+          Gardes-tu la troisième ?
+        reponse: "Non, sauf raison spéciale. Le bruit dans cette direction serait multiplié par 1 000 : une erreur
+          d’environ 100 sur la réponse. Je coupe, et j’annonce que cette direction reste inconnue."
+  - titre: Le rang en pratique
+    introduction: Sur le papier, une valeur singulière est nulle ou ne l’est pas. Dans un ordinateur, ou avec de
+      vrais capteurs, elle n’est presque jamais exactement nulle. Où placer la frontière ? La réponse sur la
+      salle en dépend.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: rang numérique (numerical rank)
+        phrases:
+          - Le rang numérique est le nombre de valeurs singulières au-dessus d’un seuil. Sans seuil annoncé,
+            ce nombre ne veut rien dire.
+          - Pour les pesées avec 1,001, les valeurs sont 1,73, 1,73 et 0,00033. np.linalg.matrix_rank répond 3
+            par défaut, et 2 avec le seuil de 1 % des balances.
+          - Le seuil par défaut, ici 10⁻¹⁵ environ, ne protège que des arrondis de l’ordinateur. Il ne sait
+            rien de tes instruments.
+        formule: seuil par défaut = σ₁ · max(n, p) · 2,2 × 10⁻¹⁶, pour n lignes et p colonnes
+        formuleTex: \begin{gathered} \text{seuil} = \sigma_1 \max(n, p)\,\varepsilon \\ \varepsilon = 2{,}2 \cdot
+          10^{-16} \\ n \text{ lignes},\; p \text{ colonnes} \end{gathered}
+        image:
+          fichier: 23-rang.webp
+          credit: originale
+          alt: "Titre : à partir de quand compte-t-on zéro ? Un axe avec deux seuils. À gauche, NumPy : 10⁻¹⁵, rang 3. À
+            droite, balances à 1 % : 0,017, rang 2. Entre les deux, le point 0,00033 ; à droite des deux,
+            1,73, deux fois. En bas : au-dessus du seuil, cela compte."
+        enSavoirPlus: >-
+          Pour les pesées, le calcul du seuil donne :
+
+
+          = 1,73 × 3 × 2,2 × 10⁻¹⁶
+
+          ≈ 1,2 × 10⁻¹⁵
+
+
+          La documentation de NumPy le dit elle-même : si tes données sont incertaines, choisis un seuil
+          proche de cette incertitude.
+
+
+          ## Trois fonctions, deux seuils
+
+
+          - matrix_rank et lstsq: le plus grand côté × 2,2 × 10⁻¹⁶
+
+          - pinv: 10⁻¹⁵, quelle que soit la taille
+
+
+          Sur le tableau centré de la salle, notre ordinateur compte 239 valeurs avec le premier seuil, et 240
+          avec le second. La 240ᵉ n’est que de l’arrondi, car centrer enlève une direction. Avec pinv, elle
+          serait inversée. Donne donc toujours rtol toi-même.
+
+
+          ## lstsq et ses étirements
+
+
+          Le quatrième résultat de np.linalg.lstsq, laissé de côté dans « Moindres carrés et QR », est la
+          liste des valeurs singulières de A.
+      - motCle: ne pas passer par Aᵀ · A
+        phrases:
+          - Les σ² sont des valeurs propres de Aᵀ · A. Pourquoi ne pas les calculer ainsi ? Parce que le carré
+            écrase les petites.
+          - Prends A = [1 1 ; g 0 ; 0 g], avec g = 10⁻⁸. Ses valeurs singulières sont 1,41 et 10⁻⁸. Dans Aᵀ ·
+            A, il faut écrire 1 + 10⁻¹⁶, et l’ordinateur garde 1.
+          - "La petite direction a disparu : le rang numérique passe de 2 à 1. Le conditionnement κ est mis au
+            carré, comme dans « Moindres carrés et QR ». Appelle la SVD sur A, directement."
+        formule: κ(Aᵀ · A) = κ(A)²
+        formuleTex: \kappa(A^\top A) = \kappa(A)^2
+        image:
+          fichier: 24-carre.webp
+          credit: originale
+          alt: "Titre : mettre au carré efface le petit. A : 1,41 et 10⁻⁸, coche verte. Une flèche, « au carré ». Aᵀ·A :
+            2 et 10⁻¹⁶, croix rouge. En bas : 1 + 10⁻¹⁶ est rangé comme 1 ; travaille donc sur A."
+        enSavoirPlus: >-
+          Le calcul exact :
+
+
+          = Aᵀ · A =
+
+          [1 + g² 1 ; 1 1 + g²]
+
+
+          Avec g² = 10⁻¹⁶, l’ordinateur range [1 1 ; 1 1], de rang 1. Vérifié avec NumPy : matrix_rank(A) vaut
+          2, matrix_rank(A.T @ A) vaut 1.
+
+
+          ## D’où viennent les σ² ?
+
+
+          Remplace A par U · D · Vᵀ. Comme Uᵀ · U est l’identité, il reste :
+
+
+          = Aᵀ · A = V · D² · Vᵀ
+
+
+          C’est le théorème spectral, avec les σ² sur la diagonale. Ce résultat reste utile pour comprendre,
+          et pour calculer à la main.
+
+
+          ## Est-ce toujours une faute ?
+
+
+          Non. Si seules les grandes valeurs t’intéressent, le carré suffit souvent. Avec 10 millions de
+          lectures et 20 capteurs, Aᵀ · A n’a que 400 nombres. Mais une valeur sous 10⁻⁸ fois la plus grande
+          n’y est plus fiable.
+      - motCle: seuil fixé par le bruit
+        phrases:
+          - "Un tableau de pur bruit a lui aussi des valeurs singulières. Si ce bruit est normal, indépendant
+            et de même écart type s partout, la plus grande dépasse la limite de la formule dans 2,2 % des cas
+            au plus. Ici, s = 0,2 °C, n = 240 lectures, p = 1 000 capteurs : 10,0 °C."
+          - "Tant que le bruit reste sous cette limite, il ne déplace aucune valeur singulière de plus
+            qu’elle. Au-dessus, il y a donc autre chose que ce bruit-là : une cause, ou un mauvais capteur.
+            Dans la salle : trois valeurs."
+          - "Un pourcentage aurait trompé : 90 % garde 2 composantes et oublie la troisième ; 95 % en garde
+            24, surtout du bruit."
+        formule: limite = s · (√n + √p + 3)
+        formuleTex: \text{limite} = s\,(\sqrt{n} + \sqrt{p} + 3)
+        code: code/04-bruit.py
+        image:
+          fichier: 25-bruit.webp
+          credit: originale
+          alt: "Titre : que pourrait fabriquer le bruit seul ? Douze barres, en °C, sur une échelle où chaque grand pas
+            multiplie par 10. Trois barres bleues dépassent la limite du bruit, 10 °C : 3 au-dessus de la
+            limite. Neuf barres grises restent juste dessous : elles pourraient être du bruit."
+        enSavoirPlus: >-
+          Le calcul :
+
+
+          = 0,2 × (15,5 + 31,6 + 3)
+
+          ≈ 10,0 °C
+
+
+          Le programme affiche le rang par défaut, 239, la limite et le nombre de valeurs au-dessus. Puis
+          combien de composantes gardent 90, 95 et 99 % de la variance : 2, 24 et 160.
+
+
+          ## D’où viennent les 2,2 % ?
+
+
+          Le résultat est admis. Le 3 de la formule est la marge ; avec 2, le plafond serait de 27 %. Sur 200
+          tableaux de bruit que nous avons fabriqués, la plus grande valeur va de 9,2 à 9,5 °C.
+
+
+          ## Quand la règle se trompe
+
+
+          Rends un seul capteur dix fois plus bruyant : une quatrième valeur dépasse la limite, entre 28 et 34
+          °C dans nos 20 tirages. Ce n’est pas une nouvelle cause, c’est un mauvais thermomètre. Regarde la
+          carte v₄ : un seul point y domine.
+      - motCle: mille capteurs, combien de choses ?
+        phrases:
+          - Non, ces mille capteurs ne racontent pas mille choses. En 240 lectures, trois motifs dépassent la
+            limite d’un bruit normal, indépendant et de 0,2 °C partout. Trois scores par instant suffisent, à
+            0,20 °C près en moyenne quadratique.
+          - "La réponse honnête est donc : au moins trois motifs, pour ce bruit, cette journée et cette salle.
+            Un motif plus faible peut rester caché : celui de la machine, seul, a une valeur singulière de 4
+            °C, sous la limite de 10 °C."
+          - Le tableau seul ne donne pas le nombre de causes. Nous en avions mis quatre, et l’une reste
+            cachée. Une autre, si elle se déplaçait, pourrait fabriquer plusieurs motifs.
+        image:
+          fichier: 26-reponse.webp
+          credit: originale
+          alt: "Titre : 1000 capteurs, 3 motifs visibles. Composante 1 : 370 °C ; composante 2 : 87 °C ; composante 3 :
+            49 °C, avec une coche verte. La machine, seule : 4 °C, avec une croix rouge. En bas : sous 10 °C,
+            cachée, pas absente."
+        enSavoirPlus: >-
+          Peut-on trouver la machine quand même ? Oui, si l’on sait où et quand regarder. Retire les trois
+          composantes, puis fais la moyenne des 13 capteurs placés à 2 m au plus. Quand elle marche, ils
+          lisent 0,13 °C de plus que lorsqu’elle est arrêtée, avec une erreur type de 0,007 °C. L’ACP, elle,
+          cherchait sans rien savoir.
+
+
+          ## Une cause, six motifs
+
+
+          Notre essai : une seule tache chaude de 2 °C, qui traverse 30 m en 10 heures, donne six valeurs
+          au-dessus de 10 °C. Immobile, elle n’en donne qu’une.
+
+
+          ## Faut-il retirer 997 capteurs ?
+
+
+          Pas si vite. Moyenner beaucoup de capteurs réduit le bruit, et une cause nouvelle peut toucher un
+          coin mal couvert.
+
+
+          ## La liste à suivre
+
+
+          - préparer: centrer, réduire si les unités diffèrent
+
+          - décomposer: la SVD de A, pas de Aᵀ · A
+
+          - couper: un seuil tiré du bruit ou de l’usage
+
+          - vérifier: refaire la tâche avec ce qu’on garde
+
+          - annoncer: le seuil, et ce qu’on a jeté
+    questions:
+      - question: Un logiciel annonce « rang 12 » pour ton tableau de 12 capteurs. Que lui demandes-tu ?
+        reponse: Le seuil utilisé, et les 12 valeurs singulières. Un seuil par défaut ne tient compte que des
+          arrondis. Avec du bruit, presque tout tableau est de rang maximal pour lui.
+      - question: Un tableau centré a 100 lectures et 400 capteurs, avec un bruit de 0,5 °C. Quelle limite prends-tu ?
+          Ses premières valeurs sont 80, 21, 15 et 14. Combien en gardes-tu ?
+        reponse: "0,5 × (10 + 20 + 3) = 16,5 °C. Deux valeurs dépassent : 80 et 21. Les autres peuvent venir du bruit
+          seul. Conditions : un bruit normal, indépendant et de même taille partout."
+      - question: A a pour valeurs singulières 1 et 10⁻¹⁰. Que devient la seconde si tu passes par Aᵀ · A ?
+        reponse: "Elle devient 10⁻²⁰, à côté de 1. L’ordinateur garde environ 16 chiffres : elle se perd dans les
+          arrondis. La SVD de A, elle, travaille avec 10⁻¹⁰, bien au-dessus."

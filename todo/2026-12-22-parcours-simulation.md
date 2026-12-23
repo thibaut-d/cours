@@ -54,7 +54,7 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 2, lot 4 : N4
 - [ ] **Validation de la vague 2 par l’auteur**
 - [x] Vague 3, lot 1 : L2, F1, S1, A1
-- [ ] Vague 3, lot 2 : L3, F2, S3, E1
+- [x] Vague 3, lot 2 : L3, F2, S3, E1
 - [ ] Vague 3, lot 3 : L4, S2, A3, E3, Q1
 - [ ] Vague 3, lot 4 : Q2
 - [ ] Vague 4 : fin du tronc commun
