@@ -26,6 +26,8 @@
   trois schémas ajoutés, une phrase fausse corrigée sur la dérivée d’arctan. Corrections vérifiées par des agents distincts.
 - [x] 23 décembre, accord de l’auteur : formules de tout le site en STIX Two Math (82 Ko, chargée seulement sur les pages à
   formules). Les parenthèses entourent toute la matrice et les signes « = » d’un calcul sur plusieurs lignes sont alignés.
+- [x] 23 décembre, demande de l’auteur : sur téléphone, une formule trop large est réduite pour rester sur une ligne, jamais sous
+  80 % de sa taille ([script](src/lib/ajuster-formules.ts)). Au-delà, elle est coupée en deux dans la leçon (trois cas).
 - [ ] Relecture des quatre cours par l’auteur, puis passage en publié.
 - [x] Schémas SVG par script autorisés pour les mathématiques du supérieur (décision de l’auteur, 23 décembre, AGENTS.md § 7).
 
