@@ -161,8 +161,10 @@ parcours a son schéma. Deux leçons bilingues ajoutées en brouillon, relues pa
 « Points clés, pose et trajet de la caméra » (cartes de chaleur, posture, pose d’un objet, SLAM visuel).
 
 - [x] Faire valider ces deux leçons par l’auteur : publiées le 23 décembre.
-- [ ] Priorité 2, en cartes dans les leçons existantes : assemblage d’images, mise au point empilée et déconvolution,
-  segmentation et détection apprises sur un nuage de points, capteurs multispectraux et à événements.
+- [x] Priorité 2, faite le 23 décembre : 20 cartes, chacune avec un schéma de carte et un schéma de volet, relues par un
+  agent distinct. « Assembler plusieurs images » dans « De la caméra à la carte » ; « Combiner plusieurs photos » et
+  « Voir autre chose que les couleurs » dans « De la lumière aux pixels » ; « Reconnaître dans un nuage de points »
+  dans « Mesurer un creux avec deux caméras ».
 
 **Comparaison aux cours de référence (22 décembre)**, à la demande de l’auteur : les 20 leçons face à CS231n, CS231A, MIT,
 Columbia, d2l et d’autres. [Synthèse](docs/relectures/2026-12-22-vision-cours-de-reference.md). Onze erreurs de fond corrigées le jour même (FR et EN).
