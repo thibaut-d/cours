@@ -195,6 +195,13 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
 - Une méthode conseillée à la fin de la leçon a sa condition d’emploi sur la carte.
 - Une sortie qui tombe juste entre deux arrondis (0,125 avec deux décimales) prend une décimale de plus.
 - Une marge d’erreur annoncée au lecteur se calcule avec ce qu’il possède, pas avec la valeur exacte.
+- Des mesures fabriquées avec l’équation du modèle ne prouvent rien sur ce modèle : la carte le dit.
+- Une image qui montre des tirages montre ceux du programme.
+- Un pourcentage de risque dit ce qui est tiré à nouveau à chaque essai (le mois, le logement, notre ignorance).
+- Un compte (opérations, défauts de cache) n’explique pas seul un temps mesuré.
+- Une formule de volet sur plusieurs lignes ne contient aucune ligne affichée fausse : pas de suite « = + … ».
+- Dans le JSON de référence, une valeur sous 10⁻⁶ garde trois chiffres au plus : les suivants changent d’un processeur à l’autre.
+- En anglais, « admit » ne traduit pas « admettre » : écrire « we accept this without proof ».
 
 ## Contrôles de l’auteur
 

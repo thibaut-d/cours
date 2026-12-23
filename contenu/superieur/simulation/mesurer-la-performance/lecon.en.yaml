@@ -1,0 +1,1277 @@
+# Leçon en brouillon (vague 4, leçon H1, tronc commun).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : licence. Frontière : C et C++, code compilé, SIMD, parallélisme (loi d’Amdahl comprise), GPU, MPI et précision
+# mixte ont chacun leur leçon. perf_counter et le minimum de plusieurs essais viennent de « Algorithmes, structures et coût ».
+# Inventés, et dits comme tels : les températures de la plaque, la machine du modèle du toit (100 milliards d’op/s, 20 Go/s).
+# Repris : la plaque d’un million de points en CSR, 63 952 004 octets et 2 nz − n opérations (« Grandes matrices creuses »).
+# Lettres : A et B matrices, n leur côté, m lignes gardées par le cache, b côté du bloc, I intensité (op/octet),
+# D débit de la mémoire (octets/s), P_max calcul maximal (op/s), P vitesse de calcul (op/s).
+# Comptes : programmes de code/ et scripts/simulation/mesurer-la-performance.py, contrôlés.
+# Durées : mesurées sur un seul ordinateur (Intel de 2021, 8 cœurs ; L1 48 Kio, L2 1,25 Mio, L3 24 Mio), Windows,
+# Python 3.13, NumPy 2.3.5, le 2026-12-23, d’autres programmes tournant. Lignes et colonnes : six séries (2 000 : trois) ; liste mélangée : trois séries de cinq passages ;
+# transposition par blocs, axis=0, copie : une série publiée, une ou deux autres plus lentes ; profil : quatre passages ;
+# 8 000 lignes et 125 ou 8 000 colonnes : trois séries.
+# Elles ne sont dans aucune sortie vérifiée.
+titre: Measuring performance and understanding memory
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 52
+langue: en
+statut: brouillon
+resume: Two programs add up the same numbers, and one takes about ten times as long. Find the slow spot, count
+  the trips to memory, and choose the right reading order and the right block size.
+sources:
+  - libelle: "Python 3.13 · timeit: repeats, minimum, garbage collection turned off, perf_counter clock"
+    url: https://docs.python.org/3.13/library/timeit.html
+  - libelle: "Python 3.13 · cProfile and pstats: ncalls, tottime, cumtime, profiler overhead"
+    url: https://docs.python.org/3.13/library/profile.html
+  - libelle: "NumPy 2.3 · The N-dimensional array: C order, Fortran order, strides"
+    url: https://numpy.org/doc/2.3/reference/arrays.ndarray.html
+  - libelle: "NumPy 2.3 · Iterating over arrays: by default, iteration follows the memory layout"
+    url: https://numpy.org/doc/2.3/reference/arrays.nditer.html
+  - libelle: "NumPy 2.3 · matmul: the @ product uses a BLAS library when possible"
+    url: https://numpy.org/doc/2.3/reference/generated/numpy.matmul.html
+  - libelle: "Slotin · Algorithms for Modern Hardware, Memory Hierarchy: sizes and access times, orders of
+      magnitude for 2021"
+    url: https://en.algorithmica.org/hpc/external-memory/hierarchy/
+  - libelle: "Slotin · Algorithms for Modern Hardware, Cache Associativity: sets, conflicts, a factor of 10
+      between two neighbouring strides"
+    url: https://en.algorithmica.org/hpc/cpu-cache/associativity/
+  - libelle: "Slotin · Algorithms for Modern Hardware, Prefetching: lines loaded in advance when reading is regular"
+    url: https://en.algorithmica.org/hpc/cpu-cache/prefetching/
+  - libelle: "Bryant and O’Hallaron · CS:APP, Using Blocking to Increase Temporal Locality: blocked matrix
+      product, a gain that depends on the machine"
+    url: https://csapp.cs.cmu.edu/3e/waside/waside-blocking.pdf
+  - libelle: "Williams, Waterman and Patterson (2008) · Roofline: operational intensity, the roof, an upper bound
+      rather than a forecast"
+    url: https://www2.eecs.berkeley.edu/Pubs/TechRpts/2008/EECS-2008-134.pdf
+  - libelle: "McCalpin · STREAM: measuring memory bandwidth, counting bytes, loading before writing"
+    url: https://www.cs.virginia.edu/stream/ref.html
+introduction: >-
+  A thermal camera films a plate. Its temperatures fill a table of 8,000 rows and 8,000 columns. Two programs
+  compute their sum, one row by row, the other column by column. Same calculation, same machine. Why is one
+  about ten times slower?
+
+
+  Counting the additions is not enough: there are as many on both sides. You have to follow the journey of the
+  numbers, from memory to the processor, the part of the computer that does the calculating.
+
+
+  You need arrays, their shape and their axes, from “NumPy arrays and scientific figures”, and counting
+  operations, from “Algorithms, data structures and cost”. Two cards use the matrix product and the CSR format
+  from “Large sparse matrices and iterative methods”.
+
+
+  By the end, you will be able to find the slow spot in a program, and say whether memory or calculation
+  limits it. The temperatures are made up. The times come from a single computer, in December 2026: yours will
+  be different.
+chapitres:
+  - titre: Measure before you change
+    introduction: Your program is slow. It is tempting to rewrite the part that looks complicated. But is that
+      where the time goes? Let us start with measurements you can trust.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: same sum, two orders
+        phrases:
+          - The table A holds 64 million temperatures, or 512 MB. One program adds row after row, the other
+            column after column.
+          - Both do 64 million additions and give the same sum.
+          - On our computer, the first takes about 80 ms, the second about 600 ms. Depending on the series of
+            runs, the second is 7 to 11 times slower.
+        image:
+          fichier: 01-deux-ordres.webp
+          credit: originale
+          alt: "Two identical grids. On the left, green arrows follow the rows: row by row, 80 ms. On the right, red
+            arrows go down the columns: column by column, 600 ms. Title: same numbers, same sum."
+        enSavoirPlus: >-
+          The two loops look alike. For each number i or j, we add to s:
+
+
+          - by rows: s + A[i, :].sum()
+
+          - by columns: s + A[:, j].sum()
+
+
+          Each one calls NumPy’s sum 8,000 times, on 8,000 numbers.
+
+
+          ## How we measured
+
+
+          - machine: an Intel processor from 2021 with eight cores, running Windows
+
+          - versions: Python 3.13 and NumPy 2.3.5
+
+          - 80 and 600 ms: typical times in a series of seven runs
+
+          - 7 to 11 times: ratio of the shortest times, in six series
+
+
+          Other programs were running. This may explain part of the differences between series.
+
+
+          ## Really the same sum?
+
+
+          Our temperatures are multiples of 0.25: here the machine adds them without rounding. With other
+          numbers, changing the order can change the last digits. The lesson “How computers store numbers”
+          explains why.
+      - motCle: warm-up
+        phrases:
+          - Here is the same copy of 512 MB, five times, into a brand-new array. The first run takes 108 ms,
+            the others 55 to 59 ms.
+          - "The first run often pays for some preparation. So run the calculation once without recording the
+            time: that is the warm-up."
+          - Then repeat, and keep the shortest time. To compare two versions, give them the same data and the
+            same number of runs.
+        image:
+          fichier: 02-repeter.webp
+          credit: originale
+          alt: "Five bars for five runs of the same copy. The first, the warm-up, is 108 ms. The next ones: 59, 57, 58
+            and 55 ms. Below: keep the shortest, 55 ms."
+        enSavoirPlus: >-
+          “Algorithms, data structures and cost” timed programs with perf_counter. The timeit module uses the
+          same clock and repeats for you:
+
+
+          = import timeit
+
+          t = timeit.repeat(f,
+
+          number=1, repeat=5)
+
+
+          f is a function with no argument. The list t holds five durations, in seconds. The warm-up is up to
+          you: call f() once beforehand.
+
+
+          ## The settings
+
+
+          - number: how many calls in one run; one million by default, far too many for a long calculation
+
+          - repeat: how many runs; 5 by default
+
+
+          The duration returned covers all the calls in a run. Divide it by number.
+
+
+          ## One detail to know
+
+
+          While measuring, timeit turns off the garbage collector, which frees memory that is no longer
+          needed. So a program that creates many objects may be slower in real life.
+      - motCle: realistic size
+        phrases:
+          - "Repeat the two sums with a smaller table, of 1,000 × 1,000 numbers. On our computer, the gap
+            almost vanishes: 1.1 times."
+          - "It grows with the table: 3.2 times for a side of 2,000, 6 times for 4,000, 7.3 times for 8,000."
+          - So a run that is too small can hide the problem. Measure with the size you will really use.
+        image:
+          fichier: 03-taille.webp
+          credit: originale
+          alt: "Red curve: how many times slower by columns, against the side of the table. It starts at 1.1 for 1,000,
+            reaches 6 for 4,000 and 7.3 for 8,000. A dashed line marks 1."
+        enSavoirPlus: >-
+          These ratios come from a single series: seven runs per size and per order, of which we keep the
+          shortest. We made six series in all. In the others, the values change, but the overall shape stays
+          the same:
+
+
+          - side 1,000: 1.0 to 1.3 times
+
+          - side 4,000: 6 to 6.4 times
+
+          - side 8,000: 7 to 11 times
+
+
+          ## Space in memory
+
+
+          At 8 bytes per number:
+
+
+          = 1,000² × 8 = 8 MB
+
+          8,000² × 8 = 512 MB
+
+
+          Keep these two sizes in mind: chapter 3 will compare them with the size of the processor’s fast
+          memory.
+
+
+          ## The rest matters too
+
+
+          Realistic data does not only have the right size. It also has the same type of numbers and the same
+          layout as in your real program.
+      - motCle: profiler
+        phrases:
+          - "A real program has several functions. A profiler records how many times each one is called, and
+            how long it takes. Python comes with one: cProfile."
+          - "Here, “lire” (read) builds the table once. Then, five times, “corriger” (correct) removes an
+            offset and “par_colonnes” (by columns) computes the sum. Total: 6.3 s, of which 3.8 s in
+            “par_colonnes”."
+          - "The program shown is a reduced version, without “corriger”. It prints the numbers of calls: 1, 5,
+            and 1,000 column sums."
+        code: code/01-profil.py
+        image:
+          fichier: 04-profil.webp
+          credit: originale
+          alt: "Three bars. par_colonnes: 3.8 s. lire: 1.5 s. corriger: 0.9 s. Title: where do the 6.3 s go? Below: aim
+            at the longest bar first."
+        enSavoirPlus: >-
+          We made four profiles of the large program. The times on the card are from the first; the total
+          ranges from 6.0 to 6.3 s, and the order of the bars does not change.
+
+
+          Everything that happens in the block “with cProfile.Profile() as p” is recorded. pstats then
+          organises the results. The program prints only the calls: the durations would change at every run.
+
+
+          = 5 × 200 = 1,000 columns
+
+
+          “reduce” is the internal name of NumPy’s sum.
+
+
+          ## Without changing the program
+
+
+          In a terminal:
+
+
+          = python -m cProfile
+
+          -s cumtime calcul.py
+
+
+          Type the command on a single line. The -s option chooses the column used for sorting.
+
+
+          ## A tool for searching, not for timing
+
+
+          The documentation says so: the profiler slows down Python code, but not functions written in C. So
+          it can distort a comparison. Search with cProfile, then time with timeit.
+      - motCle: own time and cumulative time (tottime, cumtime)
+        phrases:
+          - "The profiler gives two durations per function. tottime is the own time: what the function does
+            itself. cumtime adds the time of the functions it calls."
+          - “par_colonnes” has an own time of 0.04 s, but a cumulative time of 3.77 s. It is waiting for
+            NumPy’s sums.
+          - Read cumtime first, to find the right branch of the program. Then read tottime, to see where the
+            work is done.
+        image:
+          fichier: 05-temps.webp
+          credit: originale
+          alt: "Table with two columns, tottime and cumtime. bilan: 0.14 s and 6.30 s. par_colonnes: 0.04 s and 3.77 s.
+            NumPy sums: 3.68 s and 3.68 s. Below: the wait is inside the sums."
+        enSavoirPlus: >-
+          “bilan”, which means summary, is the function that calls all the others. So its cumulative time is
+          the total, 6.30 s.
+
+
+          ## Why cumulative times do not add up
+
+
+          The 3.68 s of the sums are already counted in the 3.77 s of “par_colonnes”, then again in the 6.30 s
+          of “bilan”. Only own times add up to the total.
+
+
+          ## What the profiler does not say
+
+
+          It stops at NumPy’s door. It shows 40,000 sums lasting 3.68 s:
+
+
+          = 5 × 8,000 = 40,000
+
+          3.68 / 40,000 = 92 µs
+
+
+          One µs, or microsecond, is a millionth of a second. Is that slow for 8,000 numbers? The profiler
+          does not know. It shows where to look, not why it is slow. The next chapter looks for the reason.
+      - motCle: possible gain
+        phrases:
+          - "Before rewriting a function, ask: what if it took no time at all? Here, 6.3 − 3.8 = 2.5 s. We
+            will hardly go any lower by changing only these sums."
+          - By adding row by row, the total drops from 6.3 to 2.9 s. We are already close to that floor.
+          - Now “lire” takes the longest. So profile again after each change.
+        image:
+          fichier: 06-gain.webp
+          credit: originale
+          alt: "Three bars. By columns: 6.3 s, a large part of it red. By rows: 2.9 s, with a small green part. If these
+            sums took no time: 2.5 s. The blue part, everything else, is 2.5 s in the first and third bars,
+            2.3 s in the second."
+        enSavoirPlus: >-
+          Imagine the opposite: you spend a week on “corriger”, which takes 0.9 s. Even with an instant
+          version, the total would still be 5.4 s.
+
+
+          = 6.3 − 0.9 = 5.4 s
+
+
+          ## A local gain, an overall gain
+
+
+          In this profile, the sums drop from 3.77 to 0.58 s, which is 6.5 times less. The rest goes from 2.5
+          to 2.3 s although we did not touch it: times shift a little from one profile to the next. The whole
+          program runs only 2.2 times faster:
+
+
+          = 6.3 / 2.87 ≈ 2.2
+
+
+          Always say which of the two you are quoting.
+
+
+          ## Should you go on?
+
+
+          A program that runs once a month does not need to save a second. Set a goal before you start, for
+          example “under 3 s”. Once you reach it, stop: faster code is often harder to read.
+    questions:
+      - question: A colleague times two versions, once each, on a 100 × 100 table. What do you advise?
+        reponse: "One warm-up run, then several runs of each version, with the same data. Keep the shortest time.
+          Above all, use the real size: on a small table, the gap can vanish."
+      - question: A function has a tottime of 0.1 s and a cumtime of 9 s. Should you rewrite its own lines?
+        reponse: "No, they cost only 0.1 s. The other 8.9 s are in the functions it calls: look there, or call them
+          less often."
+      - question: A program takes 20 s, of which 4 s in one function. You make it twice as fast. How long does the
+          program take?
+        reponse: The function goes from 4 to 2 s. The total goes from 20 to 18 s. Even if it were instant, 16 s would
+          remain.
+  - titre: The journey of a number
+    introduction: "The profile shows where the time goes, not why. The additions are the same. One lead remains:
+      before it can be added, each number must reach the processor. Where does it come from?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: memory hierarchy
+        phrases:
+          - "Main memory, or RAM, is large but slow. So the processor keeps copies close by, in smaller and
+            faster memories: the caches, named L1, L2 and L3."
+          - Here are orders of magnitude from 2021. Getting a number takes about 2 ns from L1, 5 ns from L2,
+            20 ns from L3 and 100 ns from RAM. One ns, or nanosecond, is a billionth of a second.
+          - So from L1 to RAM, the wait is about fifty times longer.
+        image:
+          fichier: 07-hierarchie.webp
+          credit: originale
+          alt: "Four longer and longer bars. L1: tens of kB, 2 ns. L2: hundreds of kB, 5 ns. L3: megabytes, 20 ns. RAM:
+            gigabytes, 100 ns. Title: bigger means further away. Time to get one number, in 2021."
+        enSavoirPlus: >-
+          These values come from an online textbook, which presents them as approximate. They change from one
+          processor to another. Remember the ratios, not the numbers.
+
+
+          ## To picture them
+
+
+          If reading from L1 took 1 second, reading from RAM would take:
+
+
+          = 100 / 2 = 50 seconds
+
+
+          ## Our computer
+
+
+          - L1: 48 KiB per core
+
+          - L2: 1.25 MiB per core
+
+          - L3: 24 MiB, shared between the cores
+
+
+          One KiB is 1,024 bytes, one MiB is 1,024 KiB. So our L1 holds 49,152 bytes. A core is one
+          calculating unit of the processor; our programs rely on just one.
+
+
+          ## Waiting is not always wasted
+
+
+          A processor can have several requests under way at once. So reading a million numbers from RAM takes
+          far less than a million times 100 ns.
+      - motCle: cache line
+        phrases:
+          - "Memory does not deliver numbers one at a time. It delivers them in packets of neighbouring
+            places: cache lines."
+          - On many processors, a line is 64 bytes. That is room for 8 numbers of 8 bytes.
+          - You ask for one number, and its neighbours arrive with it. If you use them next, they are already
+            there. If not, they travelled for nothing.
+        image:
+          fichier: 08-ligne.webp
+          credit: originale
+          alt: "At the top, main memory: sixteen cells, eight of which are framed as one cache line. One red cell is the
+            one requested. An arrow copies all eight cells into the cache. 8 numbers × 8 bytes = 64 bytes."
+        enSavoirPlus: >-
+          Careful with words: a cache line is not a row of a matrix. When we talk about memory, “line” always
+          means a cache line, and “row” always belongs to a matrix.
+
+
+          ## Where do the lines begin?
+
+
+          The packets are cut in advance, every 64 bytes. If an array starts at the beginning of a packet, its
+          numbers 0 to 7 are in the first cache line, 8 to 15 in the second. The number of the line is the
+          integer division:
+
+
+          = 13 // 8 = 1
+
+
+          So number 13 is in cache line number 1.
+
+
+          Our counts assume this tidy start. In reality, an array may start in the middle of a packet: this
+          adds a cache line here and there.
+
+
+          ## Not 64 everywhere
+
+
+          Some processors have lines of a different size. Look up the value for yours.
+      - motCle: cache miss
+        phrases:
+          - "The processor looks for a number in the cache. If its line is there, it is a hit. If not, it is a
+            cache miss: the line must be fetched from further away."
+          - "The cache is small. To let one line in, it often has to throw another out. Our model is
+            simplified: a single cache, where a line can go anywhere, and nothing is loaded in advance. The
+            line that leaves is the one that has gone unused for longest."
+          - "Example with room for two: we read A, B, A, C, A, B. That makes 4 misses. B was thrown out when C
+            arrived."
+        image:
+          fichier: 09-defaut.webp
+          credit: originale
+          alt: "A cache with room for two lines. We read A, B, A, C, A, B. Contents: A; B and A; A and B; C and A; A and
+            C; B and A. Results: miss, miss, hit, miss, hit, miss. 4 misses, 2 hits. The line unused for
+            longest leaves."
+        enSavoirPlus: >-
+          This rule is called LRU, for “least recently used”.
+
+
+          ## What else the model simplifies
+
+
+          - eviction: an exact LRU rule; real processors only come close to it
+
+          - writing: it counts like a read, because the line often has to be loaded before it is changed
+
+
+          It counts misses, never seconds. In return, its result is the same on every computer.
+
+
+          ## A cruel case
+
+
+          With the same room for two, read A, B, C, A, B, C. Each line leaves just before it is needed again:
+          6 misses out of 6 reads. Only one more place was needed.
+      - motCle: locality
+        phrases:
+          - "Two habits avoid misses. Temporal locality: use a number again soon, before it leaves the cache.
+            Spatial locality: read its neighbours next, since they arrived with it."
+          - An experiment shows this. The same program reads 20 million numbers by following a list of
+            positions. The list is in order, then shuffled.
+          - On our computer, shuffling the list makes the reading about 4 times slower. Only the order has
+            changed.
+        image:
+          fichier: 10-localite.webp
+          credit: originale
+          alt: "Two rows of cells. At the top, in time: a violet cell is used again soon. Below, in space: a green arrow
+            follows six neighbouring cells. At the bottom: same count, fewer trips."
+        enSavoirPlus: >-
+          The program for this experiment is a single line: “x[ordre].sum()”, where “ordre” (order) is the
+          list of positions.
+
+
+          - list in order: about 78 ms
+
+          - shuffled list: about 287 ms
+
+
+          These are the shortest of five runs. In two other series, the ratio ranges from 3.9 to 4.2.
+
+
+          This experiment is more convincing than rows against columns: here, the code is exactly the same.
+
+
+          ## Where do you find locality?
+
+
+          - sum of an array: spatial, because you read everything in sequence
+
+          - running average: temporal, because you rewrite the same cell
+
+          - sparse product in CSR: the values follow one another, but the components of x are read wherever
+          the columns are; for a plate they stay close, for an arbitrary network they jump all over the place
+    questions:
+      - question: A float32 number takes 4 bytes. How many fit in a 64-byte cache line?
+        reponse: 64 / 4 = 16. Twice as many numbers arrive with each miss. In return, each one has fewer correct
+          digits.
+      - question: A cache holds two lines and follows the rule of the model. We read A, B, B, C, A. How many misses?
+        reponse: "Four: A, B, C, then A again. Only the second read of B is a hit. When C arrives, A is the line that
+          has gone unused for longest: it leaves."
+      - question: We add 1,000 numbers of 8 bytes stored one after another, starting at the beginning of a cache line.
+          How many misses, if the cache is empty at first?
+        reponse: 1,000 / 8 = 125. The first number in each line causes a miss. The next seven are hits.
+  - titre: Read in the right order
+    introduction: A number arrives with its neighbours. But who are the neighbours of a temperature in a
+      two-dimensional table? Memory has only one dimension. You need to know how the table is laid out in it.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: C order and Fortran order
+        phrases:
+          - Memory is a long ribbon of cells. To store a table in it, you must choose what to write first.
+          - In C order, one row of the table follows another. This is NumPy’s default choice. In Fortran
+            order, one column follows another.
+          - Both tables hold the same numbers, at the same indices. Only the neighbours in memory change.
+        image:
+          fichier: 11-rangement.webp
+          credit: originale
+          alt: "A table with 3 rows and 4 columns, from 0 to 11. In C order, the ribbon holds 0, 1, 2, 3, 4, up to 11:
+            row after row. In Fortran order, it holds 0, 4, 8, 1, 5, 9, 2, 6, 10, 3, 7, 11: column after
+            column. Memory is one long ribbon."
+        enSavoirPlus: |-
+          These names come from two programming languages, C and Fortran, which did not make the same choice.
+
+          ## Finding a cell
+
+          For a table with n columns in C order, cell (i, j) is at position:
+
+          = i · n + j
+
+          With n = 4, cell (2, 1) is at position 2 × 4 + 1 = 9. That is indeed the number 9 in the diagram.
+
+          ## Going from one to the other
+
+          - np.asfortranarray(A): a copy stored by columns, unless A already is
+          - np.ascontiguousarray(A): a copy stored by rows, unless A already is
+          - A.flags: tells you which order A is stored in
+
+          A copy of 512 MB costs time and space. It is only useful if you then read the table several times.
+      - motCle: stride
+        phrases:
+          - The stride is the distance in memory, in bytes, between two neighbouring cells along an axis.
+            NumPy gives it with A.strides.
+          - For our table of 8,000 columns in C order, the neighbour in the row is 8 bytes away. The neighbour
+            in the column is 8,000 × 8 = 64,000 bytes away.
+          - "The program shows this on a small scale, with 3 rows and 4 columns: (32, 8) in C order, (8, 24)
+            in Fortran order."
+        code: code/02-rangement.py
+        image:
+          fichier: 12-enjambee.webp
+          credit: originale
+          alt: "A ribbon of cells. A green arrow goes from the black cell to the next one: next in the row, 8 bytes. A
+            red arrow jumps very far: next in the column, 64,000 bytes. 8,000 columns, C order."
+        enSavoirPlus: >-
+          The program prints the table A, then True: A and its copy F hold the same numbers at the same
+          indices. Next come the strides, then the actual order in memory of A and of F.
+
+
+          The stride of axis 0 in C order is:
+
+
+          = 4 columns × 8 bytes
+
+          = 32 bytes
+
+
+          ## Transposing without moving anything
+
+
+          The last line is about A.T, the transpose. Its strides are (8, 32): NumPy has simply swapped the two
+          numbers. True confirms that A.T uses the same cells as A. It is a view.
+
+
+          ## A consequence
+
+
+          A row of A.T is a column of A. So reading A.T row by row amounts to reading A column by column.
+          Writing .T does not change the order in memory: only a copy does.
+      - motCle: reading order
+        phrases:
+          - Take a small 16 × 16 matrix, in C order, and a miniature cache of 8 cache lines. The simulator
+            follows the model from the card “cache miss”.
+          - Row by row, it counts 32 misses for 256 reads.
+          - And column by column? Predict, then try.
+        simulation: sens-de-parcours
+        image:
+          fichier: 13-sens.webp
+          credit: originale
+          alt: "A grid of 16 × 16 numbers, stored row after row. A green arrow follows a row: 32 misses. A red arrow
+            goes down a column: question mark. The cache holds 8 lines."
+        enSavoirPlus: >-
+          ## Where do the 32 misses come from?
+
+
+          Each row of the matrix holds 16 numbers, so two cache lines:
+
+
+          = 16 × 2 = 32
+
+
+          The first number in each packet causes a miss. The other seven are already there.
+
+
+          ## Reading the picture
+
+
+          - coloured area: what has already been read
+
+          - dot: a read that caused a miss
+
+
+          Row 0 of the matrix is at the bottom of the picture.
+
+
+          ## To make your prediction
+
+
+          Go down a column by hand. At each cell, ask yourself which cache line it is in. Then, at the top of
+          the next column, ask yourself what the cache still holds.
+
+
+          The simulator’s cache is tiny: 8 × 64 = 512 bytes. A real L1 cache is about a hundred times larger.
+      - motCle: counting the misses
+        phrases:
+          - "Going down a column of n numbers touches n cache lines. If the cache holds m of them, with m
+            smaller than n, each one leaves before it is used again: every read is a miss."
+          - "For an n × n matrix in C order, reading by rows gives n²/8 misses, and by columns n²: eight times
+            as many. The program checks this, with m = 8."
+          - If n is no larger than m, both orders give n²/8. The formula assumes our model, cache lines of 8
+            numbers and n a multiple of 8.
+        formule: "by rows: n²/8; by columns, if n > m: n²"
+        formuleTex: "\\begin{gathered} \\text{by rows: } n^2/8 \\\\ \\text{by columns, if } n > m\\text{: } n^2
+          \\end{gathered}"
+        code: code/03-cache.py
+        image:
+          fichier: 14-colonne.webp
+          credit: originale
+          alt: "On the left, a red column touches 16 cache lines, one per row of the matrix. On the right, the cache has
+            only 8 places. Title: one column touches many lines."
+        enSavoirPlus: >-
+          Each printed line gives n, the number of reads, the misses by rows, then by columns. For n = 8,
+          everything fits: 8 and 8. For n = 16: 32 and 256. For n = 24: 72 and 576.
+
+
+          ## The program
+
+
+          An OrderedDict is a dictionary that remembers the order of its keys. Here the keys are the numbers
+          of the cache lines present. The French names are places (positions), ligne (line) and defauts
+          (misses).
+
+
+          - p // 8: the cache line of the number at position p
+
+          - move_to_end: this line has just been used, so it goes to the end
+
+          - popitem(last=False): removes the first one, unused for longest
+
+
+          ## A sharp threshold
+
+
+          In this model, a single extra row is enough: the cruel case A, B, C, A, B, C repeats. A real cache
+          has a less sharp threshold, because it does not follow this rule exactly.
+      - motCle: why ten times slower
+        phrases:
+          - Here is the answer to the opening question. In the 512 MB table, in C order, one column touches
+            8,000 cache lines. Our computer’s L1 cache holds 768. So by columns, the model counts an L1 miss
+            at every read, against one in eight by rows.
+          - But a miss does not always cost the same. For 1,000 × 1,000 numbers, or 8 MB, the model also
+            counts eight times as many misses by columns. Yet the measured gap is almost zero. This table fits
+            entirely in L3, which is much faster than RAM.
+          - "So the order changes the number of L1 misses, and the size of the table changes what they cost.
+            The model does not predict the ratio, 7 to 11 on our computer: it counts misses, not seconds."
+        image:
+          fichier: 15-dix-fois.webp
+          credit: originale
+          alt: "Time compared with reading by rows. Table of 8 MB, which fits in L3: 1 by rows, 1.1 by columns. Table of
+            512 MB, which does not fit: 1 by rows, 7.3 by columns. Title: the size decides."
+        enSavoirPlus: >-
+          The count for n = 8,000 in our model, with 768 cache lines:
+
+
+          = 8,000² / 8 = 8 million
+
+          8,000² = 64 million
+
+
+          ## What the model leaves out
+
+
+          - several levels: a miss in L1 may be settled by L2 or L3, much faster than by RAM
+
+          - prefetching: when reading is regular and closely spaced, the processor asks for the next lines in
+          advance; reading by rows benefits from this
+
+
+          We did not measure the share of each.
+
+
+          ## An experiment to check
+
+
+          Let us keep 8,000 rows, so 8,000 cache lines per column. With 125 columns, or 8 MB, reading a number
+          by columns takes 1.8 ns. With 8,000 columns, or 512 MB, 11.7 ns. As many L1 misses per number, but
+          more expensive ones (shortest times from three series).
+      - motCle: associativity
+        phrases:
+          - In a real cache, a line cannot go just anywhere. The cache is divided into sets, and the address
+            of the line decides which set it goes to. The number of places per set is the associativity.
+          - "Let us read 8 columns of 600 numbers, with 64 sets of 12 places. That is 768 places in all:
+            enough."
+          - "And yet, with a matrix of 4,096 columns, we count 4,800 misses: the 600 cache lines all go to the
+            same set. With 4,104 columns, they spread out: 600 misses."
+        image:
+          fichier: 16-conflits.webp
+          credit: originale
+          alt: "Two drawings of the cache, divided into sets. On the left, 4,096 columns: only one set is used, 4,800
+            misses. On the right, 4,104 columns: all are used, 600 misses."
+        enSavoirPlus: >-
+          These 64 sets of 12 places are those of our computer’s L1 cache. The misses are counted by the
+          model, with the LRU rule inside each set.
+
+
+          ## Why 4,096 is unlucky
+
+
+          The stride of a column, counted in cache lines:
+
+
+          = 4,096 / 8 = 512
+
+          512 / 64 = 8, no remainder
+
+
+          So we always land on the same set. With 4,104 columns:
+
+
+          = 4,104 / 8 = 513
+
+          513 = 8 × 64 + 1
+
+
+          We move on by one set each time.
+
+
+          ## What can you do?
+
+
+          Beware of sizes that are large powers of 2, such as 1,024 or 4,096, when you read across the layout.
+          Adding a few unused columns may be enough. Slotin measures a factor of 10 between a stride of 256
+          integers of 4 bytes and one of 257. These powers are not the only traps: with 4,000 columns, the
+          model also counts 4,800 misses.
+      - motCle: let NumPy choose
+        phrases:
+          - "You want the sum of each column. A loop over j reads the table across its layout: about 600 ms
+            here."
+          - "“A.sum(axis=0)” asks for the same 8,000 sums in a single call. NumPy is then free to follow the
+            memory: about 30 ms."
+          - So write the result you want, not the order of the reads. If a loop is needed, run it over the
+            rows of a table in C order, and over the columns of a table in Fortran order.
+        image:
+          fichier: 17-numpy.webp
+          credit: originale
+          alt: "Two ways to compute 8,000 column sums. for j: A[:, j].sum(): 600 ms. A.sum(axis=0): 30 ms. Below: say
+            what you want, not the order."
+        enSavoirPlus: >-
+          How can you add up columns while reading rows? You keep 8,000 running sums. You read row 0 and add
+          each number to the sum of its column. Then row 1, and so on:
+
+
+          = for i in range(n):
+
+          s += A[i, :]
+
+
+          The second line is indented in a real program. The array s takes only 64,000 bytes: it stays in the
+          cache easily.
+
+
+          ## The same calculation, rewritten
+
+
+          Swapping two loops is often the most rewarding change: one line to edit, no extra operations. Just
+          check that no step needs a result that the other order would produce too late.
+
+
+          The 30 ms are the shortest of four runs. In another, slower series, the shortest times were 715 and
+          36 ms. The ratio stays close to 20.
+    questions:
+      - question: A float64 array in C order has shape (500, 2000). What are its strides? And in Fortran order?
+        reponse: "In C order: 2,000 × 8 = 16,000 bytes from one row to the next, 8 from one column to the next, so
+          (16000, 8). In Fortran order: 8 from one row to the next, 500 × 8 = 4,000 from one column to the
+          next, so (8, 4000)."
+      - question: An 80 × 80 matrix, in C order, is read column by column. How many misses in our model, with a cache
+          of 64 lines? And of 128 lines?
+        reponse: "One column touches 80 cache lines. With 64 places, everything leaves before it is used again: 80² =
+          6,400 misses. With 128 places, everything stays: 6,400 / 8 = 800 misses."
+      - question: A colleague writes “B = A.T” in order to read the columns of A faster. Does it work?
+        reponse: "No. A.T is a view: the numbers have not moved, and neither have their neighbours in memory. You need
+          a copy in Fortran order, with np.asfortranarray(A), or another way to write the calculation."
+  - titre: Calculate in blocks
+    introduction: For a sum, choosing the right order is enough. But some calculations read one table by rows and
+      another by columns, at the same time. Which order do you choose when neither is good?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: transposing for real
+        phrases:
+          - "We want a true copy B of the transpose of A: the number in cell (i, j) of A goes to cell (j, i)
+            of B. Both tables are in C order."
+          - If we read A by rows, we write B by columns. If we write B by rows, we read A by columns.
+          - "So swapping the loops solves nothing: one of the two tables is always taken sideways."
+        image:
+          fichier: 18-transposer.webp
+          credit: originale
+          alt: "On the left, table A: a green arrow reads a row. On the right, table B: a red arrow writes a column.
+            Below: one of the two is always sideways."
+        enSavoirPlus: >-
+          A.T is instant, because it is a view. So why make a true copy? For example, because you will then
+          read many columns, or because another program expects that order.
+
+
+          ## The smallest possible count
+
+
+          For n = 64, each table holds 4,096 numbers, or 512 cache lines. Every line must be loaded at least
+          once:
+
+
+          = 512 + 512 = 1,024 misses
+
+
+          ## What the direct method gives
+
+
+          With a cache of 32 lines, reading A by rows costs 512 misses: that is perfect. B, written by
+          columns, costs one per number:
+
+
+          = 512 + 4,096 = 4,608
+
+
+          That is 4.5 times the minimum. Almost all the cost comes from B.
+      - motCle: blocking
+        phrases:
+          - "The idea: cut the tables into small squares, the blocks. We finish a whole block before moving on
+            to the next. The cache lines we loaded are then used again before they leave."
+          - The simulator transposes a 64 × 64 matrix. With a cache of 32 lines, blocks of 16 × 16 bring the
+            misses down from 4,608 to 1,024.
+          - What about larger blocks? Predict, then try.
+        simulation: bloc-et-cache
+        image:
+          fichier: 19-bloc.webp
+          credit: originale
+          alt: "Two tables cut into four blocks. In A, the blocks are numbered 1, 2 then 3, 4. In B, they land as 1, 3
+            then 2, 4. Below: finish one block, then move on."
+        enSavoirPlus: >-
+          With NumPy, a block of side b is written with slices. The block of A that starts at (j, i) goes to B
+          at (i, j):
+
+
+          = B[i:i+b, j:j+b]
+
+          A[j:j+b, i:i+b].T
+
+
+          The two lines form a single instruction, placed inside two loops over i and j that move forward b at
+          a time.
+
+
+          ## In the simulator
+
+
+          - dashed line: misses without blocks
+
+          - solid line: misses with the chosen blocks
+
+
+          The misses of A and B are counted together. The work never changes: 4,096 numbers copied.
+
+
+          ## Smaller blocks
+
+
+          Try 4 × 4 as well. A cache line holds 8 numbers: such a block uses only half of them before moving
+          away. Here, the lines of B then have to be loaded twice, hence 1,536 misses with 32 cache lines.
+      - motCle: choosing the block size
+        phrases:
+          - "A block that is too large no longer helps: its cache lines leave before they are used again.
+            Everything that will be reused must fit in the cache at the same time."
+          - To transpose a block of b × b, you need the b cache lines of B, the b/8 cache lines of one row of
+            A, and one more to start the next row.
+          - "This total must be at most m, the number of lines the cache holds. With m = 32: b = 16 needs 19
+            lines and fits; b = 32 needs 37 and does not. The rule holds for our model and b a multiple of 8."
+        formule: b + b/8 + 1 ≤ m
+        formuleTex: b + \dfrac{b}{8} + 1 \le m
+        image:
+          fichier: 20-choisir-bloc.webp
+          credit: originale
+          alt: "A block of 8 × 8. In A, one green row then the next, violet: one line, then the next. In B, all 8 lines
+            are blue. 8 + 1 + 1 = 10 lines must stay in the cache."
+        enSavoirPlus: >-
+          Each number in a row of A goes to a different cache line of B. The next row comes back to those same
+          b lines, one cell further along. So they must all wait in the cache.
+
+
+          Elsewhere in the course, b is often the right-hand side of a system. Here, it is the side of the
+          block.
+
+
+          ## Checked by counting
+
+
+          With b = 8, 10 cache lines are needed. In our model, a cache of 10 lines gives the minimum, 1,024
+          misses for n = 64. With 9 lines, we count 4,160. We ran the same test with other blocks, up to 64 ×
+          64, and the rule was exact every time.
+
+
+          ## In a real cache
+
+
+          Aim well below this limit. Part of the cache is used for other things, and the conflicts from the
+          card “associativity” waste some more. Take the rule as a starting point, then try three or four
+          sizes and measure.
+      - motCle: blocks on a real machine
+        phrases:
+          - "Let us transpose the 8,000 × 8,000 table with NumPy. On our computer, the direct copy “B[:] =
+            A.T” takes 556 ms. With blocks of 64 × 64: 161 ms."
+          - "With blocks of 8 × 8: 1,282 ms, slower than without blocks! The Python loop then goes round a
+            million times, and every round has a cost."
+          - "Too large is no better: blocks of 4,000 × 4,000 take 602 ms. In between, from 64 to 1,000, the
+            times are similar."
+        image:
+          fichier: 21-mesure-bloc.webp
+          credit: originale
+          alt: "Four bars for the same transpose of 8,000 × 8,000 numbers. No blocks: 556 ms. Blocks of 8 × 8: 1,282 ms.
+            Of 16 × 16: 393 ms. Of 64 × 64: 161 ms."
+        enSavoirPlus: >-
+          The number of rounds of the loop, for blocks of side b:
+
+
+          = (8,000 / b)²
+
+          b = 8: 1,000,000 rounds
+
+          b = 64: 15,625 rounds
+
+
+          The model counts only misses. It ignores this cost, so it recommended 8 × 8 just as much as 16 × 16.
+          The measurement corrects the model.
+
+
+          ## Why such a wide choice?
+
+
+          From 64 to 1,000, the shortest times range from 156 to 163 ms. A block that overflows L1 may still
+          fit in L2 or L3. So there is no point in looking for the perfect size.
+
+
+          ## Another series
+
+
+          The card gives the shortest of five runs without blocks, and of three for each block size. In
+          another, slower series, blocks of 64 × 64 took 354 ms against 747 without blocks. The gain is 2.1
+          times instead of 3.5. Blocks of 8 × 8 are still the slowest.
+      - motCle: blocked matrix product
+        phrases:
+          - In A @ B, every row of A meets every column of B. So the direct method reads B sideways, over and
+            over again.
+          - "For two 64 × 64 matrices and a cache of 32 lines, the model counts 299,008 misses. With blocks of
+            8 × 8, it counts 8,704: 34 times fewer, for the same 262,144 multiplications."
+          - Do not write this program yourself. When possible, “A @ B” calls a library that is already
+            optimised, from the BLAS family.
+        image:
+          fichier: 22-produit.webp
+          credit: originale
+          alt: "Cache misses for A @ B, 64 × 64 numbers, 32 cache lines. Without blocks: 299,008. Blocks of 8 × 8:
+            8,704. Same 262,144 multiplications."
+        enSavoirPlus: >-
+          A matrix product can be cut up: you multiply blocks as if they were numbers. Each small product uses
+          one block of A, one of B and one of the result.
+
+
+          ## Why the gain is so large
+
+
+          Transposing uses each number once. The product uses each number of A and B n times:
+
+
+          = 64³ = 262,144
+
+          64² = 4,096 numbers
+
+
+          So keeping a number in the cache pays off far more.
+
+
+          ## The block size
+
+
+          A simple rule: three blocks of b × b numbers must fit in the cache, which is 24 · b² bytes. For b =
+          8, that is 1,536 bytes, less than the 2,048 of the cache. For b = 16, 6,144 bytes: too many.
+
+
+          ## A word of caution
+
+
+          Bryant and O’Hallaron note that, on more recent processors, a well-written version without blocks
+          can do just as well. Count, then measure.
+    questions:
+      - question: A cache holds 64 cache lines of 8 numbers. In our model, does a block of 48 × 48 work for
+          transposing? And of 64 × 64?
+        reponse: "For b = 48: 48 + 6 + 1 = 55 lines, no more than 64: yes. For b = 64: 64 + 8 + 1 = 73 lines: no."
+      - question: You compute the sum of all the cells of a single table in C order. Do you need blocks?
+        reponse: "No. Reading by rows already loads each cache line only once: that is the minimum. Blocks help when
+          several tables call for different orders, or when the same numbers are read again."
+      - question: Your blocks do reduce the counted misses, but your Python program is slower. What do you suspect?
+        reponse: Blocks that are too small. Every round of the Python loop has a cost, which the cache model ignores.
+          I try larger blocks and measure.
+  - titre: The machine’s ceiling
+    introduction: "You have chosen the right order and good blocks. Can you go any faster? To find out, you need
+      to know the most the machine allows, and what sets that limit: memory or calculation."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: operational intensity
+        phrases:
+          - Count the operations in a calculation, then the bytes exchanged with RAM. Their ratio is the
+            operational intensity, written I, in operations per byte.
+          - "For the sum of a large table read in order, each number brings 8 bytes and a single addition: I =
+            1/8 = 0.125."
+          - "A small intensity means: a lot of transport for little calculation."
+        formule: I = operations / bytes exchanged with RAM
+        formuleTex: I = \dfrac{\text{operations}}{\text{bytes exchanged}}
+        image:
+          fichier: 23-intensite.webp
+          credit: originale
+          alt: "One number of 8 bytes, in blue, leads to one addition, in violet. 1 ÷ 8 = 0.125 operations per byte:
+            summing a big table, in order."
+        enSavoirPlus: >-
+          Only the bytes that pass between RAM and the caches count. A number read again from the cache costs
+          nothing here. So the intensity also depends on the reading order and on the size of the cache.
+
+
+          ## The same calculation, sideways
+
+
+          If each read loads a whole cache line for a single number, the addition costs 64 bytes:
+
+
+          = I = 1/64 ≈ 0.0156
+
+
+          That is eight times less, for the same sum.
+
+
+          ## An example with writing
+
+
+          For z = x + y, cell by cell, you must read 16 bytes and write 8, for one addition:
+
+
+          = I = 1/24 ≈ 0.042
+
+
+          Often, the processor also loads the cache line of z before writing it. The count is then 32 bytes.
+          Always say how you are counting.
+      - motCle: roofline model
+        phrases:
+          - Two limits bound the calculation speed P, in operations per second. The processor does not
+            calculate faster than P_max. Memory does not deliver more than D bytes per second, so P cannot
+            exceed I · D.
+          - "The lower of the two forms a roof. Take a made-up machine: P_max = 100 billion operations per
+            second, D = 20 billion bytes per second. The corner of the roof is at I = 100/20 = 5."
+          - It is a maximum, not a forecast. A real program may stay far below it.
+        formule: P ≤ the smaller of P_max and I · D
+        formuleTex: P \le \min(P_{\max},\; I \cdot D)
+        image:
+          fichier: 24-toit.webp
+          credit: originale
+          alt: "In log-log, a roof: a slope, the memory limit, then a flat part at 100, the calculation limit. The
+            corner is at I = 5. Horizontal axis: operations per byte, I, from 0.01 to 100. Vertical axis:
+            billions of operations per second, from 0.1 to 1,000."
+        enSavoirPlus: >-
+          The units confirm the formula:
+
+
+          = op/byte × bytes/s
+
+          = op/s
+
+
+          ## Finding D and P_max
+
+
+          - D: time the copy of a very large array, then divide the bytes read and written by the duration;
+          the STREAM program does this measurement carefully
+
+          - P_max: the manufacturer gives a theoretical maximum; a large product A @ B gives a more realistic
+          value
+
+
+          Measure both with the same number of cores as your program.
+
+
+          ## What the roof leaves out
+
+
+          It assumes that calculation and transport overlap perfectly. It sees neither the wait for an
+          isolated read, nor the cost of Python loops. It counts the full bandwidth, whereas reading in a
+          jumbled order gets only part of it.
+
+
+          The letters P and D have other meanings elsewhere in the course. Here, P is a calculation speed and
+          D is a memory bandwidth.
+      - motCle: placing a kernel
+        phrases:
+          - A kernel is the small loop where a program spends its time. Let us place four of them under the
+            roof of the made-up machine. Its cache is 256 kB, too small to keep the cache lines of a column.
+          - "The sum by rows has I = 0.125: at most 2.5 billion operations per second. By columns, I = 0.0156:
+            at most 0.31. The sparse product for the plate, in CSR, has I = 0.112: at most 2.25."
+          - "The product A @ B, in blocks of 96, reaches I = 6: at most 100. It is the only one to touch the
+            flat part. The program repeats these calculations; True means that memory is the limit."
+        code: code/04-toit.py
+        image:
+          fichier: 25-noyaux.webp
+          credit: originale
+          alt: "The same roof, with three points for four kernels: the sum by columns, far left and very low; the sum by
+            rows and the CSR product, so close that they share one point on the slope; A @ B on the flat part.
+            Title: the most each one can reach. Axes: operations per byte and billions of operations per
+            second."
+        enSavoirPlus: >-
+          The program prints the kernel, I, then the maximum in billions of operations per second. N is the
+          number of unknowns for the plate and k the side of the matrices A and B. “octets” means bytes, and
+          “toit” means roof.
+
+
+          ## The sparse product
+
+
+          The plate with a million points comes from “Large sparse matrices and iterative methods”: 8,992,000
+          operations and 63,952,004 bytes for the matrix. Add 8 million bytes to read x and as many to write
+          the result, which makes 79,952,004 bytes:
+
+
+          = I = 8,992,000 / 79,952,004
+
+          I ≈ 0.112
+
+
+          If the result is loaded before it is written, that takes 8 million more bytes: I ≈ 0.102 and the
+          maximum drops to 2.04.
+
+
+          ## The product in blocks
+
+
+          For one block: 2b³ operations, three blocks read and one written back, or 4 × 8b² bytes at most:
+
+
+          = I = 2b³ / (32b²) = b/16
+
+          96 / 16 = 6
+
+
+          Three blocks take up 24 × 96² = 221,184 bytes: they fit in the 256 kB.
+      - motCle: memory or calculation?
+        phrases:
+          - "To the left of the corner, memory is the limit. Make fewer bytes travel: a better reading order,
+            blocks, a sparse format."
+          - To the right, calculation is the limit. Look for an algorithm that does fewer operations, or a
+            library that does them faster.
+          - A program far below the roof has another problem. In Python, it is often a loop that costs more
+            than the calculation itself. In that case, profile again.
+        image:
+          fichier: 26-decider.webp
+          credit: originale
+          alt: "The roof, split in two by its corner. On the left, memory limits: move fewer bytes, through order,
+            blocks, CSR. On the right, calculation limits: calculate less, or faster, through the algorithm or
+            the library."
+        enSavoirPlus: >-
+          ## A test that does not require knowing the machine
+
+
+          Measure the time per number for a large table, then for a small one that fits in the cache. If it
+          drops clearly, memory is a suspect. For our sums by columns:
+
+
+          - 8,000 × 8,000: about 8.4 ns per number
+
+          - 1,000 × 1,000: about 2.8 ns per number
+
+
+          This test can be wrong. On a small table, the fixed cost of each NumPy call weighs more and can hide
+          the drop. That is what happens with our sums by rows: 1.1 ns per number for the large table, 2.5 ns
+          for the small one.
+
+
+          ## Changing the intensity
+
+
+          The intensity is not fixed forever. Moving from columns to rows multiplies it by 8 on the made-up
+          machine. With larger blocks, that of A @ B increases, as long as they fit in the cache.
+      - motCle: one round of speeding up
+        phrases:
+          - Measure the whole program, at its real size. Profile it to find the slow spot. Count its
+            operations and its bytes to find out what limits it.
+          - Change one thing only. Check that the result is still right, then measure again.
+          - Keep the change if it really helps. Stop when the program is fast enough for your needs.
+        image:
+          fichier: 27-methode.webp
+          credit: originale
+          alt: "Five steps in a loop: 1 measure, 2 profile, 3 count, 4 change one thing, 5 check the result, then back
+            to 1. Below: stop when it is fast enough."
+        enSavoirPlus: >-
+          ## Checking the result
+
+
+          A new order of addition can change the last digits. So compare with a tolerance chosen in advance,
+          not with “==”. Keep the old version: it serves as a reference. The lesson “Reliable scientific code”
+          shows how to write this test.
+
+
+          ## Our example, from start to finish
+
+
+          - measure: 6.3 s
+
+          - profile: 3.8 s in the sums by columns
+
+          - count: in the model, one miss per read instead of one in eight
+
+          - change: read by rows
+
+          - check: same sum
+
+          - measure: 2.9 s
+
+
+          ## What to write down
+
+
+          The machine, the versions, the size of the data, the number of runs and the date. Without them,
+          “twice as fast” means nothing to anyone else, or to you in six months’ time.
+    questions:
+      - question: On the made-up machine, a kernel does 3 operations for every 12 bytes exchanged with RAM. What is
+          its maximum? What limits it?
+        reponse: I = 3/12 = 0.25 operations per byte. I · D = 0.25 × 20 = 5 billion operations per second, less than
+          100. Memory is the limit.
+      - question: We replace the processor with another one, twice as fast at calculating, with the same memory. Will
+          the sum of a large table run twice as fast?
+        reponse: "The model does not promise it: with I = 0.125, its maximum stays at 2.5 billion operations per
+          second, set by memory. You would need more bandwidth, or fewer bytes."
+      - question: A kernel has a maximum of 100 billion operations per second. You measure 1 billion. Is the model
+          wrong?
+        reponse: "No: the roof is a maximum. The gap says there is probably a lot to gain, but not where. A profile
+          may show, for example, an expensive Python loop."

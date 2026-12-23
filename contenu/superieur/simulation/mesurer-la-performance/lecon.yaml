@@ -1,0 +1,1312 @@
+# Leçon en brouillon (vague 4, leçon H1, tronc commun).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : licence. Frontière : C et C++, code compilé, SIMD, parallélisme (loi d’Amdahl comprise), GPU, MPI et précision
+# mixte ont chacun leur leçon. perf_counter et le minimum de plusieurs essais viennent de « Algorithmes, structures et coût ».
+# Inventés, et dits comme tels : les températures de la plaque, la machine du modèle du toit (100 milliards d’op/s, 20 Go/s).
+# Repris : la plaque d’un million de points en CSR, 63 952 004 octets et 2 nz − n opérations (« Grandes matrices creuses »).
+# Lettres : A et B matrices, n leur côté, m lignes gardées par le cache, b côté du bloc, I intensité (op/octet),
+# D débit de la mémoire (octets/s), P_max calcul maximal (op/s), P vitesse de calcul (op/s).
+# Comptes : programmes de code/ et scripts/simulation/mesurer-la-performance.py, contrôlés.
+# Durées : mesurées sur un seul ordinateur (Intel de 2021, 8 cœurs ; L1 48 Kio, L2 1,25 Mio, L3 24 Mio), Windows,
+# Python 3.13, NumPy 2.3.5, le 2026-12-23, d’autres programmes tournant. Lignes et colonnes : six séries (2 000 : trois) ; liste mélangée : trois séries de cinq passages ;
+# transposition par blocs, axis=0, copie : une série publiée, une ou deux autres plus lentes ; profil : quatre passages ;
+# 8 000 lignes et 125 ou 8 000 colonnes : trois séries.
+# Elles ne sont dans aucune sortie vérifiée.
+titre: Mesurer la performance et comprendre la mémoire
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 52
+langue: fr
+statut: brouillon
+resume: Deux programmes additionnent les mêmes nombres, et l’un prend environ dix fois plus de temps. Trouve
+  le point lent, compte les allers-retours vers la mémoire, choisis le bon ordre de lecture et la bonne taille
+  de bloc.
+sources:
+  - libelle: "Python 3.13 · timeit : répétitions, minimum, ramasse-miettes arrêté, horloge perf_counter"
+    url: https://docs.python.org/3.13/library/timeit.html
+  - libelle: "Python 3.13 · cProfile et pstats : ncalls, tottime, cumtime, surcoût du profileur"
+    url: https://docs.python.org/3.13/library/profile.html
+  - libelle: "NumPy 2.3 · Le tableau à N dimensions : ordre C, ordre Fortran, enjambées (strides)"
+    url: https://numpy.org/doc/2.3/reference/arrays.ndarray.html
+  - libelle: "NumPy 2.3 · Iterating over arrays : le parcours suit par défaut le rangement en mémoire"
+    url: https://numpy.org/doc/2.3/reference/arrays.nditer.html
+  - libelle: "NumPy 2.3 · matmul : le produit @ utilise une bibliothèque BLAS quand c’est possible"
+    url: https://numpy.org/doc/2.3/reference/generated/numpy.matmul.html
+  - libelle: "Slotin · Algorithms for Modern Hardware, Memory Hierarchy : tailles et temps d’accès, ordres de
+      grandeur de 2021"
+    url: https://en.algorithmica.org/hpc/external-memory/hierarchy/
+  - libelle: "Slotin · Algorithms for Modern Hardware, Cache Associativity : ensembles, conflits, écart d’un
+      facteur 10 entre deux enjambées voisines"
+    url: https://en.algorithmica.org/hpc/cpu-cache/associativity/
+  - libelle: "Slotin · Algorithms for Modern Hardware, Prefetching : lignes chargées d’avance quand la lecture est
+      régulière"
+    url: https://en.algorithmica.org/hpc/cpu-cache/prefetching/
+  - libelle: "Bryant et O’Hallaron · CS:APP, Using Blocking to Increase Temporal Locality : produit matriciel par
+      blocs, gain variable selon la machine"
+    url: https://csapp.cs.cmu.edu/3e/waside/waside-blocking.pdf
+  - libelle: "Williams, Waterman et Patterson (2008) · Roofline : intensité opérationnelle, toit, plafond et non
+      prévision"
+    url: https://www2.eecs.berkeley.edu/Pubs/TechRpts/2008/EECS-2008-134.pdf
+  - libelle: "McCalpin · STREAM : mesurer le débit de la mémoire, compter les octets, chargement avant écriture"
+    url: https://www.cs.virginia.edu/stream/ref.html
+introduction: >-
+  Une plaque est filmée par une caméra thermique. Ses températures remplissent un tableau de 8 000 lignes et 8
+  000 colonnes. Deux programmes en calculent la somme, l’un ligne par ligne, l’autre colonne par colonne. Même
+  calcul, même machine. Pourquoi l’un est-il environ dix fois plus lent ?
+
+
+  Compter les additions ne suffit pas : il y en a autant des deux côtés. Il faut suivre le trajet des nombres,
+  de la mémoire jusqu’au processeur, la partie de l’ordinateur qui calcule.
+
+
+  Il te faut les tableaux, leur forme et leurs axes, vus dans « Tableaux NumPy et figures scientifiques », et
+  le compte des opérations, vu dans « Algorithmes, structures et coût ». Deux cartes reprennent le produit de
+  matrices et le format CSR de « Grandes matrices creuses et méthodes itératives ».
+
+
+  À la fin, tu sauras trouver le point lent d’un programme, et dire si la mémoire ou le calcul le limite. Les
+  températures sont inventées. Les durées viennent d’un seul ordinateur, en décembre 2026 : les tiennes seront
+  différentes.
+chapitres:
+  - titre: Mesurer avant de changer
+    introduction: Ton programme est lent. La tentation est de réécrire la partie qui a l’air compliquée. Mais
+      est-ce elle qui prend le temps ? Commençons par des mesures dignes de confiance.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: même somme, deux ordres
+        phrases:
+          - Le tableau A contient 64 millions de températures, soit 512 Mo. Un programme additionne ligne
+            après ligne, l’autre colonne après colonne.
+          - Les deux font 64 millions d’additions et donnent la même somme.
+          - Sur notre ordinateur, le premier prend environ 80 ms, le second environ 600 ms. Selon la série
+            d’essais, le second est 7 à 11 fois plus lent.
+        image:
+          fichier: 01-deux-ordres.webp
+          credit: originale
+          alt: "Deux grilles identiques. À gauche, des flèches vertes suivent les lignes : row by row, 80 ms. À droite,
+            des flèches rouges descendent les colonnes : column by column, 600 ms. Titre : mêmes nombres, même
+            somme."
+        enSavoirPlus: >-
+          Les deux boucles se ressemblent. Pour chaque numéro i ou j, on ajoute à s :
+
+
+          - par lignes: s + A[i, :].sum()
+
+          - par colonnes: s + A[:, j].sum()
+
+
+          Chacune appelle 8 000 fois la somme de NumPy, sur 8 000 nombres.
+
+
+          ## Les conditions des mesures
+
+
+          - machine: un processeur Intel de 2021 à huit cœurs, sous Windows
+
+          - versions: Python 3.13 et NumPy 2.3.5
+
+          - 80 et 600 ms: temps habituels d’une série de sept passages
+
+          - de 7 à 11 fois: rapport des temps les plus courts, dans six séries
+
+
+          D’autres programmes tournaient. Cela explique peut-être une partie des écarts entre séries.
+
+
+          ## La même somme, vraiment ?
+
+
+          Nos températures sont des multiples de 0,25 : la machine les additionne ici sans arrondi. Avec des
+          nombres quelconques, changer l’ordre peut changer les derniers chiffres. La leçon « Les nombres de
+          la machine » l’explique.
+      - motCle: échauffement (warm-up)
+        phrases:
+          - Voici cinq fois la même copie de 512 Mo, dans un tableau tout neuf. Le premier essai prend 108 ms,
+            les autres de 55 à 59 ms.
+          - "Le premier essai paie souvent des préparatifs. Lance donc le calcul une fois sans noter le temps
+            : c’est l’échauffement."
+          - Répète ensuite, et garde le temps le plus court. Pour comparer deux versions, donne-leur les mêmes
+            données et le même nombre d’essais.
+        image:
+          fichier: 02-repeter.webp
+          credit: originale
+          alt: "Cinq barres pour cinq essais de la même copie. La première, l’échauffement, vaut 108 ms. Les suivantes :
+            59, 57, 58 et 55 ms. En dessous : garder le plus court, 55 ms."
+        enSavoirPlus: >-
+          « Algorithmes, structures et coût » chronométrait avec perf_counter. Le module timeit utilise la
+          même horloge et répète pour toi :
+
+
+          = import timeit
+
+          t = timeit.repeat(f,
+
+          number=1, repeat=5)
+
+
+          f est une fonction sans argument. La liste t contient cinq durées, en secondes. L’échauffement reste
+          à ta charge : appelle f() une fois avant.
+
+
+          ## Les réglages
+
+
+          - number: nombre d’appels dans un essai ; un million par défaut, beaucoup trop pour un calcul long
+
+          - repeat: nombre d’essais ; 5 par défaut
+
+
+          La durée rendue est celle de tous les appels d’un essai. Divise-la par number.
+
+
+          ## Un détail à connaître
+
+
+          Pendant la mesure, timeit arrête le ramasse-miettes, qui libère la mémoire devenue inutile. Un
+          programme qui crée beaucoup d’objets peut donc être plus lent en vrai.
+      - motCle: taille réaliste
+        phrases:
+          - "Reprends les deux sommes avec un tableau plus petit, de 1 000 × 1 000 nombres. Sur notre
+            ordinateur, l’écart disparaît presque : 1,1 fois."
+          - "Il grandit avec le tableau : 3,2 fois pour un côté de 2 000, 6 fois pour 4 000, 7,3 fois pour 8
+            000."
+          - Un essai trop petit peut donc cacher le problème. Mesure avec la taille que tu utiliseras vraiment.
+        image:
+          fichier: 03-taille.webp
+          credit: originale
+          alt: "Courbe rouge : combien de fois plus lent par colonnes, selon le côté du tableau. Elle part de 1,1 pour 1
+            000, atteint 6 pour 4 000 et 7,3 pour 8 000. Un trait en tirets marque 1."
+        enSavoirPlus: >-
+          Ces rapports viennent d’une seule série : sept passages par taille et par sens, dont on garde le
+          plus court. En tout, nous avons fait six séries. Dans les autres, les valeurs changent, mais
+          l’allure reste la même :
+
+
+          - côté 1 000: de 1,0 à 1,3 fois
+
+          - côté 4 000: de 6 à 6,4 fois
+
+          - côté 8 000: de 7 à 11 fois
+
+
+          ## La place en mémoire
+
+
+          À 8 octets par nombre :
+
+
+          = 1 000² × 8 = 8 Mo
+
+          8 000² × 8 = 512 Mo
+
+
+          Garde ces deux tailles en tête : le chapitre 3 les comparera à celle de la mémoire rapide du
+          processeur.
+
+
+          ## Le reste compte aussi
+
+
+          Une donnée réaliste n’a pas seulement la bonne taille. Elle a aussi le même type de nombres et le
+          même rangement que dans ton vrai programme.
+      - motCle: profileur (profiler)
+        phrases:
+          - "Un vrai programme a plusieurs fonctions. Un profileur note combien de fois chacune est appelée,
+            et combien de temps elle prend. Python en contient un : cProfile."
+          - "Ici, « lire » fabrique le tableau une fois. Puis, cinq fois, « corriger » retire un décalage et «
+            par_colonnes » fait la somme. Total : 6,3 s, dont 3,8 s dans « par_colonnes »."
+          - "Le programme montré est une version réduite, sans « corriger ». Il affiche les nombres d’appels :
+            1, 5, et 1 000 sommes de colonne."
+        code: code/01-profil.py
+        image:
+          fichier: 04-profil.webp
+          credit: originale
+          alt: "Trois barres. par_colonnes : 3,8 s. lire : 1,5 s. corriger : 0,9 s. Titre : où vont les 6,3 s ? En
+            dessous : vise d’abord la plus longue barre."
+        enSavoirPlus: >-
+          Nous avons fait quatre profils du grand programme. Les durées de la carte sont celles du premier ;
+          le total va de 6,0 à 6,3 s, et l’ordre des barres ne change pas.
+
+
+          Tout ce qui se passe dans le bloc « with cProfile.Profile() as p » est noté. pstats met ensuite les
+          résultats en forme. Le programme n’affiche que les appels : les durées changeraient à chaque essai.
+
+
+          = 5 × 200 = 1 000 colonnes
+
+
+          « reduce » est le nom interne de la somme de NumPy.
+
+
+          ## Sans modifier le programme
+
+
+          Dans un terminal :
+
+
+          = python -m cProfile
+
+          -s cumtime calcul.py
+
+
+          La commande s’écrit sur une seule ligne. L’option -s choisit la colonne qui sert au tri.
+
+
+          ## Un outil pour chercher, pas pour chronométrer
+
+
+          La documentation le dit : le profileur ralentit le code Python, mais pas les fonctions écrites en C.
+          Il peut donc fausser une comparaison. Cherche avec cProfile, puis chronomètre avec timeit.
+      - motCle: temps propre et temps cumulé (tottime, cumtime)
+        phrases:
+          - "Le profileur donne deux durées par fonction. tottime est le temps propre : ce que la fonction
+            fait elle-même. cumtime ajoute le temps des fonctions qu’elle appelle."
+          - « par_colonnes » a un temps propre de 0,04 s, mais un temps cumulé de 3,77 s. Elle attend les
+            sommes de NumPy.
+          - Lis d’abord cumtime pour trouver la bonne branche du programme. Lis ensuite tottime pour savoir où
+            le travail se fait.
+        image:
+          fichier: 05-temps.webp
+          credit: originale
+          alt: "Tableau à deux colonnes, tottime et cumtime. bilan : 0,14 s et 6,30 s. par_colonnes : 0,04 s et 3,77 s.
+            Sommes de NumPy : 3,68 s et 3,68 s. En dessous : l’attente est dans les sommes."
+        enSavoirPlus: >-
+          « bilan » est la fonction qui appelle toutes les autres. Son temps cumulé est donc le total, 6,30 s.
+
+
+          ## Pourquoi les temps cumulés ne s’ajoutent pas
+
+
+          Les 3,68 s des sommes sont déjà comptées dans les 3,77 s de « par_colonnes », puis encore dans les
+          6,30 s de « bilan ». Seuls les temps propres s’additionnent pour donner le total.
+
+
+          ## Ce que le profileur ne dit pas
+
+
+          Il s’arrête à la porte de NumPy. Il montre 40 000 sommes qui durent 3,68 s :
+
+
+          = 5 × 8 000 = 40 000
+
+          3,68 / 40 000 = 92 µs
+
+
+          Une µs, ou microseconde, est un millionième de seconde. Est-ce lent pour 8 000 nombres ? Le
+          profileur ne le sait pas. Il montre où regarder, pas pourquoi c’est lent. Le chapitre suivant
+          cherche la raison.
+      - motCle: gain possible
+        phrases:
+          - "Avant de réécrire une fonction, demande : et si elle ne prenait plus aucun temps ? Ici, 6,3 − 3,8
+            = 2,5 s. On ne descendra guère plus bas en ne changeant que ces sommes."
+          - En additionnant par lignes, le total passe de 6,3 à 2,9 s. On est déjà près de ce plancher.
+          - Maintenant, « lire » est la plus longue. Refais donc un profil après chaque changement.
+        image:
+          fichier: 06-gain.webp
+          credit: originale
+          alt: "Trois barres. Par colonnes : 6,3 s, dont une grande part rouge. Par lignes : 2,9 s, avec une petite part
+            verte. Si ces sommes ne prenaient aucun temps : 2,5 s. La part bleue, tout le reste, vaut 2,5 s
+            dans la première et la troisième barre, 2,3 s dans la deuxième."
+        enSavoirPlus: >-
+          Imagine l’inverse : tu passes une semaine sur « corriger », qui prend 0,9 s. Même avec une version
+          instantanée, le total resterait à 5,4 s.
+
+
+          = 6,3 − 0,9 = 5,4 s
+
+
+          ## Un gain local, un gain total
+
+
+          Dans ce profil, les sommes passent de 3,77 à 0,58 s, soit 6,5 fois moins. Le reste passe de 2,5 à
+          2,3 s sans que nous y ayons touché : d’un profil à l’autre, les durées bougent un peu. Le programme
+          entier ne va que 2,2 fois plus vite :
+
+
+          = 6,3 / 2,87 ≈ 2,2
+
+
+          Annonce toujours lequel des deux tu donnes.
+
+
+          ## Faut-il continuer ?
+
+
+          Un programme lancé une fois par mois n’a pas besoin de gagner une seconde. Fixe un but avant de
+          commencer, par exemple « moins de 3 s ». Quand il est atteint, arrête : un code plus rapide est
+          souvent plus difficile à relire.
+    questions:
+      - question: Un collègue chronomètre deux versions, une seule fois chacune, sur un tableau de 100 × 100. Que lui
+          conseilles-tu ?
+        reponse: "Un tour d’échauffement, puis plusieurs essais de chaque version, avec les mêmes données. Garder le
+          temps le plus court. Et surtout prendre la taille réelle : sur un petit tableau, l’écart peut
+          disparaître."
+      - question: Une fonction a un tottime de 0,1 s et un cumtime de 9 s. Faut-il réécrire ses propres lignes ?
+        reponse: "Non, elles ne coûtent que 0,1 s. Les 8,9 s restantes sont dans les fonctions qu’elle appelle : c’est
+          là qu’il faut regarder, ou bien il faut les appeler moins souvent."
+      - question: Un programme dure 20 s, dont 4 s dans une fonction. Tu la rends deux fois plus rapide. Combien
+          dure-t-il ?
+        reponse: La fonction passe de 4 à 2 s. Le total passe de 20 à 18 s. Même instantanée, elle laisserait 16 s.
+  - titre: Le trajet d’un nombre
+    introduction: "Le profil montre où le temps passe, pas pourquoi. Les additions sont les mêmes. Reste une piste
+      : avant d’être additionné, chaque nombre doit arriver jusqu’au processeur. D’où vient-il ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: hiérarchie mémoire (memory hierarchy)
+        phrases:
+          - "La mémoire principale, ou RAM, est grande mais lente. Le processeur garde donc près de lui des
+            copies, dans des mémoires plus petites et plus rapides : les caches, nommés L1, L2 et L3."
+          - Voici des ordres de grandeur de 2021. Obtenir un nombre prend environ 2 ns dans L1, 5 ns dans L2,
+            20 ns dans L3 et 100 ns en RAM. Une ns, ou nanoseconde, est un milliardième de seconde.
+          - De L1 à la RAM, l’attente est donc environ cinquante fois plus longue.
+        image:
+          fichier: 07-hierarchie.webp
+          credit: originale
+          alt: "Quatre barres de plus en plus longues. L1 : dizaines de ko, 2 ns. L2 : centaines de ko, 5 ns. L3 :
+            mégaoctets, 20 ns. RAM : gigaoctets, 100 ns. Titre : plus grand veut dire plus loin. Temps pour
+            obtenir un nombre, en 2021."
+        enSavoirPlus: >-
+          Ces valeurs viennent d’un manuel en ligne qui les présente comme approximatives. Elles changent d’un
+          processeur à l’autre. Retiens les rapports, pas les nombres.
+
+
+          ## Pour se les représenter
+
+
+          Si lire dans L1 prenait 1 seconde, lire en RAM prendrait :
+
+
+          = 100 / 2 = 50 secondes
+
+
+          ## Notre ordinateur
+
+
+          - L1: 48 Kio par cœur
+
+          - L2: 1,25 Mio par cœur
+
+          - L3: 24 Mio, partagés entre les cœurs
+
+
+          Un Kio vaut 1 024 octets, un Mio 1 024 Kio. Notre L1 contient donc 49 152 octets. Un cœur est une
+          unité de calcul du processeur ; nos programmes comptent sur un seul.
+
+
+          ## Attendre n’est pas toujours perdu
+
+
+          Un processeur peut lancer plusieurs demandes à la fois. Lire un million de nombres en RAM prend donc
+          bien moins qu’un million de fois 100 ns.
+      - motCle: ligne de cache (cache line)
+        phrases:
+          - "La mémoire ne livre pas les nombres un par un. Elle les livre par paquets de places voisines :
+            les lignes de cache."
+          - Sur beaucoup de processeurs, une ligne fait 64 octets. C’est la place de 8 nombres de 8 octets.
+          - Tu demandes un nombre, et ses voisins arrivent avec lui. S’ils te servent ensuite, ils sont déjà
+            là. Sinon, ils ont voyagé pour rien.
+        image:
+          fichier: 08-ligne.webp
+          credit: originale
+          alt: "En haut, la mémoire principale : seize cases, dont huit encadrées forment une ligne de cache. Une case
+            rouge est celle qu’on demande. Une flèche copie les huit cases dans le cache. 8 nombres × 8 octets
+            = 64 octets."
+        enSavoirPlus: >-
+          Attention au mot « ligne » : une ligne de cache n’est pas une ligne de matrice. Dans cette leçon, on
+          écrit toujours « ligne de cache » quand un doute est possible.
+
+
+          ## Où commencent les lignes ?
+
+
+          Les paquets sont découpés d’avance, tous les 64 octets. Si un tableau commence au début d’un paquet,
+          ses nombres 0 à 7 sont dans la première ligne de cache, 8 à 15 dans la deuxième. Le numéro de la
+          ligne est la division entière :
+
+
+          = 13 // 8 = 1
+
+
+          Le nombre numéro 13 est donc dans la ligne de cache numéro 1.
+
+
+          Nos comptes supposent ce bon départ. En vrai, un tableau peut commencer au milieu d’un paquet : cela
+          ajoute une ligne de cache ici ou là.
+
+
+          ## Pas partout 64
+
+
+          Certains processeurs ont des lignes d’une autre taille. Cherche la valeur du tien.
+      - motCle: défaut de cache (cache miss)
+        phrases:
+          - "Le processeur cherche un nombre dans le cache. Si sa ligne y est, c’est un succès (hit). Sinon,
+            c’est un défaut de cache : il faut aller la chercher plus loin."
+          - "Le cache est petit. Pour faire entrer une ligne, il doit souvent en sortir une autre. Notre
+            modèle est simplifié : un seul cache, où une ligne se met n’importe où, et rien n’est chargé
+            d’avance. La ligne qui sort est celle qui n’a pas servi depuis le plus longtemps."
+          - "Exemple avec deux places : on lit A, B, A, C, A, B. Cela fait 4 défauts. B est sorti quand C est
+            arrivé."
+        image:
+          fichier: 09-defaut.webp
+          credit: originale
+          alt: "Un cache de deux places. On lit A, B, A, C, A, B. Contenu : A ; B et A ; A et B ; C et A ; A et C ; B et
+            A. Résultats : défaut, défaut, succès, défaut, succès, défaut. 4 défauts, 2 succès. La ligne
+            inutilisée depuis le plus longtemps sort."
+        enSavoirPlus: >-
+          Cette règle de sortie s’appelle LRU, pour « least recently used », la moins récemment utilisée.
+
+
+          ## Ce que le modèle simplifie encore
+
+
+          - sortie: règle LRU exacte ; les vrais processeurs s’en approchent seulement
+
+          - écriture: elle compte comme une lecture, car il faut souvent charger la ligne avant de la modifier
+
+
+          Il compte des défauts, jamais des secondes. En échange, son résultat est le même sur tous les
+          ordinateurs.
+
+
+          ## Un cas cruel
+
+
+          Avec les mêmes deux places, lis A, B, C, A, B, C. Chaque ligne sort juste avant de resservir : 6
+          défauts sur 6 lectures. Il manquait une seule place.
+      - motCle: localité (locality)
+        phrases:
+          - "Deux habitudes évitent des défauts. Localité dans le temps : réutiliser bientôt un nombre, avant
+            qu’il sorte du cache. Localité dans l’espace : lire ensuite ses voisins, arrivés avec lui."
+          - Un essai le montre. Le même programme lit 20 millions de nombres d’après une liste de numéros. La
+            liste est rangée, puis mélangée.
+          - Sur notre ordinateur, mélanger la liste rend la lecture environ 4 fois plus lente. Seul l’ordre a
+            changé.
+        image:
+          fichier: 10-localite.webp
+          credit: originale
+          alt: "Deux rangées de cases. En haut, dans le temps : une case violette est réutilisée bientôt. En bas, dans
+            l’espace : une flèche verte suit six cases voisines. En dessous : même compte, moins de trajets."
+        enSavoirPlus: >-
+          Le programme de l’essai tient en une ligne : « x[ordre].sum() », où « ordre » est la liste des
+          numéros.
+
+
+          - liste rangée: environ 78 ms
+
+          - liste mélangée: environ 287 ms
+
+
+          Ce sont les plus courts de cinq passages. Dans deux autres séries, le rapport va de 3,9 à 4,2.
+
+
+          Cet essai est plus probant que lignes contre colonnes : ici, le code est exactement le même.
+
+
+          ## Où trouve-t-on de la localité ?
+
+
+          - somme d’un tableau: espace, car on lit tout à la suite
+
+          - moyenne mise à jour: temps, car on réécrit la même case
+
+          - produit creux en CSR: les valeurs se suivent, mais les composantes de x sont lues là où sont les
+          colonnes ; pour une plaque, elles restent proches, pour un réseau quelconque, elles sautent partout
+    questions:
+      - question: Un nombre float32 occupe 4 octets. Combien en tient une ligne de cache de 64 octets ?
+        reponse: 64 / 4 = 16. Deux fois plus de nombres arrivent à chaque défaut. En échange, chacun a moins de
+          chiffres exacts.
+      - question: Un cache garde deux lignes et suit la règle du modèle. On lit A, B, B, C, A. Combien de défauts ?
+        reponse: "Quatre : A, B, C, puis A de nouveau. Seule la deuxième lecture de B est un succès. Quand C arrive, A
+          est la ligne inutilisée depuis le plus longtemps : elle sort."
+      - question: On additionne 1 000 nombres de 8 octets rangés à la suite, en commençant au début d’une ligne de
+          cache. Combien de défauts, si le cache est vide au départ ?
+        reponse: 1 000 / 8 = 125. Le premier nombre de chaque ligne provoque un défaut. Les sept suivants sont des
+          succès.
+  - titre: Lire dans le bon ordre
+    introduction: Un nombre arrive avec ses voisins. Mais qui sont les voisins d’une température dans un tableau à
+      deux dimensions ? La mémoire, elle, n’a qu’une dimension. Il faut savoir comment le tableau y est rangé.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: ordre C et ordre Fortran
+        phrases:
+          - La mémoire est un long ruban de cases. Pour y ranger un tableau, il faut choisir ce qu’on écrit
+            d’abord.
+          - En ordre C, une ligne du tableau suit l’autre. C’est le choix de NumPy par défaut. En ordre
+            Fortran, une colonne suit l’autre.
+          - Les deux tableaux contiennent les mêmes nombres, aux mêmes indices. Seuls les voisins dans la
+            mémoire changent.
+        image:
+          fichier: 11-rangement.webp
+          credit: originale
+          alt: "Un tableau de 3 lignes et 4 colonnes, de 0 à 11. En ordre C, le ruban contient 0, 1, 2, 3, 4, jusqu’à 11
+            : une ligne après l’autre. En ordre Fortran, il contient 0, 4, 8, 1, 5, 9, 2, 6, 10, 3, 7, 11 :
+            une colonne après l’autre. La mémoire est un long ruban."
+        enSavoirPlus: >-
+          Ces noms viennent de deux langages de programmation, C et Fortran, qui n’ont pas fait le même choix.
+
+
+          ## Trouver une case
+
+
+          Pour un tableau de n colonnes en ordre C, la case (i, j) est à la place :
+
+
+          = i · n + j
+
+
+          Avec n = 4, la case (2, 1) est à la place 2 × 4 + 1 = 9. C’est bien le nombre 9 du schéma.
+
+
+          ## Passer de l’un à l’autre
+
+
+          - np.asfortranarray(A): une copie rangée par colonnes, si A ne l’est pas déjà
+
+          - np.ascontiguousarray(A): une copie rangée par lignes, si A ne l’est pas déjà
+
+          - A.flags: dit dans quel ordre A est rangé
+
+
+          Une copie de 512 Mo coûte du temps et de la place. Elle n’est utile que si tu relis ensuite le
+          tableau plusieurs fois.
+      - motCle: enjambée (stride)
+        phrases:
+          - L’enjambée est la distance en mémoire, en octets, entre deux cases voisines le long d’un axe.
+            NumPy la donne avec A.strides.
+          - Pour notre tableau de 8 000 colonnes en ordre C, le voisin dans la ligne est à 8 octets. Le voisin
+            dans la colonne est à 8 000 × 8 = 64 000 octets.
+          - "Le programme le montre en petit, avec 3 lignes et 4 colonnes : (32, 8) en ordre C, (8, 24) en
+            ordre Fortran."
+        code: code/02-rangement.py
+        image:
+          fichier: 12-enjambee.webp
+          credit: originale
+          alt: "Un ruban de cases. Une flèche verte va de la case noire à la suivante : voisin dans la ligne, 8 octets.
+            Une flèche rouge saute très loin : voisin dans la colonne, 64 000 octets. 8 000 colonnes, ordre
+            C."
+        enSavoirPlus: >-
+          Le programme affiche le tableau A, puis True : A et sa copie F contiennent les mêmes nombres aux
+          mêmes indices. Viennent ensuite les enjambées, puis l’ordre réel en mémoire de A et de F.
+
+
+          L’enjambée de l’axe 0 se calcule en ordre C :
+
+
+          = 4 colonnes × 8 octets
+
+          = 32 octets
+
+
+          ## Transposer sans rien déplacer
+
+
+          La dernière ligne concerne A.T, la transposée. Ses enjambées sont (8, 32) : NumPy a seulement
+          échangé les deux nombres. True confirme que A.T utilise les mêmes cases que A. C’est une vue.
+
+
+          ## Une conséquence
+
+
+          Une ligne de A.T est une colonne de A. Lire A.T ligne par ligne revient donc à lire A colonne par
+          colonne. Écrire .T ne change pas l’ordre en mémoire : seule une copie le change.
+      - motCle: sens de parcours
+        phrases:
+          - Prends une petite matrice de 16 × 16, en ordre C, et un cache miniature de 8 lignes de cache. Le
+            simulateur suit le modèle de la carte « défaut de cache ».
+          - Ligne par ligne, il compte 32 défauts pour 256 lectures.
+          - Et colonne par colonne ? Prédis, puis essaie.
+        simulation: sens-de-parcours
+        image:
+          fichier: 13-sens.webp
+          credit: originale
+          alt: "Une grille de 16 × 16 nombres, rangée ligne après ligne. Une flèche verte suit une ligne : 32 défauts.
+            Une flèche rouge descend une colonne : point d’interrogation. Le cache garde 8 lignes."
+        enSavoirPlus: >-
+          ## D’où viennent les 32 défauts ?
+
+
+          Chaque ligne de la matrice contient 16 nombres, donc deux lignes de cache :
+
+
+          = 16 × 2 = 32
+
+
+          Le premier nombre de chaque paquet provoque un défaut. Les sept autres sont déjà là.
+
+
+          ## Lire le dessin
+
+
+          - zone colorée: ce qui est déjà lu
+
+          - point: une lecture qui a provoqué un défaut
+
+
+          La ligne 0 de la matrice est en bas du dessin.
+
+
+          ## Pour prédire
+
+
+          Descends une colonne à la main. À chaque case, demande-toi dans quelle ligne de cache elle se
+          trouve. Puis, au début de la colonne suivante, demande-toi ce que le cache contient encore.
+
+
+          Le cache du simulateur est minuscule : 8 × 64 = 512 octets. Un vrai cache L1 est environ cent fois
+          plus grand.
+      - motCle: compter les défauts
+        phrases:
+          - "Descendre une colonne de n nombres touche n lignes de cache. Si le cache en garde m, avec m plus
+            petit que n, chacune sort avant de resservir : chaque lecture est un défaut."
+          - "Pour une matrice n × n en ordre C, lire par lignes donne n²/8 défauts, et par colonnes n² : huit
+            fois plus. Le programme le vérifie, avec m = 8."
+          - Si n ne dépasse pas m, les deux sens donnent n²/8. La formule suppose notre modèle, des lignes de
+            cache de 8 nombres et n multiple de 8.
+        formule: "par lignes : n²/8 ; par colonnes, si n > m : n²"
+        formuleTex: "\\begin{gathered} \\text{par lignes : } n^2/8 \\\\ \\text{par colonnes, si } n > m \\text{ : }
+          n^2 \\end{gathered}"
+        code: code/03-cache.py
+        image:
+          fichier: 14-colonne.webp
+          credit: originale
+          alt: "À gauche, une colonne rouge touche 16 lignes de cache, une par ligne de la matrice. À droite, le cache
+            n’a que 8 places. Titre : une colonne touche beaucoup de lignes."
+        enSavoirPlus: >-
+          Chaque ligne affichée donne n, le nombre de lectures, les défauts par lignes, puis par colonnes.
+          Pour n = 8, tout tient : 8 et 8. Pour n = 16 : 32 et 256. Pour n = 24 : 72 et 576.
+
+
+          ## Le programme
+
+
+          Un OrderedDict est un dictionnaire qui retient l’ordre de ses clés. Les clés sont ici les numéros
+          des lignes de cache présentes.
+
+
+          - p // 8: la ligne de cache du nombre placé en p
+
+          - move_to_end: cette ligne vient de servir, elle passe à la fin
+
+          - popitem(last=False): sort la première, inutilisée depuis le plus longtemps
+
+
+          ## Un seuil net
+
+
+          Dans ce modèle, une seule ligne de matrice en trop suffit : le cas cruel A, B, C, A, B, C se répète.
+          Un vrai cache a un seuil moins net, car il ne suit pas exactement cette règle.
+      - motCle: pourquoi dix fois plus lent
+        phrases:
+          - Voici la réponse à la question du début. Dans le tableau de 512 Mo, en ordre C, une colonne touche
+            8 000 lignes de cache. Le cache L1 de notre ordinateur en garde 768. Par colonnes, le modèle
+            compte donc un défaut de L1 à chaque lecture, contre un sur huit par lignes.
+          - Mais un défaut ne coûte pas toujours autant. Pour 1 000 × 1 000 nombres, soit 8 Mo, le modèle
+            compte aussi huit fois plus de défauts par colonnes. Pourtant, l’écart mesuré est presque nul. Ce
+            tableau tient en entier dans L3, bien plus rapide que la RAM.
+          - "L’ordre change donc le nombre de défauts de L1, et la taille du tableau change leur prix. Le
+            modèle ne prévoit pas le rapport, de 7 à 11 sur notre ordinateur : il compte des défauts, pas des
+            secondes."
+        image:
+          fichier: 15-dix-fois.webp
+          credit: originale
+          alt: "Temps comparé à la lecture par lignes. Tableau de 8 Mo, qui tient dans L3 : 1 par lignes, 1,1 par
+            colonnes. Tableau de 512 Mo, qui n’y tient pas : 1 par lignes, 7,3 par colonnes. Titre : la taille
+            décide."
+        enSavoirPlus: >-
+          Le compte pour n = 8 000 dans notre modèle, avec 768 lignes de cache :
+
+
+          = 8 000² / 8 = 8 millions
+
+          8 000² = 64 millions
+
+
+          ## Ce que le modèle oublie
+
+
+          - plusieurs niveaux: un défaut dans L1 peut être réglé par L2 ou L3, bien plus vite que par la RAM
+
+          - préchargement (prefetching): quand la lecture est régulière et serrée, le processeur demande les
+          lignes suivantes d’avance ; la lecture par lignes en profite
+
+
+          Nous n’avons pas mesuré la part de chacun.
+
+
+          ## Un essai pour vérifier
+
+
+          Gardons 8 000 lignes de matrice, donc 8 000 lignes de cache par colonne. Avec 125 colonnes, soit 8
+          Mo, lire un nombre par colonnes prend 1,8 ns. Avec 8 000 colonnes, soit 512 Mo, 11,7 ns. Autant de
+          défauts de L1 par nombre, mais plus chers (temps les plus courts de trois séries).
+      - motCle: associativité (associativity)
+        phrases:
+          - Dans un vrai cache, une ligne de cache ne se met pas n’importe où. Le cache est découpé en
+            ensembles, et l’adresse de la ligne décide de son ensemble. Le nombre de places par ensemble est
+            l’associativité.
+          - "Lisons 8 colonnes de 600 nombres, avec 64 ensembles de 12 places. Il y a 768 places en tout :
+            c’est assez."
+          - "Pourtant, avec une matrice de 4 096 colonnes, on compte 4 800 défauts : les 600 lignes de cache
+            vont toutes dans le même ensemble. Avec 4 104 colonnes, elles se répartissent : 600 défauts."
+        image:
+          fichier: 16-conflits.webp
+          credit: originale
+          alt: "Deux dessins du cache, découpé en ensembles. À gauche, 4 096 colonnes : un seul ensemble sert, 4 800
+            défauts. À droite, 4 104 colonnes : tous servent, 600 défauts."
+        enSavoirPlus: >-
+          Ces 64 ensembles de 12 places sont ceux du cache L1 de notre ordinateur. Les défauts sont comptés
+          par le modèle, avec la règle LRU dans chaque ensemble.
+
+
+          ## Pourquoi 4 096 tombe mal
+
+
+          L’enjambée d’une colonne, comptée en lignes de cache :
+
+
+          = 4 096 / 8 = 512
+
+          512 / 64 = 8, sans reste
+
+
+          On retombe donc toujours sur le même ensemble. Avec 4 104 colonnes :
+
+
+          = 4 104 / 8 = 513
+
+          513 = 8 × 64 + 1
+
+
+          On avance d’un ensemble à chaque fois.
+
+
+          ## Que faire ?
+
+
+          Méfie-toi des tailles qui sont de grandes puissances de 2, comme 1 024 ou 4 096, quand tu lis en
+          travers. Ajouter quelques colonnes inutiles peut suffire. Slotin mesure ainsi un écart de 10 fois
+          entre une enjambée de 256 entiers de 4 octets et une de 257. Ces puissances ne sont pas les seuls
+          pièges : avec 4 000 colonnes, le modèle compte aussi 4 800 défauts.
+      - motCle: laisser NumPy choisir
+        phrases:
+          - "Tu veux la somme de chaque colonne. Une boucle sur j lit le tableau en travers : environ 600 ms
+            ici."
+          - "« A.sum(axis=0) » demande les mêmes 8 000 sommes en un seul appel. NumPy est alors libre de
+            suivre la mémoire : environ 30 ms."
+          - Écris donc le résultat voulu, pas l’ordre des lectures. Si une boucle est nécessaire, fais-la sur
+            les lignes d’un tableau en ordre C, sur les colonnes d’un tableau en ordre Fortran.
+        image:
+          fichier: 17-numpy.webp
+          credit: originale
+          alt: "Deux façons de faire 8 000 sommes de colonnes. for j: A[:, j].sum() : 600 ms. A.sum(axis=0) : 30 ms. En
+            dessous : dis ce que tu veux, pas l’ordre."
+        enSavoirPlus: >-
+          Comment additionner des colonnes en lisant des lignes ? On garde 8 000 sommes en cours. On lit la
+          ligne 0 et on ajoute chaque nombre à la somme de sa colonne. Puis la ligne 1, et ainsi de suite :
+
+
+          = for i in range(n):
+
+          s += A[i, :]
+
+
+          La deuxième ligne se décale vers la droite dans un vrai programme. Le tableau s n’a que 64 000
+          octets : il reste facilement dans le cache.
+
+
+          ## Le même calcul, réécrit
+
+
+          Échanger deux boucles est souvent le changement le plus rentable : une ligne à modifier, aucune
+          opération en plus. Vérifie seulement que chaque calcul n’a pas besoin d’un résultat que l’autre
+          ordre produirait trop tard.
+
+
+          Les 30 ms sont le plus court de quatre passages. Dans une autre série, plus lente, les temps les
+          plus courts étaient de 715 et 36 ms. Le rapport reste proche de 20.
+    questions:
+      - question: Un tableau de float64 en ordre C a la forme (500, 2000). Quelles sont ses enjambées ? Et en ordre
+          Fortran ?
+        reponse: "En ordre C : 2 000 × 8 = 16 000 octets d’une ligne à l’autre, 8 d’une colonne à l’autre, soit
+          (16000, 8). En ordre Fortran : 8 d’une ligne à l’autre, 500 × 8 = 4 000 d’une colonne à l’autre,
+          soit (8, 4000)."
+      - question: Une matrice de 80 × 80, en ordre C, est lue colonne par colonne. Combien de défauts dans notre
+          modèle, avec un cache de 64 lignes ? Et de 128 lignes ?
+        reponse: "Une colonne touche 80 lignes de cache. Avec 64 places, tout sort avant de resservir : 80² = 6 400
+          défauts. Avec 128 places, tout reste : 6 400 / 8 = 800 défauts."
+      - question: Un collègue écrit « B = A.T » pour lire ensuite les colonnes de A plus vite. Est-ce que cela marche ?
+        reponse: "Non. A.T est une vue : les nombres n’ont pas bougé, et leurs voisins en mémoire non plus. Il faut
+          une copie en ordre Fortran, avec np.asfortranarray(A), ou une autre façon d’écrire le calcul."
+  - titre: Calculer par blocs
+    introduction: Pour une somme, il suffit de choisir le bon ordre. Mais certains calculs lisent un tableau par
+      lignes et un autre par colonnes, en même temps. Quel ordre choisir quand aucun n’est bon ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: transposer pour de bon
+        phrases:
+          - "On veut une vraie copie B de la transposée de A : le nombre de la case (i, j) de A va dans la
+            case (j, i) de B. Les deux tableaux sont en ordre C."
+          - Si on lit A par lignes, on écrit B par colonnes. Si on écrit B par lignes, on lit A par colonnes.
+          - "Échanger les boucles ne règle donc rien : l’un des deux tableaux est toujours pris en travers."
+        image:
+          fichier: 18-transposer.webp
+          credit: originale
+          alt: "À gauche, le tableau A : une flèche verte lit une ligne. À droite, le tableau B : une flèche rouge écrit
+            une colonne. En dessous : l’un des deux est toujours pris en travers."
+        enSavoirPlus: >-
+          A.T est instantané, car c’est une vue. Alors pourquoi une vraie copie ? Par exemple parce qu’on
+          relira ensuite beaucoup de colonnes, ou parce qu’un autre logiciel attend cet ordre.
+
+
+          ## Le minimum possible
+
+
+          Pour n = 64, chaque tableau contient 4 096 nombres, soit 512 lignes de cache. Il faut charger chaque
+          ligne au moins une fois :
+
+
+          = 512 + 512 = 1 024 défauts
+
+
+          ## Ce que donne la méthode directe
+
+
+          Avec un cache de 32 lignes, A lue par lignes coûte 512 défauts : c’est parfait. B, écrite par
+          colonnes, en coûte un par nombre :
+
+
+          = 512 + 4 096 = 4 608
+
+
+          C’est 4,5 fois le minimum. Presque tout le coût vient de B.
+      - motCle: calcul par blocs (blocking)
+        phrases:
+          - "L’idée : découper les tableaux en petits carrés, les blocs. On termine un bloc entier avant de
+            passer au suivant. Les lignes de cache chargées resservent alors avant de sortir."
+          - Le simulateur transpose une matrice de 64 × 64. Avec un cache de 32 lignes, des blocs de 16 × 16
+            font tomber les défauts de 4 608 à 1 024.
+          - Et avec des blocs plus grands ? Prédis, puis essaie.
+        simulation: bloc-et-cache
+        image:
+          fichier: 19-bloc.webp
+          credit: originale
+          alt: "Deux tableaux découpés en quatre blocs. Dans A, les blocs sont numérotés 1, 2 puis 3, 4. Dans B, ils
+            arrivent à la place 1, 3 puis 2, 4. En dessous : finis un bloc, puis passe au suivant."
+        enSavoirPlus: >-
+          Avec NumPy, un bloc de côté b s’écrit avec des tranches. Le bloc de A qui commence en (j, i) va dans
+          B en (i, j) :
+
+
+          = B[i:i+b, j:j+b]
+
+          A[j:j+b, i:i+b].T
+
+
+          Les deux lignes forment une seule instruction, placée dans deux boucles sur i et j qui avancent de b
+          en b.
+
+
+          ## Dans le simulateur
+
+
+          - trait en tirets: les défauts sans bloc
+
+          - trait plein: les défauts avec les blocs choisis
+
+
+          Les défauts de A et de B sont comptés ensemble. Le travail ne change jamais : 4 096 nombres copiés.
+
+
+          ## Des blocs plus petits
+
+
+          Essaie aussi 4 × 4. Une ligne de cache contient 8 nombres : un tel bloc n’en utilise que la moitié
+          avant de partir plus loin. Ici, les lignes de B doivent alors être chargées deux fois, d’où 1 536
+          défauts avec 32 lignes de cache.
+      - motCle: choisir la taille du bloc
+        phrases:
+          - "Un bloc trop grand ne sert plus à rien : ses lignes de cache sortent avant de resservir. Tout ce
+            qui resservira doit tenir en même temps dans le cache."
+          - Pour transposer un bloc de b × b, il faut les b lignes de cache de B, les b/8 lignes de cache
+            d’une rangée de A, et une de plus pour commencer la rangée suivante.
+          - "Ce total doit être au plus m, le nombre de lignes gardées. Avec m = 32 : b = 16 demande 19 lignes
+            et passe ; b = 32 en demande 37 et ne passe pas. La règle vaut pour notre modèle et b multiple de
+            8."
+        formule: b + b/8 + 1 ≤ m
+        formuleTex: b + \dfrac{b}{8} + 1 \le m
+        image:
+          fichier: 20-choisir-bloc.webp
+          credit: originale
+          alt: "Un bloc de 8 × 8. Dans A, une rangée verte puis la suivante, violette : une ligne de cache, puis la
+            suivante. Dans B, les 8 lignes sont bleues. 8 + 1 + 1 = 10 lignes doivent rester dans le cache."
+        enSavoirPlus: >-
+          Chaque nombre d’une rangée de A va dans une ligne de cache différente de B. La rangée suivante
+          revient sur ces mêmes b lignes, une case plus loin. Elles doivent donc toutes attendre dans le
+          cache.
+
+
+          Ailleurs dans le parcours, b est souvent le second membre d’un système. Ici, c’est le côté du bloc.
+
+
+          ## Vérifié par comptage
+
+
+          Avec b = 8, il faut 10 lignes de cache. Dans notre modèle, un cache de 10 lignes donne le minimum, 1
+          024 défauts pour n = 64. Avec 9 lignes, on en compte 4 160. Nous avons fait le même essai avec
+          d’autres blocs, jusqu’à 64 × 64, et la règle est tombée juste à chaque fois.
+
+
+          ## Dans un vrai cache
+
+
+          Vise nettement plus petit que cette limite. Une partie du cache sert à autre chose, et les conflits
+          de la carte « associativité » en font perdre encore. Prends la règle comme point de départ, puis
+          essaie trois ou quatre tailles et mesure.
+      - motCle: le bloc sur une vraie machine
+        phrases:
+          - "Transposons le tableau de 8 000 × 8 000 avec NumPy. Sur notre ordinateur, la copie directe « B[:]
+            = A.T » prend 556 ms. Avec des blocs de 64 × 64 : 161 ms."
+          - "Avec des blocs de 8 × 8 : 1 282 ms, plus lent que sans bloc ! La boucle Python fait alors un
+            million de tours, et chaque tour coûte."
+          - "Trop grand ne vaut pas mieux : des blocs de 4 000 × 4 000 prennent 602 ms. Entre les deux, de 64
+            à 1 000, les temps se ressemblent."
+        image:
+          fichier: 21-mesure-bloc.webp
+          credit: originale
+          alt: "Quatre barres pour la même transposition de 8 000 × 8 000 nombres. Sans bloc : 556 ms. Blocs de 8 × 8 :
+            1 282 ms. De 16 × 16 : 393 ms. De 64 × 64 : 161 ms."
+        enSavoirPlus: >-
+          Le nombre de tours de la boucle, pour des blocs de côté b :
+
+
+          = (8 000 / b)²
+
+          b = 8 : 1 000 000 tours
+
+          b = 64 : 15 625 tours
+
+
+          Le modèle ne compte que les défauts. Il ignore ce coût, et conseillait donc 8 × 8 autant que 16 ×
+          16. La mesure corrige le modèle.
+
+
+          ## Pourquoi un si large choix ?
+
+
+          De 64 à 1 000, les temps les plus courts vont de 156 à 163 ms. Un bloc qui déborde de L1 peut encore
+          tenir dans L2 ou L3. Il n’est donc pas utile de chercher la taille parfaite.
+
+
+          ## Une autre série
+
+
+          La carte donne le plus court de cinq passages sans bloc, et de trois avec chaque taille de bloc.
+          Dans une autre série, plus lente, les blocs de 64 × 64 ont pris 354 ms contre 747 sans bloc. Le gain
+          est de 2,1 fois au lieu de 3,5. Les blocs de 8 × 8 restent les plus lents.
+      - motCle: produit matriciel par blocs
+        phrases:
+          - Dans A @ B, chaque ligne de A rencontre chaque colonne de B. La méthode directe relit donc B en
+            travers, encore et encore.
+          - "Pour deux matrices de 64 × 64 et un cache de 32 lignes, le modèle compte 299 008 défauts. Avec
+            des blocs de 8 × 8, il en compte 8 704 : 34 fois moins, pour les mêmes 262 144 multiplications."
+          - N’écris pas ce programme toi-même. Quand c’est possible, « A @ B » appelle une bibliothèque déjà
+            optimisée, de la famille BLAS.
+        image:
+          fichier: 22-produit.webp
+          credit: originale
+          alt: "Défauts de cache pour A @ B, 64 × 64 nombres, 32 lignes de cache. Sans bloc : 299 008. Blocs de 8 × 8 :
+            8 704. Mêmes 262 144 multiplications."
+        enSavoirPlus: >-
+          Un produit de matrices se découpe : on multiplie des blocs comme s’ils étaient des nombres. Chaque
+          petit produit utilise un bloc de A, un de B et un du résultat.
+
+
+          ## Pourquoi le gain est si grand
+
+
+          Transposer utilise chaque nombre une fois. Le produit utilise chaque nombre de A et de B n fois :
+
+
+          = 64³ = 262 144
+
+          64² = 4 096 nombres
+
+
+          Garder un nombre dans le cache rapporte donc beaucoup plus.
+
+
+          ## La taille du bloc
+
+
+          Une règle simple : trois blocs de b × b nombres doivent tenir dans le cache, soit 24 · b² octets.
+          Pour b = 8, cela fait 1 536 octets, moins que les 2 048 du cache. Pour b = 16, 6 144 octets : trop.
+
+
+          ## Prudence
+
+
+          Bryant et O’Hallaron notent que, sur des processeurs plus récents, une version sans bloc bien écrite
+          peut faire aussi bien. Compte, puis mesure.
+    questions:
+      - question: Un cache garde 64 lignes de cache de 8 nombres. Dans notre modèle, un bloc de 48 × 48 convient-il
+          pour transposer ? Et de 64 × 64 ?
+        reponse: "Pour b = 48 : 48 + 6 + 1 = 55 lignes, au plus 64 : oui. Pour b = 64 : 64 + 8 + 1 = 73 lignes : non."
+      - question: Tu calcules la somme de toutes les cases d’un seul tableau en ordre C. Faut-il des blocs ?
+        reponse: "Non. La lecture par lignes charge déjà chaque ligne de cache une seule fois : c’est le minimum. Les
+          blocs servent quand plusieurs tableaux demandent des ordres différents, ou quand on relit les mêmes
+          nombres."
+      - question: Tes blocs réduisent bien les défauts comptés, mais ton programme Python est plus lent. Que
+          soupçonnes-tu ?
+        reponse: Des blocs trop petits. Chaque tour de la boucle Python a un coût, que le modèle de cache ignore.
+          J’essaie des blocs plus grands et je mesure.
+  - titre: Le plafond de la machine
+    introduction: "Tu as choisi le bon ordre et de bons blocs. Peut-on encore aller plus vite ? Pour le savoir, il
+      faut connaître le maximum que la machine permet, et ce qui le fixe : la mémoire ou le calcul."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: intensité opérationnelle (operational intensity)
+        phrases:
+          - Compte les opérations d’un calcul, puis les octets échangés avec la RAM. Leur rapport est
+            l’intensité opérationnelle, notée I, en opérations par octet.
+          - "Pour la somme d’un grand tableau lu dans l’ordre, chaque nombre apporte 8 octets et une seule
+            addition : I = 1/8 = 0,125."
+          - "Une petite intensité veut dire : beaucoup de transport pour peu de calcul."
+        formule: I = opérations / octets échangés avec la RAM
+        formuleTex: I = \dfrac{\text{opérations}}{\text{octets échangés}}
+        image:
+          fichier: 23-intensite.webp
+          credit: originale
+          alt: "Un nombre de 8 octets, en bleu, mène à une addition, en violet. 1 ÷ 8 = 0,125 opération par octet : la
+            somme d’un grand tableau, dans l’ordre."
+        enSavoirPlus: >-
+          Seuls comptent les octets qui passent entre la RAM et les caches. Un nombre relu dans le cache ne
+          coûte rien ici. L’intensité dépend donc aussi de l’ordre de lecture et de la taille du cache.
+
+
+          ## Le même calcul, en travers
+
+
+          Si chaque lecture charge une ligne de cache entière pour un seul nombre, l’addition coûte 64 octets
+          :
+
+
+          = I = 1/64 ≈ 0,0156
+
+
+          C’est huit fois moins, pour la même somme.
+
+
+          ## Un exemple avec écriture
+
+
+          Pour z = x + y, case par case, il faut lire 16 octets et en écrire 8, pour une addition :
+
+
+          = I = 1/24 ≈ 0,042
+
+
+          Souvent, le processeur charge aussi la ligne de cache de z avant de l’écrire. On compte alors 32
+          octets. Dis toujours quel compte tu fais.
+      - motCle: modèle du toit (roofline model)
+        phrases:
+          - Deux limites bornent la vitesse de calcul P, en opérations par seconde. Le processeur ne calcule
+            pas plus vite que P_max. La mémoire ne livre pas plus de D octets par seconde, donc P ne dépasse
+            pas I · D.
+          - "La plus basse des deux forme un toit. Prenons une machine inventée : P_max = 100 milliards
+            d’opérations par seconde, D = 20 milliards d’octets par seconde. Le coin du toit est à I = 100/20
+            = 5."
+          - C’est un maximum, pas une prévision. Un vrai programme peut rester loin dessous.
+        formule: P ≤ le plus petit de P_max et I · D
+        formuleTex: P \le \min(P_{\max},\; I \cdot D)
+        image:
+          fichier: 24-toit.webp
+          credit: originale
+          alt: "En log-log, un toit : une pente, la limite de la mémoire, puis un plat à 100, la limite du calcul. Le
+            coin est à I = 5. Axe horizontal : opérations par octet, I, de 0,01 à 100. Axe vertical :
+            milliards d’opérations par seconde, de 0,1 à 1 000."
+        enSavoirPlus: >-
+          Les unités confirment la formule :
+
+
+          = op/octet × octets/s
+
+          = op/s
+
+
+          ## Trouver D et P_max
+
+
+          - D: chronomètre la copie d’un très grand tableau, puis divise les octets lus et écrits par la durée
+          ; le programme STREAM fait cette mesure avec soin
+
+          - P_max: le constructeur donne un maximum théorique ; un grand produit A @ B donne une valeur plus
+          réaliste
+
+
+          Mesure les deux avec le même nombre de cœurs que ton programme.
+
+
+          ## Ce que le toit oublie
+
+
+          Il suppose que calcul et transport se recouvrent parfaitement. Il ne voit ni le temps d’attente
+          d’une lecture isolée, ni le coût des boucles Python. Il compte tout le débit, alors qu’une lecture
+          en désordre n’en obtient qu’une partie.
+
+
+          Les lettres P et D ont d’autres sens ailleurs dans le parcours. Ici, P est une vitesse de calcul et
+          D un débit de mémoire.
+      - motCle: placer un noyau de calcul (kernel)
+        phrases:
+          - Un noyau est la petite boucle où un programme passe son temps. Plaçons-en quatre sous le toit de
+            la machine inventée. Son cache fait 256 Ko, trop peu pour garder les lignes de cache d’une
+            colonne.
+          - "La somme par lignes a I = 0,125 : au plus 2,5 milliards d’opérations par seconde. Par colonnes, I
+            = 0,0156 : au plus 0,31. Le produit creux de la plaque, en CSR, a I = 0,112 : au plus 2,25."
+          - "Le produit A @ B, en blocs de 96, atteint I = 6 : au plus 100. Seul lui touche la partie plate.
+            Le programme refait ces calculs ; True veut dire que la mémoire limite."
+        code: code/04-toit.py
+        image:
+          fichier: 25-noyaux.webp
+          credit: originale
+          alt: "Le même toit, avec trois points pour quatre noyaux : la somme par colonnes, tout à gauche et très bas ;
+            la somme par lignes et le produit CSR, si proches qu’ils partagent un point sur la pente ; A @ B
+            sur la partie plate. Titre : le maximum de chacun. Axes : opérations par octet et milliards
+            d’opérations par seconde."
+        enSavoirPlus: >-
+          Le programme affiche le noyau, I, puis le maximum en milliards d’opérations par seconde. N est le
+          nombre d’inconnues de la plaque et k le côté des matrices A et B.
+
+
+          ## Le produit creux
+
+
+          La plaque d’un million de points vient de « Grandes matrices creuses et méthodes itératives » : 8
+          992 000 opérations et 63 952 004 octets pour la matrice. Ajoute 8 millions d’octets pour lire x et
+          autant pour écrire le résultat, soit 79 952 004 octets :
+
+
+          = I = 8 992 000 / 79 952 004
+
+          I ≈ 0,112
+
+
+          Si le résultat est chargé avant d’être écrit, il faut 8 millions d’octets de plus : I ≈ 0,102 et le
+          maximum descend à 2,04.
+
+
+          ## Le produit par blocs
+
+
+          Pour un bloc : 2b³ opérations, trois blocs lus et un réécrit, soit 4 × 8b² octets au plus :
+
+
+          = I = 2b³ / (32b²) = b/16
+
+          96 / 16 = 6
+
+
+          Trois blocs occupent 24 × 96² = 221 184 octets : ils tiennent dans les 256 Ko.
+      - motCle: mémoire ou calcul ?
+        phrases:
+          - "À gauche du coin, la mémoire limite. Fais voyager moins d’octets : meilleur ordre de lecture,
+            blocs, format creux."
+          - À droite, le calcul limite. Cherche un algorithme qui fait moins d’opérations, ou une bibliothèque
+            qui les fait plus vite.
+          - Un programme loin sous le toit a un autre problème. En Python, c’est souvent une boucle qui coûte
+            plus que le calcul lui-même. Refais alors un profil.
+        image:
+          fichier: 26-decider.webp
+          credit: originale
+          alt: "Le toit, coupé en deux par son coin. À gauche, la mémoire limite : déplacer moins d’octets, avec
+            l’ordre, les blocs, le format CSR. À droite, le calcul limite : calculer moins, ou plus vite, avec
+            l’algorithme ou la bibliothèque."
+        enSavoirPlus: >-
+          ## Un test sans connaître la machine
+
+
+          Mesure le temps par nombre pour un grand tableau, puis pour un petit qui tient dans le cache. S’il
+          baisse nettement, la mémoire est suspecte. Pour nos sommes par colonnes :
+
+
+          - 8 000 × 8 000: environ 8,4 ns par nombre
+
+          - 1 000 × 1 000: environ 2,8 ns par nombre
+
+
+          Ce test peut se tromper. Sur un petit tableau, le coût fixe de chaque appel à NumPy pèse plus lourd
+          et peut cacher la baisse. C’est le cas de nos sommes par lignes : 1,1 ns par nombre pour le grand
+          tableau, 2,5 ns pour le petit.
+
+
+          ## Changer l’intensité
+
+
+          L’intensité n’est pas fixée pour toujours. Passer des colonnes aux lignes la multiplie par 8 sur la
+          machine inventée. Avec de plus grands blocs, celle de A @ B augmente, tant qu’ils tiennent dans le
+          cache.
+      - motCle: un tour d’accélération
+        phrases:
+          - Mesure le programme entier, à la vraie taille. Profile-le pour trouver le point lent. Compte ses
+            opérations et ses octets pour savoir ce qui limite.
+          - Change une seule chose. Vérifie que le résultat est encore juste, puis mesure de nouveau.
+          - Garde le changement s’il aide vraiment. Arrête-toi quand le programme est assez rapide pour ton
+            besoin.
+        image:
+          fichier: 27-methode.webp
+          credit: originale
+          alt: "Cinq étapes en boucle : 1 mesurer, 2 profiler, 3 compter, 4 changer une chose, 5 vérifier le résultat,
+            puis retour à 1. En dessous : arrête-toi quand c’est assez rapide."
+        enSavoirPlus: >-
+          ## Vérifier le résultat
+
+
+          Un nouvel ordre d’addition peut changer les derniers chiffres. Compare donc avec une tolérance
+          choisie d’avance, pas avec « == ». Garde l’ancienne version : elle sert de référence. La leçon « Un
+          code scientifique fiable » montre comment écrire ce test.
+
+
+          ## Notre exemple, d’un bout à l’autre
+
+
+          - mesurer: 6,3 s
+
+          - profiler: 3,8 s dans les sommes par colonnes
+
+          - compter: dans le modèle, un défaut par lecture au lieu d’un sur huit
+
+          - changer: lire par lignes
+
+          - vérifier: même somme
+
+          - mesurer: 2,9 s
+
+
+          ## Ce qu’il faut noter
+
+
+          La machine, les versions, la taille des données, le nombre d’essais et la date. Sans cela, un « deux
+          fois plus rapide » ne veut rien dire pour quelqu’un d’autre, ni pour toi dans six mois.
+    questions:
+      - question: Sur la machine inventée, un noyau fait 3 opérations pour 12 octets échangés avec la RAM. Quel est
+          son maximum ? Qu’est-ce qui le limite ?
+        reponse: I = 3/12 = 0,25 opération par octet. I · D = 0,25 × 20 = 5 milliards d’opérations par seconde, moins
+          que 100. La mémoire le limite.
+      - question: On remplace le processeur par un autre, deux fois plus rapide en calcul, avec la même mémoire. La
+          somme d’un grand tableau ira-t-elle deux fois plus vite ?
+        reponse: "Le modèle ne le promet pas : avec I = 0,125, son maximum reste 2,5 milliards d’opérations par
+          seconde, fixé par la mémoire. Il faudrait plus de débit, ou moins d’octets."
+      - question: Un noyau a un maximum de 100 milliards d’opérations par seconde. Tu en mesures 1 milliard. Le modèle
+          est-il faux ?
+        reponse: "Non : le toit est un maximum. L’écart dit qu’il y a sans doute beaucoup à gagner, mais pas où. Un
+          profil peut montrer, par exemple, une boucle Python coûteuse."

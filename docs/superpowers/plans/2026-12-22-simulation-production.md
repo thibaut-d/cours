@@ -172,6 +172,21 @@ formule appliquée hors de son hypothèse (Q1).
 Lot 4 : aucun nombre faux, mais deux séries dites indépendantes tirées avec la même graine, un tirage écarté sans le dire sur la
 carte, une donnée inventée non signalée, et une règle du simulateur qui laissait la même erreur que celle qu’elle évitait (Q2).
 
+### Mesures de la vague 4
+
+| Lot | Leçon | Cartes | Programmes | Simulateurs | Points relevés |
+| --- | --- | --- | --- | --- | --- |
+| 1 | T1, descendre une pente | 26 | 4 | 1 | 15 |
+| 1 | V1, vérifier et valider | 27 | 4 | 1 | 11 |
+| 1 | V2, propager des incertitudes | 28 | 4 | 2 | 11 |
+| 1 | H1, mesurer la performance | 27 | 4 | 2 | 11 |
+
+Lot 1 : une réponse du simulateur que le dessin contredisait (T1), une validation sur des mesures fabriquées avec le modèle jugé (V1),
+deux formules affichées fausses (V1), un schéma dessiné avec un autre tirage que ses nombres (V2), un risque annuel sans son hypothèse
+(V2), un nombre de défauts de cache donné pour cause unique d’un temps (H1).
+
+La publication du 23 décembre a échoué une fois : une valeur de référence proche de l’arrondi (S2) changeait d’un processeur à l’autre.
+
 ## Circuit d’une leçon
 
 1. Relire la fiche du syllabus. Vérifier que chaque prérequis est vraiment enseigné ; corriger `programme.yaml` si besoin.
