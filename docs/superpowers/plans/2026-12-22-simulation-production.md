@@ -2,7 +2,7 @@
 
 [Conception](../specs/2026-12-22-simulation/README.md) · [Suivi](../../../todo/2026-12-22-parcours-simulation.md).
 Architecture validée par l’auteur le 22 décembre 2026. Pilote validé le même jour, vague 1 le 23 décembre.
-Vagues 2 et 3 faites. Suite en autonomie à la demande de l’auteur, sans validation entre les vagues ; vague 4 en cours.
+Vagues 2 et 3 faites. Suite en autonomie à la demande de l’auteur, sans validation entre les vagues ; vague 4 faite, vague 5 en cours.
 
 ## Vagues
 
@@ -185,6 +185,11 @@ carte, une donnée inventée non signalée, et une règle du simulateur qui lais
 | 2 | T4, différentiation automatique et adjoint | 26 | 4 | 1 | 10 |
 | 2 | K1, estimer des paramètres | 27 | 4 | 1 | 13 |
 | 2 | J5, projet d’onde acoustique | 29 | 4 | 2 | 12 |
+| 3 | J1, projet de trajectoire | 28 | 5 | 1 | 12 |
+| 3 | J2, projet d’oscillateur | 26 | 5 | 1 | 15 |
+| 3 | J3, projet de bâtiment | 30 | 8 | 1 | 12 |
+| 3 | R1, problèmes inverses | 28 | 4 | 1 | 16 |
+| | **Total** | **355** | **58** | **16** | **169** |
 
 Lot 1 : une réponse du simulateur que le dessin contredisait (T1), une validation sur des mesures fabriquées avec le modèle jugé (V1),
 deux formules affichées fausses (V1), un schéma dessiné avec un autre tirage que ses nombres (V2), un risque annuel sans son hypothèse
@@ -194,6 +199,10 @@ Lot 2 : un « ± » qui voulait dire deux choses dans la même leçon (K1), un c
 une décision qui dépend de la durée d’écoute et du matériau sans le dire sur la carte (J5). Le script de référence de J5 prenait
 1 min 40 s ; réécrit, il donne les mêmes nombres en 12 s. Les lettres ℒ et 𝔼 des formules s’affichaient « L » et « E » dans Chrome :
 corrigé pour tout le site (`src/lib/lettres-math.ts`).
+
+Lot 3 : une valeur donnée à 1 W/K près alors qu’elle reposait sur une hypothèse tue (J3), une probabilité tirée 1 000 fois et annoncée
+à 3 points près, fausse de 3,6 points (J3), une limite dépassée au démarrage et dite seulement dans un volet (J2), un exemple de faute
+« commune aux trois calculs » qui les mettait en désaccord (J2), une question d’ouverture sans réponse visible (R1).
 
 La publication du 23 décembre a échoué une fois : une valeur de référence proche de l’arrondi (S2) changeait d’un processeur à l’autre.
 

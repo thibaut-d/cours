@@ -1,0 +1,1218 @@
+# Leçon en brouillon (vague 4, leçon R1).
+# Public : supérieur, tronc commun. Frontière : parcimonie, variation totale, tomographie, imagerie et assimilation de données sont dans d’autres leçons.
+# La chaleur calculée à rebours est dans « Comprendre une équation aux dérivées partielles », le frein de Levenberg dans « Newton, quasi-Newton… ».
+# Cas suivi « la pièce » : 25 °C par kW, 10 h, dehors à 5 °C, sonde lente (1 h), un relevé par demi-heure, bruit d’écart type σ = 0,1 °C.
+# Programme de chauffage inventé ; relevés fabriqués minute par minute (graine [2026, 49]), pas avec la matrice de l’inversion.
+# Lettres : x puissances (kW), y relevés (°C), A matrice du modèle, σ₁…σ₄₈ valeurs singulières, σ sans numéro écart type du bruit,
+# β dose de régularisation (°C/kW), u₀ écart type de l’a priori (kW), L matrice des différences.
+# Nombres : scripts/simulation/problemes-inverses.py, code/ et le simulateur.
+titre: Problèmes inverses et régularisation
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 49
+langue: fr
+statut: brouillon
+resume: Remonte d’une température relevée au chauffage qui l’a produite. Vois pourquoi le calcul direct
+  s’emballe, puis ajoute une préférence, choisis sa dose avec une règle et dis ce que la réponse ne sait pas.
+sources:
+  - libelle: "Encyclopedia of Mathematics · Ill-posed problems : les trois conditions de Hadamard, la
+      régularisation, la dose accordée à l’erreur des données"
+    url: https://encyclopediaofmath.org/wiki/Ill-posed_problems
+  - libelle: "Hansen · Regularization Tools, manuel, chapitre 2 : condition de Picard discrète, facteurs de
+      filtre, lignes ajoutées, SVD tronquée, principe de désaccord"
+    url: https://www2.imm.dtu.dk/~pcha/Regutools/RTv4manual.pdf
+  - libelle: "Hansen · The L-curve and its use in the numerical treatment of inverse problems, section 8 : limites
+      de la courbe en L"
+    url: https://www.sintef.no/globalassets/project/evitameeting/2005/lcurve.pdf
+  - libelle: "Sanz-Alonso, Stuart et Taeb · Inverse Problems and Data Assimilation, chapitre 2 : a priori normal
+      et moindres carrés régularisés"
+    url: https://arxiv.org/abs/1810.06191
+  - libelle: "Wieland et coll. · On structural and practical identifiability : ce que les données ne peuvent pas
+      dire, et ce qu’elles disent mal"
+    url: https://arxiv.org/abs/2102.05100
+  - libelle: "Wirgin · The inverse crime : fabriquer et inverser des données avec le même modèle"
+    url: https://arxiv.org/abs/math-ph/0401050
+introduction: >-
+  Une pièce a été chauffée pendant une journée, sans compteur sur le radiateur. Il reste une seule trace : la
+  température, lue par une sonde toutes les demi-heures. Quand a-t-on chauffé, et à quelle puissance ?
+
+
+  Calculer la température à partir du chauffage est facile. Faire le chemin inverse l’est beaucoup moins :
+  plusieurs causes peuvent laisser la même trace, et un bruit minuscule peut changer toute la réponse. Cette
+  leçon apprend à reconnaître ce piège, puis à en sortir en disant ce qu’on ajoute.
+
+
+  Il te faut les moindres carrés et la factorisation QR de « Moindres carrés et QR », les valeurs singulières
+  de « SVD, ACP et pseudo-inverse », et l’a priori normal de « Estimer, de la vraisemblance à Bayes ». Les
+  quatre programmes utilisent NumPy. Tu peux les sauter.
+
+
+  À la fin, tu sauras dire si un problème est mal posé, et choisir une régularisation que tu peux défendre. Le
+  chauffage est inventé et les relevés sont fabriqués par un programme. C’est ce qui permet de comparer chaque
+  réponse à la vérité.
+chapitres:
+  - titre: Remonter de l’effet à la cause
+    introduction: Du chauffage à la température, une multiplication suffit. De la température au chauffage, il
+      faut deviner la cause à partir de sa trace.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: la trace et la question
+        phrases:
+          - Il fait 5 °C dehors toute la journée. À minuit, la pièce est vide et à 5 °C aussi.
+          - "Une sonde lit la température toutes les demi-heures, pendant 24 h : 48 relevés. On note y
+            l’échauffement, c’est-à-dire les degrés au-dessus de 5 °C."
+          - Le radiateur n’a pas de compteur. Tout ce qu’on sait de lui est dans ces 48 nombres, lus avec un
+            bruit d’écart type σ = 0,1 °C.
+        image:
+          fichier: 01-situation.webp
+          credit: originale
+          alt: "48 points de température. Ils restent à 0, montent vers 4 °C le matin, redescendent, puis montent à 9,5
+            °C le soir. Question : qui a chauffé, quand, combien ?"
+        enSavoirPlus: >-
+          ## La pièce
+
+          - 25 °C par kW: l’échauffement final si on chauffe sans arrêt à 1 kW
+
+          - 10 h: la constante de temps de la pièce
+
+          - 1 h: la constante de temps de la sonde
+
+
+          La sonde suit l’air avec retard, comme dans « La chaîne de mesure ».
+
+
+          ## Des relevés fabriqués
+
+          Personne n’a mesuré cette pièce. Un programme a calculé l’échauffement minute par minute, pour un
+          chauffage inventé. Il a ajouté un bruit normal, puis arrondi au centième.
+
+
+          L’avantage : on connaît le vrai chauffage, et on peut juger chaque méthode. La limite : ces relevés
+          obéissent à notre modèle de pièce. Ils ne prouvent donc rien sur une vraie pièce.
+      - motCle: le problème direct
+        phrases:
+          - Chauffe à 1 kW pendant une demi-heure, puis coupe. La sonde monte, culmine à 0,97 °C un peu moins
+            de 3 h après l’allumage, puis redescend lentement.
+          - Cette courbe est la trace d’une cause. Pour un chauffage quelconque, on ajoute les traces de
+            toutes les demi-heures.
+          - "Aller de la cause à l’effet s’appelle le problème direct (forward problem). Le programme le
+            résout pour 0,6 kW de 6 à 9 h : la sonde est encore en hausse après l’arrêt."
+        code: code/01-direct.py
+        image:
+          fichier: 02-direct.webp
+          credit: originale
+          alt: Une barre verte de 1 kW pendant une demi-heure. La courbe de la sonde monte, culmine vers 3 h, puis
+            s’efface lentement jusqu’à 24 h.
+        enSavoirPlus: >-
+          ## Dans le programme
+
+          - h(u): l’échauffement lu, u heures après l’allumage de 1 kW
+
+          - t: l’heure de chaque relevé
+
+          - heure: l’heure affichée
+
+
+          Une demi-heure de chauffage, c’est « allumer », puis « éteindre » 0,5 h plus tard. Sa trace est donc
+          h(u + 0,5) − h(u).
+
+
+          ## La formule de h
+
+          La pièce et la sonde se suivent, avec leurs deux constantes de temps, 10 h et 1 h :
+
+
+          = h(u) = 25 × (1 − (a − b)/9)
+
+          a = 10 e^(−u/10)
+
+          b = e^(−u)
+
+
+          ## Pourquoi on peut ajouter
+
+          Le modèle est linéaire : deux fois plus de puissance donne deux fois plus d’échauffement, et deux
+          causes s’ajoutent. C’est la convolution de « Fourier et la convolution ».
+      - motCle: y ≈ A · x
+        phrases:
+          - Range les 48 puissances moyennes, une par demi-heure, dans une colonne x, en kW. Range les 48
+            relevés dans une colonne y, en °C.
+          - La matrice A fait le lien. Sa colonne numéro j est la trace de 1 kW pendant la demi-heure j. Ses
+            cases sont en °C par kW.
+          - "Au-dessus de la diagonale, il n’y a que des zéros : chauffer à 15 h ne change rien au relevé de
+            14 h."
+        formule: y ≈ A · x
+        formuleTex: y \approx A\,x
+        image:
+          fichier: 03-matrice.webp
+          credit: originale
+          alt: La colonne des relevés y, à peu près égale à la matrice des traces A fois la colonne des puissances x. A
+            est vide au-dessus de sa diagonale et plus foncée juste en dessous.
+        enSavoirPlus: |-
+          ## Une case, à la main
+          La case (6, 1) est l’effet, au relevé de 3 h, de 1 kW entre 0 h et 0 h 30 :
+
+          = 0,97 °C par kW
+
+          Avec 0,6 kW au lieu de 1, cette demi-heure ajoute 0,6 × 0,97 = 0,58 °C au relevé de 3 h.
+
+          ## Pourquoi « à peu près »
+          Trois écarts se cachent dans le signe ≈.
+
+          - Le bruit: chaque relevé se trompe d’environ 0,1 °C
+          - Le découpage: la puissance peut changer au milieu d’une demi-heure
+          - Le modèle: une vraie pièce n’a pas exactement 25 °C par kW et 10 h
+
+          Ici, seuls les deux premiers existent, car les relevés sont fabriqués.
+      - motCle: le problème inverse
+        phrases:
+          - On connaît y et le modèle A. On cherche x. Remonter ainsi de l’effet à la cause s’appelle un
+            problème inverse (inverse problem).
+          - Le problème direct a une réponse, toujours la même. Le problème inverse peut en avoir zéro, une ou
+            une infinité, et elle peut trembler au moindre bruit.
+          - Trouver l’épicentre d’un séisme à partir des secousses, ou un défaut dans une pièce à partir
+            d’échos, pose le même genre de question.
+        image:
+          fichier: 04-inverse.webp
+          credit: originale
+          alt: "Du chauffage x vers les relevés y, une flèche « direct : multiplier par A ». Des relevés vers le
+            chauffage, une flèche « inverse : quel x donne ce y ? »."
+        enSavoirPlus: >-
+          ## Écrire les deux problèmes
+
+          Pour chaque cas, réponds à trois questions : qu’est-ce que je cherche, qu’est-ce que je lis, quel
+          calcul relie les deux ?
+
+
+          - Direct: je donne x, je calcule A · x
+
+          - Inverse: je donne y, je cherche x tel que A · x ≈ y
+
+
+          ## Estimer un paramètre, déjà un problème inverse
+
+          « Estimer, de la vraisemblance à Bayes » cherchait un seul nombre, la constante de temps, avec six
+          relevés. Ici, on en cherche 48, avec 48 relevés. Chaque inconnue a beaucoup moins de mesures pour
+          elle, et les difficultés apparaissent.
+
+
+          « Générer et restaurer une image » pose la même question pour une photo floue.
+      - motCle: deux causes, une mesure
+        phrases:
+          - "Un radiateur de 0,6 kW, ou du soleil qui apporte 0,6 kW aux mêmes heures : dans notre modèle, la
+            courbe est exactement la même."
+          - "Même sans aucun bruit, la sonde ne voit que la somme des deux. Le partage entre soleil et
+            radiateur est dit non identifiable (identifiability : pouvoir retrouver l’inconnue)."
+          - "Aucun calcul ne réparera cela. Il faut une autre information : un compteur sur le radiateur, ou
+            un capteur de lumière."
+        image:
+          fichier: 05-deux-causes.webp
+          credit: originale
+          alt: "Deux boîtes, « radiateur 0,6 kW » et « soleil 0,6 kW », mènent par deux flèches à la même courbe.
+            Légende : la sonde ne voit que la somme."
+        enSavoirPlus: >-
+          ## Identifiabilité structurelle
+
+          On l’appelle structurelle quand le défaut vient de la forme du modèle, pas du bruit. Un test :
+          cherche deux causes différentes qui donnent des mesures parfaites identiques. Si tu en trouves,
+          l’inconnue n’est pas identifiable.
+
+
+          ## Avec la matrice
+
+          Mets les deux causes côte à côte : 48 puissances du radiateur, puis 48 du soleil. La grande matrice
+          devient [A A]. Ajoute 0,1 kW de radiateur et retire 0,1 kW de soleil : le résultat ne bouge pas.
+
+
+          Ces échanges invisibles forment le noyau de la matrice, vu dans « Bases, rang et projections ».
+
+
+          ## Dans la suite
+
+          On suppose que le soleil n’entre pas. On cherche donc la puissance totale reçue, et on l’attribue au
+          radiateur. C’est une hypothèse, pas un résultat.
+    questions:
+      - question: Un médecin connaît la dose avalée et calcule la concentration dans le sang. Problème direct ou
+          inverse ?
+        reponse: "Direct : on part de la cause (la dose) et on calcule l’effet (la concentration). Le problème inverse
+          serait de retrouver la dose, ou l’heure de la prise, à partir de prises de sang."
+      - question: Dans la matrice A, que contient la colonne numéro 10 ?
+        reponse: "La trace de 1 kW entre 4 h 30 et 5 h : son effet sur chacun des 48 relevés. Les neuf premières cases
+          sont nulles, car ces relevés ont lieu à 4 h 30 au plus tard, avant le début de ce chauffage."
+      - question: Une balance pèse un sac de pommes et de poires. Peut-on retrouver la masse des pommes en pesant
+          mille fois ?
+        reponse: "Non. Peser mille fois réduit le bruit sur le total, mais la balance ne voit que la somme. Le partage
+          n’est pas identifiable. Il faut une autre mesure : sortir les poires, ou compter les fruits si on
+          connaît leur masse."
+  - titre: Bien ou mal posé
+    introduction: "Hadamard a proposé trois conditions pour qu’un problème soit bien posé : une réponse existe,
+      elle est seule, elle bouge peu quand les données bougent peu. Notre pièce peut casser les trois."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: une réponse existe-t-elle ?
+        phrases:
+          - Pose une deuxième sonde, identique, juste à côté de la première. À 10 h, l’une lit 3,94 °C et
+            l’autre 3,71 °C, à cause du bruit.
+          - "Le modèle ne prévoit qu’une température à cet endroit et à cette heure. Aucun chauffage ne donne
+            les deux relevés : la première condition, l’existence, est violée."
+          - "Le remède est connu : au lieu d’une réponse exacte, on cherche celle qui s’écarte le moins des
+            relevés. Ce sont les moindres carrés."
+        image:
+          fichier: 06-existence.webp
+          credit: originale
+          alt: Au même endroit et à la même heure, 10 h, la sonde 1 lit 3,94 °C et la sonde 2 lit 3,71 °C. La prévision
+            unique passe entre les deux et laisse un écart de chaque côté.
+        enSavoirPlus: >-
+          ## Le compte des équations
+
+          Deux sondes font 96 relevés, pour 48 puissances. Il y a plus d’équations que d’inconnues. Elles
+          seraient compatibles sans bruit ; avec du bruit, elles se contredisent presque sûrement.
+
+
+          Le relevé de la deuxième sonde, 3,71 °C, est inventé pour l’exemple.
+
+
+          ## Une autre façon de ne pas exister
+
+          Un radiateur ne refroidit pas : sa puissance ne peut pas être négative. Si un relevé descend plus
+          vite que la pièce ne peut perdre sa chaleur, aucun chauffage permis ne l’explique.
+
+
+          ## Ce que font les moindres carrés
+
+          Ils remplacent « trouve x tel que A · x = y » par « trouve x qui rend l’écart le plus petit possible
+          ». Cette question a toujours une réponse. Elle n’est pas forcément unique, ni stable.
+      - motCle: est-elle seule ?
+        phrases:
+          - "Cherche maintenant la puissance de chaque quart d’heure : 96 inconnues, mais toujours 48 relevés."
+          - Pendant une heure, chauffe à 0,6 kW. Ou bien à 0,80, puis 0,07, puis 1,07, puis 0,46 kW, un quart
+            d’heure chacun. Tous les relevés, à chaque demi-heure, sont exactement les mêmes.
+          - La deuxième condition, l’unicité, est violée. Pour choisir entre ces programmes, il faudra autre
+            chose que les relevés.
+        image:
+          fichier: 07-unicite.webp
+          credit: originale
+          alt: "Quatre quarts d’heure à 0,6 kW, ou quatre quarts d’heure à 0,80, 0,07, 1,07 et 0,46 kW : exactement les
+            mêmes relevés à chaque demi-heure."
+        enSavoirPlus: >-
+          ## Le motif invisible
+
+          La différence entre les deux programmes est ce motif, multiplié par 0,2 kW :
+
+
+          = (1 ; −2,67 ; 2,36 ; −0,69)
+
+
+          Les puissances affichées sont arrondies ; l’égalité est exacte avec le motif complet.
+
+
+          ## Pourquoi il existe
+
+          Quatre puissances sont libres. Pour rester invisible, un motif doit respecter trois conditions.
+
+
+          - À 30 min: effet nul sur le relevé
+
+          - À 1 h, dans la pièce: aucune chaleur en trop
+
+          - À 1 h, dans la sonde: aucun retard en trop
+
+
+          Après une heure, les deux histoires sont donc identiques. Quatre nombres pour trois conditions : il
+          en reste un de libre.
+
+
+          ## Et avec 48 demi-heures ?
+
+          La réponse exacte est alors unique. Le premier relevé donne la première puissance, le deuxième donne
+          la suivante, et ainsi de suite.
+      - motCle: bouge-t-elle peu ?
+        phrases:
+          - Imagine une sonde qui lit sans arrêt. Ajoute à sa courbe une ondulation de 0,01 °C, dix fois plus
+            petite que le bruit. Quel chauffage faudrait-il pour la produire ?
+          - Si elle fait une vague en 6 h, 0,006 kW suffisent. Une vague par heure demande 0,16 kW. Une vague
+            toutes les 6 minutes demande 16 kW.
+          - Plus l’ondulation est rapide, plus la réponse s’emballe, sans limite. La troisième condition, la
+            stabilité, est violée.
+        image:
+          fichier: 08-stabilite.webp
+          credit: originale
+          alt: Trois ondulations de 0,01 °C. Une vague en 6 h demande 0,006 kW, en 1 h 0,16 kW, en 6 min 16 kW.
+            Minuscule sur la sonde, énorme dans la réponse.
+        enSavoirPlus: >-
+          ## Le calcul
+
+          La pièce puis la sonde affaiblissent chacune une vague rapide. Pour une vague de durée P, en heures,
+          on pose ω = 2π/P. La puissance nécessaire est l’ondulation divisée par 25, puis multipliée par deux
+          facteurs :
+
+
+          = √(1 + (10ω)²) et √(1 + ω²)
+
+
+          Pour P = 1 h, ω = 6,28 par heure :
+
+
+          = 0,01/25 × 62,8 × 6,36
+
+          = 0,16 kW
+
+
+          Une puissance qui ondule passe sous zéro ; imagine-la ajoutée à un chauffage constant.
+
+
+          ## Et nos 48 relevés ?
+
+          Avec un relevé par demi-heure, une vague de 6 minutes n’est pas visible telle quelle. Ce calcul
+          décrit le problème idéal, où l’on connaîtrait la température à chaque instant. C’est lui qui est mal
+          posé.
+      - motCle: mal posé, mal conditionné
+        phrases:
+          - Un problème est mal posé (ill-posed) si une des trois conditions manque. C’est oui ou non, et cela
+            se juge sur le problème idéal, avant tout découpage.
+          - "Avec 48 demi-heures, la réponse exacte existe et elle est unique. Pourtant son conditionnement κ
+            vaut 1 190 : au pire, une erreur relative y est multipliée par 1 190. Le système est mal
+            conditionné (ill-conditioned)."
+          - "Découper plus finement aggrave tout : 240 créneaux donnent κ = 145 000. Un ordinateur plus précis
+            n’y change rien, car l’erreur vient des relevés."
+        image:
+          fichier: 09-conditionnement.webp
+          credit: originale
+          alt: "En échelles logarithmiques, κ monte en ligne presque droite avec le nombre de créneaux : 1 190 pour 48,
+            145 000 pour 240."
+        enSavoirPlus: >-
+          ## Deux mots, deux objets
+
+          - Mal posé: un jugement sur la question, oui ou non
+
+          - Mal conditionné: un nombre, κ, sur un système à résoudre
+
+
+          Un système de 48 équations à réponse unique est bien posé au sens strict : sa réponse ne peut pas
+          s’emballer sans limite. Mais avec κ = 1 190, elle est déjà inutilisable ici.
+
+
+          ## Le lien
+
+          Quand on affine le découpage, κ grandit sans s’arrêter. Chaque case de la diagonale de A est l’effet
+          d’un créneau sur le relevé qui le termine. Un créneau deux fois plus court y laisse presque quatre
+          fois moins. Or, dans une matrice triangulaire, la force la plus faible ne dépasse jamais ces cases :
+          elle tend donc vers zéro. La plus grande reste vers 17,5. Dans nos calculs, κ est multiplié par 6 à
+          8 chaque fois.
+
+
+          Un découpage grossier stabilise donc déjà un peu, mais il ne dit pas ce qu’il préfère.
+      - motCle: visible en théorie seulement
+        phrases:
+          - "Voici deux programmes de 24 h : l’un constant à 0,6 kW, l’autre qui saute à chaque demi-heure,
+            parfois de 0 à 1,2 kW."
+          - Leurs relevés sans bruit diffèrent, mais de moins de 0,01 °C. Avec un bruit de 0,1 °C, on ne peut
+            pas les départager.
+          - "Avec des mesures parfaites, le chauffage serait identifiable. Avec cette sonde, il ne l’est pas
+            en pratique : on parle d’identifiabilité structurelle et d’identifiabilité pratique."
+        image:
+          fichier: 10-pratique.webp
+          credit: originale
+          alt: En haut, un chauffage constant et un autre qui saute sans arrêt autour de lui. En bas, leurs relevés, une
+            fois par demi-heure, se superposent à 0,009 °C près.
+        enSavoirPlus: >-
+          ## Deux défauts, deux remèdes
+
+          - Structurelle: la mesure ne voit pas la cause ; il faut une autre information
+
+          - Pratique: elle la voit trop faiblement ; il faut moins de bruit, plus de relevés, ou une question
+          plus modeste
+
+
+          ## Avec l’information de Fisher
+
+          « Estimer, de la vraisemblance à Bayes » la calculait pour un paramètre : effet divisé par σ, au
+          carré. Ici, le motif sauteur, ramené à une taille de 1 kW, a un effet total de 0,0147 °C :
+
+
+          = (0,0147 / 0,1)² = 0,022
+
+
+          C’est « par kW² ». L’écart type sur ce motif est donc :
+
+
+          = 1 / √0,022 ≈ 7 kW
+
+
+          Mesuré de la même façon, le vrai chauffage entier a une taille de 3,2 kW : autant dire qu’on ne sait
+          rien de ce motif.
+
+
+          Ce calcul suffit ici, car le modèle est linéaire et le bruit normal. Pour un modèle non linéaire, il
+          peut tromper : la source de Wieland le dit.
+    questions:
+      - question: On connaît la dérivée d’une fonction, et on cherche la fonction. Quelle condition de Hadamard manque
+          ?
+        reponse: "L’unicité : on peut ajouter n’importe quelle constante sans changer la dérivée. Donner la valeur de
+          la fonction en un point suffit à la rétablir."
+      - question: Un système de 48 équations a une réponse unique, et κ = 1 190. Peut-on faire confiance à sa réponse ?
+        reponse: Cela dépend des données. Une erreur relative de 1 % peut, au pire, devenir plus de 1 000 %. Avec des
+          données exactes à 10⁻⁸ près, la réponse resterait bonne. L’unicité ne dit rien de la stabilité.
+      - question: Pour mieux voir le détail, quelqu’un propose de chercher la puissance minute par minute, avec les
+          mêmes relevés. Bonne idée ?
+        reponse: "Pas toute seule. Il y aurait 1 440 inconnues pour 48 relevés : la réponse ne serait plus unique, et
+          le détail obtenu viendrait du calcul, pas de la mesure. Le détail se gagne avec de meilleurs
+          relevés, ou se choisit avec une préférence déclarée."
+  - titre: Le bruit amplifié
+    introduction: "Essayons quand même : 48 équations, 48 inconnues, on résout. Le résultat colle aux relevés et
+      n’a aucun sens. La SVD montre où le bruit a pris le dessus."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: la réponse brute
+        phrases:
+          - Le programme résout A · x = y avec nos 48 relevés. La réponse colle à tous les relevés, à
+            l’arrondi du calcul près.
+          - Mais elle va de −5 à 6 kW, alors que le vrai chauffage reste entre 0 et 0,8 kW. Un radiateur à −5
+            kW n’existe pas.
+          - "Coller parfaitement aux relevés ne prouve donc rien : la réponse colle aussi à leur bruit."
+        code: code/02-brut.py
+        image:
+          fichier: 11-brut.webp
+          credit: originale
+          alt: La réponse brute, en bleu, saute entre −5 et 6 kW d’une demi-heure à l’autre. Le vrai chauffage, en vert,
+            reste près de zéro.
+        enSavoirPlus: >-
+          ## L’erreur typique
+
+          On compare la réponse au vrai chauffage, moyenné sur chaque demi-heure. On élève les 48 écarts au
+          carré, on fait la moyenne, puis la racine. On trouve :
+
+
+          = 2,5 kW
+
+
+          C’est trois fois la plus grande puissance réelle. Dans toute la leçon, « erreur typique » désigne ce
+          calcul. Il n’est possible que parce que le chauffage est inventé, donc connu.
+
+
+          ## Dans le programme
+
+          - montee: l’échauffement h, calculé en une fois pour toutes les cases
+
+          - écart: la plus grande différence entre A · x et les relevés
+
+          - sig: les valeurs singulières, vues à la carte « 48 motifs, 48 forces »
+
+
+          Le tableau affiche, pour quelques numéros k : σₖ, le bruit 0,1 °C divisé par σₖ, puis la plus petite
+          et la plus grande puissance si on garde k motifs.
+      - motCle: 48 motifs, 48 forces
+        phrases:
+          - La SVD écrit A = U · D · Vᵀ. Chaque colonne vₖ de V est un motif de chauffage. Il produit un motif
+            de relevés, uₖ, multiplié par la valeur singulière σₖ, en °C par kW.
+          - Le premier motif, tout lisse, passe avec une force de 17,5. Le troisième garde 6,5, et le onzième
+            1,0.
+          - "Le dernier saute à chaque demi-heure. Il ne laisse presque rien sur la sonde : 0,015. La pièce et
+            la sonde effacent ce qui va vite."
+        formule: A · vₖ = σₖ · uₖ
+        formuleTex: A\,v_k = \sigma_k\,u_k
+        image:
+          fichier: 12-motifs.webp
+          credit: originale
+          alt: "Quatre motifs de chauffage, du plus lisse au plus agité, et leur force : n° 1, 17,5 ; n° 3, 6,5 ; n° 11,
+            1,0 ; n° 48, 0,015 °C par kW. Les motifs rapides atteignent à peine la sonde."
+        enSavoirPlus: >-
+          ## Attention aux deux σ
+
+          - σₖ, avec un numéro: une valeur singulière, en °C par kW
+
+          - σ, sans numéro: l’écart type du bruit, 0,1 °C
+
+
+          Les livres utilisent la même lettre pour les deux. Ici, regarde s’il y a un numéro.
+
+
+          ## Les symboles
+
+          - k: le numéro du motif, de 1 à 48
+
+          - D: la matrice diagonale des σₖ, du plus grand au plus petit
+
+          - ᵀ: la transposition, lignes et colonnes échangées
+
+
+          Les motifs vₖ ont une longueur de 1 et sont perpendiculaires entre eux. Les uₖ aussi.
+
+
+          ## Retrouver κ
+
+          C’est le rapport des forces extrêmes :
+
+
+          = 17,498 / 0,0147 ≈ 1 190
+
+
+          ## Les motifs s’agitent
+
+          Ici, le motif numéro k change de signe k − 1 fois. Ce n’est pas une loi pour toute matrice, mais
+          c’est courant quand A lisse.
+      - motCle: diviser par presque rien
+        phrases:
+          - "Pour remonter, on fait le trajet inverse : on mesure combien de uₖ il y a dans les relevés, puis
+            on divise par σₖ."
+          - Le bruit suit le même chemin. Sur chaque motif, il pèse environ 0,1 °C. Divisé par 17,5, il
+            devient 0,006 kW. Divisé par 0,89, pour le motif 12, il devient 0,11 kW.
+          - Divisé par 0,015, pour le dernier motif, il devient 6,8 kW. Voilà d’où viennent les sauts de la
+            réponse brute.
+        formule: x = somme des (uₖ · y / σₖ) · vₖ
+        formuleTex: x = \sum_{k=1}^{48} \frac{u_k\cdot y}{\sigma_k}\,v_k
+        image:
+          fichier: 13-diviser.webp
+          credit: originale
+          alt: "Le bruit de 0,1 °C divisé par la force de chaque motif, en échelle logarithmique : 0,006 kW pour le
+            premier, 0,11 kW pour le douzième, 6,8 kW pour le dernier."
+        enSavoirPlus: >-
+          ## Le dernier motif, avec nos relevés
+
+          Le produit uₖ · y multiplie les nombres deux à deux et les ajoute. Pour k = 48, sa taille est 0,148
+          °C, presque uniquement du bruit : sans bruit, on aurait 0,006. On divise :
+
+
+          = 0,148 / 0,0147 ≈ 10 kW
+
+
+          Ce seul motif ajoute donc des sauts dont la taille, racine de la somme des carrés, est de 10 kW.
+
+
+          ## Pourquoi le bruit pèse pareil partout
+
+          Les uₖ sont perpendiculaires et de longueur 1. Projeter un bruit normal, de même écart type sur
+          chaque relevé et sans lien entre eux, redonne un bruit de même écart type sur chaque motif.
+
+
+          ## La bonne question
+
+          Ce n’est pas « le bruit est-il petit ? ». C’est « est-il petit devant σₖ fois ce que je cherche ? ».
+      - motCle: la condition de Picard
+        phrases:
+          - Pour que la division reste sage, la part uₖ · y des relevés doit diminuer plus vite que σₖ, en
+            moyenne. C’est la condition de Picard, dans sa version discrète.
+          - Sans bruit, nos relevés la respectent. Avec le bruit, la part diminue jusque vers le motif 12,
+            puis stagne autour de 0,1 °C.
+          - "À partir de là, le bruit pèse autant que le signal, puis le recouvre. Trace toujours ce graphique
+            : il montre combien de motifs tes mesures portent vraiment."
+        image:
+          fichier: 14-picard.webp
+          credit: originale
+          alt: Les points, part des relevés sur chaque motif, descendent puis stagnent autour du niveau de bruit, 0,1
+            °C. La ligne des forces σₖ continue de descendre et passe dessous.
+        enSavoirPlus: >-
+          ## Vérifier sans bruit
+
+          De k = 1 à 48, la part sans bruit passe de 22,7 à 0,006 °C : elle est divisée par plus de 3 000. La
+          force σₖ est divisée par 1 190. La part diminue donc plus vite, mais de peu : notre chauffage a des
+          marches brusques, qui demandent des motifs rapides.
+
+
+          ## Lire le graphique
+
+          - Points au-dessus de 0,1 °C: surtout du signal
+
+          - Points autour de 0,1 °C: surtout du bruit
+
+
+          La frontière est floue. Certains points tombent bas par hasard, comme le numéro 27.
+
+
+          ## Si la condition est violée même sans bruit
+
+          Le modèle A et les relevés ne vont pas ensemble, ou la cause cherchée n’est pas assez régulière.
+          Revois d’abord le modèle, avant de chercher une dose.
+      - motCle: la SVD tronquée
+        phrases:
+          - "Premier remède : arrêter la somme. On garde les k premiers motifs et on jette les autres. C’est
+            la SVD tronquée (truncated SVD)."
+          - "L’erreur typique est l’écart moyen au vrai chauffage, connu ici parce qu’il est inventé. Avec 4
+            motifs, la réponse est trop molle : 0,24 kW. Avec 12, 0,14 kW. Avec 30, le bruit revient : 0,22
+            kW. Avec les 48, 2,5 kW."
+          - On n’a pas ôté le bruit. On a renoncé aux motifs où il domine, et on a mis zéro à leur place.
+        image:
+          fichier: 15-tronquee.webp
+          credit: originale
+          alt: Trois réponses comparées au vrai chauffage, en vert. Avec 4 motifs, trop peu, elle est molle. Avec 12, à
+            peu près juste, elle le suit. Avec 30, trop, elle tremble.
+        enSavoirPlus: >-
+          ## Le lien avec la pseudo-inverse
+
+          « SVD, ACP et pseudo-inverse » coupait les valeurs singulières sous un seuil très petit, lié aux
+          arrondis de l’ordinateur. Ici, on coupe bien plus haut, au niveau du bruit des relevés. Le calcul
+          est le même, la raison change.
+
+
+          ## Où couper ?
+
+          Le graphique de Picard suggère vers 12. C’est un peu prudent : de 12 à 27 motifs, l’erreur reste
+          entre 0,11 et 0,14 kW, et le creux est vers 20. Mais ces erreurs utilisent le vrai chauffage. En
+          pratique, tu n’as que le graphique et les règles du dernier chapitre.
+
+
+          ## Mettre zéro est un choix
+
+          Un motif jeté n’est pas nul dans la réalité. On ne le connaît pas, et on préfère le dire nul. Une
+          réponse régularisée contient donc déjà une préférence.
+    questions:
+      - question: Le bruit vaut 0,1 °C. Une valeur singulière vaut 0,05 °C par kW. Quelle erreur le bruit met-il sur
+          ce motif ?
+        reponse: "On divise : 0,1 / 0,05 = 2 kW. C’est énorme pour un seul motif : le vrai chauffage entier, mesuré de
+          la même façon, fait 3,2 kW. Mieux vaut ne pas croire ce motif."
+      - question: Une réponse colle exactement aux 48 relevés. Est-ce bon signe ?
+        reponse: Non, pas avec des relevés bruités. Même le vrai chauffage s’en écarte d’environ 0,1 °C. Une réponse
+          qui colle parfaitement a donc avalé le bruit et l’a changé en puissance.
+      - question: Avec une sonde dix fois moins bruitée, garderais-tu plus ou moins de motifs ?
+        reponse: Plus. Le niveau de bruit descend à 0,01 °C, et les relevés restent au-dessus de lui plus longtemps.
+          Davantage de motifs deviennent lisibles.
+  - titre: Préférer une solution simple, Tikhonov
+    introduction: "Au lieu de couper net, on peut demander deux choses à la fois : coller aux relevés et rester
+      simple. Un seul réglage fixe l’équilibre."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: deux souhaits, un total
+        phrases:
+          - La régularisation de Tikhonov cherche le x qui rend ce total le plus petit possible. Le premier
+            terme mesure l’écart aux relevés, le second la taille de la réponse.
+          - "Les barres |…|² veulent dire : somme des carrés. Le nombre β (bêta) est la dose. Petite, on colle
+            aux relevés ; grande, on aplatit la réponse."
+          - β est en °C par kW, comme les cases de A. Ainsi β · x est en °C, et les deux termes, en °C²,
+            s’ajoutent.
+        formule: total = |y − A · x|² + β² · |x|²
+        formuleTex: "|y - A\\,x|^2 + \\beta^2\\,|x|^2"
+        image:
+          fichier: 16-critere.webp
+          credit: originale
+          alt: "Deux souhaits, un total : coller aux relevés, |y − A·x|², plus rester petit, β²·|x|². Un curseur va de «
+            β petit : bruité » à « β grand : plat ». β est la dose."
+        enSavoirPlus: >-
+          ## Pourquoi la lettre β ?
+
+          Les livres écrivent souvent λ, parfois α ou μ. Dans ces leçons, λ désigne déjà les valeurs propres,
+          et le frein de « Newton, quasi-Newton et ajustement non linéaire ». On prend donc β. Certains livres
+          placent la dose sans carré : leur nombre vaut alors β², en °C² par kW². Vérifie avant de comparer
+          deux doses.
+
+
+          ## Le frein de Newton, cousin mais différent
+
+          Le frein limite chaque pas, puis disparaît quand on arrive : il ne change pas la question. Ici, β
+          reste dans le critère : il change la réponse.
+
+
+          ## La formule
+
+          Le total est minimal quand sa pente est nulle :
+
+
+          = (AᵀA + β²I) · x = Aᵀ · y
+
+
+          I est la matrice identité. Dès que β > 0, ce système a une réponse et une seule.
+      - motCle: une meilleure sonde
+        phrases:
+          - Le simulateur recalcule la réponse de Tikhonov. Tu règles le bruit des relevés et la dose β.
+          - "Il garde le même tirage de bruit, multiplié selon ton choix. Il affiche l’erreur typique, qui
+            utilise le vrai chauffage : c’est permis ici parce qu’il est inventé."
+          - Réponds d’abord à la question, puis essaie toutes les doses pour chaque bruit.
+        simulation: dose-et-sonde
+        image:
+          fichier: 17-question.webp
+          credit: originale
+          alt: "La réponse calculée, en bleu, suit le vrai chauffage, en vert, sans l’épouser. Bruit de 0,1 °C et dose
+            de 0,8 : erreur de 0,12 kW. Bruit de 0,01 °C et même dose : erreur inconnue."
+        enSavoirPlus: >-
+          ## Ce que montre l’écran
+
+          - En escalier: la réponse calculée, une puissance par demi-heure
+
+          - L’autre ligne: le vrai chauffage, inventé
+
+
+          Le chauffage vaut 0,6 kW de 5 h 40 à 9 h 10. Le soir, il monte de 16 h 30 à 18 h 30, puis reste à
+          0,8 kW.
+
+
+          ## Ce que dit le bilan
+
+          - L’erreur typique: l’écart au vrai chauffage, en kW
+
+          - L’écart aux relevés: en °C, le seul des deux qu’on aurait en vrai
+
+
+          Quand la réponse dépasse le cadre, le bilan donne ses deux extrêmes.
+
+
+          ## Une limite
+
+          Un seul tirage de bruit est montré. Avec un autre, les erreurs changeraient un peu, et parfois la
+          meilleure dose aussi. Le dernier chapitre en essaie mille.
+      - motCle: un filtre en douceur
+        phrases:
+          - "Que fait β aux motifs de la SVD ? Il multiplie chacun par un nombre fₖ, entre 0 et 1 : son
+            facteur de filtre (filter factor)."
+          - Si σₖ est bien plus grand que β, le motif passe presque entier. S’il est bien plus petit, il
+            disparaît. Pour σₖ = β, il en reste la moitié.
+          - "La SVD tronquée fait pareil, mais d’un coup de ciseaux : 1 pour les motifs gardés, 0 pour les
+            autres."
+        formule: fₖ = σₖ² / (σₖ² + β²)
+        formuleTex: f_k = \frac{\sigma_k^2}{\sigma_k^2 + \beta^2}
+        image:
+          fichier: 18-filtre.webp
+          credit: originale
+          alt: "La part gardée de chaque motif descend en douceur de 1 à 0, plus tôt quand la dose monte : β = 0,2, puis
+            0,67, puis 3,2. En pointillé, la coupe nette qui garde 12 motifs et jette le reste."
+        enSavoirPlus: >-
+          ## Avec β = 0,67 °C par kW
+
+          Le dernier chapitre dira pourquoi cette dose. Motif 1, σ₁ = 17,5 :
+
+
+          = 306 / (306 + 0,45) = 0,999
+
+
+          Motif 12, σ₁₂ = 0,89 :
+
+
+          = 0,79 / (0,79 + 0,45) = 0,64
+
+
+          Motif 48, σ₄₈ = 0,0147 : il reste 0,0005. Ses 10 kW de bruit deviennent 0,005 kW.
+
+
+          ## D’où vient la formule ?
+
+          Sur le motif k, on cherche un nombre z. Le total vaut (c − σₖ z)² + β² z², avec c = uₖ · y. Sa pente
+          est nulle pour :
+
+
+          = z = σₖ c / (σₖ² + β²)
+
+
+          C’est la réponse brute c/σₖ, multipliée par fₖ.
+
+
+          ## Le filtre ne trie pas
+
+          Il rabote le bruit et le vrai signal du même motif, dans la même proportion.
+      - motCle: 48 lignes de plus
+        phrases:
+          - Le total de Tikhonov est une somme de carrés. C’est donc un problème de moindres carrés ordinaire,
+            avec des lignes en plus.
+          - "Sous A, on ajoute les 48 lignes de β · I. Sous y, on ajoute 48 zéros. Chaque nouvelle ligne dit :
+            « cette puissance devrait être proche de zéro »."
+          - On résout le tout par QR. Former AᵀA élèverait le conditionnement au carré, et perdrait des
+            chiffres pour rien.
+        code: code/03-tikhonov.py
+        image:
+          fichier: 19-qr.webp
+          credit: originale
+          alt: "La matrice A posée sur un carré vide à diagonale β, fois x, à peu près égale à y posé sur des zéros. Les
+            nouvelles lignes disent : chaque puissance devrait être proche de 0."
+        enSavoirPlus: >-
+          ## Dans le programme
+
+          - np.vstack: pose une matrice sous l’autre
+
+          - petit: la matrice identité, qui préfère de petites puissances
+
+          - lisse: la matrice des différences, vue à la carte « petit ou lisse ? »
+
+
+          M a 96 lignes et 48 colonnes. On écrit M = Q · R, puis on résout R · x = Qᵀ · (relevés, puis zéros).
+          C’est la méthode de « Moindres carrés et QR ».
+
+
+          Le tableau compare les deux préférences, avec β = 0,67 et β = 1,71, choisies par la règle de la
+          carte « le principe de désaccord ». Chaque ligne est la demi-heure qui finit à l’heure indiquée.
+
+
+          ## Le système devient sage
+
+          Le conditionnement de M est le rapport de √(σ₁² + β²) à √(σ₄₈² + β²). Avec β = 0,67 :
+
+
+          = √306,5 / √0,45 ≈ 26
+
+
+          C’est 26 au lieu de 1 190. Les 48 lignes ajoutées ne sont pourtant pas des mesures : elles sont
+          notre préférence.
+      - motCle: la dose est une croyance
+        phrases:
+          - Le bruit est normal, d’écart type σ, sans lien d’un relevé à l’autre. Avant de mesurer, suppose
+            aussi que chaque puissance suit une loi normale centrée sur 0, d’écart type u₀, sans lien entre
+            les demi-heures.
+          - La réponse la plus plausible après les relevés, le MAP, est alors exactement celle de Tikhonov,
+            avec β = σ/u₀. La dose traduit donc ce qu’on croyait.
+          - Croire à des puissances de l’ordre de 0,5 kW donne β = 0,1/0,5 = 0,2. Prendre β = 0,67 revient à
+            croire à 0,15 kW.
+        formule: β = σ / u₀
+        formuleTex: \beta = \frac{\sigma}{u_0}
+        image:
+          fichier: 20-a-priori.webp
+          credit: originale
+          alt: Deux cloches centrées sur 0, pour la puissance d’une demi-heure avant toute mesure. La large, u₀ = 0,5
+            kW, correspond à β = 0,2. L’étroite, u₀ = 0,15 kW, à β = 0,67.
+        enSavoirPlus: >-
+          ## La démonstration
+
+          On multiplie la vraisemblance, bruit normal d’écart type σ, par l’a priori. Au signe près, le
+          logarithme du produit vaut, à une constante près :
+
+
+          = |y − A·x|² / (2σ²)
+
+          + |x|² / (2u₀²)
+
+
+          Le MAP rend cette somme minimale. On la multiplie par 2σ², ce qui ne déplace pas le minimum :
+
+
+          = |y − A·x|² + (σ/u₀)² · |x|²
+
+
+          C’est le critère de Tikhonov, avec β = σ/u₀. L’unité est bien des °C par kW.
+
+
+          ## Ce que cela n’affirme pas
+
+          Un radiateur n’a pas des puissances centrées sur 0, ni négatives une fois sur deux. L’a priori est
+          commode, pas vrai. L’égalité dit seulement quelle croyance on adopte quand on choisit une dose.
+      - motCle: petit ou lisse ?
+        phrases:
+          - "On peut préférer autre chose que « petit ». Préférons « lisse » : on pénalise les différences
+            entre deux demi-heures voisines. C’est l’ordre 1 ; « petit » est l’ordre 0."
+          - "On a réglé les deux doses pour que chaque réponse s’écarte des relevés de 0,1 °C, comme le bruit.
+            De 23 h 30 à minuit, « petit » répond pourtant 0,18 kW et « lisse » 0,78 kW : la mesure ne
+            départage pas."
+          - La dernière demi-heure a à peine commencé à toucher la sonde. Là, la préférence répond à la place
+            des relevés. C’est un choix, pas un fait.
+        formule: total = |y − A · x|² + β² · |L · x|²
+        formuleTex: "|y - A\\,x|^2 + \\beta^2\\,|L\\,x|^2"
+        image:
+          fichier: 21-petit-ou-lisse.webp
+          credit: originale
+          alt: La réponse « petite », la réponse « lisse », en tirets, et le vrai chauffage. Elles se suivent toute la
+            journée, puis la petite chute en fin de soirée alors que la lisse reste vers 0,8 kW.
+        enSavoirPlus: >-
+          ## La matrice L
+
+          Elle calcule les 47 différences entre voisines :
+
+
+          = x₂ − x₁, puis x₃ − x₂, etc.
+
+
+          Sous A, on pose β · L au lieu de β · I. Le reste du calcul ne change pas. Un a priori normal existe
+          aussi : il porte sur les changements d’une demi-heure à l’autre.
+
+
+          ## Ici, « lisse » gagne
+
+          L’erreur typique vaut 0,061 kW, contre 0,115 pour « petit ». Mais notre chauffage inventé reste
+          constant ou change doucement la plupart du temps : il favorise « lisse ». Avec trois brèves
+          impulsions de 1 kW, une demi-heure chacune, cet avantage disparaît : 0,21 kW pour les deux.
+
+
+          ## Comment choisir ?
+
+          Avec ce qu’on sait de la cause avant de mesurer, pas avec le résultat qui plaît. Et on l’écrit à
+          côté de la réponse.
+    questions:
+      - question: Pourquoi β ne peut-il pas être « 0,67 » tout court ?
+        reponse: Il a une unité, °C par kW. Si on exprime x en watts, les cases de A sont divisées par 1 000, et la
+          même dose s’écrit 0,00067 °C par watt. Sans l’unité, le nombre ne veut rien dire.
+      - question: Le bruit est de 0,2 °C, et tu crois à des puissances de l’ordre de 0,4 kW autour de zéro. Quelle
+          dose cela donne-t-il ?
+        reponse: "β = σ/u₀ = 0,2/0,4 = 0,5 °C par kW. Avec plus de bruit, on se fie moins aux relevés : la dose monte.
+          Avec un a priori plus large, elle baisse."
+      - question: Quand β devient immense, vers quoi va la réponse « petite » ? Et la réponse « lisse » ?
+        reponse: "« Petite » va vers zéro partout. « Lisse » va vers une puissance constante, car seules les
+          différences sont pénalisées : c’est la constante qui colle le mieux aux relevés. Aucune des deux ne
+          va vers la vérité."
+      - question: Pourquoi ajouter des lignes sous A plutôt que former AᵀA + β²I ?
+        reponse: Les deux donnent la même réponse sur le papier. Mais former AᵀA élève le conditionnement au carré,
+          donc les arrondis comptent davantage. Avec les lignes ajoutées et QR, on travaille directement sur
+          la matrice.
+  - titre: Choisir la dose
+    introduction: "Trop faible, la réponse tremble. Trop forte, elle efface. Dans la vraie vie, la vérité manque :
+      il faut une règle, écrite avant de voir le résultat."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: deux erreurs échangées
+        phrases:
+          - La dose échange deux erreurs. Le bruit déplace la réponse, et cet effet baisse quand β monte. Le
+            biais est l’erreur qui reste même sans bruit, et il grandit avec la dose.
+          - "Leur total passe par un creux, vers β = 0,45 °C par kW : l’erreur typique y vaut 0,11 kW."
+          - "Attention : cette courbe utilise le vrai chauffage. Elle sert à comprendre, jamais à choisir.
+            Dans la vraie vie, tu ne peux pas la tracer."
+        image:
+          fichier: 22-biais-bruit.webp
+          credit: originale
+          alt: Quand la dose monte, l’erreur due au bruit, en tirets, descend et le biais, en points, monte. Le total
+            descend, passe par un creux vers 0,45, puis remonte.
+        enSavoirPlus: >-
+          ## Trois doses, préférence « petit »
+
+          - β = 0,1: bruit 0,28 et biais 0,04 kW ; total 0,29
+
+          - β = 0,5: bruit 0,05 et biais 0,09 kW ; total 0,11
+
+          - β = 3,2: bruit 0,005 et biais 0,216 kW ; total 0,215
+
+
+          Le total n’est pas la somme des deux : ce sont plutôt leurs carrés qui s’ajoutent, à peu près.
+
+
+          ## Le creux est large
+
+          Entre 0,3 et 0,8, l’erreur reste sous 0,125 kW. Une dose à peu près bonne suffit. Se tromper d’un
+          facteur dix, en revanche, coûte cher.
+
+
+          ## « Sans bruit » n’est pas « parfait »
+
+          Le biais vient surtout de la dose. Pour les petites doses, il reste aussi l’erreur du découpage en
+          demi-heures, amplifiée par le calcul.
+      - motCle: le principe de désaccord
+        phrases:
+          - Même le vrai chauffage s’écarte des relevés, d’environ σ. Une réponse qui s’en écarte moins colle
+            au bruit ; une réponse qui s’en écarte plus néglige du signal.
+          - Le principe de désaccord (discrepancy principle) choisit donc la dose dont l’écart typique aux
+            relevés vaut σ. Pour nous, 0,1 °C donne β = 0,67 °C par kW.
+          - Il faut connaître σ, par un essai séparé de la sonde. Le vrai chauffage, lui, ne sert pas.
+        formule: "|y − A · x| / √48 = σ"
+        formuleTex: \frac{|y - A\,x|}{\sqrt{48}} = \sigma
+        code: code/04-dose.py
+        image:
+          fichier: 23-desaccord.webp
+          credit: originale
+          alt: L’écart typique aux relevés monte avec la dose. Il croise la ligne du bruit, 0,1 °C, à β = 0,67.
+        enSavoirPlus: >-
+          ## Dans le programme
+
+          - ecart: donne l’écart typique aux relevés, puis la taille |x|
+
+          - bas, haut: les deux bornes entre lesquelles on cherche β
+
+          - milieu: la dose essayée, qui remplace l’une des bornes
+
+
+          L’écart grandit toujours avec β. On coupe donc l’intervalle en deux jusqu’à trouver 0,67.
+
+
+          ## Et si σ est faux ?
+
+          - On croit 0,05 °C: β tombe à 0,06, et l’erreur monte à 0,47 kW
+
+          - On croit 0,2 °C: β monte à 1,38, et l’erreur vaut 0,15 kW
+
+
+          Ici, sous-estimer le bruit coûte bien plus que le surestimer.
+
+
+          ## Une tendance connue
+
+          La règle donne souvent une dose un peu forte. Sur mille tirages, avec « petit », elle dépasse la
+          meilleure dose plus de huit fois sur dix. L’erreur médiane reste pourtant de 0,11 kW, presque la
+          meilleure possible.
+      - motCle: la courbe en L
+        phrases:
+          - Si on ignore σ, on trace la taille de la réponse selon l’écart aux relevés, une dose par point, en
+            échelles logarithmiques. La courbe ressemble à un L.
+          - Sur la partie raide, un peu plus de dose efface beaucoup de tremblements. Après le coude, elle
+            n’enlève plus guère que du signal. On choisit la dose du coude.
+          - Ici, le coude donne β = 0,19. Comparée au vrai chauffage, la réponse se trompe alors de 0,16 kW,
+            contre 0,11 avec le désaccord. Le coude est une règle pratique, pas une garantie.
+        image:
+          fichier: 24-courbe-en-l.webp
+          credit: originale
+          alt: La courbe descend, raide et bruitée, puis tourne et devient presque plate. Le coude est à β = 0,19 ; la
+            règle du bruit, 0,67, est un peu plus loin sur la partie plate.
+        enSavoirPlus: >-
+          ## Trouver le coude
+
+          On prend le point où la courbe tourne le plus vite : sa courbure est la plus grande. L’œil donne une
+          première idée, le calcul évite de tricher.
+
+
+          ## Mille tirages de bruit
+
+          Erreur médiane, en kW, avec chaque règle :
+
+
+          - « Petit »: désaccord 0,11 ; coude 0,16
+
+          - « Lisse »: désaccord 0,06 ; coude 0,06
+
+
+          Aucune règle ne gagne partout. Ces nombres valent pour notre pièce et notre chauffage.
+
+
+          ## Limites connues
+
+          Hansen, qui a étudié cette courbe, en signale deux : le coude trompe quand la vraie cause est très
+          lisse, et il peut dériver quand on affine le découpage. Parfois, il n’y a pas de coude net. Mieux
+          vaut alors le dire que forcer un point.
+      - motCle: une marge trompeuse
+        phrases:
+          - Avec β = 0,67, on peut calculer comment le bruit déplace la réponse. On obtient une marge à 95 %,
+            d’environ ± 0,08 kW par demi-heure.
+          - De 23 h 30 à minuit, elle donne 0,18 ± 0,06 kW. La vérité est 0,8 kW. Sur mille tirages de bruit,
+            cette marge ne contient pas la vérité une seule fois.
+          - Le calcul ne compte que le bruit. Il oublie le biais, que la dose a ajouté. Une bande étroite peut
+            simplement dire que la préférence est forte.
+        image:
+          fichier: 25-marge.webp
+          credit: originale
+          alt: "La réponse et sa marge étroite. Le vrai chauffage en sort près des marches du matin, et surtout à la fin
+            de la soirée, entourée de rouge : manqué."
+        enSavoirPlus: >-
+          ## Sur toute la journée
+
+          Dans cette leçon, ± donne toujours une marge à 95 %. Elle devrait contenir la vérité 95 fois sur
+          100. En moyenne sur les 48 demi-heures et sur mille tirages, elle ne le fait que 80 fois.
+
+
+          Cette moyenne cache deux cas. La plupart des demi-heures sont près de 95, mais six sont sous 50, au
+          bord des marches et à la fin. De 8 h 30 à 9 h, 5 fois seulement. Avec « lisse », la marge est plus
+          étroite encore, et la moyenne tombe à 63.
+
+
+          ## La marge bayésienne
+
+          Avec l’a priori normal de la carte « la dose est une croyance », la bande est plus large. Pour β =
+          0,2, elle contient ici les 48 vraies valeurs. Mais elle ne vaut que ce que vaut l’a priori.
+
+
+          ## Que faire en pratique ?
+
+          Écris « marge due au bruit seul », si c’est le cas. Essaie deux préférences et plusieurs doses, et
+          montre où la réponse change.
+      - motCle: le crime inverse
+        phrases:
+          - Pour tester une méthode, on fabrique des relevés. Si on les fabrique avec la même matrice A que
+            celle qu’on inverse, on commet un crime inverse (inverse crime).
+          - Sans bruit, la réponse brute semble alors parfaite. Avec des relevés calculés minute par minute,
+            elle se trompe jusqu’à 0,28 kW, toujours sans bruit.
+          - Le test trop facile cachait l’erreur du découpage. C’est pourquoi nos relevés viennent d’un calcul
+            plus fin que l’inversion.
+        image:
+          fichier: 26-crime.webp
+          credit: originale
+          alt: Aucun bruit. Avec des données fabriquées par A elle-même, l’erreur est nulle. Avec des données calculées
+            minute par minute, elle oscille jusqu’à près de 0,3 kW.
+        enSavoirPlus: >-
+          ## Quand cela se voit, ou non
+
+          Avec un bruit de 0,01 °C et une petite dose de 0,05, le crime affiche une erreur de 0,061 kW, au
+          lieu de 0,070. Avec notre bruit de 0,1 °C et β = 0,67, les deux tests donnent 0,12 : le bruit
+          domine. Le crime flatte surtout les essais peu bruités.
+
+
+          ## Un défaut plus grave
+
+          Nos relevés gardent les mêmes constantes de pièce et de sonde que l’inversion. Si la vraie sonde
+          avait 1,5 h de retard au lieu de 1 h, l’erreur de la réponse lisse passerait de 0,06 à 0,09 kW.
+          L’écart aux relevés vaudrait 0,09 °C, sous le bruit annoncé : rien ne signalerait le défaut.
+
+
+          Un essai réussi sur données fabriquées montre que le calcul marche. Il ne montre pas que le modèle
+          est vrai.
+      - motCle: alors, laquelle est la bonne ?
+        phrases:
+          - Si deux causes donnent la même mesure, la mesure ne peut pas les départager. Soit on ajoute une
+            information, soit on déclare une préférence, et la réponse dépend alors d’elle.
+          - "Pour notre pièce, si le modèle est juste et s’il n’y a pas eu de soleil : on a chauffé le matin,
+            d’environ 5 h 30 à 9 h, vers 0,6 kW. Puis le soir, à partir de 16 h 30 environ, en montant jusque
+            vers 0,8 kW."
+          - "Les deux préférences le disent. Ces heures sont justes à une demi-heure près : on le constate
+            ici, parce que le vrai chauffage est connu. Ce n’est pas une marge à 95 %."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Les deux réponses, « petite » et « lisse » en tirets, sur 24 h. Matin : de 5 h 30 à 9 h, vers 0,6 kW.
+            Soir : à partir de 16 h 30, jusque vers 0,8 kW. La dernière heure, grisée, porte un point
+            d’interrogation."
+        enSavoirPlus: >-
+          ## Comment lire une heure
+
+          - Le matin: les demi-heures où la réponse dépasse 0,3 kW, la moitié du palier
+
+          - Le soir: la première demi-heure au-dessus de 0,1 kW, quand la montée commence
+
+
+          Le vrai chauffage allait de 5 h 40 à 9 h 10, puis montait dès 16 h 30. Avec d’autres tirages de
+          bruit, ces heures lues bougent le plus souvent d’une demi-heure au plus.
+
+
+          ## La fiche à joindre à ta réponse
+
+          - Le modèle: 25 °C par kW, 10 h, sonde de 1 h
+
+          - Le bruit: 0,1 °C, et comment on le sait
+
+          - La préférence: petit ou lisse, et pourquoi
+
+          - La dose: sa valeur, son unité, sa règle
+
+          - Ce qui change: avec une autre préférence
+      - motCle: ce qui tient, ce qu’on choisit
+        phrases:
+          - "En énergie, le matin tient bien : 2,1 kWh entre 4 et 11 h, avec les deux préférences. Le vrai
+            chauffage, inventé, donnait 2,1."
+          - Le soir, entre 15 et 24 h, « petit » dit 4,8 kWh et « lisse » 5,2. Le vrai total est 5,2.
+          - L’écart vient de la dernière heure, que la sonde n’a presque pas vue. Là, la réponse reste notre
+            choix.
+        image:
+          fichier: 28-energie.webp
+          credit: originale
+          alt: "Énergies en kWh. Matin : petit 2,08, lisse 2,15, vrai programme 2,10. Soir : petit 4,76, lisse 5,22,
+            vrai programme 5,20."
+        enSavoirPlus: >-
+          ## Pourquoi l’énergie tient mieux
+
+          Une énergie additionne des demi-heures voisines. Les sauts rapides s’y annulent presque, et ce sont
+          eux que la sonde voit mal. Pour le matin, le bruit seul donne une marge de ± 0,08 kWh avec « petit »
+          et ± 0,06 avec « lisse ».
+
+
+          Le soir, « petit » donne 4,76 ± 0,11 kWh : cette marge, due au bruit seul, manque 5,20.
+
+
+          ## Deux heures de relevés en plus
+
+          On coupe le chauffage à minuit et on lit jusqu’à 2 h. Les deux préférences donnent alors environ 5,0
+          kWh le soir, dans nos essais. Elles s’accordent, mais restent sous 5,2 : elles étalent la coupure de
+          minuit, et une partie de l’énergie passe après.
+
+
+          Être d’accord ne suffit pas pour avoir raison.
+    questions:
+      - question: Un collègue essaie vingt doses et garde celle dont la courbe « a l’air la plus vraie ». Où est le
+          problème ?
+        reponse: "Il retrouve ce qu’il attendait, et l’appelle une mesure. Mieux vaut fixer la règle avant de regarder
+          : désaccord si σ est connu, coude sinon. Puis montrer comment la réponse change autour de cette
+          dose."
+      - question: Ta réponse s’écarte des relevés de 0,03 °C, alors que le bruit est de 0,1 °C. Faut-il monter ou
+          baisser la dose ?
+        reponse: "La monter. La réponse colle aux relevés mieux que la vérité elle-même ne le ferait : elle suit le
+          bruit."
+      - question: Une réponse régularisée est donnée avec une marge de ± 0,08 kW. Quelle question poses-tu ?
+        reponse: « Cette marge compte-t-elle le biais ? » Si elle ne vient que du bruit, elle peut être étroite et
+          fausse. Demande aussi ce que donnent une autre préférence et une dose deux fois plus grande ou plus
+          petite.
+      - question: Ta méthode retrouve parfaitement une cause sur des données fabriquées. Que vérifies-tu avant de t’en
+          réjouir ?
+        reponse: Que les données n’ont pas été fabriquées avec la matrice de l’inversion. Il faut un calcul plus fin,
+          du bruit réaliste, et si possible un modèle un peu différent. Ensuite seulement, on passe à de
+          vraies mesures.

@@ -7,7 +7,9 @@ Premier fichier à lire pour reprendre ce chantier. [Retour à TODO.md](../TODO.
 **22 décembre 2026 : architecture validée, pilote de deux leçons en brouillon sur le site, en français et en anglais.
 Pilote validé par l’auteur le même jour. 23 décembre 2026 : vague 1 écrite et relue (16 leçons en brouillon), et validée
 par l’auteur le même jour. Vague 2 écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 3
-écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 4 en cours, 13 leçons. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
+écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 4
+écrite et relue (13 leçons en brouillon), à lire par l’auteur : le tronc commun est complet, 59 leçons. Vague 5 en cours,
+12 leçons. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
 
 - [Une première simulation, de bout en bout](../contenu/superieur/simulation/premiere-simulation/lecon.yaml) (D1)
 - [Différences finies pour la diffusion](../contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml) (E2)
@@ -60,8 +62,7 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 3, lot 4 : Q2
 - [x] Vague 4, lot 1 : T1, V1, V2, H1 (lots refaits selon l’ordre d’arrivée)
 - [x] Vague 4, lot 2 : T2, T3, T4, K1, J5
-- [ ] Vague 4, lot 3 : J1, J2, J3
-- [ ] Vague 4, lot 4 : R1
+- [x] Vague 4, lot 3 : J1, J2, J3, R1 ; tronc commun complet
 - [ ] Vague 5, lot 1 : S5, F3, P8, A2, Q3
 - [ ] Vague 5, lot 2 : F4, Q4, K2
 - [ ] Vague 5, lot 3 : V3, J8

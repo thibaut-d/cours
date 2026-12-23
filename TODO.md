@@ -41,7 +41,8 @@
 - Vague 1 validée par l’auteur le 23 décembre.
 - [ ] Vague 2 faite le 23 décembre : 14 leçons, modéliser et calculer, en brouillon, relues par un agent distinct. À valider par l’auteur.
 - [ ] Vague 3 faite le 23 décembre : 14 leçons, simuler, en brouillon, relues par un agent distinct. À valider par l’auteur.
-- Vague 4 en cours, à la demande de l’auteur de poursuivre en autonomie.
+- [ ] Vague 4 faite le 23 décembre : 13 leçons, ajuster et valider, en brouillon, relues par un agent distinct. Le tronc commun est complet. À valider par l’auteur.
+- Vague 5 en cours (mesure et incertitude), à la demande de l’auteur de poursuivre en autonomie.
 
 ## Lumière, optique et image, collège et lycée (2026-12-22)
 

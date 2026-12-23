@@ -206,6 +206,10 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
   la carte de réponse le dit.
 - Une décision dit de quoi elle dépend : durée observée, matériau, place, et ce qui la renverse.
 - Deux calculs qui partagent le même code ne se confirment pas l’un l’autre.
+- Une valeur ajustée dit les hypothèses fixées pendant l’ajustement, et ce qu’elle devient si l’une d’elles bouge un peu.
+- Une probabilité obtenue par tirages dit leur nombre et sa marge ; un essai bien plus long vérifie que la valeur affichée est dans la marge.
+- Une faute donnée en exemple est mise dans le programme : on affiche ce qu’il répond, pas ce qu’on attend.
+- Deux réponses d’accord peuvent être fausses ensemble : la leçon le dit quand elle s’appuie sur un accord.
 - Le script de référence tient en moins de 20 secondes : il est relancé à chaque publication.
 - En anglais, « announce » ne traduit pas « annoncer un résultat » : écrire « report » ou « give ».
 - En anglais, « admit » ne traduit pas « admettre » : écrire « we accept this without proof ».
