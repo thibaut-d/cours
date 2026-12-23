@@ -99,6 +99,7 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
 
 - L’atelier fabrique des rondelles d’acier : diamètre extérieur 30 mm, trou 13 mm, épaisseur 2,5 mm, masse 11 g.
   Elles arrivent en vrac dans des bacs de 400 × 300 × 150 mm (environ 500 pièces).
+  Le bac de rondelles est posé sur la base mobile.
 - La **machine de contrôle visuel** du cours « Apprendre les défauts visuels avec l’équipe qualité » (parcours
   vision) inspecte chaque rondelle. On la charge par une ouverture de 300 mm de large et 250 mm de haut dans
   son carter ; le plateau de dépose est 350 mm derrière l’ouverture. Cadence visée : une rondelle toutes les 8 s

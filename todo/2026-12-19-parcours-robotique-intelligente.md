@@ -260,3 +260,18 @@ Reste à faire sur ces huit cours :
 - [ ] Cours 28 : chercher une spécification publique complète du standard annoncé en décembre 2026 pour relier agents et machines.
 - [ ] Cours 14 et 16 : trois cartes à 87-88 mots et deux compléments proches de 190 mots. Les 14 cartes réécrites après la
   lecture de débutant n’ont pas eu de seconde lecture par un œil neuf.
+
+## Revue de lisibilité (demande de l’auteur, 23 décembre 2026)
+
+Lecture à froid des 693 cartes par des agents, au niveau bac + 2 technique : 617 comprises en une lecture, 66 à relire, 10 bloquantes. Le
+défaut principal : l’étape ou la donnée qui explique un nombre était cachée dans « En savoir plus ». Les cartes gênantes des cours en
+brouillon sont corrigées en français et en anglais, puis vérifiées par des agents qui ne les avaient pas écrites. Le bac de rondelles est
+posé sur la base mobile, dans tout le parcours.
+
+- [ ] Cours 11 (publié) : trois cartes à compléter, en attente de l’accord de l’auteur. Position du poignet : donner la pose voulue. Coude
+  haut et bas : montrer 16,70° ± 42,07°. Axe 5 : montrer le produit scalaire des deux directions, 0,224.
+- [ ] Cours 15, 16 et 26 : la marge de 20 mm, pour un pire cas de 20,3 mm, sans compter les 10 mm d’erreurs du cours 26. L’agrandir ou la garder ?
+- [ ] Cours 23 : la caméra 3D mesure pendant 0,5 s, bras arrêté (cours 18). L’essai à 88 % ne corrige pourtant que l’horodatage. Préciser quelle
+  image est en cause, ou chiffrer aussi l’attente de l’arrêt.
+- [ ] Cours 32 : aucun seuil d’acceptation n’est écrit pour le taux de prise, mesuré à 95 %.
+- [ ] Cartes encore longues (92 à 112 mots, nombres compris), surtout aux cours 1, 2, 5, 8, 18, 19, 21 et 29.
