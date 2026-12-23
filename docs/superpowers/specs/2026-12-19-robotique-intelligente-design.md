@@ -45,9 +45,12 @@ l’emporte sur lui.
 | 27 | `modeles-du-monde` | Modèles du monde et JEPA |
 | 28 | `llm-aux-commandes` | Un LLM aux commandes d’un robot |
 | 29 | `dynamique-et-commande-en-effort` | Dynamique et commande en effort |
-| 30 | `objets-souples-et-collants` | Manipuler des objets souples et collants |
-| 31 | `cellule-en-exploitation` | De la cellule à l’exploitation |
-| 32 | `mise-en-service-cellule` | Mettre la cellule en service |
+| 30 | `choisir-une-prise` | Choisir une prise et sentir le contact |
+| 31 | `objets-souples-et-collants` | Manipuler des objets souples et collants |
+| 32 | `deux-bras-et-humanoides` | Coordonner deux bras, jusqu’aux humanoïdes |
+| 33 | `cellule-en-exploitation` | De la cellule à l’exploitation |
+| 34 | `plusieurs-robots` | Faire travailler plusieurs robots |
+| 35 | `mise-en-service-cellule` | Mettre la cellule en service |
 
 Le titre peut être une question, comme dans les autres parcours, s’il reste reconnaissable. Le contenu attendu
 de chaque cours est dans le plan (colonnes « Question de départ », « Contenu », « Ce que le lecteur doit savoir
@@ -152,11 +155,11 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
 - Contrôle de double prise : capteur laser de distance fixe, pointé sur l’anneau à la table de reprise, pendant le pivot de la
   pince. Pas la caméra du poignet, trop lente pour la marge du cycle (cours 18).
 - **Reprise après la recharge du bac** (décision de l’auteur, 22 décembre 2026) : la cellule attend que la zone soit libre,
-  puis l’ordre d’un opérateur. Elle ne repart pas seule (cours 31).
+  puis l’ordre d’un opérateur. Elle ne repart pas seule (cours 33).
 - Freinage de la base : 1,0 m/s² après 0,1 s de réaction, soit 0,84 m d’arrêt à 1,2 m/s et 0,075 m à 0,3 m/s.
 - Arrêt du bras B6 (simulé) : 0,30 s à 1,0 m/s au point outil, avec un freinage constant, donc 0,075 s à 0,25 m/s
   (cours 17, surveillance de vitesse et de séparation).
-  Dossier du cours 32 (simulé, confirmé par l’auteur le 23 décembre 2026) : arrêt mesuré en 0,50 s, zone de ralentissement de 2,4 m essayée,
+  Dossier du cours 35 (simulé, confirmé par l’auteur le 23 décembre 2026) : arrêt mesuré en 0,50 s, zone de ralentissement de 2,4 m essayée,
   personne pouvant surgir à 0,5 m, cadence annoncée de 430 par heure.
 - Poses de référence fixées par les cours 1 et 2 (simulées) : T_W_B = (4,0 ; 2,0 ; 0) m, cap 90° ; B au sol au
   milieu de l’essieu ; T_B_A = (0,20 ; 0 ; 0,45) m sans rotation ; machine M en (6, 5) m dans W ; pose

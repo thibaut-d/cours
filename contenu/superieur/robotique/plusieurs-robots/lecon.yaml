@@ -1,0 +1,918 @@
+# Leçon en brouillon. Cours 34 du parcours « Robotique intelligente ».
+# Public : bac + 2 à master, école d’ingénieurs. Cahier des charges : docs/superpowers/specs/2026-12-19-robotique-intelligente-design.md.
+# Frontières : la loi de Little, le goulot, la poignée de main et les ordres numérotés sont au cours 33 ; la carte de coût et la
+# distance d’arrêt au cours 19 ; DDS et les actions au cours 20 ; la protection des personnes au cours 17.
+# Variante simulée : l’étude de cas du cours 35 porte sur une seule cellule et n’utilise rien d’ici.
+# Chiffres propres à cette leçon, tous simulés : 6 machines, 24 lots de 40 rondelles par heure ; mission de 480 s (trajets et accostage 80,
+# allée du stock 80, chargement 40 × 8 = 320) ; batterie de 2 000 Wh, 300 W en mission, 1 200 W nets en charge, de 90 à 30 % ;
+# pannes : 72 min de marche, 3 min de réparation ; allée du stock en cul-de-sac de 12 m, à 0,6 m/s.
+# Simulation à événements discrets (script Node hors dépôt), 5 tirages de 3 000 h, les 300 premières retirées. Chaque machine demande un lot toutes les
+# 10 à 20 min ; le délai va de la demande au début du chargement ; deux bornes ; aucun conflit hors de l’allée du stock.
+# 95e centile du délai à 24 lots/h : 5 robots 9,8 min ; 6 : 6,6 ; 7 : 5,6 ; 8 : 5,5. Contacts de charge aux machines : 4 : 8,3 ; 5 : 6,0.
+# À 36 lots/h : 7 : 21,9 ; 8 : 10,6 ; 9 : 9,6 ; 10 : 9,3 ; avec 40 s d’allée, 7 : 6,5. Débit à demande illimitée, de 1 à 12 robots :
+# 5,8 11,4 16,8 22,0 26,8 31,5 35,7 39,5 42,2 43,0 43,1 43,1.
+# Schémas : SVG dans schemas/, convertis par `node scripts/svg-en-webp.mjs <dossier>`.
+# Leçon précédente / suivante : De la cellule à l’exploitation (cellule-en-exploitation) / Mettre la cellule en service
+# (mise-en-service-cellule).
+titre: Faire travailler plusieurs robots
+public: superieur
+matiere: robotique
+matiereLibelle: Robotique
+sujets:
+- robotique
+ordre: 34
+langue: fr
+statut: brouillon
+resume: Chaque robot marche bien seul ; ensemble, ils s’attendent et se bloquent. Calcule leur nombre, répartis les missions, évite les blocages et prévois la panne d’un robot ou du réseau.
+sources:
+- libelle: VDA et VDMA · VDA 5050, version 3.0.1, Interface for the Communication between Mobile Robots and a Fleet Control (2 décembre 2026)
+  url: https://github.com/VDA5050/VDA5050/blob/3.0.1/VDA5050_EN.md
+- libelle: VDA 5050 · Notes de version 3.0.0 et 3.0.1, consultées le 23 décembre 2026
+  url: https://github.com/VDA5050/VDA5050/releases
+- libelle: Open-RMF · Programming Multiple Robots with ROS 2, chapitre RMF Core Overview, consulté le 23 décembre 2026
+  url: https://osrf.github.io/ros2multirobotbook/rmf-core.html
+- libelle: Open-RMF · Programming Multiple Robots with ROS 2, chapitre Tasks (enchères), consulté le 23 décembre 2026
+  url: https://osrf.github.io/ros2multirobotbook/task.html
+- libelle: InOrbit · vda5050_connector, passerelle entre VDA 5050 et ROS 2
+  url: https://github.com/inorbit-ai/ros_amr_interop
+- libelle: Stern et al. · Multi-Agent Pathfinding, Definitions, Variants, and Benchmarks (2019)
+  url: https://arxiv.org/abs/1906.08291
+- libelle: Ma et al. · Searching with Consistent Prioritization for Multi-Agent Path Finding (2018)
+  url: https://arxiv.org/abs/1812.06356
+- libelle: Sharon et al. · Conflict-based search for optimal multi-agent pathfinding, Artificial Intelligence (2015)
+  url: https://doi.org/10.1016/j.artint.2014.11.006
+- libelle: Jiang et al. · Scaling Lifelong Multi-Agent Path Finding to More Realistic Settings (2024)
+  url: https://arxiv.org/abs/2404.16162
+- libelle: Kuhn · The Hungarian method for the assignment problem, Naval Research Logistics Quarterly (1955)
+  url: https://doi.org/10.1002/nav.3800020109
+- libelle: Coffman, Elphick et Shoshani · System Deadlocks, Computing Surveys (1971)
+  url: https://doi.org/10.1145/356586.356588
+- libelle: University of Virginia · CS 3130, Deadlock (les quatre conditions, la prévention)
+  url: https://www.cs.virginia.edu/~cr4bd/3130/F2023/readings/deadlock.html
+- libelle: ISO 3691-4:2023, Chariots de manutention · Partie 4, chariots sans conducteur et leurs systèmes
+  url: https://www.iso.org/standard/83545.html
+introduction: |-
+  Un manipulateur mobile charge bien une machine. L’atelier voit plus grand : six machines de contrôle, et plusieurs robots qui se croisent dans des allées de 1,5 m. Chacun marche bien seul. Ensemble, ils s’attendent, se bloquent, arrivent en retard.
+
+  L’architecte du projet pose trois questions. Combien de robots ? Qui décide ? Que se passe-t-il quand un robot ou le réseau tombe ?
+
+  Tu connais la base mobile, son lidar de sécurité, ROS 2, le goulot et la loi de Little. Rien n’est supposé sur les flottes.
+
+  Ce cours est une variante simulée : l’atelier, les durées et les batteries sont inventés pour les calculs. Si tu n’as qu’un seul robot, tu peux passer ce cours. L’étude de cas qui suit porte sur une seule cellule et n’en dépend pas.
+chapitres:
+- titre: Combien de robots ?
+  introduction: |-
+    Six machines contrôlent des petits lots de 40 rondelles. Chacune demande un lot toutes les 15 min en moyenne, soit 4 par heure : 6 × 4 = 24 lots par heure. C’est 160 rondelles par heure et par machine, loin des 450 de la cellule suivie jusqu’ici. Un seul robot peut donc servir plusieurs machines.
+
+    Un robot prend le lot au stock, roule jusqu’à la machine et la charge. Il se gare devant elle, hors du passage. Les durées supposent un trajet sans personne : près de quelqu’un, le robot ralentit à 0,3 m/s et la mission s’allonge.
+
+    On commence par un calcul simple. Puis on regarde ce qu’il oublie : les attentes, et l’allée où un seul robot passe.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: charge de travail (workload)
+    phrases:
+    - "Une mission, c’est un lot livré et chargé. Elle prend 80 s de trajets et d’accostage, 80 s dans l’allée du stock, puis 40 rondelles × 8 s = 320 s. Total : 480 s, soit 8 min."
+    - "Les six machines demandent 24 missions par heure. Cela fait 24 × 8 = 192 min de travail par heure."
+    - "Un robot n’a que 60 min dans une heure : 192 / 60 = 3,2. Il faudrait 3,2 robots qui ne s’arrêtent jamais."
+    formule: robots occupés = missions par heure × durée d’une mission
+    formuleTex: n = \lambda \, T
+    image:
+      fichier: 01-charge.webp
+      alt: "Une barre découpe la mission à l’échelle : trajets, allée du stock, puis chargement, le plus long. En dessous, trois robots pleins et un cinquième de robot. Texte du schéma · one mission: 480 s · 80 s · 320 s · drive, dock · stock aisle · load 40 washers · 24 missions per hour · = 3.2 robots, never stopping."
+      credit: originale
+    enSavoirPlus: |-
+      Le détail d’une mission simulée :
+
+      - aller vers le stock: 30 m à 1,0 m/s, 30 s
+      - allée du stock: 12 m à 0,6 m/s, 20 s ; échange du bac, 40 s ; retour, 20 s
+      - aller vers la machine: 30 s
+      - accostage: 20 s
+      - chargement: 40 × 8 = 320 s
+
+      Pourquoi 8 s par rondelle, alors que le bras en est capable en 7,39 s ? La machine en contrôle une toutes les 8 s. Le bras suit donc son rythme.
+
+      Un poste automatique échange le bac. Personne n’entre dans la zone.
+
+      C’est la loi de Little du cours « De la cellule à l’exploitation », appliquée aux missions en cours : leur nombre moyen vaut le débit fois la durée.
+
+      = 24 × 480 / 3 600 = 3,2
+  - motCle: temps utile (useful time)
+    phrases:
+    - "Un robot n’est pas toujours prêt. Il roule 4 h, puis charge sa batterie 1 h : 4 / 5 = 80 % du temps."
+    - "Il tombe aussi en panne : 72 min de marche, 3 min de réparation en moyenne, soit 72 / 75 = 96 %."
+    - "Il reste 0,80 × 0,96 = 77 % de temps utile. Il faut donc 3,2 / 0,77 ≈ 4,2 robots, arrondi au-dessus : 5."
+    formule: robots nécessaires = robots occupés / temps utile
+    formuleTex: N \ge \frac{\lambda \, T}{u}
+    image:
+      fichier: 02-temps-utile.webp
+      alt: "Une bande de cinq heures : quatre heures de travail avec de courts arrêts rouges, puis une heure de charge. En dessous, les robots calculés passent de 3,2 à 4,2, puis à 5. Texte du schéma · one robot, five hours · works 4 h · 1 h · charging · red: failures · 80% × 96% = 77% useful · 3.2 · 4.2 · 5 · robots needed."
+      credit: originale
+    enSavoirPlus: |-
+      Avec les valeurs non arrondies :
+
+      = 0,80 × 0,96 = 0,768
+        3,2 / 0,768 ≈ 4,17
+
+      Avec 5 robots, chacun travaille en moyenne :
+
+      = 4,17 / 5 ≈ 83 %
+
+      de son temps utile. Il reste 17 % pour absorber tout ce que le calcul ignore : attendre une allée, une borne, une machine, une personne qui passe.
+
+      Une longue panne n’est pas comptée ici. Les 3 min sont des arrêts courts, comme au cours « De la cellule à l’exploitation ». Un robot parti une journée en réparation est un autre cas : il retire un robot entier. La carte suivante s’en occupe.
+    exercices:
+    - type: ecrire
+      consigne: "Un autre atelier demande 20 missions de 6 min par heure."
+      phrase: "Il faut en moyenne ___ robots occupés."
+      reponse: ["2", "2,0", "2.0"]
+      indice: "Compte les minutes de travail demandées en une heure."
+      explication: "20 × 6 = 120 min de travail par heure, soit 120 / 60 = 2 robots."
+    - type: ecrire
+      consigne: "Même atelier. Chaque robot est utile 75 % du temps."
+      phrase: "Il faut acheter au moins ___ robots."
+      reponse: ["3"]
+      indice: "Divise par le temps utile, puis arrondis dans le bon sens."
+      explication: "2 / 0,75 = 2,67. On n’achète pas deux tiers de robot : il en faut 3."
+  - motCle: délai et robot de secours (N − 1)
+    phrases:
+    - "Une moyenne cache les retards. L’atelier veut que, pour 95 lots sur 100, le chargement commence moins de 10 min après la demande."
+    - "On simule des milliers d’heures. À 5 robots, 95 % des chargements commencent en moins de 9,8 min : c’est tout juste. À 6, en moins de 6,6 min."
+    - "Et si un robot part une journée en réparation ? À 6, il en reste 5 : ça tient encore, de justesse. À 5, il en reste 4 : la file grandit sans fin. On choisit 6."
+    image:
+      fichier: 03-delai.webp
+      alt: "Quatre barres donnent le délai respecté par 95 lots sur 100, avec 5, 6, 7 et 8 robots. Une ligne rouge marque 10 min. La barre de 5 robots la touche presque ; celles de 7 et 8 sont presque égales. Texte du schéma · 95 lots out of 100 start within · limit: 10 min · 9.8 · 6.6 · 5.6 · 5.5 · 5 robots · 6 · 7 · 8."
+      credit: originale
+    enSavoirPlus: |-
+      Le délai va de la demande de la machine au début du chargement. Il vaut au moins 160 s, le temps d’amener le lot.
+
+      Avec 4 robots, le calcul suffisait :
+
+      = 4 × 0,768 = 3,07 < 3,2
+
+      La flotte travaille moins vite que la demande. Chaque heure ajoute du retard, sans limite.
+
+      ## Pourquoi 5 est fragile
+
+      La simulation a été refaite cinq fois avec d’autres tirages au hasard. À 5 robots, le résultat varie de 8,9 à 10,7 min. À 6, de 6,3 à 6,7 min. Près de la limite, un petit changement coûte cher.
+
+      ## La règle N − 1
+
+      N − 1 veut dire : la flotte tient sa promesse avec un robot en moins. Elle ne couvre pas deux longues pannes à la fois. Si l’atelier accepte quelques lots chargés à la main, 5 robots peuvent suffire. C’est un choix à écrire avec lui.
+  - motCle: goulot de l’allée (aisle bottleneck)
+    phrases:
+    - "Le stock est au fond d’une allée sans issue de 1,5 m. Un seul robot y entre à la fois, pendant 80 s."
+    - "Il y passe donc au plus 3 600 / 80 = 45 missions par heure, avec 10 robots comme avec 50."
+    - "Si la demande monte à 36 lots par heure, 8 robots donnent un délai de 10,6 min, et 10 robots 9,3 min : à peine mieux. Avec un poste de bacs plus proche, donc 40 s d’allée, 7 robots suffisent : 6,5 min."
+    image:
+      fichier: 04-goulot-allee.webp
+      alt: "Le débit selon le nombre de robots. Les points simulés suivent d’abord une droite, puis s’aplatissent sous une ligne rouge à 45. Texte du schéma · missions per hour, unlimited demand · aisle limit: 45 · 31.5 · 43 · 1 · 6 · 12 · robots · one more robot · adds nothing here."
+      credit: originale
+    enSavoirPlusImages:
+    - fichier: 28-elargir.webp
+      alt: "Deux séries de barres pour une demande de 36 lots par heure. Avec 80 s d’allée, il faut 9 robots pour passer juste sous la ligne de 10 min. Avec 40 s d’allée, 7 robots suffisent largement. Texte du schéma · 36 lots per hour · 21.9 · 10.6 · 9.6 · 6.5 · limit: 10 min · 7 · 8 · 9 · 7 robots · aisle: 80 s · aisle: 40 s."
+      credit: originale
+    enSavoirPlus: |-
+      Seul, un robot fait 5,8 missions par heure :
+
+      = 0,768 × 3 600 / 480 ≈ 5,8
+
+      Six robots en font 31,5, pas tout à fait 6 fois plus : ils commencent à s’attendre. Vers 10 robots, le débit plafonne à 43. Il n’atteint pas 45, car un robot en panne dans l’allée la bouche.
+
+      ## Que faire à 36 lots par heure ?
+
+      Voici les délais simulés, selon le temps passé dans l’allée.
+
+      !image
+
+      Avant d’acheter, cherche ce qui raccourcit l’occupation du goulot : un poste de bacs près de l’entrée, un second accès, un bac plus grand.
+
+      ## Trop de robots peut même nuire
+
+      Jiang et ses coauteurs (2024) simulent des robots sur une grille. Sur une carte prévue pour 4 000, le meilleur débit vient avec 2 500 robots actifs. Avec les 4 000, il baisse de 47 %. Ce ne sont pas nos allées, mais l’effet est le même : ils se gênent.
+  questions:
+  - question: "Une flotte de 4 robots a un temps utile de 75 %. La demande occupe 3,3 robots. Que se passe-t-il ?"
+    reponse: "4 × 0,75 = 3 robots utiles, moins que 3,3. Le retard grandit d’heure en heure. Il faut au moins 3,3 / 0,75 = 4,4, donc 5 robots, avant même de compter les attentes."
+  - question: "Pourquoi ne pas choisir 8 robots pour être tranquille à 24 lots par heure ?"
+    reponse: "De 6 à 8 robots, on gagne environ une minute. On paie deux robots de plus, et ils encombrent les allées. Le sixième, lui, couvre une longue panne : il a une raison précise."
+  - question: "Un poste de stock prend 60 s par robot, un seul à la fois. La demande est de 70 missions par heure. Combien de robots acheter ?"
+    reponse: "Aucun nombre ne suffit : le poste laisse passer 3 600 / 60 = 60 missions par heure. Il faut d’abord raccourcir le passage ou ouvrir un second poste."
+- titre: Qui prend quelle mission ?
+  introduction: |-
+    Trois robots sont libres, trois lots attendent. Envoyer chaque robot au plus près semble évident. Pourtant, ce n’est pas toujours le meilleur choix pour l’ensemble.
+
+    Ce chapitre compare des règles simples sur un petit tableau que tu peux refaire à la main. Il traite ensuite les urgences et les changements d’avis.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: au plus proche (nearest first)
+    phrases:
+    - "Trois robots, A, B et C, peuvent prendre trois lots. Le tableau donne chaque trajet en secondes."
+    - "La règle : prendre le plus petit trajet, puis recommencer avec ce qui reste. A prend le lot 1 (20 s), C le lot 2 (60 s). B n’a plus le choix : lot 3, 80 s."
+    - "Total : 160 s de trajet. A a bien choisi pour lui. B paie ce choix."
+    image:
+      fichier: 05-au-plus-proche.webp
+      alt: "Un tableau de trajets, trois robots en lignes et trois lots en colonnes. Sont entourés A avec le lot 1, C avec le lot 2, B avec le lot 3. Texte du schéma · travel time (s) · lot 1 · lot 2 · lot 3 · A · 20 · 40 · 60 · B · 30 · 90 · 80 · C · 50 · 60 · 70 · 20 + 60 + 80 = 160 s."
+      credit: originale
+    enSavoirPlus: |-
+      Suis la règle pas à pas :
+
+      - étape 1: le plus petit nombre du tableau est 20 (A, lot 1) ; on raye la ligne A et la colonne 1
+      - étape 2: il reste 90, 80, 60 et 70 ; le plus petit est 60 (C, lot 2)
+      - étape 3: il ne reste que 80 (B, lot 3)
+
+      Cette règle s’appelle un algorithme glouton : il prend le meilleur choix immédiat et n’y revient jamais. Il est rapide, simple à expliquer et souvent correct. Pour deux ou trois robots, commence par lui.
+
+      Le tableau doit contenir le vrai temps de trajet, par les allées. La distance à vol d’oiseau traverse les murs.
+  - motCle: affectation optimale (optimal assignment)
+    phrases:
+    - "Compare toutes les répartitions possibles. Avec trois robots et trois lots, il y en a six : 180, 160, 140, 170, 150 et 200 s."
+    - "La meilleure fait 140 s : A prend le lot 2 (40), B le lot 1 (30), C le lot 3 (70)."
+    - "A laisse le lot le plus proche à B. Il perd 20 s, l’ensemble en gagne 20."
+    image:
+      fichier: 06-optimale.webp
+      alt: "Le même tableau de trajets. Sont entourés A avec le lot 2, B avec le lot 1, C avec le lot 3. Texte du schéma · travel time (s) · lot 1 · lot 2 · lot 3 · A · 20 · 40 · 60 · B · 30 · 90 · 80 · C · 50 · 60 · 70 · 40 + 30 + 70 = 140 s."
+      credit: originale
+    enSavoirPlus: |-
+      Les six répartitions, dans l’ordre des robots A, B, C :
+
+      - lots 1, 2, 3: 20 + 90 + 70 = 180
+      - lots 1, 3, 2: 20 + 80 + 60 = 160
+      - lots 2, 1, 3: 40 + 30 + 70 = 140
+      - lots 2, 3, 1: 40 + 80 + 50 = 170
+      - lots 3, 1, 2: 60 + 30 + 60 = 150
+      - lots 3, 2, 1: 60 + 90 + 50 = 200
+
+      Avec dix robots et dix lots, il y en aurait 3 628 800. On n’essaie plus tout : la méthode hongroise, publiée par Kuhn en 1955, trouve la meilleure sans les lister.
+
+      ## Optimal pour quoi ?
+
+      Ici, on réduit la somme des trajets. Un autre but serait de réduire le dernier arrivé. Et l’optimum ne vaut que maintenant : un nouveau lot dans dix secondes peut tout changer.
+  - motCle: enchère (auction)
+    phrases:
+    - "Le gestionnaire annonce un lot. Chaque robot répond par le moment où il pourrait y être."
+    - "A est libre, à 90 s. B n’est qu’à 20 s, mais il lui reste 240 s de chargement : il annonce 260 s. A gagne."
+    - "L’enchère compte donc le travail en cours. Mais elle juge un lot à la fois : l’ordre des annonces peut changer le total."
+    image:
+      fichier: 07-enchere.webp
+      alt: "Un lot au centre. Le robot A est loin mais libre. Le robot B est tout près mais encore occupé devant une machine. Deux barres comparent leurs offres. Texte du schéma · when could you be there? · new lot · A: free · B: near, but busy · 90 s · wins · 240 s to finish, + 20 s · = 260 s."
+      credit: originale
+    enSavoirPlus: |-
+      Refais le tableau de la carte précédente avec des enchères, tous les robots étant libres. Un robot qui a gagné ne joue plus. Ordre des annonces, 1, 2, 3 :
+
+      = A 20, C 60, B 80
+        total 160 s
+
+      C’est le résultat du plus proche, pas l’optimum.
+
+      Open-RMF, un ensemble de logiciels libres pour ROS 2, attribue ses tâches ainsi. Un répartiteur (dispatcher) publie un avis. Chaque flotte capable de faire la tâche répond par un coût. La règle qui désigne le gagnant se règle : fin la plus rapide ou coût le plus bas, par exemple.
+
+      ## Central ou réparti ?
+
+      Ici, un seul logiciel décide. Des robots peuvent aussi négocier entre eux, sans centre. On évite alors un point de panne unique, mais il est plus difficile d’expliquer une décision et de corriger une erreur.
+    exercices:
+    - type: ecrire
+      consigne: "Reprends le tableau : A 20, 40, 60 ; B 30, 90, 80 ; C 50, 60, 70. On annonce cette fois le lot 3, puis le 2, puis le 1. L’offre la plus basse gagne, et un gagnant ne joue plus."
+      phrase: "Le total des trajets est de ___ s."
+      reponse: ["150"]
+      indice: "Pour le lot 3, lis la troisième colonne. Raye ensuite le gagnant."
+      explication: "Lot 3 : A, 60. Lot 2 : C, 60. Lot 1 : B, 30. Total 150 s, entre le plus proche (160) et l’optimum (140)."
+    - type: choisir
+      consigne: "Un lot est annoncé. C est à 10 s du lot, mais il charge sa batterie encore 15 min. A est libre, à 2 min."
+      phrase: "Qui doit gagner ?"
+      choix: ["A", "C"]
+      reponse: "A"
+      indice: "Compare les heures d’arrivée, pas les distances."
+      explication: "C n’arriverait qu’après 15 min 10 s. A est là en 2 min."
+  - motCle: priorité et équité (priority, fairness)
+    phrases:
+    - "Une machine va s’arrêter : son lot est urgent. Mais si les urgents passent toujours devant, un lot normal peut attendre sans fin. On appelle cela la famine."
+    - "Remède : l’attente donne aussi des points. Un lot urgent reçoit 10 points, et chaque lot gagne 1 point par minute."
+    - "Un urgent qui arrive a 10 points. Un lot normal qui attend depuis 12 min en a 12 : il passe devant."
+    formule: score = points d’urgence + minutes d’attente
+    formuleTex: s = u + w
+    image:
+      fichier: 08-priorite.webp
+      alt: "Les points d’un lot normal montent avec l’attente, en ligne droite. Après 10 min, ils dépassent la ligne horizontale d’un lot urgent qui vient d’arriver. Texte du schéma · score · new urgent lot: 10 · 10 min · waiting time · normal lot, waiting · from here, normal first."
+      credit: originale
+    enSavoirPlus: |-
+      Cette méthode s’appelle le vieillissement (aging). Les 10 points se lisent ainsi : une urgence vaut 10 min d’attente. C’est l’atelier qui fixe ce prix, pas le programmeur.
+
+      ## Autre règle : l’heure limite
+
+      Chaque lot porte l’heure à laquelle la machine en manquera. On sert d’abord l’heure la plus proche. L’urgence est alors calculée, et non déclarée.
+
+      ## Trois abus à prévoir
+
+      - tout est urgent: si chaque poste coche « urgent », le mot ne sert plus ; compte-les
+      - machine loin: un poste mal placé est toujours servi en dernier ; suis le délai de chaque machine, pas seulement la moyenne
+      - interruption: un urgent ne fait pas lâcher un lot déjà pris ; il passe devant dans la file, c’est tout
+    exercices:
+    - type: choisir
+      consigne: "Le lot K est urgent et attend depuis 3 min. Le lot L est normal et attend depuis 11 min."
+      phrase: "Lequel part d’abord ?"
+      choix: ["K", "L"]
+      reponse: "K"
+      indice: "Calcule les deux scores au même instant."
+      explication: "K : 10 + 3 = 13. L : 0 + 11 = 11. Tous deux gagnent ensuite un point par minute, donc K reste devant L."
+  - motCle: réaffecter (reassignment)
+    phrases:
+    - "Un robot tombe en panne, ou un autre se libère plus près. Faut-il changer la mission de robot ?"
+    - "Avant la prise du bac, oui : la mission n’est qu’un message. Après, non : le lot est sur le robot, et un message ne le déplace pas."
+    - "Panne : A et B s’échangent un lot sans cesse et n’avancent plus. Correction : on ne change que si l’on gagne au moins 30 s."
+    image:
+      fichier: 09-reaffecter.webp
+      alt: "Une ligne de temps coupée en deux par la prise du bac. Avant, une flèche passe la mission du robot A au robot B. Après, la flèche est barrée : le bac est sur le robot A. Texte du schéma · can the mission change robot? · bin picked up · before pickup · after pickup · A · B · yes, if it saves 30 s · no: the lot is on A."
+      credit: originale
+    enSavoirPlus: |-
+      L’échange sans fin vient de petites erreurs. A est annoncé à 61 s, B à 60 s : on donne le lot à B. Une seconde plus tard, B ralentit, on le rend à A. Un écart minimal, ici 30 s, évite ce va-et-vient. On appelle cela une hystérésis, comme le thermostat qui ne s’allume pas à chaque dixième de degré.
+
+      ## Avant de donner la mission à B
+
+      Il faut être sûr que A l’a lâchée. Sinon, deux robots partent pour le même lot. L’ordre d’annulation peut se perdre sur le réseau : on attend donc la confirmation de A. Le numéro d’ordre du cours « De la cellule à l’exploitation » sert encore ici.
+
+      ## Si A ne répond plus
+
+      Ne suppose pas qu’il s’est arrêté. Avant la prise, un autre lot peut être préparé pour B. Après, une personne va voir.
+  questions:
+  - question: "Deux robots, deux lots. A : 10 s et 20 s. B : 15 s et 60 s. Que donne « au plus proche » ? Et l’optimum ?"
+    reponse: "Au plus proche : A prend le lot 1 (10), B le lot 2 (60), soit 70 s. L’optimum : A prend le lot 2 (20), B le lot 1 (15), soit 35 s."
+  - question: "Une machine au fond de l’atelier est toujours servie en retard, alors que le délai moyen est bon. Que regardes-tu, que changes-tu ?"
+    reponse: "Le délai machine par machine. Puis on ajoute des points d’attente, ou une heure limite par lot, pour qu’un trajet long ne repousse pas toujours le même poste."
+  - question: "Un robot tombe en panne avec un bac de 40 rondelles à bord. Peut-on donner sa mission à un autre ?"
+    reponse: "Pas ce lot : il est sur le robot. On prépare un autre lot si le stock en a un, ou une personne récupère le bac. On note aussi combien de rondelles ont déjà été chargées."
+- titre: Se croiser sans se bloquer
+  introduction: |-
+    Chaque robot sait déjà éviter un obstacle avec Nav2. Mais un autre robot n’est pas un obstacle comme les autres : lui aussi attend que tu bouges.
+
+    Ce chapitre règle le passage dans les allées, puis montre comment quatre robots en bon état peuvent rester immobiles pour toujours.
+
+    Les deux dernières cartes, sur la planification, sont un approfondissement : tu peux les passer sans être bloqué pour la suite.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: deux robots de front (side by side)
+    phrases:
+    - "La base mesure 0,60 m de large. Deux bases côte à côte prennent 1,20 m."
+    - "Dans une allée de 1,50 m, il reste 0,30 m pour trois espaces : 0,10 m à gauche, au milieu et à droite."
+    - "C’est trop peu. Un robot se repère à quelques centimètres près, et son lidar s’arrête devant l’autre. On décide donc : un seul robot à la fois."
+    image:
+      fichier: 10-de-front.webp
+      alt: "Une allée vue de dessus, à l’échelle. Deux bases se croisent côte à côte entre deux murs, avec trois espaces très minces. Texte du schéma · aisle: 1.50 m · 0.60 m · only · 0.10 m each · too tight: one robot at a time."
+      credit: originale
+    enSavoirPlus: |-
+      Le cours « Localisation et navigation » représente la base par un cercle de 0,50 m de rayon, pour qu’elle puisse tourner. Avec ce modèle, chaque robot demande 1,0 m, et deux robots 2,0 m.
+
+      = 2 × 2 × 0,50 = 2,0 m
+
+      L’allée ne les offre pas : le planificateur de chacun répond « aucun chemin » ou attend. Et si les deux attendent, plus rien ne bouge.
+
+      ## Le demi-tour, lui, passe
+
+      Au fond de l’allée du stock, le robot tourne sur place. Il balaie un cercle de 1,0 m de diamètre, moins que 1,5 m. C’est utile, car son seul lidar de sécurité est à l’avant : il ressort ainsi en marche avant, et non en reculant sans protection.
+
+      ## Et si on élargissait ?
+
+      Une niche ou un élargissement local suffit souvent. Pas besoin d’élargir toute l’allée.
+  - motCle: réservation de tronçon (segment reservation)
+    phrases:
+    - "On découpe les allées en tronçons. Un robot demande un tronçon, attend l’accord, y entre, puis le libère quand il en est sorti en entier."
+    - "Il doit demander assez tôt. À 1,2 m/s, il lui faut 0,84 m pour s’arrêter. Si la réponse prend 1 s, il parcourt encore 1,2 m."
+    - "Il demande donc au moins 1,2 + 0,84 ≈ 2,0 m avant l’entrée. Plus tard, il freinerait pour rien."
+    formule: distance de demande = vitesse × temps de réponse + distance d’arrêt
+    formuleTex: d = v \, t_{\text{réponse}} + d_{\text{arrêt}}
+    image:
+      fichier: 11-reservation.webp
+      alt: "Deux tronçons vus de dessus. Le robot A occupe celui de droite, coloré. Le robot B arrive par la gauche. Une cote montre à quelle distance de la ligne B doit demander. Texte du schéma · reserved by A · A · B · B asks here · 1.2 m · answer · 0.84 m · stop · = 2.0 m · no answer: B stops at the line."
+      credit: originale
+    enSavoirPlus: |-
+      Sans réponse, la règle est simple : on n’entre pas. Le silence vaut « non ».
+
+      ## Quand libérer ?
+
+      Quand tout le robot est sorti, bras et bac compris. La base mesure 0,80 m de long : si l’on libère quand son centre passe la ligne, 0,40 m dépasse encore.
+
+      ## Petits ou grands tronçons ?
+
+      Dans une allée de 12 m coupée en trois, un deuxième robot peut suivre le premier à un tronçon d’écart. Cela n’aide que dans le même sens. Dans l’allée du stock, sans issue, le premier doit ressortir par où il est entré : on réserve l’allée entière.
+
+      Une zone à un seul robot est le même outil pour un autre lieu : un ascenseur, une porte étroite, l’avant d’une machine.
+  - motCle: sens unique (one-way aisle)
+    phrases:
+    - "Une allée de liaison fait 24 m. À 1 m/s, un robot l’occupe 24 s. Avec 48 passages par heure, elle est prise 48 × 24 = 1 152 s sur 3 600, soit 32 % du temps."
+    - "Pour des arrivées au hasard, la théorie des files donne alors 6 s d’attente en moyenne. Un sens unique imposerait un détour de 20 s : il fait perdre du temps."
+    - "À 120 passages par heure, l’allée est prise 80 % du temps. On attend 48 s : le sens unique devient meilleur."
+    image:
+      fichier: 12-sens-unique.webp
+      alt: "L’attente moyenne selon le nombre de passages par heure. La courbe reste basse, puis monte très vite. Elle croise la ligne du détour de 20 s vers 94 passages. Texte du schéma · average wait (s) · detour: 20 s · 6 s · 48 s · 48 per hour · 120 per hour · two-way wins · one-way wins."
+      credit: originale
+    enSavoirPlus: |-
+      On suppose un seul robot à la fois dans l’allée et des arrivées au hasard. Pour une durée de passage fixe S et un taux d’occupation ρ (rhô), la théorie des files donne l’attente moyenne :
+
+      = W = ρ S / (2 (1 − ρ))
+        0,32 × 24 / 1,36 ≈ 5,6 s
+        0,80 × 24 / 0,40 = 48 s
+
+      Les deux se valent vers 94 passages par heure. L’attente explose près de 100 % d’occupation : c’est vrai de toute file.
+
+      ## L’autre raison du sens unique
+
+      En sens unique, deux robots ne se retrouvent jamais nez à nez. On peut donc l’imposer pour éviter un blocage, même s’il coûte un détour. Et deux robots peuvent alors se suivre dans la même allée.
+
+      ## Attention au plan sur le papier
+
+      Un sens unique se dessine sur la carte des robots. Les personnes et les chariots, eux, ne le connaissent pas.
+    exercices:
+    - type: choisir
+      consigne: "Une allée de 24 m voit 60 passages par heure, soit 24 s d’occupation à chaque passage. L’attente moyenne y est de 8 s. Le sens unique coûterait un détour de 35 s."
+      phrase: "Pour gagner du temps, que choisis-tu ?"
+      choix: ["Garder les deux sens, avec réservation", "Passer en sens unique"]
+      reponse: "Garder les deux sens, avec réservation"
+      indice: "Compare l’attente évitée au détour ajouté."
+      explication: "On éviterait 8 s d’attente pour en ajouter 35. Le sens unique ne se défendrait que contre un risque de blocage."
+  - motCle: interblocage (deadlock)
+    phrases:
+    - "Quatre robots tournent autour d’un îlot. Chacun occupe un tronçon et attend le suivant."
+    - "A attend B, B attend C, C attend D, D attend A. Personne n’est en panne, personne n’avancera."
+    - "Un interblocage est une ronde d’attentes. Attendre plus longtemps n’y change rien : il faut que l’un des robots renonce."
+    image:
+      fichier: 13-interblocage.webp
+      alt: "Vu de dessus, quatre robots occupent les quatre côtés d’un îlot carré. Chacun a une flèche vers le tronçon suivant, occupé par un autre. Texte du schéma · each one waits for the next · A · B · C · D · nobody is broken, nobody moves."
+      credit: originale
+    enSavoirPlusImages:
+    - fichier: 29-deux-suffisent.webp
+      alt: "Une allée sans issue vue de dessus, deux cas. À gauche, B attend collé à l’entrée : A ne peut plus sortir. À droite, B attend en retrait, et A sort. Texte du schéma · two robots are enough to block · A · B · B waits too close · A cannot leave · B waits further back · A leaves."
+      credit: originale
+    enSavoirPlus: |-
+      Les quatre conditions, toutes nécessaires, viennent de l’informatique. On les attribue à un article de Coffman, Elphick et Shoshani, en 1971. Avec nos robots :
+
+      - exclusion: un tronçon n’accepte qu’un robot
+      - garder et attendre: un robot garde son tronçon pendant qu’il attend le suivant
+      - pas de reprise: personne ne peut lui retirer sa place
+      - attente en rond: la chaîne des attentes revient à son départ
+
+      Si une seule manque, l’interblocage est impossible.
+
+      ## Deux robots suffisent
+
+      A est dans l’allée du stock et veut sortir. B attend son tour, collé à l’entrée. A attend que B s’écarte, B attend que A sorte.
+
+      !image
+
+      Le remède coûte un trait de peinture : une place d’attente en retrait, hors du chemin de sortie.
+  - motCle: empêcher l’interblocage (deadlock prevention)
+    phrases:
+    - "Il suffit d’empêcher la ronde de se fermer. Première règle : tout ou rien. Un robot réserve d’un coup tout le passage, jusqu’à une place où il ne gêne personne. Sinon, il attend dehors."
+    - "Deuxième règle : toujours laisser un vide. Autour d’un îlot de quatre tronçons, jamais plus de trois robots."
+    - "Troisième règle : une issue. Si un blocage arrive quand même, le gestionnaire le repère et envoie un robot dans une niche."
+    image:
+      fichier: 14-empecher.webp
+      alt: "Trois dessins vus de dessus. Un robot attend devant un croisement entièrement réservé. Un îlot porte trois robots et un tronçon vide. Un robot est garé dans une niche pendant qu’un autre passe. Texte du schéma · break one cause · all or nothing · one waits outside · keep a gap · 3 robots, 4 places · a way out · one steps aside."
+      credit: originale
+    enSavoirPlus: |-
+      Chaque règle s’attaque à une condition :
+
+      - tout ou rien: plus personne ne garde un tronçon en attendant l’autre
+      - un vide: il y a toujours un robot qui peut avancer, la ronde ne se ferme pas
+      - une niche: on reprend la place d’un robot en le déplaçant
+
+      Attention à « tout ou rien » : réserver seulement le tronçon suivant ne suffit pas. Autour de l’îlot, chacun garderait son tronçon et attendrait encore. Avant d’entrer, un robot réserve donc tous ses tronçons jusqu’à sa sortie de l’îlot.
+
+      Une quatrième règle numérote les tronçons partagés. Chaque robot les demande toujours dans l’ordre croissant. La chaîne des attentes ne peut plus revenir à son départ.
+
+      ## Ce que cela coûte
+
+      Tout ou rien fait attendre plus souvent : on réserve des tronçons encore vides.
+
+      ## Repérer un blocage
+
+      Le gestionnaire tient la liste « qui attend qui ». S’il y trouve une ronde, c’est un interblocage. Un simple délai, comme « immobile depuis 2 min », ne suffit pas : le robot charge peut-être une machine.
+    exercices:
+    - type: choisir
+      consigne: "Une boucle de six tronçons, un robot par tronçon, tous dans le même sens."
+      phrase: "Combien de robots au plus pour que la ronde ne se ferme jamais ?"
+      choix: ["4", "5", "6"]
+      reponse: "5"
+      indice: "Combien de tronçons doivent rester vides ?"
+      explication: "Un seul vide suffit : le robot placé juste derrière peut avancer, puis le suivant."
+    - type: choisir
+      consigne: "Deux robots sont nez à nez dans une allée. Chacun a réservé la moitié qu’il occupe et attend l’autre moitié."
+      phrase: "Quelle règle aurait évité ce blocage ?"
+      choix: ["Demander les tronçons plus tôt", "Réserver toute l’allée ou attendre dehors", "Ajouter des points d’attente"]
+      reponse: "Réserver toute l’allée ou attendre dehors"
+      indice: "Qu’est-ce que chacun garde pendant qu’il attend ?"
+      explication: "Avec « tout ou rien », le second robot n’entre pas. Demander plus tôt n’empêche pas de prendre une moitié chacun."
+  - motCle: coordonner n’est pas protéger
+    phrases:
+    - "Le gestionnaire évite que deux robots se gênent. Il ne protège personne : il ne voit pas le piéton qui sort d’une porte."
+    - "La protection reste sur chaque robot. Son lidar de sécurité l’arrête, même si le gestionnaire dit « tronçon libre », même sans réseau."
+    - "Test : débranche le gestionnaire, puis place un objet d’essai devant le robot, jamais une personne. Il doit encore s’arrêter."
+    image:
+      fichier: 15-proteger.webp
+      alt: "Le gestionnaire envoie « libre » au robot par un trait pointillé. Une personne est dans l’allée, dans le champ rouge du lidar : le robot s’arrête quand même. Texte du schéma · fleet manager · segment free: go · person · STOP · the safety lidar always wins."
+      credit: originale
+    enSavoirPlus: |-
+      La spécification VDA 5050, présentée au chapitre suivant, l’écrit elle-même : elle ne définit aucune exigence de sécurité et ne doit pas servir de norme de sécurité. Pour les bases mobiles, on s’appuie sur l’ISO 3691-4 et sur l’appréciation du risque (cours « Sécurité des personnes »).
+
+      ## Plusieurs robots changent le risque
+
+      - une personne qui s’écarte d’un robot peut se mettre devant un autre
+      - un robot arrêté peut cacher une personne au suivant
+      - une allée pleine de robots peut boucher une sortie de secours
+
+      Refais donc l’appréciation du risque pour la flotte. Celle d’un seul robot ne suffit pas.
+
+      ## Un arrêt fréquent est un signal
+
+      Si les lidars arrêtent souvent les robots devant d’autres robots, la coordination est mauvaise. On corrige le trafic. On ne réduit jamais les champs de protection pour gagner du temps.
+  - motCle: planifier par priorités (prioritized planning)
+    phrases:
+    - "Approfondissement. On calcule les trajets à l’avance, avec le temps : telle case, à tel instant. Le premier robot planifie seul, le suivant évite les cases déjà prises."
+    - "R1 traverse un couloir de cinq cases, de 1 à 5. R2 part de la case 3 et va en 2. Une niche s’ouvre en 3."
+    - "R1 d’abord : R2 se range dans la niche, puis passe. R2 d’abord : il se gare en 2 et bouche le couloir. Même problème, aucun trajet."
+    image:
+      fichier: 16-priorites.webp
+      alt: "Un couloir de cinq cases avec une niche au milieu, dans deux cas. En haut, R1 passe en premier : R2 est dans la niche. En bas, R2 est arrivé en case 2 et R1 reste bloqué en case 1. Texte du schéma · R1 plans first · R1 · R2 · R2 steps aside · R2 plans first · R2 parks in cell 2 · R1 is stuck."
+      credit: originale
+    enSavoirPlus: |-
+      Le bon ordre, pas à pas (cases de R1, puis de R2) :
+
+      - instant 0: 1 et 3
+      - instant 1: 2 et 3
+      - instant 2: 3 et niche
+      - instant 3: 4 et 3
+      - instant 4: 5 et 2
+
+      Chacun arrive en 4 pas. L’exemple est adapté de Ma et ses coauteurs (2018). Ils démontrent que la planification par priorités peut ne trouver aucune solution alors qu’il en existe une, et que l’ordre choisi compte.
+
+      Elle est pourtant très utilisée, car elle est rapide. Les auteurs donnent aussi un cas où elle réussit toujours : chaque robot peut attendre à son départ et à son arrivée sans gêner personne. Voilà pourquoi une bonne flotte a des places d’attente hors des allées.
+  - motCle: recherche par conflits (CBS)
+    phrases:
+    - "Approfondissement. Chaque robot calcule d’abord son meilleur trajet, seul. A va d’ouest au sud, B du sud à l’est. Premier conflit : ils arrivent au croisement au même instant."
+    - "On essaie les deux solutions. Si A cède, le total passe de 8 à 9 pas. Si B cède, il bouche la sortie de A : 11 pas."
+    - "On garde 9. Contrairement aux priorités, rien n’est décidé d’avance : c’est chaque conflit qui choisit."
+    image:
+      fichier: 17-cbs.webp
+      alt: "Un arbre à deux branches. En haut, un croisement où A et B arrivent ensemble. À gauche, A attend un pas : coche. À droite, B attend et gêne encore A : plus cher. Texte du schéma · A and B meet at step 2: 8 steps · A · B · A waits · B waits · 9 steps · 11 steps · blocks A again."
+      credit: originale
+    enSavoirPlus: |-
+      CBS signifie Conflict-Based Search. Sharon et ses coauteurs l’ont publiée en 2012, puis en revue en 2015. Elle a deux niveaux :
+
+      - en bas: un trajet pour un seul robot, avec des interdits comme « pas au croisement à l’instant 2 »
+      - en haut: un arbre ; chaque conflit crée deux branches, une par robot qui cède
+
+      On ouvre toujours la branche la moins chère. La première sans conflit est la meilleure, au sens du total des pas.
+
+      ## Notre exemple
+
+      Seuls, A et B font 4 pas chacun. Si B attend, il est encore dans le bras sud, juste là où A veut aller : d’autres conflits suivent.
+
+      ## Limites
+
+      Le nombre de branches peut exploser quand les conflits se multiplient. Et un vrai robot prend du retard. Le plan se refait donc souvent, et la réservation de tronçons reste nécessaire pendant l’exécution.
+  questions:
+  - question: "Une allée mesure 2,20 m. Deux bases de 0,60 m s’y croisent. Quel espace reste-t-il de chaque côté et au milieu ?"
+    reponse: "2,20 − 1,20 = 1,00 m, soit 0,33 m par espace. Pour tourner, compte chaque base comme un disque de 0,50 m de rayon : deux robots demandent 2,0 m, donc ça passe. À confirmer avec les champs des lidars."
+  - question: "Les robots s’arrêtent souvent nez à nez. Un collègue propose de réduire le champ de protection. Que réponds-tu ?"
+    reponse: "Non. Ce champ protège les personnes et se calcule avec la distance d’arrêt. Le problème est la coordination : il faut réserver les tronçons ou mettre un sens unique."
+  - question: "Trois robots sont immobiles. A attend le tronçon de B, B celui de C, C attend qu’une personne quitte l’allée. Est-ce un interblocage ?"
+    reponse: "Non : la chaîne ne se referme pas. Dès que la personne sort, C avance, puis B, puis A. Il faut l’attendre ou la prévenir, pas déplacer un robot."
+- titre: Énergie, messages et pannes
+  introduction: |-
+    Le trafic est réglé. Restent trois surprises : tous les robots veulent charger en même temps, le réseau se tait, un robot s’arrête au milieu d’une allée.
+
+    Ce chapitre décide d’avance ce que chacun fait dans ces cas. Il montre aussi quel langage commun utiliser, et ce que ce langage ne règle pas.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: seuil de recharge (charging threshold)
+    phrases:
+    - "La batterie contient 2 000 Wh. En mission, le robot prend 300 W en moyenne. De 90 à 30 %, il utilise 1 200 Wh : 1 200 / 300 = 4 h."
+    - "Pourquoi s’arrêter à 30 % ? On ne descend jamais sous 20 %, soit 400 Wh. Il faut en plus finir la mission et aller à la borne (50 Wh), puis attendre peut-être 1 h (100 Wh)."
+    - "Total : 550 Wh, soit 27,5 %. On arrondit à 30 %."
+    formule: autonomie = énergie utilisable / puissance moyenne
+    formuleTex: t = \frac{E}{P}
+    image:
+      fichier: 18-seuil.webp
+      alt: "Une batterie verticale à l’échelle. En bas, la réserve. Au-dessus, une bande mince pour finir et attendre, jusqu’au seuil. Puis la grande zone de travail, jusqu’à 90 %. Texte du schéma · battery: 2,000 Wh · 90% · 30% · 20% · 4 h of missions · here: go and charge · finish, drive, wait · never used."
+      credit: originale
+    enSavoirPlus: |-
+      Une mission dure 480 s :
+
+      = 300 × 480 / 3 600 = 40 Wh
+
+      Il reste 10 Wh pour rejoindre la borne. Pendant l’attente, moteurs arrêtés, l’ordinateur et les capteurs prennent 100 W.
+
+      La charge apporte 1 200 W nets. Remonter de 1 200 Wh prend donc 1 h. On retrouve les 80 % de la première partie :
+
+      = 4 / (4 + 1) = 0,80
+
+      ## À remplacer par tes mesures
+
+      Toutes ces valeurs sont simulées. Le fabricant de la batterie fixe les limites de charge et de décharge. La puissance se mesure sur une vraie journée, car un robot chargé ou un bras très actif consomme plus. Une batterie vieillit : avec 80 % de sa capacité, les 4 h deviennent :
+
+      = 4 × 0,80 = 3,2 h
+
+      si l’on garde les mêmes pourcentages.
+    exercices:
+    - type: ecrire
+      consigne: "Un robot a une batterie de 1 500 Wh. On l’utilise de 90 à 30 %. Il prend 300 W en moyenne."
+      phrase: "Il travaille ___ h entre deux charges."
+      reponse: ["3", "3,0", "3.0"]
+      indice: "Cherche d’abord l’énergie entre 90 et 30 %."
+      explication: "60 % de 1 500 Wh font 900 Wh. 900 / 300 = 3 h."
+  - motCle: étaler les recharges (staggered charging)
+    phrases:
+    - "Lundi, six robots pleins partent ensemble. Après 4 h, tous sont vides en même temps. Avec deux bornes, les deux derniers attendent 2 h, alors que la réserve en prévoit une. Et aucun lot n’avance pendant la première heure."
+    - "Remède : on envoie un robot charger dès 60 % si une borne est libre et si rien ne presse. Les départs se décalent."
+    - "Autre idée : charger pendant que le bras travaille. C’est la recharge d’opportunité."
+    image:
+      fichier: 19-etaler.webp
+      alt: "Deux plannings de six robots. En haut, toutes les charges tombent au même moment et font la queue : rien ne bouge. En bas, elles sont décalées en escalier. Texte du schéma · all together · nobody works · then a queue · staggered · someone always works · blue: charging, red: waiting."
+      credit: originale
+    enSavoirPlusImages:
+    - fichier: 30-opportunite.webp
+      alt: "La base est accostée, un contact de charge la touche pendant que le bras charge la machine. Deux barres comparent l’énergie prise et l’énergie rendue. Texte du schéma · charge while the arm works · contact · one mission uses 40 Wh · 320 s give up to 107 Wh · no trip to the charger."
+      credit: originale
+    enSavoirPlus: |-
+      Une mission utilise 40 Wh. À 1 200 W, les rendre prend :
+
+      = 40 / 1 200 h = 120 s
+
+      Or la base reste 320 s devant la machine. Avec un contact de charge à chaque machine, elle repart avec autant d’énergie qu’à l’arrivée.
+
+      !image
+
+      Le temps utile passe de 77 à 96 %. En simulation, 5 robots font alors mieux (6,0 min) que 6 robots sans contact (6,6 min). Avec un robot en réparation, les 4 restants tiennent encore les 10 min (8,3 min).
+
+      ## À vérifier avant de choisir
+
+      - batterie: accepte-t-elle beaucoup de petites charges rapides ?
+      - contact: supporte-t-il l’écart d’accostage de ±5 mm ?
+      - sécurité: est-il hors tension quand aucun robot n’est là ?
+      - coût: six contacts contre un robot, avec de vrais devis
+  - motCle: gestionnaire de flotte et VDA 5050
+    phrases:
+    - "Le gestionnaire de flotte (fleet manager) répartit les missions, le trafic et les recharges. Chaque robot garde sa navigation et sa sécurité."
+    - "VDA 5050 est un langage commun entre eux, écrit par les associations allemandes VDA et VDMA. C’est une spécification que l’on choisit d’appliquer, pas une obligation. Version 3.0.1, décembre 2026."
+    - "Le gestionnaire envoie un ordre (order) : des points, les nœuds, reliés par des arcs. Le robot répond par son état (state) : position, batterie, erreurs."
+    image:
+      fichier: 20-vda.webp
+      alt: "Le gestionnaire et le robot échangent deux messages. Vers la droite, l’ordre : trois nœuds reliés par deux arcs. Vers la gauche, l’état : une position, une batterie, une alerte. Texte du schéma · fleet · manager · robot · order: nodes and edges · state: where, battery, errors · VDA 5050, over MQTT."
+      credit: originale
+    enSavoirPlus: |-
+      Les messages voyagent par MQTT, un protocole où chacun publie sur des sujets et s’abonne à ceux qui l’intéressent. Un serveur, le broker, les distribue. Leur contenu est en JSON.
+
+      - order: les nœuds et les arcs à parcourir, avec des actions comme prendre ou poser
+      - instantActions: à faire tout de suite, par exemple annuler l’ordre ou commencer la charge
+      - state: envoyé à chaque événement important, et au moins toutes les 30 s
+      - connection: dit si la liaison avec le robot est rompue
+      - factsheet: la fiche du robot, dimensions et capacités
+
+      La version 3.0 (mars 2026) ajoute des zones pour les robots qui choisissent leur trajet. Une zone RELEASE, par exemple, n’ouvre qu’avec un accord.
+
+      ## Et ROS 2 ?
+
+      Une passerelle traduit les ordres en buts pour Nav2. Le paquet libre vda5050_connector en est un exemple. Vérifie la version de VDA 5050 et de ROS 2 qu’il accepte. Si le texte de GitHub et le PDF du VDA diffèrent, le PDF fait foi.
+  - motCle: base, horizon et perte réseau
+    phrases:
+    - "Un ordre a deux parties. La base est accordée : le robot peut rouler jusqu’à son dernier nœud. L’horizon est prévu, mais pas encore accordé."
+    - "Si le réseau tombe, le robot finit sa base, puis s’arrête. Sans réseau, personne ne peut la lui retirer."
+    - "Piège : une base qui finit au fond de l’allée du stock. Le robot y reste et la bouche. On accorde donc l’entrée et la sortie ensemble."
+    image:
+      fichier: 21-base-horizon.webp
+      alt: "Deux allées sans issue. À gauche, le trait plein s’arrête au fond : sans réseau, le robot y reste. À droite, le trait plein entre et ressort : le robot attend dehors. Texte du schéma · solid: base · dashed: horizon · grant the way in only · grant in and out · network lost: stuck · network lost: outside."
+      credit: originale
+    enSavoirPlus: |-
+      Pourquoi la base ne se reprend-elle pas ? Un message peut se perdre. Le gestionnaire doit supposer que le robot l’a déjà parcourue. Il ne peut changer que l’horizon. Une annulation (cancelOrder) existe, mais elle peut se perdre elle aussi.
+
+      ## Longue ou courte ?
+
+      - base longue: le robot roule sans freiner et supporte une coupure ; il bloque plus de tronçons
+      - base courte: le trafic est plus souple ; le robot s’arrête à la moindre lenteur du réseau
+
+      ## Pendant la coupure
+
+      - robot: finit sa base, garde son ordre, s’arrête au dernier nœud accordé ; son lidar protège toujours
+      - broker: publie un message préparé d’avance, « liaison rompue » (last will)
+      - gestionnaire: garde réservés tous les tronçons de cette base ; il n’accorde rien de nouveau sur ces tronçons
+      - bras: s’il charge, il finit son lot, car il parle à la machine sans passer par le gestionnaire
+
+      Au retour, le robot envoie son état. Le gestionnaire compare, puis reprend.
+    exercices:
+    - type: choisir
+      consigne: "La liaison avec le robot C est rompue depuis 2 min. Sa base couvre les tronçons 4, 5 et 6. Sa dernière position connue est au tronçon 4."
+      phrase: "Quels tronçons peut-on donner à un autre robot ?"
+      choix: ["5 et 6, car C était au 4", "Les trois, après 2 min", "Aucun des trois"]
+      reponse: "Aucun des trois"
+      indice: "Jusqu’où C a-t-il le droit d’aller sans rien demander ?"
+      explication: "C a pu avancer jusqu’au bout de sa base sans que personne le sache. On attend son état, ou on va voir."
+  - motCle: robot en panne dans l’allée
+    phrases:
+    - "Un robot s’arrête dans l’allée du stock pendant 20 min. Au pire, tout attend : 24 lots par heure × 20 / 60 = 8 lots de retard."
+    - "Le retard ne disparaît pas aussitôt. Six robots font au plus 31,5 lots par heure, soit 7,5 de plus que la demande : 8 / 7,5 ≈ 1 h pour rattraper."
+    - "Règle : le gestionnaire ne libère jamais un tronçon après un délai. Il attend une preuve que l’allée est vide."
+    image:
+      fichier: 22-panne-allee.webp
+      alt: "Le nombre de lots en retard monte en ligne droite jusqu’à 8 en 20 min, puis redescend lentement pendant environ une heure. Texte du schéma · late lots · worst case · 8 · 20 min · blocked · about 1 h more · catching up · time."
+      credit: originale
+    enSavoirPlus: |-
+      ## Dans l’ordre
+
+      - signaler: le robot publie une erreur ; en VDA 5050, le niveau FATAL demande une intervention humaine
+      - geler: ses tronçons restent pris, les autres robots font le tour s’ils peuvent
+      - trier: les missions pas encore commencées passent à d’autres
+      - intervenir: une personne formée arrête le robot selon la consigne, puis le dégage
+      - reprendre: on relit sa position et le contenu du bac, puis une personne rouvre l’allée
+
+      Une zone fermée dans le logiciel ne protège pas cette personne. Les autres robots gardent leurs lidars, et la procédure vient de l’appréciation du risque.
+
+      ## Si le robot part en réparation
+
+      Il en reste 5, qui font 26,8 lots par heure :
+
+      = 8 / (26,8 − 24) ≈ 2,9 h
+
+      Chaque minute gagnée pour dégager l’allée réduit le retard de toute la flotte. Prévois un chariot, une personne formée, et un mode poussé si le fabricant le permet. Exerce-toi avant l’ouverture.
+  - motCle: ce que la spécification ne règle pas
+    phrases:
+    - "VDA 5050 fixe la forme des messages. Elle laisse de côté le trafic, les priorités, les interblocages, la sécurité et la cybersécurité."
+    - "Deux robots « compatibles » peuvent donc se bloquer. La qualité vient du gestionnaire, et c’est lui qu’on essaie."
+    - "Deux marques avec chacune son gestionnaire ? Il faut un arbitre au-dessus. Open-RMF, côté ROS 2, joue ce rôle."
+    image:
+      fichier: 23-norme.webp
+      alt: "Deux colonnes. À gauche, ce que la spécification règle : un message, une carte de points, une fiche. À droite, ce qu’elle laisse : un croisement bloqué, une personne, un cadenas. Texte du schéma · VDA 5050 covers · you still decide · orders and states · routes as nodes · robot data sheet · deadlocks, priorities · safety of people · cybersecurity."
+      credit: originale
+    enSavoirPlus: |-
+      Le périmètre de la version 3.0.1 exclut aussi les liaisons avec les portes, les ascenseurs et l’informatique de l’usine, et la conduite du projet.
+
+      ## Open-RMF, en deux idées
+
+      - planning commun: chaque flotte publie les trajets prévus de ses robots
+      - négociation: si deux trajets se gênent, chaque flotte propose une solution, et un juge choisit
+
+      Tout dépend de ce que chaque flotte accepte. Sa documentation distingue :
+
+      - contrôle complet: Open-RMF choisit les trajets
+      - feu tricolore: il peut seulement mettre en pause et relancer
+      - lecture seule: il voit sans commander ; une seule flotte de ce type au plus par zone
+      - aucune interface: incompatible, blocages probables
+
+      ## À demander au fournisseur
+
+      Quelle version ? Quels champs facultatifs ? Qui détecte un interblocage, et comment ? Demande une démonstration avec deux marques dans ton allée la plus étroite.
+    exercices:
+    - type: choisir
+      consigne: "Un fournisseur écrit : « Notre robot est conforme à VDA 5050 »."
+      phrase: "Que peux-tu en conclure ?"
+      choix: ["Il ne bloquera pas les autres", "Il est sûr pour les personnes", "Il sait recevoir un ordre et rendre son état"]
+      reponse: "Il sait recevoir un ordre et rendre son état"
+      indice: "La spécification décrit-elle des messages ou des décisions ?"
+      explication: "Reste à vérifier la version et les options. Le trafic dépend du gestionnaire, la sécurité d’un autre dossier."
+  - motCle: qui décide quoi dans l’atelier
+    phrases:
+    - "Le MES demande : lot 812 pour la machine 4, avant 10 h 40. Le gestionnaire choisit le robot et le trajet. L’automate de la machine dit « prête »."
+    - "Chaque décision a un seul maître. Si le MES choisissait aussi le robot, deux ordres contraires partiraient."
+    - "Le robot et la machine se parlent directement. Ainsi, si le gestionnaire tombe, le bras finit et ressort."
+    image:
+      fichier: 24-qui-decide.webp
+      alt: "Trois étages. Le MES envoie un lot au gestionnaire. Le gestionnaire envoie un trajet au robot. Le robot et l’automate de la machine échangent entre eux par une double flèche, sans passer par le gestionnaire. Texte du schéma · MES · which lot, by when · manager · which robot, which way · robot · machine · ready / arm out · still works if the manager fails."
+      credit: originale
+    enSavoirPlus: |-
+      C’est la poignée de main du cours « De la cellule à l’exploitation ». Rien n’y change, sauf un point : la machine doit savoir quel robot est devant elle. Le numéro du robot et celui du lot font partie de l’échange. Sinon, l’accord donné à A pourrait servir à B.
+
+      ## Si un étage tombe
+
+      - MES: le gestionnaire finit les lots déjà reçus et garde les comptes
+      - gestionnaire: les robots finissent leur base et s’arrêtent ; les bras finissent leur chargement ; aucune nouvelle mission
+      - automate d’une machine: les robots ne s’y présentent plus, ses lots attendent
+      - broker MQTT: même effet qu’une perte réseau pour tous
+
+      Le gestionnaire est donc un point de panne unique. On prévoit un serveur de secours, une sauvegarde essayée, et un mode manuel : qui charge quelles machines à la main, et dans quel ordre ?
+  questions:
+  - question: "Six robots, une mission de 40 Wh, et un contact de charge de 600 W nets à chaque machine. Le chargement dure 320 s. L’énergie est-elle rendue ?"
+    reponse: "Oui, de justesse : 600 × 320 / 3 600 ≈ 53 Wh, plus que 40. Si l’on perd plus de 80 s à établir le contact, elle ne l’est plus."
+  - question: "Le gestionnaire redémarre. Il a oublié quels tronçons étaient accordés. Peut-il repartir de zéro ?"
+    reponse: "Non. Un robot roule peut-être encore dans sa base. Il faut attendre l’état de chaque robot, reconstruire les réservations, et envoyer quelqu’un voir ceux qui ne répondent pas."
+  - question: "Un architecte demande : « Avec VDA 5050, puis-je acheter n’importe quelle marque ? »"
+    reponse: "Elle facilite le raccordement, si les versions et les options concordent. Elle ne garantit ni la fluidité du trafic, ni la sécurité. On essaie les deux marques ensemble avant d’acheter."
+- titre: Décider pour l’atelier
+  introduction: |-
+    Les règles sont écrites. Faut-il commander six robots demain ? Une erreur coûte cher, et elle se voit tard.
+
+    Ce chapitre essaie la flotte dans l’ordinateur, puis dans l’atelier, par étapes. Il finit par la réponse à donner à l’architecte.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: simuler la flotte (fleet simulation)
+    phrases:
+    - "On simule surtout des attentes : qui occupe l’allée, qui charge, qui tombe en panne. La mécanique du bras ne sert à rien ici, une durée suffit."
+    - "D’abord, on compare avec la réalité. Un vrai robot fait-il sa mission en 480 s ? S’il en met 560, on corrige le modèle avant de le croire."
+    - "Ensuite, on change une chose à la fois : un robot, une borne, 40 s d’allée."
+    image:
+      fichier: 25-simuler.webp
+      alt: "Trois étapes reliées par des flèches : chronométrer un vrai robot, ajuster le modèle, essayer des idées dans le modèle. Une flèche revient du deuxième au premier dessin. Texte du schéma · 1. time a robot · 560 s, not 480 · 2. fix the model · 3. try ideas · +1 robot · +1 charger · shorter aisle."
+      credit: originale
+    enSavoirPlus: |-
+      C’est une simulation à événements discrets. Elle saute d’un événement au suivant, comme « le robot 3 sort de l’allée ». Des milliers d’heures passent en quelques secondes.
+
+      L’écart de 480 à 560 s n’est pas un détail :
+
+      = 24 × 560 / 3 600 ≈ 3,73
+        3,73 / 0,768 ≈ 4,9
+
+      Il faut alors 4,9 robots avant toute attente. Cinq ne suffisent plus, et six n’ont plus de secours.
+
+      ## Ce que la nôtre oublie
+
+      - les personnes et les chariots dans les allées
+      - les blocages ailleurs que dans l’allée du stock
+      - les lenteurs du réseau
+      - les longues réparations, traitées à part avec N − 1
+
+      Le vrai délai sera donc plutôt plus long. Un simulateur 3D, comme Gazebo, sert à autre chose : essayer la navigation et les croisements de deux ou trois robots.
+  - motCle: démarrer par étapes (ramp-up)
+    phrases:
+    - "On ne lance pas six robots le même jour. Trois robots et 8 lots par heure, puis quatre et 16, puis six et 24."
+    - "La règle est écrite avant l’essai. On passe à l’étape suivante si, sur 540 missions, 15 au plus dépassent 10 min, sans aucun interblocage. C’est 2,8 % : on vise sous les 5 % permis, car un seul essai peut avoir de la chance."
+    - "On suit aussi où part le temps : attente d’une allée, d’une borne, d’une machine. C’est là qu’on corrige."
+    image:
+      fichier: 26-etapes.webp
+      alt: "Un escalier de trois marches avec 3, 4 puis 6 robots dessinés. Entre deux marches, une barrière avec la condition de passage. Texte du schéma · 8 lots/h · 16 lots/h · 24 lots/h · gate, 540 missions: · at most 15 late · no deadlock · gate not passed: fix, then try again."
+      credit: originale
+    enSavoirPlus: |-
+      Pourquoi 15 sur 540 ? L’intervalle de Wilson à 95 % va de 1,7 à 4,5 %. Même sa borne haute reste sous les 5 % de retards permis. Avec 18, elle les dépasse.
+
+      Pourquoi un essai si long ? En simulation, une flotte en bonne santé a déjà environ 1,5 % de retards, soit 8 sur 540. Avec moins de missions, le hasard déciderait trop souvent.
+
+      Ce calcul suppose des retards indépendants. Or ils viennent en groupe : une allée bouchée en crée plusieurs. Répartis donc l’essai sur plusieurs jours et plusieurs équipes.
+
+      ## Cinq indicateurs
+
+      - délai: celui que 95 lots sur 100 respectent, et par machine
+      - débit: lots chargés par heure
+      - attentes: secondes perdues par mission, rangées par cause
+      - interventions: gestes humains pour 100 missions
+      - blocages: nombre et lieu
+
+      Ne vise pas un taux d’occupation de 100 %. Une flotte toujours occupée n’a plus de marge, et le délai explose.
+
+      À chaque étape, provoque les pannes : coupe le réseau, arrête un robot dans l’allée, éteins le gestionnaire.
+  - motCle: répondre à l’architecte
+    phrases:
+    - "Combien ? Six robots : cinq suffisent, le sixième couvre une longue panne. Ou cinq avec des contacts de charge aux machines, selon les devis."
+    - "Qui décide ? Le MES choisit le lot, le gestionnaire le robot et le trajet, chaque robot sa sécurité."
+    - "Et si ça tombe ? Un robot : ses tronçons restent fermés. Le réseau : chacun finit sa base et s’arrête hors de l’allée."
+    - "Tu sais maintenant décider d’une flotte. Et une seule cellule, peut-elle démarrer lundi ? C’est l’étude de cas : « Mettre la cellule en service »."
+    image:
+      fichier: 27-reponse.webp
+      alt: "Trois questions et leurs réponses en dessins : six robots dont un en réserve ; trois étages de décision ; un robot arrêté hors de l’allée. Texte du schéma · how many? · 5 + 1 spare · who decides? · MES · the lot · manager · robot, route · robot · safety · what if it fails? · finish the base, · stop outside."
+      credit: originale
+    enSavoirPlus: |-
+      ## Ce qui ferait changer la réponse
+
+      - demande à 36 lots par heure: raccourcir l’allée du stock d’abord, puis 7 robots
+      - lots plus gros: moins de trajets et moins de passages au stock ; refaire le calcul
+      - deux machines seulement: un robot fixe par machine peut coûter moins cher (cours « De la cellule à l’exploitation »)
+      - allées partagées avec beaucoup de piétons: vitesse réduite, missions plus longues, davantage de robots
+
+      ## Conditions avant d’ouvrir
+
+      L’appréciation du risque est refaite pour la flotte. Les fonctions de sécurité de chaque robot sont validées. Sans cela, aucun délai ne permet de démarrer.
+
+      ## Dernier réflexe
+
+      Avant d’ajouter un robot, cherche où les autres attendent. S’ils attendent au même endroit, un robot de plus allongera la file.
+    exercices:
+    - type: ecrire
+      consigne: "À toi, pour un autre atelier. Il demande 30 missions de 6 min par heure."
+      phrase: "Il faut en moyenne ___ robots occupés."
+      reponse: ["3", "3,0", "3.0"]
+      indice: "Compte les minutes de travail demandées en une heure."
+      explication: "30 × 6 = 180 min par heure, soit 3 robots."
+    - type: ecrire
+      consigne: "Le temps utile est de 80 %. On veut en plus un robot de secours. Néglige les attentes."
+      phrase: "On propose ___ robots."
+      reponse: ["5"]
+      indice: "Divise, arrondis au-dessus, puis ajoute le secours."
+      explication: "3 / 0,80 = 3,75, donc 4, plus 1 de secours : 5."
+    - type: ecrire
+      consigne: "Tous passent par une porte à un seul robot, pendant 90 s à chaque mission."
+      phrase: "La porte laisse passer au plus ___ missions par heure."
+      reponse: ["40"]
+      indice: "Combien de fois 90 s dans une heure ?"
+      explication: "3 600 / 90 = 40."
+    - type: choisir
+      consigne: "La demande va bientôt passer de 30 à 45 missions par heure."
+      phrase: "Que proposes-tu en premier ?"
+      choix: ["Acheter 3 robots", "Raccourcir le passage de la porte", "Changer la règle d’affectation"]
+      reponse: "Raccourcir le passage de la porte"
+      indice: "Compare la demande à ce que la porte laisse passer."
+      explication: "45 dépasse 40 : aucun robot de plus n’y changera rien tant que la porte reste ainsi."
+  questions:
+  - question: "Après l’étape à quatre robots, 30 missions sur 540 ont dépassé 10 min. Le chef de projet veut passer à six pour gagner du temps. Que réponds-tu ?"
+    reponse: "Non : la règle écrite avant l’essai en permet 15. On cherche où ces missions ont attendu. Si c’est dans une allée, deux robots de plus aggraveront le problème."
+  - question: "La simulation annonce 6,6 min, l’atelier mesure 9 min avec six robots. Que vérifies-tu ?"
+    reponse: "La durée réelle d’une mission, puis les attentes que le modèle oublie : piétons, croisements hors du stock, réseau. On corrige le modèle avant de s’en servir pour décider d’un achat."
+  - question: "Écris en trois phrases ta réponse à l’architecte pour l’atelier de l’exercice, à 30 missions par heure."
+    reponse: "Par exemple : « Cinq robots, dont un de secours : quatre suffisent au calcul, à confirmer par une simulation des attentes. Le gestionnaire répartit les missions et réserve la porte, un seul robot à la fois. En cas de panne ou de coupure, chaque robot s’arrête hors de la porte, et ses tronçons restent fermés jusqu’à vérification. »"

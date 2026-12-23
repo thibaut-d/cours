@@ -68,20 +68,20 @@ export const PARTIES: Partial<Record<SujetId, readonly Partie[]>> = {
       cours: ['robots-qui-apprennent', 'apprentissage-par-renforcement', 'simuler-avant-d-agir', 'modeles-du-monde', 'llm-aux-commandes'],
     },
     {
-      titre: { fr: 'Doser la force', en: 'Control force' },
+      titre: { fr: 'Saisir et doser la force', en: 'Grasp and control force' },
       but: {
-        fr: 'Toucher sans casser. Le cours sur les objets souples est une variante : la suite n’en dépend pas.',
-        en: 'Touch without breaking. The course on soft objects is a variant: the rest does not depend on it.',
+        fr: 'Toucher sans casser et choisir où poser les doigts. Les cours sur les objets souples et sur deux bras sont des variantes : la suite n’en dépend pas.',
+        en: 'Touch without breaking and choose where to place the fingers. The courses on soft objects and on two arms are variants: the rest does not depend on them.',
       },
-      cours: ['dynamique-et-commande-en-effort', 'objets-souples-et-collants'],
+      cours: ['dynamique-et-commande-en-effort', 'choisir-une-prise', 'objets-souples-et-collants', 'deux-bras-et-humanoides'],
     },
     {
       titre: { fr: 'Produire chaque jour', en: 'Run every day' },
       but: {
-        fr: 'Passer de la démonstration à la production, puis décider toi-même si la cellule peut démarrer.',
-        en: 'Go from a demonstration to production, then decide for yourself whether the cell can start.',
+        fr: 'Passer de la démonstration à la production, puis décider toi-même si la cellule peut démarrer. Le cours sur plusieurs robots se passe si tu n’en as qu’un.',
+        en: 'Go from a demonstration to production, then decide for yourself whether the cell can start. You can skip the course on several robots if you only have one.',
       },
-      cours: ['cellule-en-exploitation', 'mise-en-service-cellule'],
+      cours: ['cellule-en-exploitation', 'plusieurs-robots', 'mise-en-service-cellule'],
     },
   ],
 };

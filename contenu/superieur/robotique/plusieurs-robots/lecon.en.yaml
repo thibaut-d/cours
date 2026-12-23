@@ -1,0 +1,904 @@
+# Draft lesson. Course 34 of the "Intelligent robotics" path. Full translation of lecon.yaml: same chapters, cards and
+# exercises. All figures are simulated. See lecon.yaml for sources, scope and checks.
+titre: Making several robots work together
+public: superieur
+matiere: robotique
+matiereLibelle: Robotics
+sujets:
+- robotique
+ordre: 34
+langue: en
+statut: brouillon
+resume: Each robot works well alone; together they wait for each other and get stuck. Calculate how many you need, share out the missions, prevent deadlocks and plan for the failure of a robot or of the network.
+sources:
+- libelle: VDA and VDMA · VDA 5050, version 3.0.1, Interface for the Communication between Mobile Robots and a Fleet Control (2 December 2026)
+  url: https://github.com/VDA5050/VDA5050/blob/3.0.1/VDA5050_EN.md
+- libelle: VDA 5050 · Release notes for versions 3.0.0 and 3.0.1, accessed 23 December 2026
+  url: https://github.com/VDA5050/VDA5050/releases
+- libelle: Open-RMF · Programming Multiple Robots with ROS 2, chapter RMF Core Overview, accessed 23 December 2026
+  url: https://osrf.github.io/ros2multirobotbook/rmf-core.html
+- libelle: Open-RMF · Programming Multiple Robots with ROS 2, chapter Tasks (bidding), accessed 23 December 2026
+  url: https://osrf.github.io/ros2multirobotbook/task.html
+- libelle: InOrbit · vda5050_connector, bridge between VDA 5050 and ROS 2
+  url: https://github.com/inorbit-ai/ros_amr_interop
+- libelle: Stern et al. · Multi-Agent Pathfinding, Definitions, Variants, and Benchmarks (2019)
+  url: https://arxiv.org/abs/1906.08291
+- libelle: Ma et al. · Searching with Consistent Prioritization for Multi-Agent Path Finding (2018)
+  url: https://arxiv.org/abs/1812.06356
+- libelle: Sharon et al. · Conflict-based search for optimal multi-agent pathfinding, Artificial Intelligence (2015)
+  url: https://doi.org/10.1016/j.artint.2014.11.006
+- libelle: Jiang et al. · Scaling Lifelong Multi-Agent Path Finding to More Realistic Settings (2024)
+  url: https://arxiv.org/abs/2404.16162
+- libelle: Kuhn · The Hungarian method for the assignment problem, Naval Research Logistics Quarterly (1955)
+  url: https://doi.org/10.1002/nav.3800020109
+- libelle: Coffman, Elphick and Shoshani · System Deadlocks, Computing Surveys (1971)
+  url: https://doi.org/10.1145/356586.356588
+- libelle: University of Virginia · CS 3130, Deadlock (the four conditions, prevention)
+  url: https://www.cs.virginia.edu/~cr4bd/3130/F2023/readings/deadlock.html
+- libelle: ISO 3691-4:2023, Industrial trucks · Part 4, Driverless industrial trucks and their systems
+  url: https://www.iso.org/standard/83545.html
+introduction: |-
+  One mobile manipulator loads one machine well. The workshop is thinking bigger: six inspection machines, and several robots that meet in aisles 1.5 m wide. Each works well alone. Together they wait for each other, get stuck and arrive late.
+
+  The project architect asks three questions. How many robots? Who decides? What happens when a robot or the network goes down?
+
+  You know the mobile base, its safety lidar, ROS 2, the bottleneck and Little's law. Nothing about fleets is assumed.
+
+  This course is a simulated variant: the workshop, the durations and the batteries are invented for the calculations. If you have only one robot, you can skip this course. The case study that follows is about a single cell and does not depend on it.
+chapitres:
+- titre: How many robots?
+  introduction: |-
+    Six machines inspect small lots of 40 washers. Each asks for one lot every 15 min on average, or 4 per hour: 6 × 4 = 24 lots per hour. That is 160 washers per hour and per machine, far from the 450 of the cell followed so far. So one robot can serve several machines.
+
+    A robot collects the lot from the stock, drives to the machine and loads it. It parks in front of the machine, clear of the passage. The durations assume a trip with nobody around: near a person, the robot slows to 0.3 m/s and the mission takes longer.
+
+    We start with a simple calculation. Then we look at what it forgets: the waiting, and the aisle where only one robot fits.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: workload
+    phrases:
+    - "A mission is one lot delivered and loaded. It takes 80 s of driving and docking, 80 s in the stock aisle, then 40 washers × 8 s = 320 s. Total: 480 s, or 8 min."
+    - "The six machines ask for 24 missions per hour. That is 24 × 8 = 192 min of work per hour."
+    - "A robot has only 60 min in an hour: 192 / 60 = 3.2. You would need 3.2 robots that never stop."
+    formule: busy robots = missions per hour × duration of a mission
+    formuleTex: n = \lambda \, T
+    image:
+      fichier: 01-charge.webp
+      alt: "A bar splits the mission to scale: driving, stock aisle, then loading, the longest part. Below, three full robots and one fifth of a robot. Text in the diagram · one mission: 480 s · 80 s · 320 s · drive, dock · stock aisle · load 40 washers · 24 missions per hour · = 3.2 robots, never stopping."
+      credit: originale
+    enSavoirPlus: |-
+      One simulated mission in detail:
+
+      - drive to the stock: 30 m at 1.0 m/s, 30 s
+      - stock aisle: 12 m at 0.6 m/s, 20 s; bin exchange, 40 s; way back, 20 s
+      - drive to the machine: 30 s
+      - docking: 20 s
+      - loading: 40 × 8 = 320 s
+
+      Why 8 s per washer, when the arm can do it in 7.39 s? The machine inspects one every 8 s. So the arm follows its pace.
+
+      An automatic station exchanges the bin. Nobody enters the zone.
+
+      This is Little's law from the course "From the cell to daily operation", applied to missions in progress: their average number is the flow times the duration.
+
+      = 24 × 480 / 3,600 = 3.2
+  - motCle: useful time
+    phrases:
+    - "A robot is not always ready. It drives for 4 h, then charges its battery for 1 h: 4 / 5 = 80% of the time."
+    - "It also breaks down: 72 min of running and 3 min of repair on average, or 72 / 75 = 96%."
+    - "That leaves 0.80 × 0.96 = 77% of useful time. So you need 3.2 / 0.77 ≈ 4.2 robots, rounded up: 5."
+    formule: robots needed = busy robots / useful time
+    formuleTex: N \ge \frac{\lambda \, T}{u}
+    image:
+      fichier: 02-temps-utile.webp
+      alt: "A five-hour strip: four hours of work with short red stops, then one hour of charging. Below, the calculated number of robots goes from 3.2 to 4.2, then to 5. Text in the diagram · one robot, five hours · works 4 h · 1 h · charging · red: failures · 80% × 96% = 77% useful · 3.2 · 4.2 · 5 · robots needed."
+      credit: originale
+    enSavoirPlus: |-
+      With unrounded values:
+
+      = 0.80 × 0.96 = 0.768
+        3.2 / 0.768 ≈ 4.17
+
+      With 5 robots, each one works on average:
+
+      = 4.17 / 5 ≈ 83%
+
+      of its useful time. The other 17% must absorb everything the calculation ignores: waiting for an aisle, a charger, a machine or a person walking past.
+
+      A long breakdown is not counted here. The 3 min are short stops, as in the course "From the cell to daily operation". A robot sent for repair for a day is another matter: it removes a whole robot. The next card deals with it.
+    exercices:
+    - type: ecrire
+      consigne: "Another workshop asks for 20 missions of 6 min per hour."
+      phrase: "On average, ___ robots are busy."
+      reponse: ["2", "2.0", "2,0"]
+      indice: "Count the minutes of work requested in one hour."
+      explication: "20 × 6 = 120 min of work per hour, so 120 / 60 = 2 robots."
+    - type: ecrire
+      consigne: "Same workshop. Each robot is useful 75% of the time."
+      phrase: "You must buy at least ___ robots."
+      reponse: ["3"]
+      indice: "Divide by the useful time, then round the right way."
+      explication: "2 / 0.75 = 2.67. You cannot buy two thirds of a robot: you need 3."
+  - motCle: delay and spare robot (N − 1)
+    phrases:
+    - "An average hides the late lots. The workshop wants 95 lots out of 100 to start loading less than 10 min after the request."
+    - "We simulate thousands of hours. With 5 robots, 95% of lots start loading within 9.8 min: only just. With 6, within 6.6 min."
+    - "And if one robot goes for repair for a day? With 6, 5 are left: it still holds, only just. With 5, 4 are left: the queue grows without end. We choose 6."
+    image:
+      fichier: 03-delai.webp
+      alt: "Four bars give the delay met by 95 lots out of 100, with 5, 6, 7 and 8 robots. A red line marks 10 min. The bar for 5 robots almost touches it; those for 7 and 8 are almost equal. Text in the diagram · 95 lots out of 100 start within · limit: 10 min · 9.8 · 6.6 · 5.6 · 5.5 · 5 robots · 6 · 7 · 8."
+      credit: originale
+    enSavoirPlus: |-
+      The delay runs from the machine's request to the start of loading. It is at least 160 s, the time to bring the lot.
+
+      With 4 robots, the calculation was enough:
+
+      = 4 × 0.768 = 3.07 < 3.2
+
+      The fleet works more slowly than the demand. Every hour adds more delay, without limit.
+
+      ## Why 5 is fragile
+
+      The simulation was run five times with other random draws. With 5 robots, the result varies from 8.9 to 10.7 min. With 6, from 6.3 to 6.7 min. Close to the limit, a small change costs a lot.
+
+      ## The N − 1 rule
+
+      N − 1 means: the fleet keeps its promise with one robot missing. It does not cover two long breakdowns at once. If the workshop accepts a few lots loaded by hand, 5 robots may be enough. Put that choice in writing with the workshop.
+  - motCle: aisle bottleneck
+    phrases:
+    - "The stock is at the end of a dead-end aisle, 1.5 m wide. Only one robot enters at a time, for 80 s."
+    - "So at most 3,600 / 80 = 45 missions per hour get through, with 10 robots or with 50."
+    - "If demand rises to 36 lots per hour, 8 robots give a delay of 10.6 min, and 10 robots 9.3 min: hardly better. With a closer bin station, so 40 s in the aisle, 7 robots are enough: 6.5 min."
+    image:
+      fichier: 04-goulot-allee.webp
+      alt: "Throughput against the number of robots. The simulated points first follow a straight line, then flatten below a red line at 45. Text in the diagram · missions per hour, unlimited demand · aisle limit: 45 · 31.5 · 43 · 1 · 6 · 12 · robots · one more robot · adds nothing here."
+      credit: originale
+    enSavoirPlusImages:
+    - fichier: 28-elargir.webp
+      alt: "Two sets of bars for a demand of 36 lots per hour. With 80 s in the aisle, it takes 9 robots to pass just below the 10 min line. With 40 s in the aisle, 7 robots are easily enough. Text in the diagram · 36 lots per hour · 21.9 · 10.6 · 9.6 · 6.5 · limit: 10 min · 7 · 8 · 9 · 7 robots · aisle: 80 s · aisle: 40 s."
+      credit: originale
+    enSavoirPlus: |-
+      Alone, a robot does 5.8 missions per hour:
+
+      = 0.768 × 3,600 / 480 ≈ 5.8
+
+      Six robots do 31.5, not quite 6 times more: they start waiting for each other. Around 10 robots, throughput levels off at 43. It does not reach 45, because a robot that breaks down in the aisle blocks it.
+
+      ## What to do at 36 lots per hour?
+
+      Here are the simulated delays, depending on the time spent in the aisle.
+
+      !image
+
+      Before buying, look for what shortens the time spent in the bottleneck: a bin station near the entrance, a second access, a bigger bin.
+
+      ## Too many robots can even hurt
+
+      Jiang and co-authors (2024) simulate robots on a grid. On a map meant for 4,000, the best throughput comes with 2,500 active robots. With all 4,000, it drops by 47%. These are not our aisles, but the effect is the same: they get in each other's way.
+  questions:
+  - question: "A fleet of 4 robots has a useful time of 75%. Demand keeps 3.3 robots busy. What happens?"
+    reponse: "4 × 0.75 = 3 useful robots, fewer than 3.3. The delay grows hour after hour. You need at least 3.3 / 0.75 = 4.4, so 5 robots, even before counting the waiting."
+  - question: "Why not choose 8 robots to be safe at 24 lots per hour?"
+    reponse: "From 6 to 8 robots, you save about one minute. You pay for two more robots, and they crowd the aisles. The sixth one covers a long breakdown: it has a precise reason."
+  - question: "A stock station takes 60 s per robot, one at a time. Demand is 70 missions per hour. How many robots should you buy?"
+    reponse: "No number is enough: the station lets through 3,600 / 60 = 60 missions per hour. First shorten the passage or open a second station."
+- titre: Who takes which mission?
+  introduction: |-
+    Three robots are free, three lots are waiting. Sending each robot to the nearest lot seems obvious. Yet it is not always the best choice for the whole.
+
+    This chapter compares simple rules on a small table that you can redo by hand. It then deals with urgent lots and changes of mind.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: nearest first
+    phrases:
+    - "Three robots, A, B and C, can take three lots. The table gives each trip in seconds."
+    - "The rule: take the shortest trip, then start again with what is left. A takes lot 1 (20 s), C takes lot 2 (60 s). B has no choice left: lot 3, 80 s."
+    - "Total: 160 s of travel. A chose well for itself. B pays for that choice."
+    image:
+      fichier: 05-au-plus-proche.webp
+      alt: "A table of trips, three robots in rows and three lots in columns. Circled: A with lot 1, C with lot 2, B with lot 3. Text in the diagram · travel time (s) · lot 1 · lot 2 · lot 3 · A · 20 · 40 · 60 · B · 30 · 90 · 80 · C · 50 · 60 · 70 · 20 + 60 + 80 = 160 s."
+      credit: originale
+    enSavoirPlus: |-
+      Follow the rule step by step:
+
+      - step 1: the smallest number in the table is 20 (A, lot 1); cross out row A and column 1
+      - step 2: 90, 80, 60 and 70 are left; the smallest is 60 (C, lot 2)
+      - step 3: only 80 is left (B, lot 3)
+
+      This rule is called a greedy algorithm: it takes the best immediate choice and never goes back on it. It is fast, easy to explain and often good enough. For two or three robots, start with it.
+
+      The table must hold the real travel time, along the aisles. A straight-line distance goes through walls.
+  - motCle: optimal assignment
+    phrases:
+    - "Compare every possible way to share the lots. With three robots and three lots, there are six: 180, 160, 140, 170, 150 and 200 s."
+    - "The best takes 140 s: A takes lot 2 (40), B lot 1 (30), C lot 3 (70)."
+    - "A leaves the nearest lot to B. It loses 20 s, the whole fleet gains 20."
+    image:
+      fichier: 06-optimale.webp
+      alt: "The same table of trips. Circled: A with lot 2, B with lot 1, C with lot 3. Text in the diagram · travel time (s) · lot 1 · lot 2 · lot 3 · A · 20 · 40 · 60 · B · 30 · 90 · 80 · C · 50 · 60 · 70 · 40 + 30 + 70 = 140 s."
+      credit: originale
+    enSavoirPlus: |-
+      The six ways, in the order of robots A, B, C:
+
+      - lots 1, 2, 3: 20 + 90 + 70 = 180
+      - lots 1, 3, 2: 20 + 80 + 60 = 160
+      - lots 2, 1, 3: 40 + 30 + 70 = 140
+      - lots 2, 3, 1: 40 + 80 + 50 = 170
+      - lots 3, 1, 2: 60 + 30 + 60 = 150
+      - lots 3, 2, 1: 60 + 90 + 50 = 200
+
+      With ten robots and ten lots, there would be 3,628,800. You no longer try them all: the Hungarian method, published by Kuhn in 1955, finds the best one without listing them.
+
+      ## Optimal for what?
+
+      Here we reduce the sum of the trips. Another goal would be to make the last arrival earlier. And the optimum is only valid now: a new lot in ten seconds can change everything.
+  - motCle: auction
+    phrases:
+    - "The manager announces a lot. Each robot answers with the time at which it could be there."
+    - "A is free, 90 s away. B is only 20 s away, but still has 240 s of loading to do: it bids 260 s. A wins."
+    - "So the auction counts the work in progress. But it judges one lot at a time: the order of the announcements can change the total."
+    image:
+      fichier: 07-enchere.webp
+      alt: "A lot in the centre. Robot A is far away but free. Robot B is very close but still busy at a machine. Two bars compare their bids. Text in the diagram · when could you be there? · new lot · A: free · B: near, but busy · 90 s · wins · 240 s to finish, + 20 s · = 260 s."
+      credit: originale
+    enSavoirPlus: |-
+      Redo the table of the previous card with auctions, all robots being free. A robot that has won no longer bids. Order of the announcements, 1, 2, 3:
+
+      = A 20, C 60, B 80
+        total 160 s
+
+      This is the nearest-first result, not the optimum.
+
+      Open-RMF, a set of open-source software for ROS 2, assigns its tasks this way. A dispatcher publishes a notice. Each fleet able to do the task answers with a cost. The rule that picks the winner can be set: earliest finish or lowest cost, for example.
+
+      ## Central or distributed?
+
+      Here, one piece of software decides. Robots can also negotiate with each other, without a centre. You then avoid a single point of failure, but it is harder to explain a decision and to correct a mistake.
+    exercices:
+    - type: ecrire
+      consigne: "Take the table again: A 20, 40, 60; B 30, 90, 80; C 50, 60, 70. This time lot 3 is announced first, then 2, then 1. The lowest bid wins, and a winner no longer bids."
+      phrase: "The trips add up to ___ s."
+      reponse: ["150"]
+      indice: "For lot 3, read the third column. Then cross out the winner."
+      explication: "Lot 3: A, 60. Lot 2: C, 60. Lot 1: B, 30. Total 150 s, between nearest first (160) and the optimum (140)."
+    - type: choisir
+      consigne: "A lot is announced. C is 10 s away, but its battery needs another 15 min of charging. A is free, 2 min away."
+      phrase: "Who should win?"
+      choix: ["A", "C"]
+      reponse: "A"
+      indice: "Compare arrival times, not distances."
+      explication: "C would only arrive after 15 min 10 s. A is there in 2 min."
+  - motCle: priority and fairness
+    phrases:
+    - "A machine is about to stop: its lot is urgent. But if urgent lots always go first, a normal lot can wait without end. This is called starvation."
+    - "Remedy: waiting also earns points. An urgent lot gets 10 points, and every lot gains 1 point per minute."
+    - "A new urgent lot has 10 points. A normal lot that has waited 12 min has 12: it goes first."
+    formule: score = urgency points + minutes of waiting
+    formuleTex: s = u + w
+    image:
+      fichier: 08-priorite.webp
+      alt: "The points of a normal lot rise with waiting, in a straight line. After 10 min, they pass the horizontal line of an urgent lot that has just arrived. Text in the diagram · score · new urgent lot: 10 · 10 min · waiting time · normal lot, waiting · from here, normal first."
+      credit: originale
+    enSavoirPlus: |-
+      This method is called aging. The 10 points read like this: one emergency is worth 10 min of waiting. The workshop sets this price, not the programmer.
+
+      ## Another rule: the deadline
+
+      Each lot carries the time at which its machine will run out. The closest deadline is served first. Urgency is then calculated, not declared.
+
+      ## Three abuses to expect
+
+      - everything is urgent: if every station ticks "urgent", the word is useless; count them
+      - distant machine: a badly placed station is always served last; follow the delay of each machine, not only the average
+      - interruption: an urgent lot does not make a robot drop a lot already picked up; it moves ahead in the queue, that is all
+    exercices:
+    - type: choisir
+      consigne: "Lot K is urgent and has waited 3 min. Lot L is normal and has waited 11 min."
+      phrase: "Which one leaves first?"
+      choix: ["K", "L"]
+      reponse: "K"
+      indice: "Calculate both scores at the same moment."
+      explication: "K: 10 + 3 = 13. L: 0 + 11 = 11. Both then gain one point per minute, so K stays ahead of L."
+  - motCle: reassignment
+    phrases:
+    - "A robot breaks down, or another becomes free nearer. Should the mission change robot?"
+    - "Before the bin is picked up, yes: the mission is only a message. After, no: the lot is on the robot, and a message cannot move it."
+    - "Failure: A and B keep swapping a lot and stop making progress. Fix: change only if it saves at least 30 s."
+    image:
+      fichier: 09-reaffecter.webp
+      alt: "A timeline cut in two by the bin pickup. Before, an arrow passes the mission from robot A to robot B. After, the arrow is crossed out: the bin is on robot A. Text in the diagram · can the mission change robot? · bin picked up · before pickup · after pickup · A · B · yes, if it saves 30 s · no: the lot is on A."
+      credit: originale
+    enSavoirPlus: |-
+      The endless swap comes from small errors. A is announced at 61 s, B at 60 s: the lot goes to B. One second later B slows down, and it goes back to A. A minimum gap, 30 s here, prevents this to and fro. It is called hysteresis, like a thermostat that does not switch on at every tenth of a degree.
+
+      ## Before giving the mission to B
+
+      You must be sure that A has let it go. Otherwise two robots leave for the same lot. The cancel order can be lost on the network: so wait for A's confirmation. The order number from the course "From the cell to daily operation" is useful here too.
+
+      ## If A no longer answers
+
+      Do not assume that it has stopped. Before pickup, another lot can be prepared for B. After, a person goes to look.
+  questions:
+  - question: "Two robots, two lots. A: 10 s and 20 s. B: 15 s and 60 s. What does nearest first give? And the optimum?"
+    reponse: "Nearest first: A takes lot 1 (10), B lot 2 (60), so 70 s. The optimum: A takes lot 2 (20), B lot 1 (15), so 35 s."
+  - question: "A machine at the far end of the workshop is always served late, although the average delay is good. What do you look at, and what do you change?"
+    reponse: "The delay machine by machine. Then add waiting points, or a deadline per lot, so that a long trip does not always push back the same station."
+  - question: "A robot breaks down with a bin of 40 washers on board. Can its mission be given to another?"
+    reponse: "Not this lot: it is on the robot. Prepare another lot if the stock has one, or have a person collect the bin. Also note how many washers have already been loaded."
+- titre: Passing each other without getting stuck
+  introduction: |-
+    Each robot already knows how to avoid an obstacle with Nav2. But another robot is not an ordinary obstacle: it too is waiting for you to move.
+
+    This chapter settles who goes through the aisles, then shows how four healthy robots can stay still forever.
+
+    The last two cards, on planning, go further: you can skip them without being stuck later.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: side by side
+    phrases:
+    - "The base is 0.60 m wide. Two bases side by side take 1.20 m."
+    - "In a 1.50 m aisle, 0.30 m is left for three gaps: 0.10 m on the left, in the middle and on the right."
+    - "That is too little. A robot knows its position to within a few centimetres, and its lidar stops in front of the other. So we decide: one robot at a time."
+    image:
+      fichier: 10-de-front.webp
+      alt: "An aisle seen from above, to scale. Two bases pass side by side between two walls, with three very thin gaps. Text in the diagram · aisle: 1.50 m · 0.60 m · only · 0.10 m each · too tight: one robot at a time."
+      credit: originale
+    enSavoirPlus: |-
+      The course "Localisation and navigation" represents the base by a circle of radius 0.50 m, so that it can turn. With this model, each robot needs 1.0 m, and two robots 2.0 m.
+
+      = 2 × 2 × 0.50 = 2.0 m
+
+      The aisle does not offer that: each planner answers "no path" or waits. And if both wait, nothing moves any more.
+
+      ## Turning round does fit
+
+      At the end of the stock aisle, the robot turns on the spot. It sweeps a circle 1.0 m in diameter, less than 1.5 m. This is useful, because its only safety lidar is at the front: it comes out driving forwards, not backing up without protection.
+
+      ## What about widening?
+
+      A bay or a local widening is often enough. There is no need to widen the whole aisle.
+  - motCle: segment reservation
+    phrases:
+    - "The aisles are cut into segments. A robot asks for a segment, waits for approval, enters, then releases it once it is completely out."
+    - "It must ask early enough. At 1.2 m/s, it needs 0.84 m to stop. If the answer takes 1 s, it travels another 1.2 m."
+    - "So it asks at least 1.2 + 0.84 ≈ 2.0 m before the entrance. Any later, it would brake for nothing."
+    formule: asking distance = speed × answer time + stopping distance
+    formuleTex: d = v \, t_{\text{answer}} + d_{\text{stop}}
+    image:
+      fichier: 11-reservation.webp
+      alt: "Two segments seen from above. Robot A occupies the one on the right, coloured. Robot B arrives from the left. A dimension shows how far from the line B must ask. Text in the diagram · reserved by A · A · B · B asks here · 1.2 m · answer · 0.84 m · stop · = 2.0 m · no answer: B stops at the line."
+      credit: originale
+    enSavoirPlus: |-
+      With no answer, the rule is simple: do not enter. Silence means "no".
+
+      ## When to release?
+
+      When the whole robot is out, arm and bin included. The base is 0.80 m long: if you release when its centre crosses the line, 0.40 m still sticks out.
+
+      ## Small or large segments?
+
+      In a 12 m aisle cut into three, a second robot can follow the first one segment behind. This only helps in the same direction. In the dead-end stock aisle, the first must come out the way it went in: the whole aisle is reserved.
+
+      A single-robot zone is the same tool for another place: a lift, a narrow door, the front of a machine.
+  - motCle: one-way aisle
+    phrases:
+    - "A connecting aisle is 24 m long. At 1 m/s, a robot occupies it for 24 s. With 48 passages per hour, it is taken 48 × 24 = 1,152 s out of 3,600, or 32% of the time."
+    - "For random arrivals, queueing theory then gives an average wait of 6 s. A one-way rule would force a 20 s detour: it loses time."
+    - "At 120 passages per hour, the aisle is taken 80% of the time. The wait is 48 s: one-way becomes better."
+    image:
+      fichier: 12-sens-unique.webp
+      alt: "Average wait against the number of passages per hour. The curve stays low, then rises very fast. It crosses the 20 s detour line at about 94 passages. Text in the diagram · average wait (s) · detour: 20 s · 6 s · 48 s · 48 per hour · 120 per hour · two-way wins · one-way wins."
+      credit: originale
+    enSavoirPlus: |-
+      We assume one robot at a time in the aisle and random arrivals. For a fixed passage time S and an occupancy ρ (rho), queueing theory gives the average wait:
+
+      = W = ρ S / (2 (1 − ρ))
+        0.32 × 24 / 1.36 ≈ 5.6 s
+        0.80 × 24 / 0.40 = 48 s
+
+      The two are equal at about 94 passages per hour. The wait explodes near 100% occupancy: this is true of any queue.
+
+      ## The other reason for one-way
+
+      With one-way traffic, two robots never end up nose to nose. So you can impose it to avoid a blockage, even if it costs a detour. And two robots can then follow each other in the same aisle.
+
+      ## Beware of the plan on paper
+
+      A one-way rule is drawn on the robots' map. People and forklifts do not know about it.
+    exercices:
+    - type: choisir
+      consigne: "A 24 m aisle sees 60 passages per hour, each occupying it for 24 s. The average wait there is 8 s. One-way traffic would cost a 35 s detour."
+      phrase: "To save time, what do you choose?"
+      choix: ["Keep both directions, with reservation", "Switch to one-way"]
+      reponse: "Keep both directions, with reservation"
+      indice: "Compare the wait avoided with the detour added."
+      explication: "You would avoid 8 s of waiting and add 35. One-way would only make sense against a risk of blockage."
+  - motCle: deadlock
+    phrases:
+    - "Four robots drive around an island. Each occupies one segment and waits for the next."
+    - "A waits for B, B waits for C, C waits for D, D waits for A. Nobody is broken, nobody will move."
+    - "A deadlock is a ring of waiting. Waiting longer changes nothing: one of the robots has to give up."
+    image:
+      fichier: 13-interblocage.webp
+      alt: "Seen from above, four robots occupy the four sides of a square island. Each has an arrow towards the next segment, occupied by another. Text in the diagram · each one waits for the next · A · B · C · D · nobody is broken, nobody moves."
+      credit: originale
+    enSavoirPlusImages:
+    - fichier: 29-deux-suffisent.webp
+      alt: "A dead-end aisle seen from above, two cases. On the left, B waits right at the entrance: A can no longer come out. On the right, B waits further back, and A comes out. Text in the diagram · two robots are enough to block · A · B · B waits too close · A cannot leave · B waits further back · A leaves."
+      credit: originale
+    enSavoirPlus: |-
+      The four conditions, all necessary, come from computer science. They are credited to a 1971 article by Coffman, Elphick and Shoshani. With our robots:
+
+      - exclusion: a segment accepts only one robot
+      - hold and wait: a robot keeps its segment while it waits for the next
+      - no taking back: nobody can remove it from its place
+      - circular wait: the chain of waiting returns to its start
+
+      If a single one is missing, deadlock is impossible.
+
+      ## Two robots are enough
+
+      A is in the stock aisle and wants to come out. B waits its turn, right at the entrance. A waits for B to move aside, B waits for A to come out.
+
+      !image
+
+      The remedy costs a line of paint: a waiting place further back, off the exit path.
+  - motCle: deadlock prevention
+    phrases:
+    - "It is enough to stop the ring from closing. First rule: all or nothing. A robot reserves the whole passage in one go, up to a place where it is in nobody's way. Otherwise it waits outside."
+    - "Second rule: always leave a gap. Around an island with four segments, never more than three robots."
+    - "Third rule: a way out. If a deadlock happens anyway, the manager spots it and sends one robot into a bay."
+    image:
+      fichier: 14-empecher.webp
+      alt: "Three drawings seen from above. A robot waits in front of a fully reserved crossing. An island carries three robots and one empty segment. A robot is parked in a bay while another passes. Text in the diagram · break one cause · all or nothing · one waits outside · keep a gap · 3 robots, 4 places · a way out · one steps aside."
+      credit: originale
+    enSavoirPlus: |-
+      Each rule attacks one condition:
+
+      - all or nothing: nobody holds one segment while waiting for the other
+      - a gap: there is always one robot that can move forward, the ring does not close
+      - a bay: a robot's place is taken back by moving it
+
+      Beware with "all or nothing": reserving only the next segment is not enough. Around the island, each robot would keep its segment and still wait. So before entering, a robot reserves all its segments up to its exit from the island.
+
+      A fourth rule numbers the shared segments. Every robot always asks for them in increasing order. The chain of waiting can no longer return to its start.
+
+      ## What it costs
+
+      All or nothing makes robots wait more often: segments are reserved while still empty.
+
+      ## Spotting a deadlock
+
+      The manager keeps the list of "who waits for whom". If it finds a ring in it, that is a deadlock. A simple time limit, such as "still for 2 min", is not enough: the robot may be loading a machine.
+    exercices:
+    - type: choisir
+      consigne: "A loop of six segments, one robot per segment, all in the same direction."
+      phrase: "How many robots at most, so that the ring never closes?"
+      choix: ["4", "5", "6"]
+      reponse: "5"
+      indice: "How many segments must stay empty?"
+      explication: "A single gap is enough: the robot just behind it can move forward, then the next."
+    - type: choisir
+      consigne: "Two robots are nose to nose in an aisle. Each has reserved the half it occupies and is waiting for the other half."
+      phrase: "Which rule would have prevented this?"
+      choix: ["Ask for the segments earlier", "Reserve the whole aisle or wait outside", "Add waiting points"]
+      reponse: "Reserve the whole aisle or wait outside"
+      indice: "What does each one hold while it waits?"
+      explication: "With \"all or nothing\", the second robot does not enter. Asking earlier does not stop each from taking one half."
+  - motCle: coordinating is not protecting
+    phrases:
+    - "The manager keeps two robots out of each other's way. It protects nobody: it does not see the pedestrian who comes through a door."
+    - "Protection stays on each robot. Its safety lidar stops it, even if the manager says \"segment free\", even without a network."
+    - "Test: unplug the manager, then place a test object in front of the robot, never a person. It must still stop."
+    image:
+      fichier: 15-proteger.webp
+      alt: "The manager sends \"free\" to the robot along a dashed line. A person is in the aisle, inside the red lidar field: the robot stops anyway. Text in the diagram · fleet manager · segment free: go · person · STOP · the safety lidar always wins."
+      credit: originale
+    enSavoirPlus: |-
+      The VDA 5050 specification, presented in the next chapter, says so itself: it defines no safety requirement and must not be used as a safety standard. For mobile bases, rely on ISO 3691-4 and on the risk assessment (course "Keeping people safe").
+
+      ## Several robots change the risk
+
+      - a person who steps aside for one robot can step in front of another
+      - a stopped robot can hide a person from the next one
+      - an aisle full of robots can block an emergency exit
+
+      So redo the risk assessment for the fleet. The one for a single robot is not enough.
+
+      ## Frequent stops are a signal
+
+      If the lidars often stop robots in front of other robots, the coordination is poor. Fix the traffic. Never shrink the protective fields to save time.
+  - motCle: prioritized planning
+    phrases:
+    - "Going further. Paths are calculated in advance, with time: this cell, at this moment. The first robot plans alone, the next avoids the cells already taken."
+    - "R1 crosses a corridor of five cells, from 1 to 5. R2 starts from cell 3 and goes to 2. A bay opens at 3."
+    - "R1 first: R2 tucks into the bay, then goes on. R2 first: it parks in 2 and blocks the corridor. Same problem, no path."
+    image:
+      fichier: 16-priorites.webp
+      alt: "A corridor of five cells with a bay in the middle, in two cases. At the top, R1 goes first: R2 is in the bay. At the bottom, R2 has reached cell 2 and R1 is stuck in cell 1. Text in the diagram · R1 plans first · R1 · R2 · R2 steps aside · R2 plans first · R2 parks in cell 2 · R1 is stuck."
+      credit: originale
+    enSavoirPlus: |-
+      The right order, step by step (cells of R1, then of R2):
+
+      - time 0: 1 and 3
+      - time 1: 2 and 3
+      - time 2: 3 and bay
+      - time 3: 4 and 3
+      - time 4: 5 and 2
+
+      Each arrives in 4 steps. The example is adapted from Ma and co-authors (2018). They prove that prioritized planning can find no solution although one exists, and that the chosen order matters.
+
+      It is still widely used, because it is fast. The authors also give a case where it always succeeds: each robot can wait at its start and at its goal without getting in anyone's way. That is why a good fleet has waiting places outside the aisles.
+  - motCle: conflict-based search (CBS)
+    phrases:
+    - "Going further. Each robot first calculates its best path, alone. A goes from west to south, B from south to east. First conflict: they reach the crossing at the same moment."
+    - "Both solutions are tried. If A gives way, the total goes from 8 to 9 steps. If B gives way, it blocks A's exit: 11 steps."
+    - "We keep 9. Unlike with priorities, nothing is decided in advance: each conflict makes the choice."
+    image:
+      fichier: 17-cbs.webp
+      alt: "A tree with two branches. At the top, a crossing where A and B arrive together. On the left, A waits one step: tick. On the right, B waits and still blocks A: more expensive. Text in the diagram · A and B meet at step 2: 8 steps · A · B · A waits · B waits · 9 steps · 11 steps · blocks A again."
+      credit: originale
+    enSavoirPlus: |-
+      Sharon and co-authors published CBS in 2012, then in a journal in 2015. It has two levels:
+
+      - bottom: a path for a single robot, with bans such as "not at the crossing at time 2"
+      - top: a tree; each conflict creates two branches, one for each robot that gives way
+
+      The cheapest branch is always opened first. The first one without a conflict is the best, in terms of total steps.
+
+      ## Our example
+
+      Alone, A and B take 4 steps each. If B waits, it is still in the south arm, exactly where A wants to go: more conflicts follow.
+
+      ## Limits
+
+      The number of branches can explode when conflicts multiply. And a real robot falls behind schedule. So the plan is often redone, and segment reservation is still needed during execution.
+  questions:
+  - question: "An aisle is 2.20 m wide. Two 0.60 m bases pass each other in it. How much space is left on each side and in the middle?"
+    reponse: "2.20 − 1.20 = 1.00 m, so 0.33 m per gap. To turn, count each base as a disc of radius 0.50 m: two robots need 2.0 m, so it fits. To be confirmed with the lidar fields."
+  - question: "The robots often stop nose to nose. A colleague suggests shrinking the protective field. What do you answer?"
+    reponse: "No. This field protects people and is calculated from the stopping distance. The problem is coordination: reserve the segments or make the aisle one-way."
+  - question: "Three robots are still. A waits for B's segment, B waits for C's, C waits for a person to leave the aisle. Is it a deadlock?"
+    reponse: "No: the chain does not close. As soon as the person leaves, C moves, then B, then A. Wait for the person or let them know; do not move a robot."
+- titre: Energy, messages and failures
+  introduction: |-
+    Traffic is settled. Three surprises remain: all the robots want to charge at the same time, the network goes silent, a robot stops in the middle of an aisle.
+
+    This chapter decides in advance what everyone does in these cases. It also shows which common language to use, and what this language does not settle.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: charging threshold
+    phrases:
+    - "The battery holds 2,000 Wh. On a mission, the robot draws 300 W on average. From 90 to 30%, it uses 1,200 Wh: 1,200 / 300 = 4 h."
+    - "Why stop at 30%? It never goes below 20%, or 400 Wh. It must also finish the mission and drive to the charger (50 Wh), then perhaps wait 1 h (100 Wh)."
+    - "Total: 550 Wh, or 27.5%. We round up to 30%."
+    formule: running time = usable energy / average power
+    formuleTex: t = \frac{E}{P}
+    image:
+      fichier: 18-seuil.webp
+      alt: "A vertical battery to scale. At the bottom, the reserve. Above it, a thin band to finish and wait, up to the threshold. Then the large working zone, up to 90%. Text in the diagram · battery: 2,000 Wh · 90% · 30% · 20% · 4 h of missions · here: go and charge · finish, drive, wait · never used."
+      credit: originale
+    enSavoirPlus: |-
+      A mission lasts 480 s:
+
+      = 300 × 480 / 3,600 = 40 Wh
+
+      Another 10 Wh are kept to reach the charger. While it waits with its motors stopped, the computer and sensors draw 100 W.
+
+      Charging brings 1,200 W net. So putting back 1,200 Wh takes 1 h. This gives the 80% of the first chapter:
+
+      = 4 / (4 + 1) = 0.80
+
+      ## Replace with your own measurements
+
+      All these values are simulated. The battery manufacturer sets the charge and discharge limits. Power is measured over a real day, because a loaded robot or a very active arm uses more. A battery ages: with 80% of its capacity, the 4 h become:
+
+      = 4 × 0.80 = 3.2 h
+
+      if you keep the same percentages.
+    exercices:
+    - type: ecrire
+      consigne: "A robot has a 1,500 Wh battery. It is used from 90 to 30%. It draws 300 W on average."
+      phrase: "It works for ___ h between two charges."
+      reponse: ["3", "3.0", "3,0"]
+      indice: "First find the energy between 90 and 30%."
+      explication: "60% of 1,500 Wh is 900 Wh. 900 / 300 = 3 h."
+  - motCle: staggered charging
+    phrases:
+    - "On Monday, six full robots leave together. After 4 h, all are empty at the same time. With two chargers, the last two wait 2 h, although the reserve allows for one. And no lot moves during the first hour."
+    - "Remedy: send a robot to charge from 60% down if a charger is free and nothing is pressing. The departures spread out."
+    - "Another idea: charge while the arm works. This is opportunity charging."
+    image:
+      fichier: 19-etaler.webp
+      alt: "Two schedules of six robots. At the top, all the charges fall at the same moment and queue up: nothing moves. At the bottom, they are staggered like a staircase. Text in the diagram · all together · nobody works · then a queue · staggered · someone always works · blue: charging, red: waiting."
+      credit: originale
+    enSavoirPlusImages:
+    - fichier: 30-opportunite.webp
+      alt: "The base is docked, a charging contact touches it while the arm loads the machine. Two bars compare the energy used and the energy given back. Text in the diagram · charge while the arm works · contact · one mission uses 40 Wh · 320 s give up to 107 Wh · no trip to the charger."
+      credit: originale
+    enSavoirPlus: |-
+      A mission uses 40 Wh. At 1,200 W, giving them back takes:
+
+      = 40 / 1,200 h = 120 s
+
+      Yet the base stays 320 s in front of the machine. With a charging contact at each machine, it leaves with as much energy as when it arrived.
+
+      !image
+
+      Useful time goes from 77 to 96%. In simulation, 5 robots then do better (6.0 min) than 6 robots without contacts (6.6 min). With one robot under repair, the remaining 4 still meet the 10 min (8.3 min).
+
+      ## Check before choosing
+
+      - battery: does it accept many small fast charges?
+      - contact: does it tolerate the ±5 mm docking error?
+      - safety: is it dead when no robot is there?
+      - cost: six contacts against one robot, with real quotes
+  - motCle: fleet manager and VDA 5050
+    phrases:
+    - "The fleet manager shares out missions, traffic and charging. Each robot keeps its own navigation and safety."
+    - "VDA 5050 is a common language between them, written by the German associations VDA and VDMA. It is a specification you choose to apply, not an obligation. Version 3.0.1, December 2026."
+    - "The manager sends an order: points, called nodes, linked by edges. The robot answers with its state: position, battery, errors."
+    image:
+      fichier: 20-vda.webp
+      alt: "The manager and the robot exchange two messages. To the right, the order: three nodes linked by two edges. To the left, the state: a position, a battery, a warning. Text in the diagram · fleet · manager · robot · order: nodes and edges · state: where, battery, errors · VDA 5050, over MQTT."
+      credit: originale
+    enSavoirPlus: |-
+      The messages travel over MQTT, a protocol where each party publishes on topics and subscribes to those of interest. A server, the broker, hands them out. Their content is in JSON.
+
+      - order: the nodes and edges to follow, with actions such as pick or drop
+      - instantActions: to do at once, for example cancel the order or start charging
+      - state: sent at each important event, and at least every 30 s
+      - connection: says whether the link with the robot is broken
+      - factsheet: the robot's data sheet, dimensions and abilities
+
+      Version 3.0 (March 2026) adds zones for robots that choose their own path. A RELEASE zone, for example, opens only with approval.
+
+      ## What about ROS 2?
+
+      A bridge translates orders into goals for Nav2. The open-source package vda5050_connector is one example. Check which versions of VDA 5050 and ROS 2 it accepts. If the GitHub text and the VDA's PDF differ, the PDF prevails.
+  - motCle: base, horizon and network loss
+    phrases:
+    - "An order has two parts. The base is granted: the robot may drive to its last node. The horizon is planned, but not granted yet."
+    - "If the network goes down, the robot finishes its base, then stops. Without a network, nobody can take the base back."
+    - "Trap: a base that ends at the far end of the stock aisle. The robot stays there and blocks it. So grant the way in and the way out together."
+    image:
+      fichier: 21-base-horizon.webp
+      alt: "Two dead-end aisles. On the left, the solid line stops at the far end: without a network, the robot stays there. On the right, the solid line goes in and comes out: the robot waits outside. Text in the diagram · solid: base · dashed: horizon · grant the way in only · grant in and out · network lost: stuck · network lost: outside."
+      credit: originale
+    enSavoirPlus: |-
+      Why can the base not be taken back? A message can be lost. The manager must assume that the robot has already driven it. It can only change the horizon. A cancellation (cancelOrder) exists, but it can be lost too.
+
+      ## Long or short?
+
+      - long base: the robot drives without braking and survives an outage; it blocks more segments
+      - short base: traffic is more flexible; the robot stops at the slightest network delay
+
+      ## During the outage
+
+      - robot: finishes its base, keeps its order, stops at the last granted node; its lidar still protects
+      - broker: publishes a message prepared in advance, "connection broken" (last will)
+      - manager: keeps every segment of this base reserved; it grants nothing new on these segments
+      - arm: if it is loading, it finishes its lot, because it talks to the machine without going through the manager
+
+      When the link returns, the robot sends its state. The manager compares, then resumes.
+    exercices:
+    - type: choisir
+      consigne: "The link with robot C has been broken for 2 min. Its base covers segments 4, 5 and 6. Its last known position is in segment 4."
+      phrase: "Which segments can be given to another robot?"
+      choix: ["5 and 6, because C was in 4", "All three, after 2 min", "None of the three"]
+      reponse: "None of the three"
+      indice: "How far may C go without asking anything?"
+      explication: "C may have moved to the end of its base without anyone knowing. Wait for its state, or go and look."
+  - motCle: robot broken down in the aisle
+    phrases:
+    - "A robot stops in the stock aisle for 20 min. At worst, everything waits: 24 lots per hour × 20 / 60 = 8 late lots."
+    - "The delay does not vanish at once. Six robots do at most 31.5 lots per hour, 7.5 more than demand: 8 / 7.5 ≈ 1 h to catch up."
+    - "Rule: the manager never releases a segment after a time limit. It waits for proof that the aisle is empty."
+    image:
+      fichier: 22-panne-allee.webp
+      alt: "The number of late lots rises in a straight line to 8 in 20 min, then falls slowly for about an hour. Text in the diagram · late lots · worst case · 8 · 20 min · blocked · about 1 h more · catching up · time."
+      credit: originale
+    enSavoirPlus: |-
+      ## In order
+
+      - report: the robot publishes an error; in VDA 5050, the FATAL level requires a human
+      - freeze: its segments stay taken, the other robots go round if they can
+      - sort: missions not yet started move to other robots
+      - step in: a trained person stops the robot according to the instructions, then clears it
+      - resume: check its position and the content of the bin, then a person reopens the aisle
+
+      A zone closed in the software does not protect that person. The other robots keep their lidars, and the procedure comes from the risk assessment.
+
+      ## If the robot goes for repair
+
+      Five are left, which do 26.8 lots per hour:
+
+      = 8 / (26.8 − 24) ≈ 2.9 h
+
+      Every minute saved in clearing the aisle reduces the delay of the whole fleet. Plan a trolley, a trained person, and a push mode if the manufacturer allows it. Practise before opening.
+  - motCle: what the specification leaves open
+    phrases:
+    - "VDA 5050 sets the form of the messages. It leaves out traffic, priorities, deadlocks, safety and cybersecurity."
+    - "So two \"compatible\" robots can block each other. Quality comes from the manager, and the manager is what you test."
+    - "Two brands, each with its own manager? You need a referee above them. Open-RMF, on the ROS 2 side, plays this role."
+    image:
+      fichier: 23-norme.webp
+      alt: "Two columns. On the left, what the specification settles: a message, a map of points, a data sheet. On the right, what it leaves: a blocked crossing, a person, a padlock. Text in the diagram · VDA 5050 covers · you still decide · orders and states · routes as nodes · robot data sheet · deadlocks, priorities · safety of people · cybersecurity."
+      credit: originale
+    enSavoirPlus: |-
+      The scope of version 3.0.1 also excludes links with doors, lifts and the plant's software, and project management.
+
+      ## Open-RMF, in two ideas
+
+      - shared schedule: each fleet publishes the planned paths of its robots
+      - negotiation: if two paths conflict, each fleet proposes a solution, and a judge chooses
+
+      Everything depends on what each fleet accepts. Its documentation distinguishes:
+
+      - full control: Open-RMF chooses the paths
+      - traffic light: it can only pause and resume
+      - read only: it sees without commanding; at most one such fleet per zone
+      - no interface: incompatible, deadlocks likely
+
+      ## Ask the supplier
+
+      Which version? Which optional fields? Who detects a deadlock, and how? Ask for a demonstration with two brands in your narrowest aisle.
+    exercices:
+    - type: choisir
+      consigne: "A supplier writes: \"Our robot complies with VDA 5050\"."
+      phrase: "What can you conclude?"
+      choix: ["It will not block the others", "It is safe for people", "It can receive an order and report its state"]
+      reponse: "It can receive an order and report its state"
+      indice: "Does the specification describe messages or decisions?"
+      explication: "The version and options still need checking. Traffic depends on the manager, safety on another file."
+  - motCle: who decides what in the workshop
+    phrases:
+    - "The MES asks: lot 812 for machine 4, before 10:40. The manager chooses the robot and the route. The machine's PLC says \"ready\"."
+    - "Each decision has a single master. If the MES also chose the robot, two conflicting orders would go out."
+    - "The robot and the machine talk directly. So if the manager goes down, the arm finishes and comes out."
+    image:
+      fichier: 24-qui-decide.webp
+      alt: "Three levels. The MES sends a lot to the manager. The manager sends a route to the robot. The robot and the machine's PLC exchange through a double arrow, without going through the manager. Text in the diagram · MES · which lot, by when · manager · which robot, which way · robot · machine · ready / arm out · still works if the manager fails."
+      credit: originale
+    enSavoirPlus: |-
+      This is the handshake from the course "From the cell to daily operation". Nothing changes, except one point: the machine must know which robot is in front of it. The robot number and the lot number are part of the exchange. Otherwise the approval given to A could be used by B.
+
+      ## If one level goes down
+
+      - MES: the manager finishes the lots already received and keeps the counts
+      - manager: the robots finish their base and stop; the arms finish loading; no new mission
+      - PLC of one machine: robots no longer go there, its lots wait
+      - MQTT broker: same effect as a network loss for everyone
+
+      So the manager is a single point of failure. Plan a backup server, a tested backup, and a manual mode: who loads which machines by hand, and in what order?
+  questions:
+  - question: "Six robots, a 40 Wh mission, and a charging contact of 600 W net at each machine. Loading lasts 320 s. Is the energy given back?"
+    reponse: "Yes, only just: 600 × 320 / 3,600 ≈ 53 Wh, more than 40. If more than 80 s are lost making contact, it no longer is."
+  - question: "The manager restarts. It has forgotten which segments were granted. Can it start from scratch?"
+    reponse: "No. A robot may still be driving in its base. Wait for the state of each robot, rebuild the reservations, and send someone to see those that do not answer."
+  - question: "An architect asks: \"With VDA 5050, can I buy any brand?\""
+    reponse: "It makes the connection easier, if versions and options match. It guarantees neither smooth traffic nor safety. Test both brands together before buying."
+- titre: Deciding for the workshop
+  introduction: |-
+    The rules are written. Should you order six robots tomorrow? A mistake is expensive, and it shows late.
+
+    This chapter tries the fleet in the computer, then in the workshop, in stages. It ends with the answer to give the architect.
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: fleet simulation
+    phrases:
+    - "We mostly simulate waiting: who occupies the aisle, who charges, who breaks down. The mechanics of the arm are useless here, a duration is enough."
+    - "First, compare with reality. Does a real robot do its mission in 480 s? If it takes 560, correct the model before believing it."
+    - "Then change one thing at a time: one robot, one charger, 40 s of aisle."
+    image:
+      fichier: 25-simuler.webp
+      alt: "Three steps linked by arrows: time a real robot, adjust the model, try ideas in the model. An arrow returns from the second drawing to the first. Text in the diagram · 1. time a robot · 560 s, not 480 · 2. fix the model · 3. try ideas · +1 robot · +1 charger · shorter aisle."
+      credit: originale
+    enSavoirPlus: |-
+      This is a discrete-event simulation. It jumps from one event to the next, such as "robot 3 leaves the aisle". Thousands of hours go by in a few seconds.
+
+      The gap from 480 to 560 s is not a detail:
+
+      = 24 × 560 / 3,600 ≈ 3.73
+        3.73 / 0.768 ≈ 4.9
+
+      You then need 4.9 robots before any waiting. Five are no longer enough, and six have no spare left.
+
+      ## What ours forgets
+
+      - people and forklifts in the aisles
+      - blockages elsewhere than in the stock aisle
+      - network delays
+      - long repairs, handled separately with N − 1
+
+      So the real delay will probably be longer. A 3D simulator, such as Gazebo, serves another purpose: trying out the navigation and the meetings of two or three robots.
+  - motCle: ramp-up in stages
+    phrases:
+    - "You do not launch six robots on the same day. Three robots and 8 lots per hour, then four and 16, then six and 24."
+    - "The rule is written before the test. You move to the next stage if, over 540 missions, at most 15 exceed 10 min, with no deadlock. That is 2.8%: we aim below the 5% allowed, because a single test can be lucky."
+    - "You also track where the time goes: waiting for an aisle, a charger, a machine. That is where you make corrections."
+    image:
+      fichier: 26-etapes.webp
+      alt: "A staircase with three steps showing 3, 4 then 6 robots. Between two steps, a gate with the condition for passing. Text in the diagram · 8 lots/h · 16 lots/h · 24 lots/h · gate, 540 missions: · at most 15 late · no deadlock · gate not passed: fix, then try again."
+      credit: originale
+    enSavoirPlus: |-
+      Why 15 out of 540? The 95% Wilson interval runs from 1.7 to 4.5%. Even its upper end stays below the 5% of late lots allowed. With 18, it goes above.
+
+      Why such a long test? In simulation, a healthy fleet already has about 1.5% of late lots, or 8 out of 540. With fewer missions, chance would decide too often.
+
+      This calculation assumes independent delays. But they come in groups: one blocked aisle causes several. So spread the test over several days and several shifts.
+
+      ## Five indicators
+
+      - delay: the one that 95 lots out of 100 meet, and per machine
+      - throughput: lots loaded per hour
+      - waiting: seconds lost per mission, sorted by cause
+      - interventions: human actions per 100 missions
+      - blockages: number and place
+
+      Do not aim for 100% occupancy. A fleet that is always busy has no margin left, and the delay explodes.
+
+      At each stage, cause the failures: cut the network, stop a robot in the aisle, switch off the manager.
+  - motCle: answering the architect
+    phrases:
+    - "How many? Six robots: five are enough, the sixth covers a long breakdown. Or five with charging contacts at the machines, depending on the quotes."
+    - "Who decides? The MES chooses the lot, the manager the robot and the route, each robot its own safety."
+    - "And if it fails? A robot: its segments stay closed. The network: each finishes its base and stops outside the aisle."
+    - "You can now decide on a fleet. Can a single cell start on Monday? That is the case study: \"Commissioning the cell\"."
+    image:
+      fichier: 27-reponse.webp
+      alt: "Three questions and their answers in drawings: six robots, one of them a spare; three levels of decision; a robot stopped outside the aisle. Text in the diagram · how many? · 5 + 1 spare · who decides? · MES · the lot · manager · robot, route · robot · safety · what if it fails? · finish the base, · stop outside."
+      credit: originale
+    enSavoirPlus: |-
+      ## What would change the answer
+
+      - demand of 36 lots per hour: shorten the stock aisle first, then 7 robots
+      - bigger lots: fewer trips and fewer visits to the stock; redo the calculation
+      - only two machines: one fixed robot per machine may cost less (course "From the cell to daily operation")
+      - aisles shared with many pedestrians: lower speed, longer missions, more robots
+
+      ## Conditions before opening
+
+      The risk assessment has been redone for the fleet. The safety functions of each robot have been validated. Without that, no delay figure allows you to start.
+
+      ## One last reflex
+
+      Before adding a robot, find out where the others wait. If they wait in the same place, one more robot will lengthen the queue.
+    exercices:
+    - type: ecrire
+      consigne: "Your turn, for another workshop. It asks for 30 missions of 6 min per hour."
+      phrase: "On average, ___ robots are busy."
+      reponse: ["3", "3.0", "3,0"]
+      indice: "Count the minutes of work requested in one hour."
+      explication: "30 × 6 = 180 min per hour, so 3 robots."
+    - type: ecrire
+      consigne: "Useful time is 80%. You also want one spare robot. Ignore the waiting."
+      phrase: "You propose ___ robots."
+      reponse: ["5"]
+      indice: "Divide, round up, then add the spare."
+      explication: "3 / 0.80 = 3.75, so 4, plus 1 spare: 5."
+    - type: ecrire
+      consigne: "All of them go through a single-robot door, for 90 s on each mission."
+      phrase: "The door lets through at most ___ missions per hour."
+      reponse: ["40"]
+      indice: "How many times does 90 s fit into an hour?"
+      explication: "3,600 / 90 = 40."
+    - type: choisir
+      consigne: "Demand will soon go from 30 to 45 missions per hour."
+      phrase: "What do you propose first?"
+      choix: ["Buy 3 robots", "Shorten the passage through the door", "Change the assignment rule"]
+      reponse: "Shorten the passage through the door"
+      indice: "Compare the demand with what the door lets through."
+      explication: "45 is more than 40: no extra robot will change anything as long as the door stays like this."
+  questions:
+  - question: "After the four-robot stage, 30 missions out of 540 exceeded 10 min. The project manager wants to move to six to save time. What do you answer?"
+    reponse: "No: the rule written before the test allows 15. Find out where these missions waited. If it is in an aisle, two more robots will make the problem worse."
+  - question: "The simulation predicts 6.6 min, the workshop measures 9 min with six robots. What do you check?"
+    reponse: "The real duration of a mission, then the waiting that the model forgets: pedestrians, meetings outside the stock aisle, network. Correct the model before using it to decide on a purchase."
+  - question: "Write your answer to the architect in three sentences for the workshop of the exercise, at 30 missions per hour."
+    reponse: "For example: \"Five robots, one of them a spare: four are enough on paper, to be confirmed by a simulation of the waiting. The manager shares out the missions and reserves the door, one robot at a time. In a breakdown or an outage, each robot stops clear of the door, and its segments stay closed until checked.\""

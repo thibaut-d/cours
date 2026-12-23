@@ -274,3 +274,21 @@ posé sur la base mobile, dans tout le parcours.
 - [x] Cours 23, décision de l’auteur : le bras s’arrête pour la mesure, repart aussitôt, et l’image est datée à sa réception. L’horodatage suffit.
 - [x] Cours 32, décision de l’auteur : seuil de prise, borne basse de Wilson d’au moins 90 % sur 300 prises ; mesuré 91,9 %, conforme.
 - [ ] Cartes encore longues (92 à 112 mots, nombres compris), surtout aux cours 1, 2, 5, 8, 18, 19, 21 et 29.
+
+## Trois cours complémentaires (demande de l’auteur, 23 décembre 2026)
+
+Demande : « Ajoute les trois sujets peu traités ». Le parcours passe à 35 cours, toujours en neuf parties. L’exploitation devient le cours 33 et
+l’étude de cas le cours 35 ; les objets souples passent au 31. Les numéros cités plus haut dans ce plan sont ceux d’avant (32 cours ou 24 cours).
+
+- [x] Cours 30, « Choisir une prise et sentir le contact » (`choisir-une-prise`), 24 cartes.
+- [x] Cours 32, « Coordonner deux bras, jusqu’aux humanoïdes » (`deux-bras-et-humanoides`), 25 cartes, variante facultative.
+- [x] Cours 34, « Faire travailler plusieurs robots » (`plusieurs-robots`), 27 cartes, à passer si l’on n’a qu’un robot.
+
+Chacun est rédigé en français et en anglais, puis vérifié par un agent distinct : 53 cartes sur 76 comprises en une lecture, 20 à relire et 3 bloquantes,
+toutes réécrites. En ligne en brouillon. Reste à faire :
+
+- [ ] Relecture de l’auteur, puis passage en `statut: publie`.
+- [ ] Cours 32 : contrôler à la main, sur iso.org, le stade de l’ISO 25785-1 (projet de comité selon deux sites en décembre 2026). Les chiffres sur les
+  humanoïdes viennent surtout des fabricants, sans contrôle indépendant trouvé.
+- [ ] Cours 34 : comparer au PDF officiel de VDA 5050, qui fait foi ; ISO 3691-4 non ouverte ; Kuhn, Coffman et Sharon lus en résumé.
+- [ ] Cours 30 : Ferrari et Canny (1992) lu en partie, Ayral (2026) en résumé.

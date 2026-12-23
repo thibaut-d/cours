@@ -210,7 +210,7 @@ Columbia, d2l et d’autres. [Synthèse](docs/relectures/2026-12-22-vision-cours
 ## Parcours « Robotique intelligente » (2026-12-19)
 
 - Demande de l’auteur : un parcours du supérieur sur la robotique intelligente, d’après une liste d’idées (géométrie dans l’espace, architectures, bras, évitement d’obstacles, sécurité, perception, ROS 2, simulateurs, jumeau numérique).
-- [Plan en 32 cours et 9 parties](todo/2026-12-19-parcours-robotique-intelligente.md), bâti sur *Modern Robotics* (Lynch et Park), les normes ISO 10218 de 2025 et les documentations ROS 2, Gazebo et Isaac. Fil rouge : un robot mobile équipé d’un bras collaboratif charge des rondelles dans la machine du dernier cours de vision.
+- [Plan en 35 cours et 9 parties](todo/2026-12-19-parcours-robotique-intelligente.md), bâti sur *Modern Robotics* (Lynch et Park), les normes ISO 10218 de 2025 et les documentations ROS 2, Gazebo et Isaac. Fil rouge : un robot mobile équipé d’un bras collaboratif charge des rondelles dans la machine du dernier cours de vision.
 - Fait le 19 décembre 2026 : plan validé, 21 cours rédigés en français et en anglais, chacun relu par un agent distinct, contrôles verts ; tous en brouillon.
 - Revue du 21 décembre 2026 (questions d’un spécialiste et d’un architecte de projet) : trois corrections faites, deux cours ajoutés et relus par un agent distinct, « Dynamique et commande en effort » et « De la cellule à l’exploitation ». L’étude de cas devient le n° 23.
 - Reste : relecture de l’auteur et publication des 32 cours ; quelques références à vérifier dans les livres, listées dans le plan.
