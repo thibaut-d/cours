@@ -2,7 +2,7 @@
 
 [Conception](../specs/2026-12-22-simulation/README.md) · [Suivi](../../../todo/2026-12-22-parcours-simulation.md).
 Architecture validée par l’auteur le 22 décembre 2026. Pilote validé le même jour, vague 1 le 23 décembre.
-Vague 2 faite. Suite en autonomie à la demande de l’auteur, sans validation entre les vagues ; vague 3 en cours.
+Vagues 2 et 3 faites. Suite en autonomie à la demande de l’auteur, sans validation entre les vagues ; vague 4 en cours.
 
 ## Vagues
 
@@ -155,6 +155,8 @@ valeur exacte, que le lecteur n’a pas (N4).
 | 3 | A3, marches et chaînes de Markov | 27 | 4 | 2 | 11 |
 | 3 | E3, transport et ondes | 25 | 4 | 1 | 9 |
 | 3 | Q1, chaîne de mesure | 27 | 4 | 2 | 11 |
+| 4 | Q2, étalonner et exprimer une incertitude | 27 | 4 | 2 | 9 |
+| | **Total** | **375** | **56** | **22** | **155** |
 
 Lot 1 : un nombre visible faux, un rebond à 29 m donné pour un pas de 12 ms (17,7 m en réalité, S1). Sinon, des précisions chanceuses
 (S1), une marge qui oubliait l’erreur sur τ (L2), une lettre à deux sens (A1), un simulateur qui décrivait un sommet hors du dessin (F1).
@@ -166,6 +168,9 @@ nombre de causes déduit d’un nombre de motifs (L3).
 Lot 3 : un ordre de grandeur bâti avec deux substances différentes (A3), un gain annoncé sans dire qu’il dépend de la tolérance
 (S2), une méthode conseillée sans sa condition de stabilité (E3), un conseil final que les comptes ne soutenaient pas (L4), une
 formule appliquée hors de son hypothèse (Q1).
+
+Lot 4 : aucun nombre faux, mais deux séries dites indépendantes tirées avec la même graine, un tirage écarté sans le dire sur la
+carte, une donnée inventée non signalée, et une règle du simulateur qui laissait la même erreur que celle qu’elle évitait (Q2).
 
 ## Circuit d’une leçon
 

@@ -190,6 +190,8 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
 - Un choix fait après avoir vu les données se lit sur la carte, pas seulement dans un volet.
 - Un gain mesuré (« trois fois moins ») dit ses réglages : tolérance, durée, taille. Il se teste avec un réglage plus sévère.
 - Deux erreurs se comparent au même instant et sur la même grandeur.
+- Deux séries tirées avec la même graine partagent le même hasard : une graine par série dite indépendante. Un tirage écarté se dit
+  sur la carte.
 - Une méthode conseillée à la fin de la leçon a sa condition d’emploi sur la carte.
 - Une sortie qui tombe juste entre deux arrondis (0,125 avec deux décimales) prend une décimale de plus.
 - Une marge d’erreur annoncée au lecteur se calcule avec ce qu’il possède, pas avec la valeur exacte.
