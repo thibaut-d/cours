@@ -269,8 +269,8 @@ brouillon sont corrigées en français et en anglais, puis vérifiées par des a
 posé sur la base mobile, dans tout le parcours.
 
 - [x] Cours 11 (publié) : trois cartes complétées avec l’accord de l’auteur (pose voulue, coude haut et bas, axe 5 pour le coude en haut).
-- [ ] Cours 15, 16 et 26 : la marge de 20 mm, pour un pire cas de 20,3 mm, sans compter les 10 mm d’erreurs du cours 26. L’agrandir ou la garder ?
-- [ ] Cours 23 : la caméra 3D mesure pendant 0,5 s, bras arrêté (cours 18). L’essai à 88 % ne corrige pourtant que l’horodatage. Préciser quelle
-  image est en cause, ou chiffrer aussi l’attente de l’arrêt.
-- [ ] Cours 32 : aucun seuil d’acceptation n’est écrit pour le taux de prise, mesuré à 95 %.
+- [x] Marge de 20 mm (cours 15, 16 et 26), décision de l’auteur : gardée. Elle dépasse les erreurs combinées par leurs carrés (14,9 mm, ou 16,7 avec
+  celles du cours 26), pas le pire cas (20,3 ou 30,3 mm). Un dépassement rare est accepté ; elle protège le matériel, pas les personnes.
+- [x] Cours 23, décision de l’auteur : le bras s’arrête pour la mesure, repart aussitôt, et l’image est datée à sa réception. L’horodatage suffit.
+- [x] Cours 32, décision de l’auteur : seuil de prise, borne basse de Wilson d’au moins 90 % sur 300 prises ; mesuré 91,9 %, conforme.
 - [ ] Cartes encore longues (92 à 112 mots, nombres compris), surtout aux cours 1, 2, 5, 8, 18, 19, 21 et 29.
