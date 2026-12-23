@@ -59,6 +59,18 @@ import projetTrajectoire from './lecons/projet-trajectoire';
 import projetOscillateur from './lecons/projet-oscillateur';
 import projetBatiment from './lecons/projet-batiment';
 import projetAcoustique from './lecons/projet-acoustique';
+import integrateursGeometriques from './lecons/integrateurs-geometriques';
+import laplaceEtZ from './lecons/laplace-et-z';
+import filtrer from './lecons/filtrer';
+import optique from './lecons/optique';
+import reduireLaVariance from './lecons/reduire-la-variance';
+import validerUnMoyenDeMesure from './lecons/valider-un-moyen-de-mesure';
+import plansDExperiences from './lecons/plans-d-experiences';
+import mcmc from './lecons/mcmc';
+import processusGaussiensEtSubstituts from './lecons/processus-gaussiens-et-substituts';
+import analyseDeSensibilite from './lecons/analyse-de-sensibilite';
+import calibrerUnModele from './lecons/calibrer-un-modele';
+import projetControleDimensionnel from './lecons/projet-controle-dimensionnel';
 import type { Definition, Valeurs } from './types';
 
 export const parLecon: Record<string, Record<string, Definition>> = {
@@ -120,6 +132,18 @@ export const parLecon: Record<string, Record<string, Definition>> = {
   'projet-oscillateur': projetOscillateur,
   'projet-batiment': projetBatiment,
   'projet-acoustique': projetAcoustique,
+  'integrateurs-geometriques': integrateursGeometriques,
+  'laplace-et-z': laplaceEtZ,
+  'filtrer': filtrer,
+  'optique': optique,
+  'reduire-la-variance': reduireLaVariance,
+  'valider-un-moyen-de-mesure': validerUnMoyenDeMesure,
+  'plans-d-experiences': plansDExperiences,
+  'mcmc': mcmc,
+  'processus-gaussiens-et-substituts': processusGaussiensEtSubstituts,
+  'analyse-de-sensibilite': analyseDeSensibilite,
+  'calibrer-un-modele': calibrerUnModele,
+  'projet-controle-dimensionnel': projetControleDimensionnel,
   'differences-finies-et-diffusion': differencesFinies,
 };
 export const definitions: Record<string, Definition> = Object.assign({}, ...Object.values(parLecon));

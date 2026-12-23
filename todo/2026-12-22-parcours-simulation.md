@@ -19,6 +19,7 @@ référence en Python). `ordre` des leçons de la vague 1 : M1 2, M2 3, P1 4, I1
 M9 14, P2 15, P3 16, P4 17. Vague 2 : M10 18, M11 19, M12 20, P5 21, P6 22, I4 23, I5 24, O1 25, O2 26, N1 27, N2 28,
 N3 29, N4 30, L1 31. Vague 3 : L2 32, L3 33, L4 34, F1 35, F2 36, S1 37, S2 38, S3 39, A1 40, A3 41, Q1 42, Q2 43, E1 59,
 E3 61 (E2 est à 60). Vague 4 prévue : T1 à T4 44 à 47, K1 48, R1 49, V1 50, V2 51, H1 52, J1 62, J2 63, J3 64, J5 66.
+Vague 5 prévue : S5 53, F3 54, F4 55, P8 56, A2 57, Q3 58, Q4 65, K2 67, V3 68, V4 69, V5 70, J8 71.
 
 ## Documents
 
@@ -61,7 +62,11 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 4, lot 2 : T2, T3, T4, K1, J5
 - [ ] Vague 4, lot 3 : J1, J2, J3
 - [ ] Vague 4, lot 4 : R1
-- [ ] Vagues 5 à 10 : spécialisations
+- [ ] Vague 5, lot 1 : S5, F3, P8, A2, Q3
+- [ ] Vague 5, lot 2 : F4, Q4, K2
+- [ ] Vague 5, lot 3 : V3, J8
+- [ ] Vague 5, lot 4 : V4, V5
+- [ ] Vagues 6 à 10 : suite des spécialisations
 
 ## Décisions
 
