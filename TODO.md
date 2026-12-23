@@ -9,7 +9,8 @@
   brouillon, en français et en anglais, avant le cours de robotique « Apprentissage par renforcement ». Quatre chapitres,
   21 cartes, de l’équation de Bellman au Q-learning, [figures calculées](scripts/figures-decision.mjs), relue par un agent
   distinct. Relecture de l’auteur à faire.
-- [ ] Proposé à l’auteur, pas encore validé : des renvois vers les leçons de maths en tête des cours appliqués.
+- Fait le 23 décembre, à la demande de l’auteur : bloc « Avant de commencer » en tête de 46 cours appliqués, avec une à trois
+  leçons de maths à revoir. Liste unique dans [bases-maths.ts](src/lecon/bases-maths.ts), à compléter avec les prochains cours.
 - [x] Kit `Seedwy_Maths_repartition.zip` intégré à la main : ses correctifs ne s’appliquaient plus au `main` courant.
   Relu par une session distincte : aucun résultat numérique faux, 21 remarques, toutes traitées.
 - [x] Trois cours bilingues en brouillon : « Géométrie affine et repères », « Géométrie projective » et « Moindres carrés et

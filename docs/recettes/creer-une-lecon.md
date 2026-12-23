@@ -81,6 +81,9 @@ Pièges :
   frise), sa `formule` finale et 2 à 4 questions.
 - **Nombre de cartes par chapitre** : les repères du collège (6 à 12) et du lycée (10 à 20) guident la
   relecture. Au supérieur, organiser les cartes autour des étapes nécessaires pour résoudre le problème.
+- **Avant de commencer** : si un cours appliqué du supérieur utilise des maths expliquées dans une autre leçon, l’ajouter à
+  `src/lecon/bases-maths.ts` (trois leçons au plus). Le bloc de liens s’affiche alors en tête de la fiche, dans les deux
+  langues, sans rien changer dans `lecon.yaml`.
 - **Ouverture au master** : renseigner `introduction` dans la leçon puis dans chaque chapitre, en paragraphes
   séparés par une ligne vide. Donner la situation de départ, les prérequis, la décision à prendre et le
   résultat attendu. Les approfondissements sont ouverts à la lecture quand une leçon du supérieur possède
