@@ -3,12 +3,12 @@ from math import cos, sin, radians, hypot, pi
 g, m = 9.81, 0.43
 
 def vol(dt, cd, div):
-    k = 1.2 * cd * pi * 0.11**2 / 2
+    c = 1.2 * cd * pi * 0.11**2 / 2
     x, y, w = 0.0, 0.0, 0.0
     vx, vy = 25 * cos(radians(40)), 25 * sin(radians(40))
     while y >= 0:
         v = hypot(vx, vy)
-        fx, fy = -k * v * vx, -k * v * vy
+        fx, fy = -c * v * vx, -c * v * vy
         w = w + (fx * vx + fy * vy) * dt
         x, y = x + vx * dt, y + vy * dt
         vx, vy = vx + fx / div * dt, vy + (fy / div - g) * dt

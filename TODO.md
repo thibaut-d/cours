@@ -20,7 +20,8 @@
   [Une première simulation](contenu/superieur/simulation/premiere-simulation/lecon.yaml) et
   [Différences finies pour la diffusion](contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml).
   [Suivi](todo/2026-12-22-parcours-simulation.md), [conception](docs/superpowers/specs/2026-12-22-simulation/README.md).
-- [ ] Vague 1 en cours : 16 leçons de bases, par lots de quatre.
+- Vague 1 faite le 23 décembre : 16 leçons de bases (maths, physique, Python) en brouillon, relues par un agent distinct.
+- [ ] Validation de la vague 1 par l’auteur, puis vague 2 (tronc commun).
 
 ## Lumière, optique et image, collège et lycée (2026-12-22)
 

@@ -134,6 +134,15 @@ node scripts/svg-en-webp.mjs contenu/superieur/simulation/<leçon>
 - Un calcul très sensible aux arrondis change d’une machine à l’autre : dans la référence, garde la conclusion (« plus de 1 »), pas le nombre.
 - N’invente pas le titre anglais d’une leçon à venir : « une autre leçon, sur … » suffit.
 
+## Pièges trouvés au lot 4
+
+- « Ce contrôle voit telle faute, pas telle autre » : exécute chaque faute avec le programme de la leçon avant de l’écrire.
+- Une source citée qui dit autre chose que la leçon : le signaler dans le volet et dire pourquoi.
+- Cherche dans les leçons en ligne ce qu’elles promettent à la tienne, et reprends leurs valeurs pour les mêmes objets.
+- Un essai favorable n’est pas une preuve : dis ce que la méthode peut réfuter et ce qu’elle peut établir.
+- Une lettre garde le même sens sur la carte, dans le programme et dans l’image.
+- Écris le fichier source de la leçon avec un outil d’écriture : un très long heredoc est refusé sous Windows.
+
 ## Programmes
 
 Un à quatre par leçon (six pour les leçons de Python), dans `contenu/…/<leçon>/code/NN-mot.py`, vingt lignes au plus. Python 3.13, NumPy et

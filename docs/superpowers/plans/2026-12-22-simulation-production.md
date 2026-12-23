@@ -76,6 +76,10 @@ Ce que les relectures ont appris, à appliquer dès l’écriture des leçons su
 | 3 | M7, Taylor et séries | 27 | 4 | 2 | 12 |
 | 3 | I3, nombres de la machine | 27 | 6 | 1 | 15 |
 | 3 | M8, valeurs propres | 27 | 4 | 2 | 19 |
+| 4 | M9, plusieurs variables | 27 | 4 | 2 | 13 |
+| 4 | P2, mouvement, forces et énergie | 30 | 3 | 2 | 17 |
+| 4 | P3, oscillations et ondes | 27 | 4 | 2 | 14 |
+| 4 | P4, chaleur et diffusion | 27 | 4 | 2 | 9 |
 
 Lot 1 : une erreur de raisonnement (M2, le rôle d’une troisième mesure), une affirmation fausse (P1, « une erreur d’unité
 se verrait ») et une règle que la leçon ne suivait pas elle-même (M1, deux décades de données). Les nombres étaient justes, à
@@ -89,6 +93,11 @@ Lot 3 : aucun résultat de programme faux, mais une phrase démentie par son pro
 pas les nombres de la carte (M7), un chiffre juste peint en rouge (M7), une introduction qui confondait durée et amplitude (M6), et un
 fait historique mêlé à notre calcul (I3). L’examen des pages a aussi montré des formules coupées au téléphone, dans deux leçons du lot
 et quatre déjà en ligne : elles tiennent maintenant sur plusieurs lignes.
+
+Lot 4 : aucun résultat de programme faux, mais des fautes de calcul citées sans avoir été essayées (P2, deux sur le contrôle par
+l’énergie), une cause fausse dans l’explication d’un simulateur (P3, la vitesse au lieu de la distance), une méthode qui ne prouve pas ce
+qu’elle annonce (M9, une coupe pour reconnaître une cuvette), une source citée qui dit autre chose que la leçon sans que ce soit signalé
+(P3, la place du pic) et une promesse d’une leçon en ligne oubliée (P4, les 17,9 h).
 
 ## Circuit d’une leçon
 

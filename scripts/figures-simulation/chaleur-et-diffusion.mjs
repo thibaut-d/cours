@@ -60,7 +60,7 @@ A['03-chaleur'] = titre('heat: energy that passes across') + boite(40, 200, 240,
 }
 {
   const p = (y, c, f, a, b, d) => Bx(30, y, 740, 145, f, c) + T(55, y + 62, a, { ...S, c, s: 42 }) + T(55, y + 112, b, { ...S, s: 34 }) + d;
-  A['11-dominant'] = titre('what is between hot and cold?') + p(90, encre, '#eef1f6', 'solid', 'conduction', Bx(480, 115, 110, 95, beton, gris, 4) + Fl(430, 162, 650, 162, rouge, 12)) + p(255, bleu, ciel, 'moving air or water', 'convection', Ch(suite(0, 180, 60, (t) => [480 + t, 322 + 24 * Math.sin((t * 2.5 * Math.PI) / 180)]), rouge, 10) + Fl(660, 346, 715, 346, rouge, 10)) + p(420, violet, lilas, 'empty space', 'radiation, alone', [0, 45, 90].map((d) => Lg(490, 448 + d, 680, 448 + d, rouge, 7, '22 16') + `<path d="M712 ${448 + d}L682 ${435 + d}V${461 + d}Z" fill="${rouge}"/>`).join(''));
+  A['11-dominant'] = titre('what is between hot and cold?') + p(90, encre, '#eef1f6', 'solid', 'conduction', Bx(480, 115, 110, 95, beton, gris, 4) + Fl(430, 162, 650, 162, rouge, 12)) + p(255, bleu, ciel, 'air', 'convection + radiation', Ch(suite(0, 180, 60, (t) => [480 + t, 322 + 24 * Math.sin((t * 2.5 * Math.PI) / 180)]), rouge, 10) + Fl(660, 346, 715, 346, rouge, 10)) + p(420, violet, lilas, 'empty space', 'radiation, alone', [0, 45, 90].map((d) => Lg(490, 448 + d, 680, 448 + d, rouge, 7, '22 16') + `<path d="M712 ${448 + d}L682 ${435 + d}V${461 + d}Z" fill="${rouge}"/>`).join(''));
 }
 {
   const l = (y, e, c, f, n, R0, W) => T(60, y + 80, '20 °C', { ...S, c: rouge, s: 36 }) + Bx(200, y, e, 140, f, c, 4) + T(360 + 30, y + 58, n, { ...S, c, s: 36 }) + T(390, y + 112, `R = ${R0}`, { ...S, s: 38 });
@@ -94,7 +94,7 @@ A['16-bilan'] = titre('stored = in − out') + Bx(260, 120, 290, 290, peche, rou
   const R = repere(0, 40, 0, 20, { x: 110, y: 100, l: 620, h: 390 });
   const f = (C) => (t) => temperature(40, C, 0, t);
   A['19-constante-de-temps'] = titre('after τ, 37% of the gap is left') + Lg(...R.p(0, 5), ...R.p(40, 5), bleu, 5, tirets) + Lg(...R.p(0, 10.52), ...R.p(20, 10.52), gris, 4, '4 12') + R.axes + courbe(R, 0, 40, f(0.72), gris) + courbe(R, 0, 40, f(1.44), rouge) + courbe(R, 0, 40, f(2.88), vert) + [[5, gris], [10, rouge], [20, vert]].map(([t, c]) => Lg(...R.p(t, 10.52), ...R.p(t, 0), c, 4, '6 10') + Pt(...R.p(t, 10.52), c, 14) + T(R.X(t), 540, `${t} h`, { c })).join('') +
-    T(98, R.Y(20) + 14, '20 °C', { ...G, s: 32 }) + T(98, R.Y(5) + 12, '5 °C', { ...G, c: bleu, s: 32 }) + T(R.X(17), R.Y(16.3), 'C = 2.88 MJ/K', { ...S, c: vert, s: 36 }) + T(R.X(22), R.Y(2), 'G = 40 W/K', { ...S, s: 36 });
+    T(98, R.Y(20) + 14, '20 °C', { ...G, s: 32 }) + T(98, R.Y(5) + 12, '5 °C', { ...G, c: bleu, s: 32 }) + T(R.X(17), R.Y(16.3), 'C = 2.88 MJ/K', { ...S, c: vert, s: 36 }) + T(R.X(22), R.Y(2), 'all: G = 40 W/K', { ...S, s: 36 });
 }
 {
   const R = repere(0, 13, 0, 21.5, { x: 120, y: 100, l: 610, h: 390 });

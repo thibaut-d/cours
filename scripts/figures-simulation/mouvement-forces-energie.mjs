@@ -106,7 +106,7 @@ A['11-equation'] = titre('from the forces to the motion') + [['1', 'choose: the 
 {
   const R = repere(0, 3, 0, 100, { x: 130, y: 110, l: 610, h: 380 }), p = (e) => trainee(vitesse(e), 0.25) * vitesse(e);
   const pts = air.filter((_, i) => i % 6 === 0 || i === air.length - 1).map((e) => R.p(e.t, p(e)));
-  A['21-puissance'] = titre('what the air takes each second') + poly([R.p(0, 0), ...pts, R.p(2.87, 0)], peche) + R.axes + Ch(pts, rouge, 9) + T(118, R.Y(89.1) + 12, '89 W', { ...G, c: rouge, s: 36 }) + T(R.X(1.15), R.Y(36), 'total taken: 76 J', { ...S, c: rouge, s: 44 }) + Fl(R.X(1.1), R.Y(34), R.X(0.75), R.Y(20), rouge, 5) + T(R.X(0), 535, '0') + T(R.X(2.87), 535, '2.87 s') + T(R.X(1.4), 535, 'time', { c: gris });
+  A['21-puissance'] = titre('what the air takes each second') + poly([R.p(0, 0), ...pts, R.p(2.87, 0)], peche) + R.axes + Ch(pts, rouge, 9) + T(118, R.Y(89.1) + 12, '89 W', { ...G, c: rouge, s: 36 }) + T(R.X(1.15), R.Y(36), 'total taken: 76 J', { ...S, c: rouge, s: 44 }) + Fl(R.X(1.1), R.Y(34), R.X(0.55), R.Y(10), rouge, 5) + T(R.X(0), 535, '0') + T(R.X(2.87), 535, '2.87 s') + T(R.X(1.4), 535, 'time', { c: gris });
 }
 {
   const R = repere(0, 28, 0, 170, { x: 130, y: 110, l: 610, h: 380 }), f = (v) => 0.5 * MASSE * v * v;

@@ -5,7 +5,8 @@ Premier fichier à lire pour reprendre ce chantier. [Retour à TODO.md](../TODO.
 ## État
 
 **22 décembre 2026 : architecture validée, pilote de deux leçons en brouillon sur le site, en français et en anglais.
-Pilote validé par l’auteur le même jour. Vague 1 en cours, par lots de quatre leçons.**
+Pilote validé par l’auteur le même jour. 23 décembre 2026 : vague 1 écrite et relue (16 leçons en brouillon), à valider par
+l’auteur avant la vague 2.**
 
 - [Une première simulation, de bout en bout](../contenu/superieur/simulation/premiere-simulation/lecon.yaml) (D1)
 - [Différences finies pour la diffusion](../contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml) (E2)
@@ -42,9 +43,7 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 1, lot 1 : M1, M2, P1, I1
 - [x] Vague 1, lot 2 : M3, M4, M5, I2
 - [x] Vague 1, lot 3 : M6, M7, I3, M8
-- [ ] Vague 1, lot 4 : M9, P2, P3, P4
-  - 23 décembre 2026 : lots 1 à 3 en ligne. P2 et P4 écrites, contrôles automatiques passés, **pas encore relues**. M9 et P3 en cours d’écriture.
-  - Reste : finir M9 et P3, relire les quatre par un relecteur distinct, corriger, contrôles complets, examen des pages, publier.
+- [x] Vague 1, lot 4 : M9, P2, P3, P4
 - [ ] **Validation de la vague 1 par l’auteur**
 - [ ] Vagues 2 à 4 : reste du tronc commun
 - [ ] Vagues 5 à 10 : spécialisations
