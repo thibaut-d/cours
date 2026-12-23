@@ -57,13 +57,11 @@
 
 - [x] Nombres, le 23 décembre 2026, en brouillon : « Les nombres décimaux », « Calculer avec des décimaux », « Les fractions » et
   « Les pourcentages », relues par un agent distinct.
-- [ ] Relecture de ces quatre leçons par l’auteur.
-- [ ] Début de l’algèbre : schémas en barre et suites de motifs.
-- [ ] Grandeurs : périmètre du disque, aires, volumes en cm³, durées. Partir d’« Unités et conversions », qui attend la
-  relecture de l’auteur.
-- [ ] Géométrie : cercle et disque, médiatrice, médiatrices et cercle circonscrit d’un triangle, symétrie axiale, assemblages de cubes.
-- [ ] Données : enquêtes et tableaux, probabilités.
-- [ ] Pensée informatique : suites d’instructions.
+- [x] Algèbre, grandeurs, géométrie, données et pensée informatique, le 23 décembre 2026, en brouillon : « Schémas et motifs »,
+  « Périmètres, aires et durées », « Cercle, médiatrice et symétrie », « Solides et volumes », « Enquêtes et probabilités » et
+  « Suites d’instructions », relues par deux agents distincts. Les douze leçons du plan sont écrites.
+- [ ] « Enquêtes et probabilités » : ajouter peut-être la lecture d’une courbe et d’un diagramme circulaire (automatismes de sixième).
+- [ ] Relecture des dix dernières leçons par l’auteur (les deux premières sont dans la liste de trigonométrie).
 
 ## Retours des lecteurs (2026-12-22)
 
