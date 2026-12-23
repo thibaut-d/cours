@@ -32,6 +32,20 @@ import trouverUneRacine from './lecons/trouver-une-racine';
 import interpolerEtApprocher from './lecons/interpoler-et-approcher';
 import integrerNumeriquement from './lecons/integrer-numeriquement';
 import resoudreUnSysteme from './lecons/resoudre-un-systeme';
+import moindresCarresEtQr from './lecons/moindres-carres-et-qr';
+import svdEtAcp from './lecons/svd-et-acp';
+import grandesMatricesCreuses from './lecons/grandes-matrices-creuses';
+import fourierEtConvolution from './lecons/fourier-et-convolution';
+import echantillonnerEtFft from './lecons/echantillonner-et-fft';
+import simulerUneEquationDifferentielle from './lecons/simuler-une-equation-differentielle';
+import systemesRaides from './lecons/systemes-raides';
+import espaceDePhaseEtEquilibres from './lecons/espace-de-phase-et-equilibres';
+import tirerAuHasard from './lecons/tirer-au-hasard';
+import chainesDeMarkovEtMarches from './lecons/chaines-de-markov-et-marches';
+import chaineDeMesure from './lecons/chaine-de-mesure';
+import etalonnerEtExprimerUneIncertitude from './lecons/etalonner-et-exprimer-une-incertitude';
+import comprendreUneEdp from './lecons/comprendre-une-edp';
+import transportEtOndes from './lecons/transport-et-ondes';
 import type { Definition, Valeurs } from './types';
 
 export const parLecon: Record<string, Record<string, Definition>> = {
@@ -66,6 +80,20 @@ export const parLecon: Record<string, Record<string, Definition>> = {
   'interpoler-et-approcher': interpolerEtApprocher,
   'integrer-numeriquement': integrerNumeriquement,
   'resoudre-un-systeme': resoudreUnSysteme,
+  'moindres-carres-et-qr': moindresCarresEtQr,
+  'svd-et-acp': svdEtAcp,
+  'grandes-matrices-creuses': grandesMatricesCreuses,
+  'fourier-et-convolution': fourierEtConvolution,
+  'echantillonner-et-fft': echantillonnerEtFft,
+  'simuler-une-equation-differentielle': simulerUneEquationDifferentielle,
+  'systemes-raides': systemesRaides,
+  'espace-de-phase-et-equilibres': espaceDePhaseEtEquilibres,
+  'tirer-au-hasard': tirerAuHasard,
+  'chaines-de-markov-et-marches': chainesDeMarkovEtMarches,
+  'chaine-de-mesure': chaineDeMesure,
+  'etalonner-et-exprimer-une-incertitude': etalonnerEtExprimerUneIncertitude,
+  'comprendre-une-edp': comprendreUneEdp,
+  'transport-et-ondes': transportEtOndes,
   'differences-finies-et-diffusion': differencesFinies,
 };
 export const definitions: Record<string, Definition> = Object.assign({}, ...Object.values(parLecon));

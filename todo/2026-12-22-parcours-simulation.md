@@ -6,7 +6,8 @@ Premier fichier à lire pour reprendre ce chantier. [Retour à TODO.md](../TODO.
 
 **22 décembre 2026 : architecture validée, pilote de deux leçons en brouillon sur le site, en français et en anglais.
 Pilote validé par l’auteur le même jour. 23 décembre 2026 : vague 1 écrite et relue (16 leçons en brouillon), et validée
-par l’auteur le même jour. Vague 2 écrite et relue (14 leçons en brouillon), à valider par l’auteur.**
+par l’auteur le même jour. Vague 2 écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 3 en
+cours, 14 leçons. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
 
 - [Une première simulation, de bout en bout](../contenu/superieur/simulation/premiere-simulation/lecon.yaml) (D1)
 - [Différences finies pour la diffusion](../contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml) (E2)
@@ -16,7 +17,8 @@ par l’auteur le même jour. Vague 2 écrite et relue (14 leçons en brouillon)
 `scripts/figures-simulation/` (schémas), `src/lib/simulateurs/lecons/` (simulateurs) et `scripts/simulation/` (valeurs de
 référence en Python). `ordre` des leçons de la vague 1 : M1 2, M2 3, P1 4, I1 5, M3 6, M4 7, M5 8, I2 9, M6 10, M7 11, I3 12, M8 13,
 M9 14, P2 15, P3 16, P4 17. Vague 2 : M10 18, M11 19, M12 20, P5 21, P6 22, I4 23, I5 24, O1 25, O2 26, N1 27, N2 28,
-N3 29, N4 30, L1 31.
+N3 29, N4 30, L1 31. Vague 3 : L2 32, L3 33, L4 34, F1 35, F2 36, S1 37, S2 38, S3 39, A1 40, A3 41, Q1 42, Q2 43, E1 59,
+E3 61 (E2 est à 60). Vague 4 prévue : T1 à T4 44 à 47, K1 48, R1 49, V1 50, V2 51, H1 52, projets à partir de 62.
 
 ## Documents
 
@@ -51,7 +53,11 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 2, lot 3 : P6, L1, N2, N3, avec O2, prête en même temps
 - [x] Vague 2, lot 4 : N4
 - [ ] **Validation de la vague 2 par l’auteur**
-- [ ] Vagues 3 et 4 : reste du tronc commun
+- [ ] Vague 3, lot 1 : L2, F1, S1, A1
+- [ ] Vague 3, lot 2 : L3, F2, S3, E1
+- [ ] Vague 3, lot 3 : L4, S2, A3, E3, Q1
+- [ ] Vague 3, lot 4 : Q2
+- [ ] Vague 4 : fin du tronc commun
 - [ ] Vagues 5 à 10 : spécialisations
 
 ## Décisions
@@ -65,6 +71,8 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - 22 décembre 2026 : « Oui, lance la vague 1 », en réponse à la demande de validation de la forme du pilote. Les choix pris
   pendant le pilote, présentés avec cette demande, sont donc retenus.
 - 23 décembre 2026 : « Oui, lance la vague 2 », en réponse à la demande de validation de la vague 1.
+- 23 décembre 2026 : « Continue jusqu’à la publication des lots 3 et 4 et de tout ce qui est prévu en autonomie ». Les vagues
+  suivantes s’enchaînent donc en brouillon, sans attendre une validation entre elles.
 
 ### Prises en son nom, acceptées avec l’architecture
 

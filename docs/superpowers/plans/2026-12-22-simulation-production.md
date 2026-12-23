@@ -1,7 +1,8 @@
 # Parcours de simulation : feuille de route
 
 [Conception](../specs/2026-12-22-simulation/README.md) · [Suivi](../../../todo/2026-12-22-parcours-simulation.md).
-Architecture validée par l’auteur le 22 décembre 2026. Pilote validé le même jour, vague 1 le 23 décembre ; vague 2 en cours.
+Architecture validée par l’auteur le 22 décembre 2026. Pilote validé le même jour, vague 1 le 23 décembre.
+Vague 2 faite. Suite en autonomie à la demande de l’auteur, sans validation entre les vagues ; vague 3 en cours.
 
 ## Vagues
 
