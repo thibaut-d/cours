@@ -155,6 +155,15 @@ corrigées, 50 schémas ajoutés dans les « en savoir plus ».
 
 - [x] Faire valider ces deux leçons par l’auteur : publiées le 22 décembre.
 
+**Schémas des volets et sujets absents (22 et 23 décembre)** : chaque « en savoir plus » des treize autres leçons du
+parcours a son schéma. Deux leçons bilingues ajoutées en brouillon, relues par un agent distinct :
+« Lire un code, retrouver une image » (Data Matrix, OCR, similarité, recherche dans un catalogue) et
+« Points clés, pose et trajet de la caméra » (cartes de chaleur, posture, pose d’un objet, SLAM visuel).
+
+- [ ] Faire valider ces deux leçons par l’auteur avant de changer leur statut.
+- [ ] Priorité 2, en cartes dans les leçons existantes : assemblage d’images, mise au point empilée et déconvolution,
+  segmentation et détection apprises sur un nuage de points, capteurs multispectraux et à événements.
+
 **Comparaison aux cours de référence (22 décembre)**, à la demande de l’auteur : les 20 leçons face à CS231n, CS231A, MIT,
 Columbia, d2l et d’autres. [Synthèse](docs/relectures/2026-12-22-vision-cours-de-reference.md). Onze erreurs de fond corrigées le jour même (FR et EN).
 
@@ -164,10 +173,10 @@ Columbia, d2l et d’autres. [Synthèse](docs/relectures/2026-12-22-vision-cours
 ## Parcours « Robotique intelligente » (2026-12-19)
 
 - Demande de l’auteur : un parcours du supérieur sur la robotique intelligente, d’après une liste d’idées (géométrie dans l’espace, architectures, bras, évitement d’obstacles, sécurité, perception, ROS 2, simulateurs, jumeau numérique).
-- [Plan en 24 cours et 7 parties](todo/2026-12-19-parcours-robotique-intelligente.md), bâti sur *Modern Robotics* (Lynch et Park), les normes ISO 10218 de 2025 et les documentations ROS 2, Gazebo et Isaac. Fil rouge : un robot mobile équipé d’un bras collaboratif charge des rondelles dans la machine du dernier cours de vision.
+- [Plan en 32 cours et 9 parties](todo/2026-12-19-parcours-robotique-intelligente.md), bâti sur *Modern Robotics* (Lynch et Park), les normes ISO 10218 de 2025 et les documentations ROS 2, Gazebo et Isaac. Fil rouge : un robot mobile équipé d’un bras collaboratif charge des rondelles dans la machine du dernier cours de vision.
 - Fait le 19 décembre 2026 : plan validé, 21 cours rédigés en français et en anglais, chacun relu par un agent distinct, contrôles verts ; tous en brouillon.
 - Revue du 21 décembre 2026 (questions d’un spécialiste et d’un architecte de projet) : trois corrections faites, deux cours ajoutés et relus par un agent distinct, « Dynamique et commande en effort » et « De la cellule à l’exploitation ». L’étude de cas devient le n° 23.
-- Reste : relecture de l’auteur et publication des 24 cours ; quelques références à vérifier dans les livres, listées dans le plan.
+- Reste : relecture de l’auteur et publication des 32 cours ; quelques références à vérifier dans les livres, listées dans le plan.
 
 ## Reprise des explications des cours du supérieur (2026-12-19)
 
