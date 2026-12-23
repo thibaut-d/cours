@@ -5,8 +5,11 @@
 - Fait le 23 décembre : [Softmax, entropie et vraisemblance](contenu/superieur/mathematiques/softmax-entropie-vraisemblance/lecon.yaml),
   en brouillon, en français et en anglais, pour les cours de NLP, de LLM et de vision. Quatre chapitres, 25 cartes,
   [figures calculées](scripts/figures-softmax.mjs), relue par un agent distinct. Relecture de l’auteur à faire.
-- [ ] Proposé à l’auteur, pas encore validé : une leçon « Décider étape par étape » (équation de Bellman) et des renvois
-  vers les leçons de maths en tête des cours appliqués.
+- Fait le 23 décembre : [Décider étape par étape](contenu/superieur/mathematiques/decider-etape-par-etape/lecon.yaml), en
+  brouillon, en français et en anglais, avant le cours de robotique « Apprentissage par renforcement ». Quatre chapitres,
+  21 cartes, de l’équation de Bellman au Q-learning, [figures calculées](scripts/figures-decision.mjs), relue par un agent
+  distinct. Relecture de l’auteur à faire.
+- [ ] Proposé à l’auteur, pas encore validé : des renvois vers les leçons de maths en tête des cours appliqués.
 - [ ] Intégrer le kit `Seedwy_Maths_repartition.zip` préparé sur `8028d02`. Le plan `PLAN_ET_INTEGRATION.md` dans
   l’archive indique les passages à reprendre. Vérifier les correctifs sur le `main` courant avant de les appliquer.
 - [ ] Ajouter en brouillon les quatre cours bilingues sous `contenu/superieur/mathematiques/` : « Géométrie affine

@@ -1,11 +1,9 @@
 // Figures de la leçon « Softmax, entropie et vraisemblance » : toutes les valeurs dessinées sont calculées ici.
 //   node scripts/figures-softmax.mjs, puis node scripts/svg-en-webp.mjs contenu/superieur/mathematiques/softmax-entropie-vraisemblance
 // Textes en anglais, communs aux deux langues de la leçon.
-import fs from 'node:fs';
-import path from 'node:path';
+import { ENCRE, BLEU, VERT, ROUGE, GRIS, PALE, ORANGE, n, T, col, rang, R, L, F, P, courbe, pc, f2, ecrire } from './figures-maths-outils.mjs';
 
 const dossier = 'contenu/superieur/mathematiques/softmax-entropie-vraisemblance/schemas';
-const ENCRE = '#102f47', BLEU = '#1f5fae', VERT = '#006767', ROUGE = '#a13a12', GRIS = '#c9d3dc', PALE = '#eaf1f8', ORANGE = '#f4c9a8';
 
 // --- calculs
 export const mots = ['sofa', 'mat', 'roof', 'moon'];
@@ -20,19 +18,6 @@ const cible = [0, 1, 0, 0];
 export const gradient = p.map((x, i) => x - cible[i]);
 export const scores2 = scores.map((z, i) => z - gradient[i]);
 
-// --- dessin
-const n = (x) => Number(x.toFixed(2));
-const T = (x, y, t, o = {}) => `<text x="${n(x)}" y="${n(y)}" font-size="${o.s ?? 32}" fill="${o.c ?? ENCRE}" text-anchor="${o.a ?? 'middle'}">${String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`;
-// Une colonne ou une rangée de mots compte pour un seul texte.
-const col = (x, y, pas, l, o = {}) => `<text font-size="${o.s ?? 32}" fill="${o.c ?? ENCRE}" text-anchor="${o.a ?? 'middle'}">${l.map((t, i) => `<tspan x="${n(x)}" y="${n(y + i * pas)}"${o.cs ? ` fill="${o.cs[i]}"` : ''}>${t}</tspan>`).join('')}</text>`;
-const rang = (xs, y, l, o = {}) => `<text font-size="${o.s ?? 32}" fill="${o.c ?? ENCRE}" text-anchor="middle">${l.map((t, i) => `<tspan x="${n(xs[i])}" y="${n(Array.isArray(y) ? y[i] : y)}"${o.cs ? ` fill="${o.cs[i]}"` : ''}>${t}</tspan>`).join('')}</text>`;
-const R = (x, y, w, h, f, o = {}) => `<rect x="${n(x)}" y="${n(y)}" width="${n(Math.max(w, 0))}" height="${n(Math.max(h, 0))}" fill="${f}" stroke="${o.t ?? 'none'}" stroke-width="${o.e ?? 3}" rx="${o.r ?? 0}"/>`;
-const L = (a, b, c, d, o = {}) => `<line x1="${n(a)}" y1="${n(b)}" x2="${n(c)}" y2="${n(d)}" stroke="${o.c ?? ENCRE}" stroke-width="${o.e ?? 4}"${o.d ? ` stroke-dasharray="${o.d}"` : ''}/>`;
-const F = (a, b, c, d, k = ENCRE) => { const t = Math.atan2(d - b, c - a), q = (s) => `${n(c - 18 * Math.cos(t + s))},${n(d - 18 * Math.sin(t + s))}`; return L(a, b, c - 12 * Math.cos(t), d - 12 * Math.sin(t), { c: k, e: 5 }) + `<polygon points="${n(c)},${n(d)} ${q(0.45)} ${q(-0.45)}" fill="${k}"/>`; };
-const P = (x, y, r = 11, f = ROUGE) => `<circle cx="${n(x)}" cy="${n(y)}" r="${r}" fill="${f}"/>`;
-const courbe = (f, a, b, X, Y, c = BLEU) => `<path d="${Array.from({ length: 161 }, (_, i) => { const x = a + ((b - a) * i) / 160; return `${i ? 'L' : 'M'}${n(X(x))} ${n(Y(f(x)))}`; }).join('')}" fill="none" stroke="${c}" stroke-width="7"/>`;
-const pc = (x, d = 0) => `${(100 * x).toFixed(d)}%`;
-const f2 = (x, d = 2) => x.toFixed(d).replace('-', '−');
 // Barres verticales : rangée de noms, rangée de valeurs.
 const barres = (v, { x = 130, y = 460, w = 110, pas = 170, u = 420, c = VERT, cs, val = (z) => pc(z), noms = mots, s = 32 } = {}) => {
   const xs = v.map((_, i) => x + i * pas + w / 2);
@@ -100,7 +85,4 @@ fig.push(['confiance', T(400, 65, '100 answers given at 80%', { s: 42 }) + Array
   fig.push(['lire-dpo', rang([330, 610], 75, ['better answer', 'worse answer'], { s: 34 }) + R(200, 110, 260, 190, '#dff1ee', { r: 14 }) + R(480, 110, 260, 190, ORANGE, { r: 14 }) + col(100, 165, 90, ['ratio', 'ln ratio'], { s: 34 }) + col(330, 165, 90, ['× 3', f2(r)], { s: 44, c: VERT }) + col(610, 165, 90, ['× 1', '0'], { s: 44, c: ROUGE }) + F(400, 312, 400, 365) + T(400, 415, `Δ = ${f2(r)} − 0 = ${f2(r)}`, { s: 42 }) + T(400, 485, `loss = −ln σ(0.1 × ${f2(r)}) = ${f2(l)}`, { s: 40, c: BLEU }) + T(400, 555, `before training: ${f2(Math.log(2))}`, { s: 36 })]);
 }
 
-fs.rmSync(dossier, { recursive: true, force: true });
-fs.mkdirSync(dossier, { recursive: true });
-fig.forEach(([nom, corps], i) => fs.writeFileSync(path.join(dossier, `${String(i + 1).padStart(2, '0')}-${nom}.svg`), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">\n<rect x="0" y="0" width="800" height="600" fill="#ffffff"/>\n<g font-family="Segoe UI, Arial, sans-serif" font-weight="700">${corps}</g>\n</svg>\n`));
-console.log(fig.length);
+ecrire(dossier, fig);
