@@ -1,0 +1,491 @@
+titre: Une caméra au bout du bras
+public: superieur
+matiere: data-sciences
+matiereLibelle: Science des données
+sujets:
+- computer-vision
+ordre: 57
+langue: fr
+statut: brouillon
+resume: "Un robot fait le tour d’une cuve, trouve un défaut et le touche à un millimètre près : du pixel à la position du bras, choix des vues, bilan d’erreur et correction par l’image."
+introduction: |-
+  Un robot porte une caméra au bout de son bras. Il doit faire le tour d’une cuve ronde, trouver les défauts, puis poser un capteur sur chacun, à 1 mm près.
+
+  La caméra parle en pixels. Le bras se déplace en millimètres. Entre les deux, chaque étape ajoute une petite erreur. Cette leçon les suit une par une.
+
+  Il aide de connaître les repères et la calibration : « Projeter et calibrer une caméra » et, en robotique, « Capteurs et perception » les expliquent. La cuve, le robot et leurs mesures sont inventés.
+sources:
+- libelle: "Chaumette, Hutchinson · Visual servo control, Part I: Basic approaches"
+  url: https://inria.hal.science/inria-00350283
+- libelle: "NIST · Technical Note 1297, combined standard uncertainty"
+  url: https://www.nist.gov/pml/nist-technical-note-1297/nist-tn-1297-5-combined-standard-uncertainty
+- libelle: "ViSP · Tutorial: Image-based visual servo"
+  url: https://visp-doc.inria.fr/doxygen/visp-daily/tutorial-ibvs.html
+- libelle: "Xiang et al. · PoseCNN, 6D object pose estimation (ADD, ADD-S)"
+  url: https://arxiv.org/abs/1711.00199
+chapitres:
+- titre: "Du pixel au bras"
+  introduction: "La caméra donne un pixel. Le bras attend une position en millimètres. Il manque deux choses : la distance, et la place de la caméra."
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: "un pixel, un rayon (viewing ray)"
+    phrases:
+    - "Le défaut est au pixel 300, compté depuis le centre de l’image. Ce pixel ne donne pas un point : il donne une direction."
+    - "Tous les points le long de ce rayon tombent sur le même pixel. À 200 mm, le défaut serait à 30 mm du centre. À 400 mm, il serait à 60 mm."
+    - "Pour choisir le bon point, il faut connaître la distance."
+    formule: "X = u × Z ÷ f"
+    image:
+      fichier: 01-rayon.webp
+      alt: "« one pixel, many possible points ». Un rayon part de la caméra. Deux points : « 200 mm away: X = 30 mm » et « 400 mm away: X = 60 mm ». « same pixel for both: 300 ». « the distance decides ». « sideways drawn larger »."
+      credit: originale
+    enSavoirPlus: |-
+      - u: le pixel, compté depuis le centre
+      - Z: la distance le long de l’axe de la caméra
+      - f: la focale, le grossissement de l’objectif, ici 2 000 pixels
+      - X: l’écart sur le côté, en millimètres
+
+      = 300 × 400 ÷ 2 000
+        = 60 mm
+
+      Le même calcul donne la hauteur Y avec l’autre coordonnée du pixel.
+
+      ## D’où vient la distance ?
+
+      - un capteur 3D la mesure
+      - un plan connu la donne, si la pièce est toujours posée au même endroit
+      - deux images prises de deux endroits la calculent
+      - un télémètre la mesure en un seul point
+
+      « Mesurer un creux avec deux caméras » détaille la troisième solution.
+  - motCle: "surface inclinée (tilted surface)"
+    phrases:
+    - "Au centre de l’image, la surface est à 400 mm. Mais elle penche de 30 degrés : sur le côté, elle est plus loin."
+    - "Au pixel 300, la vraie distance est de 438 mm. Le défaut est donc à 66 mm du centre, pas à 60."
+    - "Utiliser partout la distance du centre décale le point de près de 6 mm sur le côté, et de 38 mm en profondeur."
+    image:
+      fichier: 02-incline.webp
+      alt: "« the surface tilts by 30° ». Un rayon coupe un plan horizontal en pointillés, « assumed: 60 mm », et la vraie surface inclinée, « true: 66 mm ». Sur l’axe, « 400 mm ». « at the pixel: 438 mm away, not 400 ». « sideways drawn larger »."
+      credit: originale
+    enSavoirPlus: |-
+      On cherche où le rayon coupe le plan incliné. Le rayon s’écarte de :
+
+      = 300 ÷ 2 000 = 0,15
+
+      Autrement dit, 0,15 mm sur le côté pour 1 mm de distance. La distance vraie vaut :
+
+      = 0,15 × tan 30° ≈ 0,087
+
+      = Z = 400 ÷ (1 − 0,087)
+        ≈ 438 mm
+
+      = X = 0,15 × 438
+        ≈ 66 mm
+
+      Un capteur 3D évite ce calcul : il donne la distance de chaque pixel. Avec une simple caméra, il faut connaître l’inclinaison de la surface.
+
+      Prends toujours la distance le long de l’axe, et non la longueur du rayon. Certains capteurs donnent l’une, d’autres l’autre : la notice le dit.
+  - motCle: "de la caméra à la base (frame chain)"
+    phrases:
+    - "Le point est connu par rapport aux axes de la caméra : c’est son repère. Mais la caméra bouge avec le bras, donc ce repère bouge aussi."
+    - "On passe donc par deux étapes : de la caméra au poignet, le bout du bras, puis du poignet à la base du robot."
+    - "La première étape est fixe : on la mesure une fois, c’est la calibration. La seconde change sans cesse : le robot la calcule à partir des angles de ses articulations."
+    image:
+      fichier: 03-chaine.webp
+      alt: "« two steps to the robot base ». Trois boîtes : « camera », « wrist », « base ». Première flèche « fixed: calibration ». Seconde flèche « moves: read at the shot ». « use the arm position at the time of the photo »."
+      credit: originale
+    enSavoirPlus: |-
+      ## Le piège du moment
+
+      Le bras avance de 100 mm par seconde. La photo est prise, puis on lit la position du bras 50 ms trop tard :
+
+      = 100 × 0,05 = 5 mm
+
+      Le défaut se retrouve 5 mm à côté, alors que chaque calcul est juste. Deux remèdes : arrêter le bras pour la photo, ou enregistrer sa position au même instant que l’image.
+
+      ## Où apprendre la suite
+
+      « Matrices de transformation homogènes », en robotique, montre comment enchaîner les étapes. « Capteurs et perception », en robotique, explique la calibration de la caméra portée par le bras, dite « œil dans la main ».
+  questions:
+  - question: "Le bras touche toujours 5 mm à côté quand il photographie en bougeant, et au bon endroit quand il s’arrête. Que cherches-tu ?"
+    reponse: "Un décalage dans le temps. La position du bras n’est pas lue au moment de la photo. À vitesse deux fois plus grande, l’erreur doublerait : c’est un bon test."
+- titre: "Voir toute la cuve"
+  introduction: "La cuve est ronde. D’un seul endroit, on n’en voit bien qu’un morceau. Il faut choisir les places de la caméra, puis réunir les images."
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: "angle de vue (incidence angle)"
+    phrases:
+    - "Vue de face, une fissure large de 1 mm occupe 5 pixels. Vue en biais, elle paraît plus fine."
+    - "À 30 degrés, il reste 87 % de sa largeur. À 60 degrés, la moitié."
+    - "Le reflet de la lampe change aussi. On se fixe donc une limite : ici, 30 degrés au plus."
+    formule: "largeur vue = largeur × cos(angle)"
+    image:
+      fichier: 04-incidence.webp
+      alt: "« the same crack, seen at an angle ». Trois vues d’une surface et d’une caméra : « 0° », « 100% » ; « 30° », « 87% » ; « 60° », « 50% ». Sous chacune, une barre de plus en plus courte. « our limit: 30° »."
+      credit: originale
+    enSavoirPlus: |-
+      L’angle de vue se mesure entre le rayon et la perpendiculaire à la surface. De face, il vaut 0.
+
+      = 5 × cos 30° ≈ 4,3 pixels
+
+      = 5 × cos 60° = 2,5 pixels
+
+      Avec moins de 3 pixels, la fissure devient difficile à trouver. « Dimensionner une prise de vue » explique cette règle.
+
+      Une fissure dans l’autre sens ne rétrécit pas : le biais n’écrase qu’une direction.
+
+      La limite de 30 degrés n’est pas une loi. On la choisit en essayant plusieurs angles sur les défauts les plus fins, avec l’éclairage réel.
+  - motCle: "zone bien vue (usable zone)"
+    phrases:
+    - "La cuve a un rayon de 200 mm. La caméra est à 400 mm de sa surface."
+    - "Quand on s’écarte du centre, la surface tourne, et le rayon part de travers. La limite de 30 degrés arrive vite : à 20 degrés seulement autour de la cuve."
+    - "Une photo donne donc une bande utile de 142 mm. Le reste de l’image montre la cuve, mais trop en biais."
+    image:
+      fichier: 05-zone.webp
+      alt: "« how much is seen well? ». La cuve vue de dessus, un cercle, et une caméra. Une partie verte de l’arc, « usable: 142 mm ». Deux rayons vont à ses bords. « 20° each side ». « radius 200 mm ». De la caméra à la cuve, « 400 mm »."
+      credit: originale
+    enSavoirPlus: |-
+      ## Pourquoi 20 et pas 30 ?
+
+      Deux effets s’ajoutent. En avançant de 20 degrés sur la cuve, la surface tourne de 20 degrés. Et le rayon de la caméra part lui aussi de travers, de près de 10 degrés :
+
+      = 20,4° + 9,6° = 30°
+
+      La bande utile est l’arc entre −20,4 et +20,4 degrés :
+
+      = 40,8 ÷ 360 × 1 257
+        ≈ 142 mm
+
+      1 257 mm est le tour complet de la cuve.
+
+      ## Rester net
+
+      Au bord de la bande, la surface est plus loin de 13 mm :
+
+      = 200 × (1 − cos 20,4°)
+        ≈ 13 mm
+
+      La zone nette, ou profondeur de champ, doit donc couvrir au moins 13 mm, plus l’erreur de placement du bras.
+  - motCle: "nombre de vues (view planning)"
+    phrases:
+    - "Le tour de la cuve mesure 1 257 mm. Avec des bandes de 142 mm, il faudrait 9 vues, bord à bord."
+    - "Mais un défaut placé sur un bord serait coupé en deux. On fait donc se chevaucher les bandes d’au moins 20 %."
+    - "Il faut alors 12 vues, une tous les 30 degrés."
+    formule: "vues = tour ÷ (bande × 0,8), arrondi au-dessus"
+    image:
+      fichier: 06-vues.webp
+      alt: "« 12 views around the tank ». La cuve vue de dessus, « tank », entourée de 12 petites caméras. « one every 30° ». « strips overlap ». « small defects stay whole »."
+      credit: originale
+    enSavoirPlus: |-
+      = 142 × 0,8 ≈ 114 mm
+
+      = 1 257 ÷ 114 ≈ 11,03
+
+      On arrondit au-dessus : 12 vues. Le chevauchement réel devient alors plus grand :
+
+      = 1 257 ÷ 12 ≈ 105 mm
+        142 − 105 = 37 mm
+
+      Soit environ 26 % de la bande. Un défaut de moins de 37 mm de large est alors entier sur au moins une photo.
+
+      ## En hauteur aussi
+
+      Une image couvre une certaine hauteur de cuve. Si la cuve est plus haute, on recommence le tour à un autre niveau, avec un chevauchement.
+
+      ## Vérifier que le bras y arrive
+
+      Une bonne vue ne sert à rien si le bras ne peut pas l’atteindre, ou s’il touche la cuve. On vérifie chaque place, puis on cherche l’ordre qui raccourcit le trajet. « Planifier et éviter les obstacles », en robotique, traite cette partie.
+  - motCle: "déplier la cuve (unwrapping)"
+    phrases:
+    - "On veut une seule image plate, comme l’étiquette décollée d’une boîte de conserve."
+    - "Chaque pixel est renvoyé sur la cuve. On note son angle autour de l’axe et sa hauteur, puis on le place sur l’image plate."
+    - "Un défaut mesuré sur cette image a sa vraie longueur. Dans la photo, il était raccourci sur les côtés."
+    formule: "position à plat = rayon × angle (en radians)"
+    image:
+      fichier: 07-deplier.webp
+      alt: "« peel the label off the tank ». À gauche, « photo » : un cylindre avec un quadrillage serré sur les bords. Une flèche. À droite, le même quadrillage à plat, aux cases égales. « 1,257 mm » sous l’image plate. « equal squares: true lengths »."
+      credit: originale
+    enSavoirPlus: |-
+      Un défaut commence à 10 degrés et finit à 18 degrés autour de la cuve. Il couvre 8 degrés, soit 0,14 radian :
+
+      = 200 × 0,14 ≈ 28 mm
+
+      ## Ce qu’il faut connaître
+
+      - le rayon de la cuve
+      - la place exacte de son axe
+      - la place de la caméra pour chaque photo
+
+      Si l’axe supposé est faux de 2 mm, les lignes ondulent et les vues voisines ne se raccordent plus. C’est un bon signal d’alerte.
+
+      Une forme quelconque, comme une aile de voiture, ne se déplie pas sans déformation. On garde alors le modèle en trois dimensions, et on y colle les images.
+  - motCle: "couture des images (stitching)"
+    phrases:
+    - "Deux photos voisines montrent la même zone. On doit les superposer pour que les traits se suivent."
+    - "La position du bras donne une première place. Des détails visibles sur les deux photos corrigent le dernier millimètre."
+    - "Un défaut vu deux fois ne compte qu’une fois. Sans cette règle, la cuve paraît plus abîmée qu’elle ne l’est."
+    image:
+      fichier: 08-couture.webp
+      alt: "« line up the overlap ». À gauche, « arm only » : deux images et une fissure cassée à la jointure. À droite, « arm + details » : la fissure se suit. « one defect, counted once »."
+      credit: originale
+    enSavoirPlus: |-
+      ## Quelle image garder dans la zone commune ?
+
+      On garde celle qui voit le plus de face. Mélanger les deux paraît joli, mais une fissure fine peut s’effacer si l’accord n’est pas parfait.
+
+      Pour chercher les défauts, le plus sûr est d’analyser chaque photo d’origine. L’image assemblée sert ensuite à montrer et à localiser.
+
+      ## L’erreur qui s’accumule
+
+      Si l’on raccorde chaque vue seulement à la précédente, une petite erreur se répète douze fois. À la fin du tour, la dernière image ne rejoint pas la première.
+
+      On s’en sert : cet écart se mesure, puis se répartit sur les douze vues. On parle de fermeture de boucle.
+  questions:
+  - question: "On approche la caméra à 200 mm de la cuve au lieu de 400. La bande utile s’agrandit-elle ?"
+    reponse: "Non, elle rétrécit. De près, les rayons partent plus de travers, donc la limite de 30 degrés arrive plus tôt. On gagne des détails, mais il faut plus de vues."
+  - question: "Le logiciel compte 14 défauts sur la cuve, et un contrôleur en trouve 11. Une explication ?"
+    reponse: "Des défauts vus dans deux photos ont peut-être été comptés deux fois. Compare leurs positions sur l’image dépliée. Deux défauts vus dans deux photos différentes, à 1 mm l’un de l’autre, sont sans doute le même. Vérifie aussi que le contrôleur n’en a pas manqué."
+- titre: "Toucher le défaut"
+  introduction: "Le bras doit poser un capteur sur le défaut, à 1 mm près. On additionne d’abord les petites erreurs sur le papier."
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: "bilan d’erreur (error budget)"
+    phrases:
+    - "Six causes éloignent la pointe du défaut. La plus grande : la caméra est mal orientée de 0,1 degré, soit 0,70 mm à 400 mm."
+    - "Viennent ensuite le bras, 0,5 mm, et la place de la caméra, 0,3 mm. L’outil, la distance et le pixel comptent moins."
+    - "Ces erreurs poussent rarement toutes du même côté. On additionne leurs carrés, puis on prend la racine : 0,95 mm."
+    - "0,95 mm est l’erreur habituelle, pas la plus grande. Environ trois touches sur dix dépasseraient 1 mm : ce n’est pas assez bon."
+    formule: "total = √(somme des carrés)"
+    image:
+      fichier: 09-bilan.webp
+      alt: "« where does the error come from? ». Six barres : « camera angle 0.70 », « arm 0.50 », « camera place 0.30 », « tool 0.20 », « distance 0.15 », « pixel 0.10 ». « total: 0.95 mm ». « typical errors, in millimetres »."
+      credit: originale
+    enSavoirPlus: |-
+      Chaque valeur est une erreur typique, comme un écart-type :
+
+      - angle de la caméra: 400 × tan 0,1° = 0,70 mm
+      - distance: 1 mm d’erreur au pixel 300 donne 0,15 mm
+      - pixel: un pixel vaut 0,2 mm ; un demi-pixel d’erreur donne 0,10 mm
+
+      = 0,70² + 0,50² + 0,30²
+        + 0,20² + 0,15² + 0,10²
+        ≈ 0,90
+
+      = √0,90 ≈ 0,95 mm
+
+      ## Que veut dire 0,95 ?
+
+      On suppose que l’erreur totale suit à peu près une loi normale. Dans une direction, environ 71 % des touches sont alors à moins de 1 mm. Pour couvrir environ 95 % des cas, on double : 1,9 mm.
+
+      ## Ce qui se répète
+
+      L’angle de la caméra, sa place et la mesure de l’outil restent faux de la même façon à chaque essai. Recommencer n’y change rien. On mesure ce décalage sur une pointe connue, puis on le corrige.
+
+      Les 0,5 mm du bras sont son erreur de position dans tout l’atelier. Quand il revient au même endroit, il se répète bien mieux.
+  - motCle: "améliorer la bonne cause (dominant error)"
+    phrases:
+    - "Un collègue propose une caméra deux fois plus fine. L’erreur du pixel passe de 0,10 à 0,05 mm."
+    - "Le total passe de 0,950 à 0,946 mm. Presque rien, pour une caméra bien plus chère."
+    - "Une meilleure calibration divise l’erreur d’angle par deux. Le total tombe à 0,73 mm. Ce n’est pas encore assez, mais c’est la bonne cause à traiter d’abord."
+    image:
+      fichier: 10-dominante.webp
+      alt: "« which upgrade helps? ». Trois barres : « today », « 0.950 mm » ; « camera twice as fine », « 0.946 mm » ; « angle error halved », « 0.731 mm ». « fix the largest cause first »."
+      credit: originale
+    enSavoirPlus: |-
+      ## Pourquoi si peu ?
+
+      Les carrés écrasent les petites valeurs. L’angle compte pour 0,49 dans la somme, et le pixel pour 0,01 seulement :
+
+      = 0,49 ÷ 0,90 ≈ 54 %
+
+      = 0,01 ÷ 0,90 ≈ 1 %
+
+      ## Et l’étape d’après ?
+
+      L’angle est réduit à 0,35 mm. La plus grande cause est maintenant le bras, avec 0,50 mm. On refait le bilan après chaque amélioration.
+
+      Une autre idée évite d’acheter une caméra : s’approcher. À 200 mm, la même erreur d’angle ne donne plus que 0,35 mm. On peut donc chercher le défaut de loin, puis le mesurer de près. Mais l’image doit rester nette à 200 mm, et la calibration doit être valable à cette distance.
+  - motCle: "essai de touche (touch test)"
+    phrases:
+    - "Le bilan est un calcul. Pour le vérifier, on colle sur la cuve vingt cibles et on demande au bras de les toucher."
+    - "On note l’écart de chaque touche, vu depuis l’outil : à droite, à gauche, en haut, en bas. Si les points sont groupés mais décalés, il reste un décalage à corriger."
+    - "S’ils sont dispersés autour du centre, c’est du bruit. Il faut alors un meilleur bras ou une meilleure mesure."
+    image:
+      fichier: 11-touche.webp
+      alt: "« touch 20 targets ». Deux cibles. À gauche, des points serrés loin du centre : « grouped, off-centre », « correct the offset ». À droite, des points étalés autour du centre : « scattered », « reduce the noise ». « use new targets, all around the tank »."
+      credit: originale
+    enSavoirPlus: |-
+      ## Bien placer les cibles
+
+      - partout: en haut, en bas, tout autour de la cuve
+      - avec des orientations différentes du poignet: le bras n’arrive pas toujours dans le même sens
+      - à des distances différentes
+      - jamais les mêmes que pour la calibration
+
+      Un décalage qui change avec l’orientation du poignet montre souvent une erreur entre la caméra et le poignet.
+
+      ## Comparer au calcul
+
+      0,95 mm est une erreur typique : dans une direction, il est normal qu’environ une touche sur trois la dépasse.
+
+      Si beaucoup dépassent 1,9 mm, une cause manque dans le bilan : cuve déformée, support qui plie, horloges décalées.
+
+      Si les écarts sont bien plus petits, ne conclus pas trop vite : les vingt touches ont la même calibration. Refais l’essai après une nouvelle calibration.
+
+      « Mesurer avec une caméra » explique la différence entre décalage et dispersion.
+  - motCle: "pose d’un objet (6D object pose)"
+    phrases:
+    - "Pour saisir le couvercle de la cuve, un point ne suffit pas. Il faut sa place et son orientation : trois distances et trois angles."
+    - "On part du modèle 3D du couvercle. L’ordinateur le déplace jusqu’à ce qu’il se superpose à ce que voit la caméra."
+    - "Attention aux objets ronds et sans marque : si on tourne le couvercle sur lui-même, l’image reste la même. Aucun calcul ne peut trouver cet angle."
+    image:
+      fichier: 12-pose.webp
+      alt: "« place and direction ». À gauche, un couvercle rond et trois axes : « 3 distances + 3 angles ». À droite, deux couvercles identiques : « turned or not? ». « a round lid hides one angle ». En bas, un couvercle avec un trait rouge : « add a mark »."
+      credit: originale
+    enSavoirPlus: |-
+      ## Comment on s’y prend
+
+      - première idée: un réseau de neurones, ou la comparaison avec des vues calculées, donne une pose approchée
+      - ajustement: on rapproche petit à petit les points mesurés du modèle
+
+      L’ajustement a besoin d’un bon départ. Parti trop loin, il s’arrête sur une mauvaise position qui semble correcte.
+
+      ## Comment on mesure l’erreur
+
+      On prend des points du modèle. On les place avec la vraie pose, puis avec la pose trouvée, et on calcule leur écart moyen. Cette mesure s’appelle ADD.
+
+      Pour un objet symétrique, ADD punirait une réponse juste. On compare alors chaque point au plus proche : c’est ADD-S.
+
+      Si l’angle caché ne gêne pas la prise, on l’ignore. Sinon, on ajoute un repère, comme un trait ou un trou.
+  questions:
+  - question: "Vu depuis l’outil, les vingt touches sont toutes 1,2 mm à droite, à 0,2 mm près. Faut-il changer de robot ?"
+    reponse: "Non. Les points sont très groupés : le bras se répète bien. Il reste un décalage constant. On le corrige, souvent en refaisant la calibration de la caméra ou de l’outil, puis on recommence avec de nouvelles cibles."
+  - question: "Pourquoi ne pas additionner simplement les six erreurs ?"
+    reponse: "La somme donne 1,95 mm. C’est le cas où toutes pousseraient en même temps du même côté, avec leur taille typique. Si les causes sont indépendantes, c’est rare : la racine de la somme des carrés décrit mieux l’erreur habituelle. « Capteurs et perception », en robotique, additionne directement : c’est le pire cas."
+- titre: "Corriger en regardant"
+  introduction: "Et si le bras regardait pendant qu’il avance ? Il n’a plus besoin d’un calcul parfait : il corrige jusqu’à ce que l’image soit bonne."
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: "asservissement visuel (visual servoing)"
+    phrases:
+    - "On veut le défaut au centre de l’image. Il est 100 pixels à droite : le bras se déplace un peu vers la droite."
+    - "Nouvelle photo, nouvel écart, nouveau mouvement. On recommence jusqu’à ce que l’écart soit presque nul."
+    - "Une petite erreur de calibration ne gêne plus beaucoup : l’image suivante la montre, et le bras la corrige."
+    image:
+      fichier: 13-asservir.webp
+      alt: "« look, move, look again ». Une boucle de trois boîtes : « take a photo », « measure the gap », « move a little ». À droite, trois images où un point se rapproche du centre : « 100 px », « 50 px », « 25 px ». « each image shows what is left »."
+      credit: originale
+    enSavoirPlus: |-
+      ## Deux façons de faire
+
+      - dans l’image: on corrige directement l’écart en pixels ; la calibration compte peu
+      - dans l’espace: on calcule la pose de l’objet, puis on corrige en millimètres ; le trajet du bras est plus simple, mais il dépend de la calibration
+
+      ## Du pixel au mouvement
+
+      À 400 mm, un pixel vaut 0,2 mm. Un écart de 100 pixels demande donc 20 mm. Si la distance est mal connue, on se trompe sur la taille du pas, mais pas sur sa direction.
+
+      ## Ce qu’il ne corrige pas
+
+      La boucle amène le défaut au centre de l’image. Elle ne connaît pas la pointe de l’outil. L’écart entre la caméra et l’outil doit toujours être mesuré.
+
+      Une solution : viser non pas le centre, mais le point de l’image où la pointe arrive. On le trouve en touchant une cible connue. Ce point n’est valable que pour une distance donnée.
+  - motCle: "gain de la boucle (loop gain)"
+    phrases:
+    - "Le gain dit quelle part de l’écart on corrige à chaque image. Avec 0,5, on en corrige la moitié : 100, 50, 25, 12 pixels."
+    - "Avec 0,1, le bras avance doucement et perd du temps. Avec 1,5, il dépasse le centre et revient en arrière."
+    - "Au-delà de 2, chaque correction agrandit l’écart. Le bras oscille de plus en plus fort."
+    formule: "nouvel écart = écart × (1 − gain)"
+    image:
+      fichier: 14-gain.webp
+      alt: "« how strongly to correct? ». Trois courbes de l’écart au fil des images. « gain 0.5, smooth » descend vers zéro. « gain 1.5, overshoots » passe de part et d’autre. « gain 2.1, grows » s’écarte de plus en plus. « dashed line: no gap »."
+      credit: originale
+    enSavoirPlus: |-
+      ## Les trois cas, en pixels
+
+      - gain 0,5: 100, 50, 25, 12,5, 6…
+      - gain 1,5: 100, −50, 25, −12,5, 6…
+      - gain 2,1: 100, −110, 121, −133…
+
+      Un écart négatif veut dire que le défaut est passé de l’autre côté.
+
+      ## Et le gain 1 ?
+
+      En théorie, il corrige tout d’un seul coup. En pratique, la distance est mal connue et le bras n’est pas parfait. On dépasse, puis on corrige encore.
+
+      On commence donc petit, par exemple 0,3, à vitesse limitée. On augmente tant que le mouvement reste sans dépassement.
+  - motCle: "retard de l’image (image delay)"
+    phrases:
+    - "Prendre la photo et la calculer prend du temps. Quand le bras bouge, il corrige un écart déjà ancien."
+    - "Avec une image de retard, le gain 0,6 fait dépasser le bras et le fait osciller. Sans retard, il était parfaitement calme."
+    - "Deux remèdes : calculer plus vite, ou baisser le gain. Avec 0,3, le mouvement redevient calme."
+    image:
+      fichier: 15-retard.webp
+      alt: "« one image late ». Deux courbes de l’écart au fil des images, avec retard. « gain 0.6: swings » passe sous zéro et remonte. « gain 0.3: calm » descend presque sans dépasser. « the arm corrects an old gap ». « dashed line: no gap »."
+      credit: originale
+    enSavoirPlus: |-
+      ## Suivre le calcul
+
+      Avec une image de retard, on corrige avec l’écart de la photo d’avant. Écarts obtenus, en pixels :
+
+      - gain 0,6: 100, 40, −20, −44, −32, −6, 14…
+      - gain 0,3: 100, 70, 40, 19, 7, 1, −1…
+
+      À la troisième photo, le défaut est à −20. Mais le bras corrige encore l’ancien écart de 40 : il continue dans le mauvais sens.
+
+      ## La limite change
+
+      Sans retard, le gain devait rester sous 2. Avec une image de retard, l’oscillation ne s’éteint plus dès que le gain atteint 1.
+
+      « Capteurs et perception », en robotique, montre comment compter le temps de chaque étape.
+  - motCle: "perdre la cible (lost target)"
+    phrases:
+    - "Près de la cuve, le capteur cache le défaut. Ou bien le défaut sort de l’image. La boucle n’a plus rien à suivre."
+    - "Le bras ne doit jamais inventer une position. Si le défaut disparaît trop tôt, il s’arrête, puis recule par le même chemin jusqu’à le revoir."
+    - "Les derniers millimètres sont différents : ils sont prévus sans caméra, à petite vitesse, avec un capteur de force qui arrête le bras au contact."
+    image:
+      fichier: 16-perdu.webp
+      alt: "« three stages ». Trois positions de la caméra, de plus en plus proches d’une cuve. À la dernière, une pointe, « probe », touche la croix. « far: find it », « near: centre it », « last 10 mm: feel it ». « target lost? stop, then back away »."
+      credit: originale
+    enSavoirPlus: |-
+      ## Des garde-fous simples
+
+      - écart trop grand entre deux images: ce n’est sans doute plus le même défaut
+      - plus de 10 images sans progrès: arrêt
+      - vitesse et zone limitées: même si la vision se trompe
+      - fin acceptée seulement si l’écart reste petit pendant plusieurs images
+
+      Ces règles protègent la pièce et l’outil. Elles ne protègent pas une personne. Pour cela, il faut des dispositifs de sécurité prévus pour cet usage. « Sécurité des personnes », en robotique, en parle.
+
+      ## Quand s’en passer
+
+      Si la pièce est toujours bien posée et si l’essai de touche est bon, une seule photo suffit. C’est plus rapide et plus simple.
+  - motCle: "fiche du poste (cell sheet)"
+    phrases:
+    - "Notre robot suit toujours le même ordre : faire le tour, chercher les défauts, les placer sur l’image dépliée, s’approcher, corriger, toucher."
+    - "Pour chaque étape, la fiche donne un point à vérifier. Par exemple, au centrage, on accepte 2 pixels d’écart à 200 mm, soit 0,2 mm."
+    - "Si la touche est mauvaise, on remonte les étapes une par une. On ne change pas tout à la fois."
+    image:
+      fichier: 17-fiche.webp
+      alt: "« one check for each step ». Cinq lignes : « go around: 12 views », « look: 30° at most », « unwrap: lines meet », « centre: 2 px », « touch: 1 mm ». « bad touch? go back step by step »."
+      credit: originale
+    enSavoirPlus: |-
+      ## Où chercher selon le symptôme
+
+      - décalage toujours pareil: calibration de l’outil ou de la caméra
+      - décalage qui dépend du poignet: angle entre la caméra et le poignet
+      - décalage qui grandit avec la vitesse: photo et position du bras pas prises au même instant
+      - décalage plus grand sur les côtés de l’image: distance fausse, surface inclinée ou objectif mal corrigé
+      - écarts au hasard: bruit de mesure, support qui bouge
+
+      ## Tenir le millimètre
+
+      Avec une seule photo, le bilan donnait 0,95 mm d’erreur typique : trop. S’approcher à 200 mm divise l’erreur d’angle par deux. Corriger en regardant réduit surtout l’erreur du bras. L’écart entre la caméra et la pointe reste : on le mesure sur une pointe connue. L’essai de touche dira si le besoin est tenu.
+  questions:
+  - question: "Le bras oscille de gauche à droite autour du défaut. Quelles deux choses vérifies-tu ?"
+    reponse: "Le gain, sans doute trop fort, et le retard entre la photo et le mouvement. On baisse le gain. Si l’oscillation cesse, on mesure le retard pour savoir jusqu’où on peut remonter."
+  - question: "L’asservissement visuel rend-il la calibration inutile ?"
+    reponse: "Non. Il supporte mieux une petite erreur entre la caméra et le bras. Mais il faut encore savoir où se trouve la pointe de l’outil par rapport à la caméra."
