@@ -63,6 +63,12 @@
   distinct. Les onze leçons du parcours sont écrites.
 - [ ] Leçon du supérieur sur arcsin, arccos et arctan, facultative. Pas de page de parcours (décision de l’auteur, 22 décembre).
 
+**Les maths du lycée utiles aux cours du supérieur.** Six leçons, le 23 décembre 2026, en brouillon, relues par deux agents distincts :
+
+- [x] « Les vecteurs » (2de) ; « La dérivation », « La fonction exponentielle » et « Probabilités conditionnelles et
+  indépendance » (1re) ; « La fonction logarithme » et « La loi binomiale » (terminale).
+- [ ] Relecture des six leçons par l’auteur.
+
 **Ensuite, le reste des maths de sixième.** [Plan en douze leçons](todo/2026-12-22-maths-sixieme.md), d’après le
 [programme de 2025](https://www.education.gouv.fr/sites/default/files/ensel620_annexe2-v2.pdf) :
 
