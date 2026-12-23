@@ -182,6 +182,9 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
 - La question qui ouvre la leçon reçoit sa réponse sur une carte visible, avec son incertitude.
 - Un résultat repris d’une autre leçon garde aussi son domaine de validité.
 - Une régularité vue sur un exemple se teste avec d’autres valeurs avant de devenir une règle.
+- Une très bonne précision se teste avec des réglages voisins : elle peut être un coup de chance.
+- Une marge dit ce qu’elle suppose connu exactement, et ce que coûte une erreur sur cette valeur.
+- Une formule visible, avec les nombres visibles, redonne le résultat annoncé.
 - Une marge d’erreur annoncée au lecteur se calcule avec ce qu’il possède, pas avec la valeur exacte.
 
 ## Contrôles de l’auteur

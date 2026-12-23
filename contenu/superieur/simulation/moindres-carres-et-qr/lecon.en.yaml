@@ -1,0 +1,1344 @@
+# Leçon en brouillon (vague 3, leçon L2, tronc commun).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : licence. Frontière : l’ajustement à la main et l’unicité par le rang sont dans mathematiques/moindres-carres-et-rang ;
+# la SVD et la pseudo-inverse sont en L3, l’ajustement non linéaire en T2. Ici, on les annonce sans les nommer.
+# Cas suivi « la pièce » : dehors 5 °C, départ 20 °C, τ = 10 h, chauffage coupé : T = 5 + 15 · e^(−t/10).
+# Inventés, et dits comme tels : les cent relevés (loi normale, écart type 0,2 °C, graine 2026, arrondi au dixième),
+# le compteur d’heures de l’enregistreur, les onze relevés alignés du simulateur.
+# Repris : 20 ; 17 ; 17 °C (« Interpoler et approcher »), les six mesures de « Construire un modèle ».
+# Lettres : A matrice, θ inconnues, y relevés, r résidu ; c₁, c₂ colonnes ; u = e^(−t/10) ; w reste ou vecteur du miroir ; s écart type des résidus.
+# Nombres : programmes de code/ et références du simulateur. Hors programme, calculés à part : 2 000 séries simulées
+# (cartes « estimateur », « résidus », « erreur type »), essais du compteur, 20 000 ordres des relevés au hasard ; ajustements avec τ = 6 ; 8,7 et 11,8 h.
+titre: Least squares and QR
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 32
+langue: en
+statut: brouillon
+resume: "A hundred readings, two unknowns: no line goes through them all. Learn to choose the best one, to
+  compute it without losing digits using a QR factorisation, and to see from the residuals whether the model
+  is the right one."
+sources:
+  - libelle: "Driscoll and Braun · Fundamentals of Numerical Computation, section 3.2: normal equations, condition
+      number of a rectangular matrix, κ squared"
+    url: https://tobydriscoll.net/fnc-julia/leastsq/normaleqns.html
+  - libelle: "Driscoll and Braun · section 3.3: orthonormal columns, QR factorisation, solving least squares"
+    url: https://tobydriscoll.net/fnc-julia/leastsq/qr.html
+  - libelle: "Driscoll and Braun · section 3.4: Householder reflections, choice of sign, cost compared with the
+      normal equations"
+    url: https://tobydriscoll.net/fnc-julia/leastsq/house.html
+  - libelle: "Cornell, CS 4220 · Bindel, Least squares and QR: Gram-Schmidt, its weakness on a computer,
+      Householder reflections"
+    url: https://www.cs.cornell.edu/courses/cs4220/2026sp/lec/2026-02-23.pdf
+  - libelle: "MathWorks · Moler, Apologies to Gram-Schmidt: loss of orthogonality measured for three methods"
+    url: https://blogs.mathworks.com/cleve/2016/10/27/apologies-to-gram-schmidt/
+  - libelle: "NIST/SEMATECH · Engineering Statistics Handbook, section 4.1.4.1: model linear in its parameters,
+      outliers, extrapolation"
+    url: https://www.itl.nist.gov/div898/handbook/pmd/section1/pmd141.htm
+  - libelle: "NIST/SEMATECH · section 4.4.3.1: slope, intercept, standard deviation of the residuals"
+    url: https://www.itl.nist.gov/div898/handbook/pmd/section4/pmd431.htm
+  - libelle: "NIST/SEMATECH · section 4.4.4: judging a model by its residuals, a high R² is not enough"
+    url: https://www.itl.nist.gov/div898/handbook/pmd/section4/pmd44.htm
+  - libelle: "UC Berkeley · Freedman, Notes on the Gauss-Markov theorem: conditions, statement and proof"
+    url: https://www.stat.berkeley.edu/~census/GaussMar.pdf
+  - libelle: "Penn State, STAT 501 · lesson 11: leverage, outlier, when to remove a data point"
+    url: https://online.stat.psu.edu/stat501/Lesson11.html
+  - libelle: "scikit-learn · Cross-validation: holding data out, data ordered in time"
+    url: https://scikit-learn.org/stable/modules/cross_validation.html
+  - libelle: "NumPy 2.3 · linalg.lstsq: solution, returned rank, default threshold"
+    url: https://numpy.org/doc/2.3/reference/generated/numpy.linalg.lstsq.html
+introduction: >-
+  The heating in a room is switched off for the night. A thermometer records the temperature every 6 minutes,
+  from 0 to 9 h 54 min. That makes a hundred readings, each wrong by about 0.2 °C. You want to sum them up
+  with a line, so with two numbers. A hundred readings, two unknowns. Which line should you choose?
+
+
+  Two readings would be enough to draw a line. With a hundred, each pair gives a different answer. You need a
+  rule for choosing, a calculation that does not lose digits, and a way of knowing whether a line was the
+  right idea.
+
+
+  The lesson “Least squares and rank” shows how to fit by hand, with three readings. You also need projection
+  from “Bases, rank and projections”, conditioning from “Solving a linear system”, and the standard error from
+  “From randomness to data”. The four programs use NumPy. You can skip them without losing the thread.
+
+
+  By the end, you will be able to fit a model to many readings, and judge the fit by its residuals. The
+  readings are made from a known law, which lets us check.
+chapitres:
+  - titre: Too many equations
+    introduction: "A hundred readings, and one line to find. The first job is to write the problem down: what are
+      we looking for, what do we know, and what does “the best” mean?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: overdetermined system
+        phrases:
+          - "We are looking for a line T = a + b · t. T is the temperature in °C, and t the time in hours.
+            There are two unknowns: a, the height at the start, and b, the slope in °C/h."
+          - Two readings give two equations, so one line. But we have a hundred equations, and they disagree
+            slightly.
+          - With the readings at 0 and 0.2 h, we find a slope of −2.5 °C/h. With those at 5 h and 6 h, −1.4. A
+            system with more equations than unknowns is overdetermined.
+        formule: "a + b · tᵢ = yᵢ, for i = 1 to 100 (yᵢ: reading number i)"
+        formuleTex: \begin{gathered} a + b\,t_i = y_i \\ i = 1, \dots, 100 \end{gathered}
+        image:
+          fichier: 01-trop.webp
+          credit: originale
+          alt: "Title: 2 unknowns, 100 readings. A cloud of a hundred points goes down from 0 to 10 h. A dashed line
+            goes through two early points and dives. Another goes through two points in the middle. Text:
+            every pair of readings draws another line."
+        enSavoirPlus: >-
+          Take two neighbouring readings, 6 minutes apart. The room has lost about a tenth of a degree, but
+          each reading is wrong by two tenths. The slope you get means nothing:
+
+
+          - the lowest: −7 °C/h
+
+          - the highest: +6 °C/h
+
+
+          ## What about the first and the last?
+
+
+          = (10.4 − 19.8) / 9.9
+
+          ≈ −0.95 °C/h
+
+
+          That is better, because the two points are far apart. But we have thrown away 98 readings out of
+          100, and everything rests on the errors of the two that remain.
+
+
+          ## Can we satisfy them all?
+
+
+          No, as soon as three readings are not on one line. So we stop looking for an exact solution. We look
+          for a good compromise.
+      - motCle: writing A · θ ≈ y
+        phrases:
+          - "Put the hundred readings in a vector y, and the two unknowns in θ (theta): θ = (a, b)."
+          - "Each reading gives one row of the matrix A: the number 1, which multiplies a, then the time,
+            which multiplies b. So A has 100 rows and 2 columns."
+          - A · θ computes the hundred temperatures predicted by the line. We write ≈, because no θ gives y
+            exactly.
+        formule: A · θ ≈ y, with A of 100 rows and 2 columns
+        formuleTex: \begin{pmatrix} 1 & 0 \\ 1 & 0.1 \\ \vdots & \vdots \\ 1 & 9.9 \end{pmatrix} \begin{pmatrix} a \\
+          b \end{pmatrix} \approx \begin{pmatrix} 19.8 \\ 19.9 \\ \vdots \\ 10.4 \end{pmatrix}
+        image:
+          fichier: 02-matrice.webp
+          credit: originale
+          alt: "Title: one row per reading. The matrix A, 100 × 2: a column of ones, a column of times, 0, 0.1, 0.2, …
+            9.9. It multiplies θ, which contains a and b. The result is approximately y, in °C: 19.8, 19.9,
+            19.3, … 10.4."
+        enSavoirPlus: >-
+          The first row, at t = 0, says:
+
+
+          = 1 · a + 0 · b ≈ 19.8
+
+
+          The last one, at t = 9.9 h:
+
+
+          = 1 · a + 9.9 · b ≈ 10.4
+
+
+          ## Reading the columns
+
+
+          - first column: what a does, the same at any time
+
+          - second column: what b does, more and more as time passes
+
+
+          So a prediction is a mixture of the two columns, with a and b as the amounts.
+
+
+          ## In Python
+
+
+          np.column_stack([np.ones(100), t]) builds A. Always check A.shape: you expect (100, 2), readings in
+          rows, unknowns in columns. If some readings are more precise than others, divide each row, and its
+          reading, by the standard deviation of its error.
+      - motCle: model linear in its unknowns
+        phrases:
+          - A column can hold something other than the time. With the columns 1, t and t², we fit a parabola a
+            + b · t + d · t².
+          - "This model is curved, and yet linear: each unknown is only multiplied by a known number, then we
+            add up."
+          - "If τ is unknown in a + b · e^(−t/τ), we cannot fill the column: this model is not linear. If we
+            know that τ = 10 h, it becomes linear."
+        image:
+          fichier: 03-colonnes.webp
+          credit: originale
+          alt: "Title: linear in the unknowns? Yes for a + b·t, columns 1 and t. Yes for a + b·t + d·t², columns 1, t,
+            t². Yes for a + b·u with u = e^(−t/10), columns 1 and u. No for a + b·e^(−t/τ) if τ is unknown. At
+            the bottom: one column for each unknown."
+        enSavoirPlus: >-
+          A simple test: double all the unknowns. If all the predictions double, and if the predictions of two
+          sets of unknowns also add up, the model is linear in its unknowns.
+
+
+          ## Trying it with τ
+
+
+          At t = 10 h, with a = 0 and b = 1:
+
+
+          - τ = 10 h: e^(−1) = 0.37
+
+          - τ = 20 h: e^(−0.5) = 0.61
+
+
+          0.61 is not twice 0.37: the model is not linear in τ.
+
+
+          ## Why the difference matters
+
+
+          A linear model is fitted in a single calculation, with no starting point to guess. The others need
+          successive attempts. That is why “Building a model” tried values of τ from 5 to 20 h, in steps of
+          0.1. Another lesson, on optimisation, will give a faster method.
+      - motCle: least squares criterion
+        phrases:
+          - "The residual r is what the line misses: reading minus prediction, r = y − A · θ. There are a
+            hundred of them, in °C."
+          - We keep the line with the smallest sum of squared residuals. This is a choice, and it suits
+            ordinary errors, without any very wrong reading.
+          - The line from the first to the last reading gives 45.0 °C². The best line gives 13.3 °C².
+        formule: make ‖y − A · θ‖² = r₁² + r₂² + … + r₁₀₀² as small as possible
+        formuleTex: \begin{gathered} \text{make as small as possible} \\ \lVert y - A\theta \rVert^2 = r_1^2 + \dots +
+          r_{100}^2 \end{gathered}
+        image:
+          fichier: 04-critere.webp
+          credit: originale
+          alt: "Title: which line has the smallest sum? The cloud of points, a solid line and a dashed line, from the
+            first to the last reading, which lies above almost all the points. Sums of squares, in °C²: least
+            squares, 13.3; first to last, 45.0."
+        enSavoirPlus: >-
+          A sum of squares is hard to read. We take the root of the mean instead, the typical gap:
+
+
+          = √(13.28 / 100) ≈ 0.36 °C
+
+
+          For the line from the first to the last reading, we find 0.67 °C.
+
+
+          ## Other criteria, other lines
+
+
+          - sum of squares: slope −0.944 °C/h
+
+          - sum of sizes: −0.934 °C/h
+
+          - largest residual: −0.935 °C/h
+
+
+          Here the three are close. With one very wrong reading, they would separate.
+
+
+          ## So why squares?
+
+
+          “Least squares and rank” explains what squaring favours. It has two advantages: the calculation is
+          direct, as you are about to see, and the card “best, under which conditions” says when it is
+          justified.
+    questions:
+      - question: You fit a parabola a + b · t + d · t² to 50 readings. What is the size of A? What does the row for
+          the reading at t = 3 h contain?
+        reponse: 50 rows, one per reading, and 3 columns, one per unknown. The row contains 1, 3 and 9, because 3² =
+          9.
+      - question: Which of these are linear in their unknowns a and b? (i) a + b · ln t; (ii) a · t + b / t; (iii) a ·
+          sin(b · t).
+        reponse: "(i) and (ii). Their columns can be filled from the times: 1 and ln t, then t and 1/t. In (iii), b is
+          inside the sine: we would need to know it already."
+      - question: A line goes exactly through two readings out of a hundred. Is it necessarily a good choice?
+        reponse: No. It has two zero residuals, but the other 98 can be large. From the first to the last reading, the
+          sum of squares is 45.0 °C², against 13.3 for the best line.
+  - titre: Projecting the readings
+    introduction: "We know what we want: the smallest sum of squares. Trying every line would never end. An idea
+      from geometry gives the answer in a single calculation."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: projecting the readings
+        phrases:
+          - A hundred readings are a hundred numbers, so a single point y in a space of dimension 100. We
+            cannot draw it, but the rules of geometry stay the same.
+          - All the lines a + b · t give predictions A · θ. They form a plane, spanned by the two columns of A.
+          - "The best prediction is the point of the plane closest to y: its orthogonal projection. The
+            residual r is then perpendicular to both columns."
+        formule: Aᵀ · r = 0, with r = y − A · θ
+        formuleTex: A^\top r = 0, \quad r = y - A\theta
+        image:
+          fichier: 05-projection.webp
+          credit: originale
+          alt: "Title: the 100 readings are one point y. A blue plane, that of all the lines a + b·t, inside a space of
+            dimension 100. The arrow y leaves the plane. The arrow A·θ is its shadow in the plane. The
+            residual r = y − A·θ rises from one to the other, at a right angle to A·θ."
+        enSavoirPlus: >-
+          Aᵀ · r = 0 contains two equalities, one per column:
+
+
+          - column of ones: r₁ + r₂ + … + r₁₀₀ = 0
+
+          - column of times: t₁r₁ + … + t₁₀₀r₁₀₀ = 0
+
+
+          The first says that the residuals balance out. The second says that they do not lean with time: if
+          they did, there would still be some slope to add to b.
+
+
+          ## Why the closest?
+
+
+          Move from θ to θ + e. With the right angle, Pythagoras gives:
+
+
+          = ‖y − A · (θ + e)‖²
+
+          = ‖r‖² + ‖A · e‖²
+
+
+          The second term is never negative: we cannot do better than ‖r‖².
+
+
+          “Least squares and rank” does this check by hand on three readings.
+      - motCle: normal equations
+        phrases:
+          - "In Aᵀ · r = 0, replace r with y − A · θ. This leaves Aᵀ · A · θ = Aᵀ · y: these are the normal
+            equations."
+          - Aᵀ · A has only 2 rows and 2 columns. The hundred equations have become two, and they have a
+            single solution if the columns of A are independent.
+          - "The program solves them: a = 19.21 °C and b = −0.944 °C/h. The last word, True, says that Aᵀ · r
+            is zero, up to rounding."
+        formule: Aᵀ · A · θ = Aᵀ · y
+        formuleTex: A^\top A\,\theta = A^\top y
+        code: code/01-droite.py
+        image:
+          fichier: 06-normales.webp
+          credit: originale
+          alt: "Title: 100 equations become 2. Multiply both sides by Aᵀ: Aᵀ·A times θ equals Aᵀ times y. Then 100 a +
+            495 b = 1453.7 and 495 a + 3283.5 b = 6409.25. Result: a = 19.21, b = −0.944."
+        enSavoirPlus: >-
+          Each entry is a sum over the hundred readings:
+
+
+          - 100: the number of readings
+
+          - 495: the sum of the times
+
+          - 3,283.5: the sum of the squares of the times
+
+          - 1,453.7: the sum of the temperatures
+
+          - 6,409.25: the sum of the products time × temperature
+
+
+          ## Reading the program
+
+
+          In order: a few readings, the size of A, Aᵀ · A, Aᵀ · y, the line, then the sum of squared residuals
+          and the typical gap. The variable “bruit” (noise) holds the errors added to the law.
+
+
+          ## A pleasant matrix
+
+
+          Aᵀ · A is symmetric. If the columns of A are independent, it is also positive definite: you can use
+          Cholesky, seen in “Solving a linear system”.
+      - motCle: linear regression
+        phrases:
+          - For a line, the normal equations can be solved once and for all. t̄ is the mean time, and ȳ the
+            mean temperature.
+          - "Take the six readings of “Building a model”: 20.1, 18.7, 17.3, 15.9, 15.2 and 14.2 °C, from 0 to
+            5 h. We have t̄ = 2.5 h and ȳ = 16.9 °C."
+          - "The slope is b = −20.7 / 17.5 = −1.18 °C/h. Then a = ȳ − b · t̄ = 19.86 °C: the line goes through
+            the mean point. This is the line given there."
+        formule: b = Σ(tᵢ − t̄)(yᵢ − ȳ) / Σ(tᵢ − t̄)²; a = ȳ − b · t̄
+        formuleTex: \begin{gathered} b = \frac{\sum (t_i - \bar t)(y_i - \bar y)}{\sum (t_i - \bar t)^2} \\ a = \bar y
+          - b\,\bar t \end{gathered}
+        image:
+          fichier: 07-regression.webp
+          credit: originale
+          alt: "Title: the line goes through the mean point. Six points go down from 0 to 5 h. The line, with slope
+            −1.18 °C/h, passes between them and through the mean point, at 2 h 30 and 16.9 °C."
+        enSavoirPlus: >-
+          The times minus 2.5 are −2.5, −1.5, −0.5, 0.5, 1.5 and 2.5. The temperatures minus 16.9 are 3.2,
+          1.8, 0.4, −1.0, −1.7 and −2.7.
+
+
+          The sum of the products, then that of the squares:
+
+
+          = −8 − 2.7 − 0.2
+
+          − 0.5 − 2.55 − 6.75
+
+          = −20.7
+
+
+          And:
+
+
+          = 2 × (6.25 + 2.25 + 0.25)
+
+          = 17.5
+
+
+          The sum Σ (sigma) runs over all the readings.
+
+
+          ## Link with covariance
+
+
+          Divide the top and the bottom by n: the slope is the covariance of t and y, divided by the variance
+          of t. Both words come from “From randomness to data”.
+
+
+          ## A historical name
+
+
+          “Regression” does not mean “going backwards” here. It is the usual name for fitting a model to data.
+      - motCle: best, under which conditions
+        phrases:
+          - "Imagine a room that loses exactly 1 °C/h, read a hundred times. Two rules estimate its slope:
+            joining the first and last readings, or least squares. Neither leans to one side, but the first
+            varies about four times as much from one series to the next."
+          - Least squares is the least scattered rule, among unbiased rules that are weighted sums of the
+            readings. This is the Gauss-Markov theorem, which we accept here.
+          - "Its conditions: the model is right, and the errors have zero mean, the same standard deviation
+            and no correlation."
+        image:
+          fichier: 08-meilleur.webp
+          credit: originale
+          alt: "Title: same truth, two rules for the slope. Two bells centred on −1 °C/h. Least squares: narrow, ±
+            0.007. First to last reading: wide, ± 0.029. Text: both are centred on the true slope."
+        enSavoirPlus: >-
+          Both standard deviations can be computed, with σ = 0.2 °C and a hundred readings from 0 to 9.9 h:
+
+
+          - least squares: 0.2 / √833.25 ≈ 0.007 °C/h
+
+          - the two ends: 0.2 · √2 / 9.9 ≈ 0.029 °C/h
+
+
+          833.25 is the sum of the (t − t̄)². 2,000 simulated series give the same values, to within 2%.
+
+
+          ## “The best” has limits
+
+
+          The theorem only compares weighted sums of the readings. In another test, one reading in ten, at
+          random, had an error ten times larger. The conditions still hold. Yet the slope of the line that
+          minimises the sum of the sizes of the residuals was less than half as scattered. It is not a
+          weighted sum of the readings: the theorem says nothing about it.
+
+
+          The theorem does not need the normal distribution.
+    questions:
+      - question: "Four readings at 0, 1, 2 and 3 h: 10, 8, 7 and 3 °C. Find the least squares line."
+        reponse: "t̄ = 1.5 h and ȳ = 7 °C. Top: −4.5 − 0.5 + 0 − 6 = −11. Bottom: 2.25 + 0.25 + 0.25 + 2.25 = 5. So b
+          = −2.2 °C/h and a = 7 + 2.2 × 1.5 = 10.3 °C."
+      - question: The residuals of a line add up to zero. Their dot product with the column of times is 12. Is it the
+          least squares line?
+        reponse: "No: both products must be zero. The residuals still rise with time. By increasing b a little, and
+          correcting a, we would lower the sum of squares."
+      - question: All your readings are shifted by +0.5 °C. Does least squares correct this fault?
+        reponse: "No. The error no longer has zero mean: one condition of the theorem is missing. The slope does not
+          change, but a is 0.5 °C too high, and no residual shows it."
+  - titre: The trap in the normal equations
+    introduction: "The recorder does not count the hours since the heating stopped. It counts them since it was
+      first switched on: your night runs from 10,000 h to 10,009.9 h. The readings are the same. The program,
+      however, may start giving wrong answers, without warning."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: nearly parallel columns
+        phrases:
+          - The two columns of A are two arrows. If the clock starts at 0, the column of ones and the column
+            of times make an angle of 30°.
+          - If the clock starts at 10,000 h, the second column contains 10,000, 10,000.1, 10,000.2… These
+            numbers are almost equal, like the ones. The angle falls to 0.017°.
+          - "The two columns say almost the same thing. Telling the role of a from that of b becomes delicate:
+            a small error is enough to mix them up."
+        image:
+          fichier: 09-paralleles.webp
+          credit: originale
+          alt: "Title: the angle between the two columns of A. On the left, the clock starts at 0: the arrow of ones and
+            the arrow of hours are 30° apart. On the right, it starts at 100: 1.6°, the arrows almost touch.
+            At the bottom: at 10,000 h, 0.017°."
+        enSavoirPlus: >-
+          The angle φ comes from the dot product of the two columns, c₁ (the ones) and c₂ (the times):
+
+
+          = cos φ
+
+          = (c₁ · c₂) / (‖c₁‖ ‖c₂‖)
+
+
+          For the clock that starts at 0:
+
+
+          = c₁ · c₂ = 495
+
+          ‖c₁‖ = √100 = 10
+
+          ‖c₂‖ = √3283.5 = 57.30
+
+          cos φ = 0.864, so φ = 30°
+
+
+          ## What becomes fragile
+
+
+          With a clock at 10,000 h, a is the temperature “at hour 0”, ten thousand hours before the night. The
+          line puts it at about 9,459 °C: that is absurd, and very sensitive to the slope. The line between
+          10,000 and 10,009.9 h has not changed.
+
+
+          The problem of the room is the same. It is our way of writing it that is bad.
+      - motCle: κ of a rectangular matrix
+        phrases:
+          - A turns vectors θ into lists of predictions. Take all the θ of length 1, and look at the length of
+            A · θ.
+          - "For the line, with the clock starting at 0, the greatest length is 58.0 and the smallest 4.98.
+            Their ratio is the condition number: κ = 11.6."
+          - This is the definition from “Solving a linear system”, extended to a matrix with more rows than
+            columns. If the columns are dependent, κ is infinite.
+        formule: κ(A) = largest ‖A · θ‖ / smallest ‖A · θ‖, for ‖θ‖ = 1
+        formuleTex: \kappa(A) = \frac{\max \lVert A\theta \rVert}{\min \lVert A\theta \rVert}, \;\; \lVert \theta
+          \rVert = 1
+        image:
+          fichier: 10-kappa.webp
+          credit: originale
+          alt: "Title: every θ of length 1, then A·θ. A circle of radius 1 becomes, through A, a very long ellipse.
+            Longest: 58.0. Shortest: 4.98. At the bottom: κ = 58.0 / 4.98 = 11.6."
+        enSavoirPlus: >-
+          What does “the smallest” mean? It is a direction of θ that hardly changes the predictions. So the
+          readings see it badly.
+
+
+          Here it is close to (0.99, −0.15): raise a, and lower the slope to compensate. An error in y mostly
+          shows up in that direction.
+
+
+          ## κ and the clock
+
+
+          For the line:
+
+
+          - starting at 0 h: 11.6
+
+          - starting at 100 h: about 3,800
+
+          - starting at 10,000 h: about 35 million
+
+
+          ## κ also depends on units
+
+
+          Counting in minutes multiplies the second column by 60 and changes κ, without changing the night at
+          all. Before judging, give the columns similar sizes.
+
+
+          In Python, np.linalg.cond(A) accepts a rectangular matrix.
+      - motCle: κ squared
+        phrases:
+          - "The normal equations do not work with A, but with Aᵀ · A. And this matrix squares the extreme
+            lengths: 58.0 becomes 3,359, and 4.98 becomes 24.8."
+          - "So the ratio is squared too: 11.6 × 11.6 ≈ 135."
+          - In lost digits, squaring doubles the risk. If κ(A) = 10⁵ and the residuals are small, you may lose
+            5 digits with A, and 10 with Aᵀ · A.
+        formule: κ(Aᵀ · A) = κ(A)²
+        formuleTex: \kappa(A^\top A) = \kappa(A)^2
+        image:
+          fichier: 11-carre.webp
+          credit: originale
+          alt: "Title: going through Aᵀ squares κ. A: 58.0 and 4.98, κ = 11.6. An arrow: square both. Aᵀ·A: 3359 and
+            24.8, κ = 135. At the bottom: 11.6 × 11.6 ≈ 135, twice as many digits at risk."
+        enSavoirPlus: >-
+          Why the square? For any vector θ:
+
+
+          = θ · (Aᵀ · A · θ)
+
+          = (A · θ) · (A · θ)
+
+          = ‖A · θ‖²
+
+
+          Aᵀ · A is symmetric. Its axes, seen in “Eigenvalues and special directions”, are the directions
+          where ‖A · θ‖ is largest and smallest. For θ of length 1 along one of these axes, ‖A · θ‖² is the
+          eigenvalue.
+
+
+          ## Check by hand
+
+
+          The sum of the eigenvalues is the sum of the diagonal of Aᵀ · A:
+
+
+          = 100 + 3283.5 = 3383.5
+
+          3358.7 + 24.8 = 3383.5
+
+
+          Their product is the determinant:
+
+
+          = 100 × 3283.5 − 495²
+
+          = 83,325
+
+
+          And 3,358.7 × 24.8 ≈ 83,300: that is right, up to rounding.
+      - motCle: same night, another clock
+        phrases:
+          - "The program fits a parabola to the hundred readings, changing only the starting time of the
+            clock. It prints this time, κ(A), κ(A)², then two verdicts: normal equations, and the QR method of
+            the next chapter."
+          - "True means: the curve is right to within a millionth of a degree. At 5,000 h, half of what our
+            recorder shows, the normal equations already fail. QR passes all three tests."
+          - A number stored in the machine has about 16 digits. κ² = 10¹⁴ still fits within these 16 digits.
+            10²⁸ goes far beyond them.
+        code: code/02-compteur.py
+        image:
+          fichier: 12-chiffres.webp
+          credit: originale
+          alt: "Title: same readings, another clock. Clock at 0 h: κ(A) = 10², κ(A)² = 10⁴, right. 100 h: 10⁷ and 10¹⁴,
+            right. 5,000 h: 10¹⁴ and 10²⁸, wrong. At the bottom: normal equations wrong at 5,000 h."
+        enSavoirPlus: >-
+          In the program, “debut” is the starting time, “juste” the reference curve and “normales” the curve
+          from the normal equations. The reference comes from QR, with centred times.
+
+
+          ## A silent failure
+
+
+          At 5,000 h, the error stays below 0.1 °C, with no message. At 10,000 h, it changes with the order of
+          the readings. Over 20,000 random orders, it is above 0.1 °C more than half the time, and sometimes
+          above 1 °C. Very rarely, NumPy stops: singular matrix. QR stays below 10⁻⁷ °C.
+
+
+          ## A ceiling, not a forecast
+
+
+          At 1,000 h, κ² = 10²², and yet the error stays below 0.001 °C. Part of κ comes from the units: 1, t
+          and t² have very different sizes. Brought to the same length, the columns give:
+
+
+          - at 1,000 h: κ² ≈ 3 · 10¹¹
+
+          - at 10,000 h: κ² ≈ 3 · 10¹⁵
+
+
+          The second line comes close to 16 digits.
+      - motCle: centring the columns
+        phrases:
+          - "The first remedy costs nothing: count the hours from the middle of the readings, t − t̄. Whether
+            the clock starts at 0 or at 10,000 h, you get the same column, from −4.95 to +4.95 h."
+          - Its sum is zero, so it is perpendicular to the column of ones. For the line, κ goes from 11.6 to
+            2.9.
+          - "The line becomes T = 14.54 − 0.944 · (t − 4.95). The first number now has a useful meaning: it is
+            the mean of the readings."
+        formule: T = ȳ + b · (t − t̄)
+        formuleTex: T = \bar y + b\,(t - \bar t)
+        image:
+          fichier: 13-recentrer.webp
+          credit: originale
+          alt: "Title: count the hours from the middle. The cloud of points and the line, on an axis from −4.95 h to
+            +4.95 h. In the middle, the height is 14.54 °C. Columns at 90°. κ: 11.6 → 2.9."
+        enSavoirPlus: >-
+          With centred times, only the diagonal of Aᵀ · A remains:
+
+
+          = [100 0 ; 0 833.25]
+
+
+          The two equations separate:
+
+
+          - height: 1,453.7 / 100 = 14.537 °C
+
+          - slope: −786.565 / 833.25 = −0.944 °C/h
+
+
+          The column lengths are 10 and √833.25 = 28.87. Their ratio gives κ = 2.887.
+
+
+          ## Going further
+
+
+          Divide by the standard deviation of the times too, 2.887 h: both columns then have the same length
+          and κ = 1, the smallest possible value.
+
+
+          ## And for a parabola?
+
+
+          Centring is often enough, but the column (t − t̄)² is not perpendicular to the column of ones. With
+          centred times, κ is 16.8 for our parabola. To make all the columns perpendicular, we need a general
+          method: that is the next chapter.
+    questions:
+      - question: κ(A) = 10⁶, and the data have 16 correct digits. How many digits can you hope for with the normal
+          equations? And with a method that works directly on A, if the residuals are small?
+        reponse: "κ(Aᵀ · A) = 10¹²: about 16 − 12 = 4 digits remain. With A, about 16 − 6 = 10 remain."
+      - question: Your readings date from 2024, 2025 and 2026. Which column do you write instead of the years, and why?
+        reponse: "Subtract the mean, 2025: the column becomes (−1, 0, 1). It is perpendicular to (1, 1, 1), because −1
+          + 0 + 1 = 0. The numbers 2024, 2025 and 2026 are almost equal: that column is nearly parallel to the
+          column of ones."
+      - question: Two perpendicular columns have lengths 20 and 2. What are κ(A) and κ(Aᵀ · A)?
+        reponse: "κ(A) = 20 / 2 = 10. Aᵀ · A has 400 and 4 on its diagonal, and zeros elsewhere: κ = 400 / 4 = 100,
+          which is 10². Giving both columns the same length would give κ = 1."
+  - titre: Building an orthogonal basis
+    introduction: "Perpendicular columns make everything easy. We almost never have them at the start. So we make
+      them: same plane, so same projection, but with better arrows. Three readings are enough to see the
+      method."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: Gram-Schmidt method
+        phrases:
+          - "Three readings, at 0, 1 and 2 h. The columns of A are c₁ = (1, 1, 1) and c₂ = (0, 1, 2). They are
+            not perpendicular: c₁ · c₂ = 3."
+          - Keep c₁. From c₂, remove its shadow on c₁, that is, its projection. This is (3 / 3) · c₁ = (1, 1,
+            1).
+          - "What is left is w = (−1, 0, 1), perpendicular to c₁: −1 + 0 + 1 = 0. If there are more columns,
+            remove from each one its shadows on all the previous ones."
+        formule: w = c₂ − ((c₁ · c₂) / (c₁ · c₁)) · c₁
+        formuleTex: w = c_2 - \frac{c_1 \cdot c_2}{c_1 \cdot c_1}\,c_1
+        image:
+          fichier: 14-gram-schmidt.webp
+          credit: originale
+          alt: "Title: remove the shadow, keep the rest. A right-angled triangle. At the bottom, c₁ = (1, 1, 1), which
+            is also the shadow. The slanting arrow c₂ = (0, 1, 2). The vertical side: what is left, (−1, 0,
+            1). At the bottom: (0, 1, 2) − 1 × (1, 1, 1) = (−1, 0, 1)."
+        enSavoirPlus: >-
+          You already know this result: w is the centred column of times, t − 1. Centring was one step of
+          Gram-Schmidt in disguise.
+
+
+          ## The plane has not changed
+
+
+          w is a mixture of c₁ and c₂. And we can get c₂ back:
+
+
+          = c₂ = w + 1 · c₁
+
+
+          So any combination of c₁ and c₂ is also a combination of c₁ and w. The projection of y onto this
+          plane stays the same.
+
+
+          ## A third column
+
+
+          For a parabola, c₃ = (0, 1, 4) contains the t². Remove its shadow on c₁, then its shadow on w:
+
+
+          = (5/3) · (1, 1, 1)
+
+          (4/2) · (−1, 0, 1)
+
+
+          What is left is (1/3, −2/3, 1/3). If a column were a mixture of the previous ones, nothing would be
+          left. So on paper, the method detects dependent columns.
+      - motCle: orthonormal columns
+        phrases:
+          - "Divide each vector by its length. c₁ has length √3, and w has length √2. This gives q₁ and q₂, of
+            length 1 and perpendicular: they are orthonormal."
+          - "Put them in the columns of a matrix Q. All the dot products fit in one line: Qᵀ · Q = I, the
+            identity matrix."
+          - "Q distorts nothing: ‖Q · x‖ = ‖x‖ for every x. Its condition number is 1, the best possible."
+        formule: Qᵀ · Q = I
+        formuleTex: Q^\top Q = I
+        image:
+          fichier: 15-orthonormee.webp
+          credit: originale
+          alt: "Title: two directions, length 1, at 90°. Two arrows q₁ and q₂ make a right angle. q₁ · q₂ = 0; q₁·q₁ =
+            q₂·q₂ = 1. In one line: Qᵀ·Q = I. Q never changes a length."
+        enSavoirPlus: >-
+          For our three readings:
+
+
+          = q₁ = (1, 1, 1) / √3
+
+          q₂ = (−1, 0, 1) / √2
+
+
+          That is about (0.577, 0.577, 0.577) and (−0.707, 0, 0.707).
+
+
+          ## Why lengths are kept
+
+
+          = ‖Q · x‖²
+
+          = x · (Qᵀ · Q · x)
+
+          x · x = ‖x‖²
+
+
+          So an error in x is not amplified.
+
+
+          ## Beware of the other product
+
+
+          Q has 3 rows and 2 columns. Qᵀ · Q is the 2 × 2 identity, but Q · Qᵀ is not the 3 × 3 identity: it
+          is the matrix that projects onto the plane of the columns. Q · Qᵀ · y gives the predictions
+          directly.
+      - motCle: QR factorisation
+        phrases:
+          - "We took the columns of A apart. To put them back together, write down the amounts: c₁ = 1.73 ·
+            q₁, and c₂ = 1.73 · q₁ + 1.41 · q₂."
+          - These amounts form a matrix R. It is triangular, because the first column only uses q₁.
+          - So A = Q · R. Q holds the directions, at right angles. R holds the lengths and the shadows.
+        formule: A = Q · R, with R = [1.73 1.73 ; 0 1.41]
+        formuleTex: A = Q\,R, \quad R \approx \begin{pmatrix} 1.73 & 1.73 \\ 0 & 1.41 \end{pmatrix}
+        image:
+          fichier: 16-qr.webp
+          credit: originale
+          alt: "Title: A = Q · R. A has rows (1, 0), (1, 1), (1, 2). Q has rows (0.577, −0.707), (0.577, 0), (0.577,
+            0.707): right angles. R has rows (1.73, 1.73) and (0, 1.41): a triangle."
+        enSavoirPlus: >-
+          Check the third row of A, (1, 2):
+
+
+          = 0.577 × 1.73 ≈ 1
+
+          0.577 × 1.73 + 0.707 × 1.41
+
+          ≈ 1 + 1 = 2
+
+
+          ## Where do the amounts come from?
+
+
+          - 1.73: √3, the length of c₁, and also the shadow q₁ · c₂ = 3/√3
+
+          - 1.41: √2, the length of what is left, w
+
+
+          ## Link with Cholesky
+
+
+          Replace A with Q · R in Aᵀ · A:
+
+
+          = Aᵀ · A = Rᵀ · Qᵀ · Q · R
+
+          Aᵀ · A = Rᵀ · R
+
+
+          So R is, up to signs, the Gᵀ of Cholesky for Aᵀ · A. The difference: here we get it without ever
+          forming Aᵀ · A.
+
+
+          np.linalg.qr(A) returns Q and R. Some signs may be opposite to ours: the product is the same.
+      - motCle: solving with QR
+        phrases:
+          - "In the normal equations, A = Q · R simplifies everything: what is left is R · θ = Qᵀ · y. R is
+            triangular, so we work up from the last row."
+          - Take the readings of “Interpolation and approximation”, y = (20, 17, 17). Qᵀ · y is (31.18, −2.12).
+          - The last row gives b = −2.12 / 1.41 ≈ −1.5. The first gives a + b = 31.18 / 1.73 ≈ 18, so a =
+            19.5. We get back the line 19.5 − 1.5 · t.
+        formule: R · θ = Qᵀ · y
+        formuleTex: R\,\theta = Q^\top y
+        image:
+          fichier: 17-resoudre.webp
+          credit: originale
+          alt: "Title: from bottom to top. Four steps. Qᵀ·y = (31.18, −2.12). Then 1.41 b = −2.12, so b = −1.5. Then
+            1.73 a + 1.73 b = 31.18. Result: T = 19.5 − 1.5 t."
+        enSavoirPlus: >-
+          Where does this equation come from? Start from the normal equations:
+
+
+          = Rᵀ · R · θ = Rᵀ · Qᵀ · y
+
+
+          If the columns of A are independent, Rᵀ is invertible. Remove it from both sides.
+
+
+          ## The exact numbers
+
+
+          = q₁ · y = 54 / √3 ≈ 31.18
+
+          q₂ · y = −3 / √2 ≈ −2.12
+
+          b = (−3 / √2) / √2 = −1.5
+
+
+          ## What we gained
+
+
+          Q distorts nothing, so κ(R) = κ(A). The square has gone: at worst, we lose only about log₁₀ κ(A)
+          digits.
+
+
+          Condition: residuals that are small compared with y. With large residuals, the exact answer is
+          itself more sensitive to errors, and a part in κ² comes back, whatever the method. So a good model
+          also helps the calculation.
+      - motCle: loss of orthogonality
+        phrases:
+          - On paper, Gram-Schmidt gives right angles. On a computer, not always. When two columns are alike,
+            removing the shadow leaves a tiny remainder, made mostly of rounding errors.
+          - The program builds Q for the columns 1, t, t², … up to a given power. It prints the largest dot
+            product between two columns of Q, which should be 0.
+          - "Up to t¹², Gram-Schmidt gives 1.0: two columns are nearly parallel! NumPy’s method, on the right,
+            stays below 10⁻¹²."
+        code: code/03-angles.py
+        image:
+          fichier: 18-perte.webp
+          credit: originale
+          alt: "Title: asked for 90°, on a computer. On the left, Householder: still 90°. On the right, Gram-Schmidt:
+            two almost parallel arrows. At the bottom: columns 1, t, t², … up to t¹²."
+        enSavoirPlus: >-
+          Each line shows the highest power, the defect of Gram-Schmidt, whether it is below 10⁻⁶, then
+          NumPy’s defect, and whether it is below 10⁻¹². “ombres” is the sum of the shadows to remove, and
+          “defaut” is this largest dot product.
+
+
+          ## Reading the lines
+
+
+          - up to t⁵: all is well
+
+          - t¹²: 1.0, a complete failure
+
+
+          In between, the defect grows, and its value depends heavily on rounding.
+
+
+          This is the loss of digits by subtraction from “How computers store numbers”.
+
+
+          ## A corrected version
+
+
+          Remove the shadows one at a time, computing each product again on what is left. This is modified
+          Gram-Schmidt. In our test up to t¹², the defect falls below 10⁻⁷. In the tests by Moler, cited as a
+          source, on a few matrices, the defect roughly follows κ, against κ² for the simple version.
+      - motCle: Householder reflection
+        phrases:
+          - Instead of removing shadows, we flip the arrows in a mirror. A mirror keeps all lengths and all
+            angles.
+          - "We choose the mirror that lays the first column on the first axis. Example: z = (3, 4), of length
+            5, becomes (−5, 0). A zero has appeared, and nothing is distorted."
+          - We do it again with the next column, and the first axis no longer moves. In the end, A has become
+            R. All the mirrors together give Q.
+        formule: z becomes z − 2 · ((w · z) / (w · w)) · w, with w = z − (−5, 0)
+        formuleTex: \begin{gathered} z \;\to\; z - 2\,\frac{w \cdot z}{w \cdot w}\,w \\ w = z - (-5,\,0) \end{gathered}
+        image:
+          fichier: 19-householder.webp
+          credit: originale
+          alt: "Title: one mirror, and a zero appears. The arrow (3, 4), a slanting dashed mirror, and the image arrow
+            (−5, 0), lying on the horizontal axis. At the bottom: the length stays 5."
+        enSavoirPlus: >-
+          The vector w goes from the image to the starting point. It is perpendicular to the mirror:
+
+
+          = w = (3, 4) − (−5, 0)
+
+          w = (8, 4)
+
+          w · z = 24 + 16 = 40
+
+          w · w = 64 + 16 = 80
+
+          2 × 40 / 80 = 1
+
+
+          So z becomes:
+
+
+          = (3, 4) − (8, 4) = (−5, 0)
+
+
+          ## Why −5 and not 5?
+
+
+          Both work on paper. With 5, w = (−2, 4) comes from a subtraction, 3 − 5. If z is already almost
+          lying on the axis, this subtraction loses digits. We take the sign opposite to the first coordinate.
+
+
+          ## For our three readings
+
+
+          The column (1, 1, 1) becomes (−√3, 0, 0). That is why NumPy prints −1.73 where we had 1.73.
+      - motCle: choosing your method
+        phrases:
+          - First, centre the columns and give them similar sizes. Then use QR or a library function. With
+            many more readings than unknowns, QR costs about twice as much as the normal equations.
+          - "The library does not replace the first step. At 10,000 h, np.linalg.lstsq judges the three
+            columns of the parabola dependent and ignores part of them: its curve is wrong by 0.7 °C, with no
+            message."
+          - "It also returns the rank. Rank 2 for 3 unknowns: that is your alarm signal."
+        image:
+          fichier: 20-outil.webp
+          credit: originale
+          alt: "Title: before you trust the fit. 1: centre the columns; at 10,000 h, even lstsq loses a part. 2: QR, or
+            a library; about 2 × the work of Aᵀ·A. 3: read the rank; rank 2 for 3 unknowns: alarm."
+        enSavoirPlus: >-
+          For n readings and p unknowns, with n much larger than p, the number of operations is close to:
+
+
+          - normal equations: n · p²
+
+          - Householder QR: 2 · n · p²
+
+
+          For a hundred readings and two unknowns, the difference cannot be noticed.
+
+
+          ## Are the normal equations forbidden?
+
+
+          No. With centred columns and a small κ, they do very well: once centred, our parabola is right to
+          within 10⁻¹³ °C. They are used when n is huge and p is small.
+
+
+          ## Reading NumPy’s answer
+
+
+          np.linalg.lstsq(A, y) returns four things: the solution, the sum of squared residuals, the rank, and
+          numbers that measure how much A stretches. Its default threshold depends on machine precision and on
+          the size of A. Another lesson will explain these stretches.
+    questions:
+      - question: Apply Gram-Schmidt to c₁ = (3, 4) and c₂ = (5, 10). Give Q and R.
+        reponse: "‖c₁‖ = 5, so q₁ = (0.6, 0.8). The shadow: q₁ · c₂ = 3 + 8 = 11. What is left: (5, 10) − 11 · (0.6,
+          0.8) = (−1.6, 1.2), of length 2. So q₂ = (−0.8, 0.6), and R = [5 11 ; 0 2]."
+      - question: A Householder mirror lays (5, 12) on the first axis. What are the two possible images? Which do you
+          choose?
+        reponse: "The length is √(25 + 144) = 13. The images are (13, 0) and (−13, 0). Take (−13, 0), with the sign
+          opposite to 5: w = (18, 12) then comes from an addition, not a subtraction."
+      - question: Your program computes Q with Gram-Schmidt. Which check do you make before using R · θ = Qᵀ · y?
+        reponse: "Qᵀ · Q must be the identity, very nearly. If an entry off the diagonal is large, the right angles
+          are lost and the equation no longer holds. Checking A = Q · R is not enough: this product can stay
+          right with a faulty Q."
+  - titre: Reading residuals and holding readings back
+    introduction: "The calculation is safe: for this night, the least squares line is T = 19.21 − 0.944 · t. But
+      the calculation always returns a line, even when a line is a bad idea. Now we must question what it
+      misses."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: structure in the residuals
+        phrases:
+          - "Plot each residual against time. If the model is good, only the errors of the thermometer remain:
+            random points around zero."
+          - Here the residuals are mostly positive at the start, negative in the middle, and positive at the
+            end. They form a bowl.
+          - A shape in the residuals is information that the model has left behind. The true curve bends, and
+            a line cannot show it.
+        image:
+          fichier: 21-residus.webp
+          credit: originale
+          alt: "Title: residuals of the line, a bowl. A hundred points against time, from 0 to 10 h, with the mean of
+            each hour: about +0.5 at the start, −0.3 around the middle, +0.45 at the end. Residual in °C: +,
+            then −, then +."
+        enSavoirPlus: >-
+          A number can help the eye. Count the changes of sign from one residual to the next. If the errors
+          are independent and evenly spread around zero, we expect one time in two:
+
+
+          - expected: about 50 out of 99, give or take 10
+
+          - line: 24
+
+
+          With 24, the residuals stay on the same side for too long.
+
+
+          ## What this count misses
+
+
+          It ignores the size of the residuals. If the error of the thermometer grew during the night, it
+          would stay close to 50. So keep the plot.
+
+
+          ## The R² trap
+
+
+          R² = 1 − (sum of squared residuals) / (sum of squared deviations from the mean). Here R² = 0.98: you
+          would think the fit excellent. It says that the line explains almost all of the drop. It does not
+          say that the model has the right shape.
+      - motCle: changing the column
+        phrases:
+          - "A known law gives a better column: a room cools like u = e^(−t/10), if its time constant is 10 h.
+            Replace t with u: T = a + b · u. There are still two unknowns, and it is still a line, in u."
+          - We find T = 4.96 + 15.07 · u. The bowl has disappeared from the residuals.
+          - "s estimates the standard deviation of the errors, with n readings and p unknowns. It goes from
+            0.37 to 0.21 °C: that is about the error of the thermometer, 0.2 °C."
+        formule: s = √((r₁² + … + rₙ²) / (n − p))
+        formuleTex: s = \sqrt{\frac{r_1^2 + \dots + r_n^2}{n - p}}
+        image:
+          fichier: 22-nouvelle-colonne.webp
+          credit: originale
+          alt: "Title: the same readings, against u. The horizontal axis goes from 0.37 to 1, with 0.61 marked. The
+            points lie around the line T = 4.96 + 15.07 u, with s = 0.21 °C. At the bottom: u = e^(−t/10),
+            start is on the right."
+        enSavoirPlus: >-
+          The law comes from “Heat, heat transfer and diffusion”. Both numbers have a meaning:
+
+
+          - a: the outside temperature, 5 °C in truth
+
+          - b: the initial gap, 15 °C in truth
+
+
+          The signs of the residuals now change 54 times out of 99, close to the 50 expected.
+
+
+          ## Why n − p?
+
+
+          Fitting p unknowns brings the model closer to the readings: the residuals are a little smaller than
+          the errors. Dividing by n − p corrects this bias. With p = 1, we get back the n − 1 of “From
+          randomness to data”.
+
+
+          ## What we assumed
+
+
+          τ = 10 h comes from elsewhere. If τ is very wrong, a shape returns in the residuals: with 6 h, the
+          signs change only 26 times. But from 8.7 to 11.8 h, the residuals show nothing, while a goes from
+          6.2 to 3.3 °C.
+      - motCle: outlier
+        phrases:
+          - "A reading can be plainly wrong: an open window, a digit copied badly. That is an outlier."
+          - Here is another room, made up, that loses exactly 1 °C per hour. All the readings are perfect,
+            except one. You choose which one, and how wrong it is.
+          - Answer the question first, then move the wrong reading. Watch the line, and read the residual.
+        simulation: releve-faux
+        image:
+          fichier: 23-faux.webp
+          credit: originale
+          alt: "Title: one wrong reading among eleven. Ten points in line go down from 0 to 10 h. The one at 8 h has
+            dropped far below: the mistake, −6 °C. Question: where will the line go?"
+        enSavoirPlus: >-
+          Three settings:
+
+
+          - time of the wrong reading: 0, 5, 8 or 10 h
+
+          - size of the mistake: 0, −3 or −6 °C
+
+          - number of readings: 11, one per hour, or 101, one every 6 minutes
+
+
+          ## Reading the drawing
+
+
+          The dashes show the true temperature, known here. The red arrow shows the mistake. The solid line is
+          the least squares line, computed with all the readings, including the wrong one.
+
+
+          ## Reading the text
+
+
+          The mistake is the gap between the reading and the truth. The residual is the gap between the
+          reading and the line. In real life, you only know the second. Start with a mistake of 0 °C to see
+          the correct line.
+      - motCle: leverage
+        phrases:
+          - The leverage h of a reading made at time t says how much the line, at that place, follows this
+            reading. If the reading moves by 1 °C, the line moves there by h °C.
+          - With n = 11 readings from 0 to 10 h, the mean time is t̄ = 5 h, and h is 0.09 in the middle and
+            0.32 at both ends. A mistake of −6 °C at the end leaves a residual of (1 − 0.32) × (−6) ≈ −4.1 °C.
+          - "So a reading far from the others pulls the line towards itself, and hides better. Do not remove
+            it because it is awkward: look for the cause, then give both lines, with and without it."
+        formule: h = 1/n + (t − t̄)² / Σ(tᵢ − t̄)²
+        formuleTex: h = \frac{1}{n} + \frac{(t - \bar t)^2}{\sum (t_i - \bar t)^2}
+        image:
+          fichier: 24-levier.webp
+          credit: originale
+          alt: "Title: leverage, the pull of each reading. Eleven bars, from 0 to 10 h. The two at the ends are the
+            tallest: 0.32. The one at 5 h is the shortest: 0.09. At the bottom: far from the mean time =
+            strong pull."
+        enSavoirPlus: >-
+          In the formula, n is the number of readings, t the time of the reading we study and t̄ the mean
+          time. For 10 h:
+
+
+          = h = 1/11 + 25/110 = 0.318
+
+
+          Leverage depends only on the times, not on the temperatures. The leverages add up to the number of
+          unknowns, here 2.
+
+
+          ## The wrong one can hide completely
+
+
+          Six readings, at 0, 1, 2, 3, 4 and 10 h. The one at 10 h is wrong by −6 °C. Its leverage is 0.87:
+
+
+          - residual at 10 h, wrong: −0.8 °C
+
+          - at 4 h, a good reading: +1.4 °C
+
+
+          The largest residual points to an innocent reading. So look at leverages too.
+
+
+          ## Other defences
+
+
+          “Computer vision without neural networks” shows a robust fit: it gives less weight to large gaps.
+      - motCle: standard error of a coefficient
+        phrases:
+          - Another night, with other errors, would give other coefficients. The standard error of b measures
+            this scatter. For the line in u, it is 0.206 / √3.31 ≈ 0.113 °C.
+          - "With a hundred readings, the 95% confidence interval reaches 1.98 standard errors on each side: b
+            = 15.07 ± 0.22 °C. In the same way, a = 4.96 ± 0.15 °C."
+          - "Conditions: the model is right, and the errors are independent, with the same standard deviation,
+            and roughly normal."
+        formule: standard error of b = s / √(Σ(uᵢ − ū)²), with ū the mean of the uᵢ
+        formuleTex: \begin{gathered} \text{standard error of } b \\ = \frac{s}{\sqrt{\sum (u_i - \bar u)^2}}
+          \end{gathered}
+        image:
+          fichier: 25-incertitude.webp
+          credit: originale
+          alt: "Title: 95% intervals for the two numbers. a: 4.96 ± 0.15 °C. b: 15.07 ± 0.22 °C. Dashed, the truth, 5
+            and 15: it falls inside both intervals. It is known here because we made the data."
+        enSavoirPlus: >-
+          The factor 1.98 is Student’s, for 100 − 2 = 98 degrees of freedom.
+
+
+          ## Is it honest?
+
+
+          2,000 nights made with the same law: the interval for b contains 15 in 94.9% of cases.
+
+
+          ## Placing your readings better
+
+
+          The standard error falls if the sum of the (u − ū)² grows. Spread-out readings tell you more about
+          the slope than crowded ones.
+
+
+          ## The two go together
+
+
+          a and b are not wrong separately: their correlation is −0.96. If b is too large, a is almost always
+          too small.
+
+
+          ## And the line in t?
+
+
+          The formula would give −0.944 ± 0.025 °C/h. But its model is wrong: this margin says nothing about
+          the error due to the bend. A small standard error does not save a bad model.
+      - motCle: validation on held-out readings
+        phrases:
+          - "Adding columns never raises the sum of squared residuals: it falls, or does not change. To
+            compare models, hide some readings, fit on the others, then predict the ones you hid."
+          - "The program prints the typical gap on the hidden readings. First scattered through the night: the
+            line in t misses the most, 0.37 °C. The others are equally good, around 0.2."
+          - "Then the last two hours: with powers up to t⁵, the model misses by 2.69 °C. The line in u, by
+            0.22. It has a head start: our readings were made with its law."
+        code: code/04-a-part.py
+        image:
+          fichier: 26-a-part.webp
+          credit: originale
+          alt: "Title: miss on readings never used, in °C. Two columns, scattered and last 2 hours. Line in t: 0.37 and
+            0.85. t² added: 0.20 and 0.21. Up to t⁵: 0.21 and 2.69. Line in u: 0.21 and 0.22. At the bottom:
+            the end of the night tells more."
+        enSavoirPlus: >-
+          In the program, “a_part” marks the hidden readings, “rates” gives the misses on them, “meles” stands
+          for the scattered readings and “fin” for the last twenty.
+
+
+          - scattered: hide one reading in five, five times, each in turn
+
+          - end: fit up to 7.9 h, predict from 8 to 9.9 h
+
+
+          ## Two different questions
+
+
+          A scattered reading has neighbours 6 minutes away: predicting it is easy. Predicting the end of the
+          night tests how the model carries on. Hide readings that resemble your future use.
+
+
+          ## No cheating
+
+
+          If you try ten models on the same hidden readings and keep the best, they have been used for
+          choosing. Its score is then flattering. Keep one last group, looked at only once. “Computer vision
+          without neural networks” applies the same rule.
+      - motCle: which line to choose?
+        phrases:
+          - "The rule: the smallest sum of squares. In t, it gives 19.21 − 0.944 · t. But the residuals form a
+            bowl: this is a summary of the drop, not a good model."
+          - "The parabola and the line in u both pass validation. We take the line in u: two numbers instead
+            of three, and a physical law behind it. T = 4.96 (± 0.15) + 15.07 (± 0.22) · u, with u =
+            e^(−t/10)."
+          - "Conditions: independent errors with the same standard deviation, a night from 0 to 9.9 h, and τ =
+            10 h known exactly. The margin does not include an error in τ: from 8.7 to 11.8 h, a would go from
+            6.2 to 3.3 °C."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Title: choose the column, then the line. From 0 to 10 h, measured zone: both models follow the points.
+            Beyond, the line a + b·t dives, −3.4 °C at 24 h, off the chart. The line in u stays above the 5 °C
+            outside: 6.3 °C at 24 h."
+        enSavoirPlus: >-
+          Beyond 9.9 h, it is the law speaking, no longer the readings. Let us extend the three models to 24
+          h, with the heating still off:
+
+
+          - line in t: −3.4 °C
+
+          - parabola: 11.1 °C
+
+          - line in u: 6.3 °C
+
+
+          The original law gives 6.36 °C. The line in t goes below the outside temperature. The parabola warms
+          up after 16.5 h, with no heating! Yet it had passed validation, up to 9.9 h. Validation only holds
+          where you have measured.
+
+
+          ## The checklist
+
+
+          - write: one column per unknown
+
+          - prepare: centre, similar sizes
+
+          - compute: QR, then read the rank
+
+          - look: residuals and leverages
+
+          - check: readings held back
+
+          - report: coefficients, margins, conditions, range
+    questions:
+      - question: Five readings at 0, 1, 2, 3 and 4 h. The last is wrong by +10 °C, the others are perfectly in line.
+          What residual does it leave?
+        reponse: "t̄ = 2 h, and Σ(tᵢ − t̄)² = 4 + 1 + 0 + 1 + 4 = 10. Its leverage is 1/5 + 4/10 = 0.6. The residual
+          is (1 − 0.6) × 10 = +4 °C: more than half of the mistake is hidden."
+      - question: A fit has R² = 0.99, and its residuals draw regular waves. What do you conclude?
+        reponse: The model explains almost all the variation, but it leaves out something that repeats. Look for the
+          cause, then add a column, for example a cycle, and plot the residuals again.
+      - question: You want to predict next week’s consumption. Do you hide one day in five, at random, or the last few
+          weeks?
+        reponse: "The last few weeks. The test then resembles the use: predicting what comes next. A day hidden at
+          random has known neighbours just before and just after, which makes the test too easy."
+      - question: The standard error of your slope is tiny, but the residuals form a bowl. Can you report this slope
+          with its margin?
+        reponse: Not as a property of the room. The margin assumes that the model is right, and the bowl shows
+          otherwise. Change the column, or present the line as a simple summary of the measured period.

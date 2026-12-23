@@ -1,0 +1,1360 @@
+# Leçon en brouillon (vague 3, leçon L2, tronc commun).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : licence. Frontière : l’ajustement à la main et l’unicité par le rang sont dans mathematiques/moindres-carres-et-rang ;
+# la SVD et la pseudo-inverse sont en L3, l’ajustement non linéaire en T2. Ici, on les annonce sans les nommer.
+# Cas suivi « la pièce » : dehors 5 °C, départ 20 °C, τ = 10 h, chauffage coupé : T = 5 + 15 · e^(−t/10).
+# Inventés, et dits comme tels : les cent relevés (loi normale, écart type 0,2 °C, graine 2026, arrondi au dixième),
+# le compteur d’heures de l’enregistreur, les onze relevés alignés du simulateur.
+# Repris : 20 ; 17 ; 17 °C (« Interpoler et approcher »), les six mesures de « Construire un modèle ».
+# Lettres : A matrice, θ inconnues, y relevés, r résidu ; c₁, c₂ colonnes ; u = e^(−t/10) ; w reste ou vecteur du miroir ; s écart type des résidus.
+# Nombres : programmes de code/ et références du simulateur. Hors programme, calculés à part : 2 000 séries simulées
+# (cartes « estimateur », « résidus », « erreur type »), essais du compteur, 20 000 ordres des relevés au hasard ; ajustements avec τ = 6 ; 8,7 et 11,8 h.
+titre: Moindres carrés et QR
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 32
+langue: fr
+statut: brouillon
+resume: "Cent mesures, deux inconnues : aucune droite ne passe partout. Apprends à choisir la meilleure, à la
+  calculer sans perdre de chiffres avec une factorisation QR, puis à voir dans les résidus si le modèle est le
+  bon."
+sources:
+  - libelle: "Driscoll et Braun · Fundamentals of Numerical Computation, section 3.2 : équations normales,
+      conditionnement d’une matrice rectangulaire, κ au carré"
+    url: https://tobydriscoll.net/fnc-julia/leastsq/normaleqns.html
+  - libelle: "Driscoll et Braun · section 3.3 : colonnes orthonormées, factorisation QR, résolution des moindres
+      carrés"
+    url: https://tobydriscoll.net/fnc-julia/leastsq/qr.html
+  - libelle: "Driscoll et Braun · section 3.4 : réflexions de Householder, choix du signe, coût comparé aux
+      équations normales"
+    url: https://tobydriscoll.net/fnc-julia/leastsq/house.html
+  - libelle: "Cornell, CS 4220 · Bindel, Least squares and QR : Gram-Schmidt, son défaut sur ordinateur, miroirs
+      de Householder"
+    url: https://www.cs.cornell.edu/courses/cs4220/2026sp/lec/2026-02-23.pdf
+  - libelle: "MathWorks · Moler, Apologies to Gram-Schmidt : perte d’angle droit mesurée pour trois méthodes"
+    url: https://blogs.mathworks.com/cleve/2016/10/27/apologies-to-gram-schmidt/
+  - libelle: "NIST/SEMATECH · Engineering Statistics Handbook, section 4.1.4.1 : modèle linéaire en ses
+      paramètres, points aberrants, extrapolation"
+    url: https://www.itl.nist.gov/div898/handbook/pmd/section1/pmd141.htm
+  - libelle: "NIST/SEMATECH · section 4.4.3.1 : pente, hauteur, écart type des résidus"
+    url: https://www.itl.nist.gov/div898/handbook/pmd/section4/pmd431.htm
+  - libelle: "NIST/SEMATECH · section 4.4.4 : juger un modèle par ses résidus, un grand R² ne suffit pas"
+    url: https://www.itl.nist.gov/div898/handbook/pmd/section4/pmd44.htm
+  - libelle: "UC Berkeley · Freedman, Notes on the Gauss-Markov theorem : conditions, énoncé et démonstration"
+    url: https://www.stat.berkeley.edu/~census/GaussMar.pdf
+  - libelle: "Penn State, STAT 501 · leçon 11 : levier, point aberrant, quand retirer une mesure"
+    url: https://online.stat.psu.edu/stat501/Lesson11.html
+  - libelle: "scikit-learn · Cross-validation : garder des données à part, mesures qui se suivent dans le temps"
+    url: https://scikit-learn.org/stable/modules/cross_validation.html
+  - libelle: "NumPy 2.3 · linalg.lstsq : solution, rang rendu, seuil par défaut"
+    url: https://numpy.org/doc/2.3/reference/generated/numpy.linalg.lstsq.html
+introduction: >-
+  Le chauffage d’une pièce est coupé pour la nuit. Un thermomètre enregistre la température toutes les 6
+  minutes, de 0 à 9 h 54. Cela fait cent relevés, chacun faux d’environ 0,2 °C. Tu veux les résumer par une
+  droite, donc par deux nombres. Cent mesures, deux inconnues. Quelle droite choisir ?
+
+
+  Deux relevés suffiraient pour tracer une droite. Avec cent, chaque paire donne une réponse différente. Il
+  faut une règle pour choisir, un calcul qui ne perde pas de chiffres, et un moyen de savoir si une droite
+  était la bonne idée.
+
+
+  La leçon « Moindres carrés et rang » montre l’ajustement à la main, sur trois mesures. Il te faut aussi la
+  projection de « Bases, rang et projections », le conditionnement de « Résoudre un système linéaire », et
+  l’erreur type de « Du hasard aux données ». Les quatre programmes utilisent NumPy. Tu peux les sauter sans
+  perdre le fil.
+
+
+  À la fin, tu sauras ajuster un modèle à beaucoup de mesures, et juger ton ajustement par ses résidus. Les
+  relevés sont fabriqués avec une loi connue, ce qui permet de vérifier.
+chapitres:
+  - titre: Trop d’équations
+    introduction: "Cent relevés, et une droite à trouver. Le premier travail est d’écrire le problème : que
+      cherche-t-on, que connaît-on, et que veut dire « la meilleure » ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: système surdéterminé (overdetermined system)
+        phrases:
+          - "On cherche une droite T = a + b · t. T est la température en °C, et t le temps en heures. Il y a
+            deux inconnues : a, la hauteur au départ, et b, la pente en °C/h."
+          - Deux relevés donnent deux équations, donc une droite. Mais nous avons cent équations, et elles se
+            contredisent un peu.
+          - Avec les relevés de 0 et 0,2 h, on trouve une pente de −2,5 °C/h. Avec ceux de 5 h et 6 h, −1,4.
+            Un système qui a plus d’équations que d’inconnues est surdéterminé.
+        formule: "a + b · tᵢ = yᵢ, pour i = 1 à 100 (yᵢ : relevé numéro i)"
+        formuleTex: \begin{gathered} a + b\,t_i = y_i \\ i = 1, \dots, 100 \end{gathered}
+        image:
+          fichier: 01-trop.webp
+          credit: originale
+          alt: "Titre : 2 inconnues, 100 relevés. Un nuage de cent points descend de 0 à 10 h. Une droite en tirets
+            passe par deux points du début et plonge. Une autre passe par deux points du milieu. Texte :
+            chaque paire de relevés trace une autre droite."
+        enSavoirPlus: >-
+          Prends deux relevés voisins, à 6 minutes d’écart. La pièce a perdu un dixième de degré environ, mais
+          chaque relevé se trompe de deux dixièmes. La pente obtenue ne veut rien dire :
+
+
+          - la plus basse: −7 °C/h
+
+          - la plus haute: +6 °C/h
+
+
+          ## Et le premier avec le dernier ?
+
+
+          = (10,4 − 19,8) / 9,9
+
+          ≈ −0,95 °C/h
+
+
+          C’est mieux, car les deux points sont loin l’un de l’autre. Mais on a jeté 98 relevés sur 100, et
+          tout repose sur l’erreur des deux qui restent.
+
+
+          ## Peut-on tout satisfaire ?
+
+
+          Non, dès que trois relevés ne sont pas alignés. On ne cherche donc plus une solution exacte. On
+          cherche un bon compromis.
+      - motCle: écriture A · θ ≈ y
+        phrases:
+          - "Range les cent relevés dans un vecteur y, et les deux inconnues dans θ (thêta) : θ = (a ; b)."
+          - "Chaque relevé donne une ligne de la matrice A : le nombre 1, qui multiplie a, puis l’heure, qui
+            multiplie b. A a donc 100 lignes et 2 colonnes."
+          - A · θ calcule les cent températures prévues par la droite. On écrit ≈, car aucun θ ne donne
+            exactement y.
+        formule: A · θ ≈ y, avec A de 100 lignes et 2 colonnes
+        formuleTex: \begin{pmatrix} 1 & 0 \\ 1 & 0{,}1 \\ \vdots & \vdots \\ 1 & 9{,}9 \end{pmatrix} \begin{pmatrix} a
+          \\ b \end{pmatrix} \approx \begin{pmatrix} 19{,}8 \\ 19{,}9 \\ \vdots \\ 10{,}4 \end{pmatrix}
+        image:
+          fichier: 02-matrice.webp
+          credit: originale
+          alt: "Titre : une ligne par relevé. La matrice A, 100 × 2 : une colonne de 1, une colonne d’heures, 0, 0,1,
+            0,2, … 9,9. Elle multiplie θ, qui contient a et b. Le résultat est à peu près y, en °C : 19,8,
+            19,9, 19,3, … 10,4."
+        enSavoirPlus: >-
+          La première ligne, à t = 0, dit :
+
+
+          = 1 · a + 0 · b ≈ 19,8
+
+
+          La dernière, à t = 9,9 h :
+
+
+          = 1 · a + 9,9 · b ≈ 10,4
+
+
+          ## Lire les colonnes
+
+
+          - première colonne: ce que fait a, la même chose à toute heure
+
+          - seconde colonne: ce que fait b, de plus en plus fort avec le temps
+
+
+          Une prédiction est donc un mélange des deux colonnes, dosé par a et b.
+
+
+          ## En Python
+
+
+          np.column_stack([np.ones(100), t]) fabrique A. Contrôle toujours A.shape : on attend (100, 2), les
+          mesures en lignes, les inconnues en colonnes. Avec des mesures plus précises que d’autres, on divise
+          chaque ligne, et son relevé, par l’écart type de son erreur.
+      - motCle: modèle linéaire en ses inconnues
+        phrases:
+          - Une colonne peut contenir autre chose que l’heure. Avec les colonnes 1, t et t², on ajuste une
+            parabole a + b · t + d · t².
+          - "Ce modèle est courbe, et pourtant linéaire : chaque inconnue est seulement multipliée par un
+            nombre connu, puis on additionne."
+          - "Si τ est inconnu dans a + b · e^(−t/τ), on ne peut pas remplir la colonne : ce modèle n’est pas
+            linéaire. Si l’on sait que τ = 10 h, il le devient."
+        image:
+          fichier: 03-colonnes.webp
+          credit: originale
+          alt: "Titre : linéaire en les inconnues ? Oui pour a + b·t, colonnes 1 et t. Oui pour a + b·t + d·t², colonnes
+            1, t, t². Oui pour a + b·u avec u = e^(−t/10), colonnes 1 et u. Non pour a + b·e^(−t/τ) si τ est
+            inconnu. En bas : une colonne par inconnue."
+        enSavoirPlus: >-
+          Un test simple : double toutes les inconnues. Si toutes les prédictions doublent, et si les
+          prédictions de deux jeux d’inconnues s’additionnent aussi, le modèle est linéaire en ses inconnues.
+
+
+          ## Essai avec τ
+
+
+          À t = 10 h, avec a = 0 et b = 1 :
+
+
+          - τ = 10 h: e^(−1) = 0,37
+
+          - τ = 20 h: e^(−0,5) = 0,61
+
+
+          0,61 n’est pas le double de 0,37 : le modèle n’est pas linéaire en τ.
+
+
+          ## Pourquoi cette différence compte
+
+
+          Un modèle linéaire s’ajuste d’un seul calcul, sans point de départ à deviner. Les autres demandent
+          des essais successifs. « Construire un modèle » essayait ainsi des valeurs de τ de 5 à 20 h, de 0,1
+          en 0,1. Une autre leçon, sur l’optimisation, donnera une méthode plus rapide.
+      - motCle: critère des moindres carrés (least squares)
+        phrases:
+          - "Le résidu r est ce que la droite rate : relevé moins prédiction, r = y − A · θ. Il y en a cent,
+            en °C."
+          - On retient la droite dont la somme des carrés des résidus est la plus petite. C’est un choix, et
+            il convient à des erreurs ordinaires, sans relevé très faux.
+          - La droite du premier au dernier relevé donne 45,0 °C². La meilleure droite donne 13,3 °C².
+        formule: rendre minimale ‖y − A · θ‖² = r₁² + r₂² + … + r₁₀₀²
+        formuleTex: \begin{gathered} \text{rendre minimale} \\ \lVert y - A\theta \rVert^2 = r_1^2 + \dots + r_{100}^2
+          \end{gathered}
+        image:
+          fichier: 04-critere.webp
+          credit: originale
+          alt: "Titre : quelle droite a la plus petite somme ? Le nuage de points, une droite pleine et une droite en
+            tirets, du premier au dernier relevé, presque toujours au-dessus des points. Sommes des carrés, en
+            °C² : moindres carrés, 13,3 ; du premier au dernier, 45,0."
+        enSavoirPlus: >-
+          Une somme de carrés se lit mal. On prend plutôt la racine de la moyenne, l’écart typique :
+
+
+          = √(13,28 / 100) ≈ 0,36 °C
+
+
+          Pour la droite du premier au dernier relevé, on trouve 0,67 °C.
+
+
+          ## D’autres critères, d’autres droites
+
+
+          - somme des carrés: pente −0,944 °C/h
+
+          - somme des tailles: −0,934 °C/h
+
+          - plus grand résidu: −0,935 °C/h
+
+
+          Ici, les trois sont voisines. Avec un relevé très faux, elles se sépareraient.
+
+
+          ## Pourquoi les carrés, alors ?
+
+
+          « Moindres carrés et rang » explique ce que le carré favorise. Il a deux avantages : le calcul est
+          direct, comme tu vas le voir, et la carte « meilleur, à quelles conditions » dit quand il est
+          justifié.
+    questions:
+      - question: Tu ajustes une parabole a + b · t + d · t² à 50 relevés. Quelle est la taille de A ? Que contient la
+          ligne du relevé fait à t = 3 h ?
+        reponse: 50 lignes, une par relevé, et 3 colonnes, une par inconnue. La ligne contient 1, 3 et 9, car 3² = 9.
+      - question: Lesquels sont linéaires en leurs inconnues a et b ? (i) a + b · ln t ; (ii) a · t + b / t ; (iii) a
+          · sin(b · t).
+        reponse: "(i) et (ii). Leurs colonnes se remplissent avec les heures : 1 et ln t, puis t et 1/t. Dans (iii), b
+          est dans le sinus : il faudrait déjà le connaître."
+      - question: Une droite passe exactement par deux relevés sur cent. Est-elle forcément un bon choix ?
+        reponse: Non. Elle a deux résidus nuls, mais les 98 autres peuvent être grands. Du premier au dernier relevé,
+          la somme des carrés vaut 45,0 °C², contre 13,3 pour la meilleure droite.
+  - titre: Projeter les mesures
+    introduction: "On sait ce qu’on cherche : la plus petite somme de carrés. Essayer toutes les droites serait
+      sans fin. Une idée de géométrie donne la réponse d’un seul calcul."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: projection des relevés
+        phrases:
+          - Cent relevés sont cent nombres, donc un seul point y dans un espace de dimension 100. On ne le
+            dessine pas, mais les règles de la géométrie restent les mêmes.
+          - Toutes les droites a + b · t donnent des prédictions A · θ. Elles forment un plan, engendré par
+            les deux colonnes de A.
+          - "La meilleure prédiction est le point du plan le plus proche de y : sa projection orthogonale. Le
+            résidu r est alors perpendiculaire aux deux colonnes."
+        formule: Aᵀ · r = 0, avec r = y − A · θ
+        formuleTex: A^\top r = 0, \quad r = y - A\theta
+        image:
+          fichier: 05-projection.webp
+          credit: originale
+          alt: "Titre : les 100 relevés sont un seul point y. Un plan bleu, celui de toutes les droites a + b·t, dans un
+            espace de dimension 100. La flèche y sort du plan. La flèche A·θ est son ombre dans le plan. Le
+            résidu r = y − A·θ monte de l’une à l’autre, à angle droit avec A·θ."
+        enSavoirPlus: >-
+          Aᵀ · r = 0 contient deux égalités, une par colonne :
+
+
+          - colonne des 1: r₁ + r₂ + … + r₁₀₀ = 0
+
+          - colonne des heures: t₁r₁ + … + t₁₀₀r₁₀₀ = 0
+
+
+          La première dit que les résidus se compensent. La seconde dit qu’ils ne penchent pas avec le temps :
+          s’ils penchaient, il resterait un peu de pente à ajouter à b.
+
+
+          ## Pourquoi la plus proche ?
+
+
+          Bouge de θ à θ + e. Avec l’angle droit, Pythagore donne :
+
+
+          = ‖y − A · (θ + e)‖²
+
+          = ‖r‖² + ‖A · e‖²
+
+
+          Le second terme n’est jamais négatif : on ne peut pas faire mieux que ‖r‖².
+
+
+          « Moindres carrés et rang » fait ce contrôle à la main sur trois mesures.
+      - motCle: équations normales (normal equations)
+        phrases:
+          - "Dans Aᵀ · r = 0, remplace r par y − A · θ. Il reste Aᵀ · A · θ = Aᵀ · y : ce sont les équations
+            normales."
+          - Aᵀ · A n’a que 2 lignes et 2 colonnes. Les cent équations sont devenues deux, et elles ont une
+            seule solution si les colonnes de A sont indépendantes.
+          - "Le programme les résout : a = 19,21 °C et b = −0,944 °C/h. Le dernier mot, True, dit que Aᵀ · r
+            est nul, aux arrondis près."
+        formule: Aᵀ · A · θ = Aᵀ · y
+        formuleTex: A^\top A\,\theta = A^\top y
+        code: code/01-droite.py
+        image:
+          fichier: 06-normales.webp
+          credit: originale
+          alt: "Titre : 100 équations deviennent 2. On multiplie les deux côtés par Aᵀ : Aᵀ·A fois θ égale Aᵀ fois y.
+            Puis 100 a + 495 b = 1453,7 et 495 a + 3283,5 b = 6409,25. Résultat : a = 19,21, b = −0,944."
+        enSavoirPlus: >-
+          Chaque case est une somme sur les cent relevés :
+
+
+          - 100: le nombre de relevés
+
+          - 495: la somme des heures
+
+          - 3 283,5: la somme des carrés des heures
+
+          - 1 453,7: la somme des températures
+
+          - 6 409,25: la somme des produits heure × température
+
+
+          ## Lire le programme
+
+
+          Dans l’ordre : quelques relevés, la taille de A, Aᵀ · A, Aᵀ · y, la droite, puis la somme des carrés
+          des résidus et l’écart typique. Le mot « bruit » désigne les erreurs ajoutées à la loi.
+
+
+          ## Une matrice agréable
+
+
+          Aᵀ · A est symétrique. Si les colonnes de A sont indépendantes, elle est aussi définie positive : on
+          peut utiliser Cholesky, vu dans « Résoudre un système linéaire ».
+      - motCle: régression linéaire (linear regression)
+        phrases:
+          - Pour une droite, les équations normales se résolvent une fois pour toutes. t̄ est l’heure moyenne,
+            et ȳ la température moyenne.
+          - "Reprends les six mesures de « Construire un modèle » : 20,1, 18,7, 17,3, 15,9, 15,2 et 14,2 °C,
+            de 0 à 5 h. On a t̄ = 2,5 h et ȳ = 16,9 °C."
+          - "La pente vaut b = −20,7 / 17,5 = −1,18 °C/h. Puis a = ȳ − b · t̄ = 19,86 °C : la droite passe par
+            le point moyen. C’est la droite annoncée là-bas."
+        formule: b = Σ(tᵢ − t̄)(yᵢ − ȳ) / Σ(tᵢ − t̄)² ; a = ȳ − b · t̄
+        formuleTex: \begin{gathered} b = \frac{\sum (t_i - \bar t)(y_i - \bar y)}{\sum (t_i - \bar t)^2} \\ a = \bar y
+          - b\,\bar t \end{gathered}
+        image:
+          fichier: 07-regression.webp
+          credit: originale
+          alt: "Titre : la droite passe par le point moyen. Six points descendent de 0 à 5 h. La droite, de pente −1,18
+            °C/h, passe entre eux et par le point moyen, à 2 h 30 et 16,9 °C."
+        enSavoirPlus: >-
+          Les heures moins 2,5 valent −2,5, −1,5, −0,5, 0,5, 1,5 et 2,5. Les températures moins 16,9 valent
+          3,2, 1,8, 0,4, −1,0, −1,7 et −2,7.
+
+
+          La somme des produits, puis celle des carrés :
+
+
+          = −8 − 2,7 − 0,2
+
+          − 0,5 − 2,55 − 6,75
+
+          = −20,7
+
+
+          Et :
+
+
+          = 2 × (6,25 + 2,25 + 0,25)
+
+          = 17,5
+
+
+          La somme Σ (sigma) porte sur toutes les mesures.
+
+
+          ## Lien avec la covariance
+
+
+          Divise le haut et le bas par n : la pente est la covariance de t et y, divisée par la variance de t.
+          Ces deux mots viennent de « Du hasard aux données ».
+
+
+          ## Un nom historique
+
+
+          « Régression » ne veut pas dire « recul » ici. C’est le nom habituel de l’ajustement d’un modèle à
+          des mesures.
+      - motCle: meilleur, à quelles conditions
+        phrases:
+          - "Imagine une pièce qui perd exactement 1 °C/h, relevée cent fois. Deux règles estiment sa pente :
+            relier le premier et le dernier relevé, ou les moindres carrés. Aucune ne penche d’un côté, mais
+            la première varie environ quatre fois plus d’une série à l’autre."
+          - Les moindres carrés sont la règle la moins dispersée, parmi les règles sans biais qui sont des
+            sommes pondérées des relevés. C’est le théorème de Gauss-Markov, admis ici.
+          - "Ses conditions : le modèle est juste, et les erreurs sont de moyenne nulle, de même écart type et
+            non corrélées."
+        image:
+          fichier: 08-meilleur.webp
+          credit: originale
+          alt: "Titre : même vérité, deux règles pour la pente. Deux cloches centrées sur −1 °C/h. Moindres carrés :
+            étroite, ± 0,007. Du premier au dernier relevé : large, ± 0,029. Texte : les deux sont centrées
+            sur la vraie pente."
+        enSavoirPlus: >-
+          Les deux écarts types se calculent, avec σ = 0,2 °C et cent relevés de 0 à 9,9 h :
+
+
+          - moindres carrés: 0,2 / √833,25 ≈ 0,007 °C/h
+
+          - les deux bouts: 0,2 · √2 / 9,9 ≈ 0,029 °C/h
+
+
+          833,25 est la somme des (t − t̄)². 2 000 séries simulées donnent les mêmes valeurs, à 2 % près.
+
+
+          ## « La meilleure » a des limites
+
+
+          Le théorème ne compare que des sommes pondérées des relevés. Dans un autre essai, un relevé sur dix,
+          au hasard, avait une erreur dix fois plus grande. Les conditions restent vraies. Pourtant, la pente
+          de la droite qui minimise la somme des tailles des résidus était plus de deux fois moins dispersée.
+          Elle n’est pas une somme pondérée des relevés : le théorème n’en dit rien.
+
+
+          La loi normale n’est pas nécessaire au théorème.
+    questions:
+      - question: "Quatre relevés à 0, 1, 2 et 3 h : 10, 8, 7 et 3 °C. Trouve la droite des moindres carrés."
+        reponse: "t̄ = 1,5 h et ȳ = 7 °C. En haut : −4,5 − 0,5 + 0 − 6 = −11. En bas : 2,25 + 0,25 + 0,25 + 2,25 = 5.
+          Donc b = −2,2 °C/h et a = 7 + 2,2 × 1,5 = 10,3 °C."
+      - question: Les résidus d’une droite ont une somme nulle. Leur produit scalaire avec la colonne des heures vaut
+          12. Est-ce la droite des moindres carrés ?
+        reponse: "Non : les deux produits doivent être nuls. Les résidus montent encore avec le temps. En augmentant
+          un peu b, et en corrigeant a, on ferait baisser la somme des carrés."
+      - question: Tous tes relevés sont décalés de +0,5 °C. Les moindres carrés corrigent-ils ce défaut ?
+        reponse: "Non. L’erreur n’est plus de moyenne nulle : une condition du théorème manque. La pente ne change
+          pas, mais a est trop haut de 0,5 °C, et aucun résidu ne le montre."
+  - titre: Le piège des équations normales
+    introduction: "L’enregistreur ne compte pas les heures depuis l’arrêt du chauffage. Il les compte depuis sa
+      mise en service : ta nuit va de 10 000 h à 10 009,9 h. Les relevés sont les mêmes. Le programme, lui,
+      peut se mettre à répondre faux, sans prévenir."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: colonnes presque parallèles
+        phrases:
+          - Les deux colonnes de A sont deux flèches. Si l’horloge part de 0, la colonne des 1 et celle des
+            heures font un angle de 30°.
+          - Si l’horloge part de 10 000 h, la seconde colonne contient 10 000, 10 000,1, 10 000,2… Ces nombres
+            sont presque égaux, comme les 1. L’angle tombe à 0,017°.
+          - "Les deux colonnes disent presque la même chose. Séparer le rôle de a et celui de b devient
+            délicat : une petite erreur suffit à les confondre."
+        image:
+          fichier: 09-paralleles.webp
+          credit: originale
+          alt: "Titre : l’angle entre les deux colonnes de A. À gauche, l’horloge part de 0 : la flèche des 1 et celle
+            des heures font 30°. À droite, elle part de 100 : 1,6°, les flèches se touchent presque. En bas :
+            à 10 000 h, 0,017°."
+        enSavoirPlus: >-
+          L’angle φ vient du produit scalaire des deux colonnes, c₁ (les 1) et c₂ (les heures) :
+
+
+          = cos φ
+
+          = (c₁ · c₂) / (‖c₁‖ ‖c₂‖)
+
+
+          Pour l’horloge qui part de 0 :
+
+
+          = c₁ · c₂ = 495
+
+          ‖c₁‖ = √100 = 10
+
+          ‖c₂‖ = √3283,5 = 57,30
+
+          cos φ = 0,864, donc φ = 30°
+
+
+          ## Ce qui devient fragile
+
+
+          Avec une horloge à 10 000 h, a est la température « à l’heure 0 », dix mille heures avant la nuit.
+          La droite l’annonce à environ 9 459 °C : c’est absurde, et très sensible à la pente. La droite entre
+          10 000 et 10 009,9 h, elle, n’a pas changé.
+
+
+          Le problème de la pièce est le même. C’est notre façon de l’écrire qui est mauvaise.
+      - motCle: κ d’une matrice rectangulaire
+        phrases:
+          - A transforme les vecteurs θ en listes de prédictions. Prends tous les θ de longueur 1, et regarde
+            la longueur de A · θ.
+          - "Pour la droite, avec l’horloge qui part de 0, la plus grande longueur est 58,0 et la plus petite
+            4,98. Leur rapport est le conditionnement : κ = 11,6."
+          - C’est la définition de « Résoudre un système linéaire », étendue à une matrice qui a plus de
+            lignes que de colonnes. Si les colonnes sont dépendantes, κ est infini.
+        formule: κ(A) = plus grand ‖A · θ‖ / plus petit ‖A · θ‖, pour ‖θ‖ = 1
+        formuleTex: \kappa(A) = \frac{\max \lVert A\theta \rVert}{\min \lVert A\theta \rVert}, \;\; \lVert \theta
+          \rVert = 1
+        image:
+          fichier: 10-kappa.webp
+          credit: originale
+          alt: "Titre : chaque θ de longueur 1, puis A·θ. Un cercle de rayon 1 devient, par A, une ellipse très
+            allongée. Plus long : 58,0. Plus court : 4,98. En bas : κ = 58,0 / 4,98 = 11,6."
+        enSavoirPlus: >-
+          Que veut dire « le plus petit » ? C’est une direction de θ qui change peu les prédictions. Les
+          mesures la voient donc mal.
+
+
+          Ici, elle ressemble à (0,99 ; −0,15) : on monte a, et on baisse la pente pour compenser. Une erreur
+          sur y se répercute surtout dans cette direction.
+
+
+          ## κ selon l’horloge
+
+
+          Pour la droite :
+
+
+          - départ à 0 h: 11,6
+
+          - départ à 100 h: environ 3 800
+
+          - départ à 10 000 h: environ 35 millions
+
+
+          ## κ dépend aussi des unités
+
+
+          Compter en minutes multiplie la seconde colonne par 60 et change κ, sans rien changer à la nuit.
+          Avant de juger, donne aux colonnes des tailles voisines.
+
+
+          En Python, np.linalg.cond(A) accepte une matrice rectangulaire.
+      - motCle: κ au carré
+        phrases:
+          - "Les équations normales ne travaillent pas avec A, mais avec Aᵀ · A. Or cette matrice élève les
+            longueurs extrêmes au carré : 58,0 devient 3 359, et 4,98 devient 24,8."
+          - "Le rapport est donc élevé au carré lui aussi : 11,6 × 11,6 ≈ 135."
+          - En chiffres perdus, le carré double le risque. Si κ(A) = 10⁵ et si les résidus sont petits, on
+            peut perdre 5 chiffres avec A, et 10 avec Aᵀ · A.
+        formule: κ(Aᵀ · A) = κ(A)²
+        formuleTex: \kappa(A^\top A) = \kappa(A)^2
+        image:
+          fichier: 11-carre.webp
+          credit: originale
+          alt: "Titre : passer par Aᵀ élève κ au carré. A : 58,0 et 4,98, κ = 11,6. Une flèche : les deux au carré. Aᵀ·A
+            : 3359 et 24,8, κ = 135. En bas : 11,6 × 11,6 ≈ 135, deux fois plus de chiffres en danger."
+        enSavoirPlus: >-
+          Pourquoi le carré ? Pour tout vecteur θ :
+
+
+          = θ · (Aᵀ · A · θ)
+
+          = (A · θ) · (A · θ)
+
+          = ‖A · θ‖²
+
+
+          Aᵀ · A est symétrique. Ses axes, vus dans « Valeurs propres et directions privilégiées », sont les
+          directions où ‖A · θ‖ est la plus grande et la plus petite. Pour θ de longueur 1 sur un de ces axes,
+          ‖A · θ‖² est la valeur propre.
+
+
+          ## Contrôle à la main
+
+
+          La somme des valeurs propres est la somme de la diagonale de Aᵀ · A :
+
+
+          = 100 + 3283,5 = 3383,5
+
+          3358,7 + 24,8 = 3383,5
+
+
+          Leur produit est le déterminant :
+
+
+          = 100 × 3283,5 − 495²
+
+          = 83 325
+
+
+          Et 3 358,7 × 24,8 ≈ 83 300 : c’est bon, à l’arrondi près.
+      - motCle: même nuit, autre horloge
+        phrases:
+          - "Le programme ajuste une parabole aux cent relevés, en changeant seulement l’heure de départ de
+            l’horloge. Il affiche cette heure, κ(A), κ(A)², puis deux verdicts : équations normales, et
+            méthode QR du chapitre suivant."
+          - "True veut dire : la courbe est juste, à un millionième de degré près. À 5 000 h, la moitié de
+            notre compteur, les équations normales échouent déjà. QR réussit les trois essais."
+          - Un nombre rangé en machine a environ 16 chiffres. κ² = 10¹⁴ tient encore dans ces 16 chiffres.
+            10²⁸ les dépasse de loin.
+        code: code/02-compteur.py
+        image:
+          fichier: 12-chiffres.webp
+          credit: originale
+          alt: "Titre : mêmes relevés, autre horloge. Départ à 0 h : κ(A) = 10², κ(A)² = 10⁴, juste. 100 h : 10⁷ et
+            10¹⁴, juste. 5 000 h : 10¹⁴ et 10²⁸, faux. En bas : équations normales fausses à 5 000 h."
+        enSavoirPlus: >-
+          Dans le programme, « debut » est l’heure de départ, « juste » la courbe de référence et « normales »
+          celle des équations normales. Cette référence vient de QR, avec les heures recentrées.
+
+
+          ## Un échec silencieux
+
+
+          À 5 000 h, l’erreur reste sous 0,1 °C, sans message. À 10 000 h, elle change avec l’ordre des
+          relevés. Sur 20 000 ordres au hasard, elle dépasse 0,1 °C plus d’une fois sur deux, et parfois 1 °C.
+          Très rarement, NumPy s’arrête : matrice singulière. QR reste sous 10⁻⁷ °C.
+
+
+          ## Un plafond, pas une prévision
+
+
+          À 1 000 h, κ² = 10²², et pourtant l’erreur reste sous 0,001 °C. Une partie de κ vient des unités :
+          1, t et t² ont des tailles très différentes. Ramenées à la même longueur, les colonnes donnent :
+
+
+          - à 1 000 h: κ² ≈ 3 · 10¹¹
+
+          - à 10 000 h: κ² ≈ 3 · 10¹⁵
+
+
+          La seconde ligne frôle les 16 chiffres.
+      - motCle: recentrer les colonnes (centring)
+        phrases:
+          - "Le premier remède ne coûte rien : compte les heures depuis le milieu des relevés, t − t̄. Que
+            l’horloge parte de 0 ou de 10 000 h, tu obtiens la même colonne, de −4,95 à +4,95 h."
+          - Sa somme est nulle, donc elle est perpendiculaire à la colonne des 1. Pour la droite, κ passe de
+            11,6 à 2,9.
+          - "La droite devient T = 14,54 − 0,944 · (t − 4,95). Le premier nombre a maintenant un sens utile :
+            c’est la moyenne des relevés."
+        formule: T = ȳ + b · (t − t̄)
+        formuleTex: T = \bar y + b\,(t - \bar t)
+        image:
+          fichier: 13-recentrer.webp
+          credit: originale
+          alt: "Titre : compter les heures depuis le milieu. Le nuage de points et la droite, sur un axe de −4,95 h à
+            +4,95 h. Au milieu, la hauteur est de 14,54 °C. Colonnes à 90°. κ : 11,6 → 2,9."
+        enSavoirPlus: >-
+          Avec les heures recentrées, Aᵀ · A n’a plus que sa diagonale :
+
+
+          = [100 0 ; 0 833,25]
+
+
+          Les deux équations se séparent :
+
+
+          - hauteur: 1 453,7 / 100 = 14,537 °C
+
+          - pente: −786,565 / 833,25 = −0,944 °C/h
+
+
+          Les longueurs des colonnes sont 10 et √833,25 = 28,87. Leur rapport donne κ = 2,887.
+
+
+          ## Aller plus loin
+
+
+          Divise aussi par l’écart type des heures, 2,887 h : les deux colonnes ont alors la même longueur et
+          κ = 1, le minimum possible.
+
+
+          ## Et pour une parabole ?
+
+
+          Recentrer suffit souvent, mais la colonne (t − t̄)² n’est pas perpendiculaire à celle des 1. Avec
+          les heures recentrées, κ vaut 16,8 pour notre parabole. Pour rendre toutes les colonnes
+          perpendiculaires, il faut une méthode générale : c’est le chapitre suivant.
+    questions:
+      - question: κ(A) = 10⁶, et les données ont 16 chiffres justes. Combien de chiffres peux-tu espérer avec les
+          équations normales ? Et avec une méthode qui travaille directement sur A, si les résidus sont petits
+          ?
+        reponse: "κ(Aᵀ · A) = 10¹² : il reste environ 16 − 12 = 4 chiffres. Avec A, il en reste environ 16 − 6 = 10."
+      - question: Tes mesures datent de 2024, 2025 et 2026. Quelle colonne écris-tu à la place des années, et pourquoi
+          ?
+        reponse: "On retire la moyenne, 2025 : la colonne devient (−1 ; 0 ; 1). Elle est perpendiculaire à (1 ; 1 ;
+          1), car −1 + 0 + 1 = 0. Les nombres 2024, 2025 et 2026, eux, sont presque égaux : la colonne est
+          presque parallèle à celle des 1."
+      - question: Deux colonnes perpendiculaires ont pour longueurs 20 et 2. Que valent κ(A) et κ(Aᵀ · A) ?
+        reponse: "κ(A) = 20 / 2 = 10. Aᵀ · A a pour diagonale 400 et 4, et des zéros ailleurs : κ = 400 / 4 = 100,
+          soit 10². Mettre les deux colonnes à la même longueur donnerait κ = 1."
+  - titre: Construire une base orthogonale
+    introduction: "Des colonnes perpendiculaires rendent tout facile. On ne les a presque jamais au départ. Alors
+      on les fabrique : même plan, donc même projection, mais avec de meilleures flèches. Trois relevés
+      suffisent pour voir la méthode."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: méthode de Gram-Schmidt
+        phrases:
+          - "Trois relevés, à 0, 1 et 2 h. Les colonnes de A sont c₁ = (1 ; 1 ; 1) et c₂ = (0 ; 1 ; 2). Elles
+            ne sont pas perpendiculaires : c₁ · c₂ = 3."
+          - Garde c₁. Dans c₂, retire l’ombre sur c₁, c’est-à-dire sa projection. Elle vaut (3 / 3) · c₁ = (1
+            ; 1 ; 1).
+          - "Il reste w = (−1 ; 0 ; 1), perpendiculaire à c₁ : −1 + 0 + 1 = 0. S’il y a d’autres colonnes, on
+            retire à chacune ses ombres sur toutes les précédentes."
+        formule: w = c₂ − ((c₁ · c₂) / (c₁ · c₁)) · c₁
+        formuleTex: w = c_2 - \frac{c_1 \cdot c_2}{c_1 \cdot c_1}\,c_1
+        image:
+          fichier: 14-gram-schmidt.webp
+          credit: originale
+          alt: "Titre : retirer l’ombre, garder le reste. Un triangle rectangle. En bas, c₁ = (1 ; 1 ; 1), qui est aussi
+            l’ombre. La flèche oblique c₂ = (0 ; 1 ; 2). Le côté vertical : ce qui reste, (−1 ; 0 ; 1). En bas
+            : (0 ; 1 ; 2) − 1 × (1 ; 1 ; 1) = (−1 ; 0 ; 1)."
+        enSavoirPlus: >-
+          Tu connais déjà ce résultat : w est la colonne des heures recentrée, t − 1. Recentrer, c’était faire
+          un pas de Gram-Schmidt sans le dire.
+
+
+          ## Le plan n’a pas changé
+
+
+          w est un mélange de c₁ et c₂. Et l’on retrouve c₂ :
+
+
+          = c₂ = w + 1 · c₁
+
+
+          Toute combinaison de c₁ et c₂ est donc aussi une combinaison de c₁ et w. La projection de y sur ce
+          plan reste la même.
+
+
+          ## Une troisième colonne
+
+
+          Pour une parabole, c₃ = (0 ; 1 ; 4) contient les t². On retire l’ombre sur c₁, puis l’ombre sur w :
+
+
+          = (5/3) · (1 ; 1 ; 1)
+
+          (4/2) · (−1 ; 0 ; 1)
+
+
+          Il reste (1/3 ; −2/3 ; 1/3). Si une colonne était un mélange des précédentes, il ne resterait rien.
+          Sur le papier, la méthode détecte donc les colonnes dépendantes.
+      - motCle: colonnes orthonormées (orthonormal)
+        phrases:
+          - "Divise chaque vecteur par sa longueur. c₁ a pour longueur √3, et w a pour longueur √2. On obtient
+            q₁ et q₂, de longueur 1 et perpendiculaires : elles sont orthonormées."
+          - "Range-les dans les colonnes d’une matrice Q. Tous les produits scalaires tiennent en une ligne :
+            Qᵀ · Q = I, la matrice identité."
+          - "Q ne déforme rien : ‖Q · x‖ = ‖x‖ pour tout x. Son conditionnement vaut 1, le meilleur possible."
+        formule: Qᵀ · Q = I
+        formuleTex: Q^\top Q = I
+        image:
+          fichier: 15-orthonormee.webp
+          credit: originale
+          alt: "Titre : deux directions, longueur 1, à 90°. Deux flèches q₁ et q₂ font un angle droit. q₁ · q₂ = 0 ;
+            q₁·q₁ = q₂·q₂ = 1. En une ligne : Qᵀ·Q = I. Q ne change jamais une longueur."
+        enSavoirPlus: >-
+          Pour nos trois relevés :
+
+
+          = q₁ = (1 ; 1 ; 1) / √3
+
+          q₂ = (−1 ; 0 ; 1) / √2
+
+
+          Soit environ (0,577 ; 0,577 ; 0,577) et (−0,707 ; 0 ; 0,707).
+
+
+          ## Pourquoi les longueurs sont gardées
+
+
+          = ‖Q · x‖²
+
+          = x · (Qᵀ · Q · x)
+
+          x · x = ‖x‖²
+
+
+          Une erreur sur x n’est donc pas amplifiée.
+
+
+          ## Attention à l’autre produit
+
+
+          Q a 3 lignes et 2 colonnes. Qᵀ · Q est l’identité 2 × 2, mais Q · Qᵀ n’est pas l’identité 3 × 3 :
+          c’est la matrice qui projette sur le plan des colonnes. Avec Q · Qᵀ · y, on obtient directement les
+          prédictions.
+      - motCle: factorisation QR (QR factorisation)
+        phrases:
+          - "On a démonté les colonnes de A. Pour les remonter, on note les doses : c₁ = 1,73 · q₁, et c₂ =
+            1,73 · q₁ + 1,41 · q₂."
+          - Ces doses forment une matrice R. Elle est triangulaire, car la première colonne n’utilise que q₁.
+          - On a donc A = Q · R. Q porte les directions, à angle droit. R porte les longueurs et les ombres.
+        formule: A = Q · R, avec R = [1,73 1,73 ; 0 1,41]
+        formuleTex: A = Q\,R, \quad R \approx \begin{pmatrix} 1{,}73 & 1{,}73 \\ 0 & 1{,}41 \end{pmatrix}
+        image:
+          fichier: 16-qr.webp
+          credit: originale
+          alt: "Titre : A = Q · R. A a pour lignes (1 ; 0), (1 ; 1), (1 ; 2). Q a pour lignes (0,577 ; −0,707), (0,577 ;
+            0), (0,577 ; 0,707) : des angles droits. R a pour lignes (1,73 ; 1,73) et (0 ; 1,41) : un
+            triangle."
+        enSavoirPlus: >-
+          Vérifie la troisième ligne de A, (1 ; 2) :
+
+
+          = 0,577 × 1,73 ≈ 1
+
+          0,577 × 1,73 + 0,707 × 1,41
+
+          ≈ 1 + 1 = 2
+
+
+          ## D’où viennent les doses ?
+
+
+          - 1,73: √3, la longueur de c₁, puis aussi l’ombre q₁ · c₂ = 3/√3
+
+          - 1,41: √2, la longueur du reste w
+
+
+          ## Lien avec Cholesky
+
+
+          Remplace A par Q · R dans Aᵀ · A :
+
+
+          = Aᵀ · A = Rᵀ · Qᵀ · Q · R
+
+          Aᵀ · A = Rᵀ · R
+
+
+          R est donc, aux signes près, le Gᵀ de Cholesky pour Aᵀ · A. La différence : ici, on l’obtient sans
+          jamais former Aᵀ · A.
+
+
+          np.linalg.qr(A) rend Q et R. Des signes peuvent être opposés aux nôtres : le produit reste le même.
+      - motCle: résoudre avec QR
+        phrases:
+          - "Dans les équations normales, A = Q · R simplifie tout : il reste R · θ = Qᵀ · y. R est
+            triangulaire, donc on remonte depuis la dernière ligne."
+          - Reprends les relevés d’« Interpoler et approcher », y = (20 ; 17 ; 17). Qᵀ · y vaut (31,18 ;
+            −2,12).
+          - La dernière ligne donne b = −2,12 / 1,41 ≈ −1,5. La première donne a + b = 31,18 / 1,73 ≈ 18, donc
+            a = 19,5. On retrouve la droite 19,5 − 1,5 · t.
+        formule: R · θ = Qᵀ · y
+        formuleTex: R\,\theta = Q^\top y
+        image:
+          fichier: 17-resoudre.webp
+          credit: originale
+          alt: "Titre : de bas en haut. Quatre étapes. Qᵀ·y = (31,18 ; −2,12). Puis 1,41 b = −2,12, donc b = −1,5. Puis
+            1,73 a + 1,73 b = 31,18. Résultat : T = 19,5 − 1,5 t."
+        enSavoirPlus: >-
+          D’où vient cette équation ? On part des équations normales :
+
+
+          = Rᵀ · R · θ = Rᵀ · Qᵀ · y
+
+
+          Si les colonnes de A sont indépendantes, Rᵀ est inversible. On la retire des deux côtés.
+
+
+          ## Les nombres exacts
+
+
+          = q₁ · y = 54 / √3 ≈ 31,18
+
+          q₂ · y = −3 / √2 ≈ −2,12
+
+          b = (−3 / √2) / √2 = −1,5
+
+
+          ## Ce qu’on a gagné
+
+
+          Q ne déforme rien, donc κ(R) = κ(A). Le carré a disparu : on ne perd, au pire, qu’environ log₁₀ κ(A)
+          chiffres.
+
+
+          Condition : des résidus petits devant y. Avec de grands résidus, la réponse exacte est elle-même
+          plus sensible aux erreurs, et une part en κ² revient, quelle que soit la méthode. Un bon modèle aide
+          donc aussi le calcul.
+      - motCle: perte d’orthogonalité
+        phrases:
+          - Sur le papier, Gram-Schmidt donne des angles droits. Sur ordinateur, pas toujours. Quand deux
+            colonnes se ressemblent, retirer l’ombre laisse un reste minuscule, fait surtout d’arrondis.
+          - Le programme construit Q pour les colonnes 1, t, t², … jusqu’à une puissance donnée. Il affiche le
+            plus grand produit scalaire entre deux colonnes de Q, qui devrait être 0.
+          - "Jusqu’à t¹², Gram-Schmidt donne 1,0 : deux colonnes sont presque parallèles ! La méthode de
+            NumPy, à droite, reste sous 10⁻¹²."
+        code: code/03-angles.py
+        image:
+          fichier: 18-perte.webp
+          credit: originale
+          alt: "Titre : on a demandé 90°, sur un ordinateur. À gauche, Householder : toujours 90°. À droite,
+            Gram-Schmidt : deux flèches presque parallèles. En bas : colonnes 1, t, t², … jusqu’à t¹²."
+        enSavoirPlus: >-
+          Chaque ligne montre la plus grande puissance, le défaut de Gram-Schmidt, s’il est sous 10⁻⁶, puis le
+          défaut de NumPy, et s’il est sous 10⁻¹². « ombres » désigne la somme des ombres à retirer, et «
+          defaut » ce plus grand produit scalaire.
+
+
+          ## Lire les lignes
+
+
+          - jusqu’à t⁵: tout va bien
+
+          - t¹²: 1,0, l’échec est complet
+
+
+          Entre les deux, le défaut grandit, et sa valeur dépend beaucoup des arrondis.
+
+
+          C’est la perte de chiffres par soustraction de « Les nombres de la machine ».
+
+
+          ## Une version corrigée
+
+
+          Retire les ombres une par une, en recalculant chaque produit sur ce qui reste. C’est Gram-Schmidt
+          modifié. Dans notre essai jusqu’à t¹², le défaut tombe sous 10⁻⁷. Dans les essais de Moler, cité en
+          source, sur quelques matrices, le défaut suit à peu près κ, contre κ² pour la version simple.
+      - motCle: miroir de Householder (reflection)
+        phrases:
+          - Au lieu de retirer des ombres, on retourne les flèches dans un miroir. Un miroir garde toutes les
+            longueurs et tous les angles.
+          - "On choisit le miroir qui couche la première colonne sur le premier axe. Exemple : z = (3 ; 4), de
+            longueur 5, devient (−5 ; 0). Un zéro est apparu, sans rien déformer."
+          - On recommence avec la colonne suivante, et le premier axe ne bouge plus. À la fin, A est devenue
+            R. Tous les miroirs, réunis, donnent Q.
+        formule: z devient z − 2 · ((w · z) / (w · w)) · w, avec w = z − (−5 ; 0)
+        formuleTex: \begin{gathered} z \;\to\; z - 2\,\frac{w \cdot z}{w \cdot w}\,w \\ w = z - (-5\,;\,0) \end{gathered}
+        image:
+          fichier: 19-householder.webp
+          credit: originale
+          alt: "Titre : un miroir, et un zéro apparaît. La flèche (3 ; 4), un miroir oblique en tirets, et la flèche
+            image (−5 ; 0), couchée sur l’axe horizontal. En bas : la longueur reste 5."
+        enSavoirPlus: >-
+          Le vecteur w va de l’image au point de départ. Il est perpendiculaire au miroir :
+
+
+          = w = (3 ; 4) − (−5 ; 0)
+
+          w = (8 ; 4)
+
+          w · z = 24 + 16 = 40
+
+          w · w = 64 + 16 = 80
+
+          2 × 40 / 80 = 1
+
+
+          Donc z devient :
+
+
+          = (3 ; 4) − (8 ; 4) = (−5 ; 0)
+
+
+          ## Pourquoi −5 et pas 5 ?
+
+
+          Les deux marchent sur le papier. Avec 5, w = (−2 ; 4) vient d’une soustraction, 3 − 5. Si z est déjà
+          presque couché sur l’axe, cette soustraction perd des chiffres. On prend le signe opposé à la
+          première coordonnée.
+
+
+          ## Pour nos trois relevés
+
+
+          La colonne (1 ; 1 ; 1) devient (−√3 ; 0 ; 0). C’est pourquoi NumPy affiche −1,73 là où nous avions
+          1,73.
+      - motCle: choisir sa méthode
+        phrases:
+          - D’abord, recentre les colonnes et donne-leur des tailles voisines. Ensuite, utilise QR ou une
+            fonction de bibliothèque. Avec beaucoup plus de mesures que d’inconnues, QR coûte environ deux
+            fois les équations normales.
+          - "La bibliothèque ne remplace pas la première étape. À 10 000 h, np.linalg.lstsq juge les trois
+            colonnes de la parabole dépendantes et en ignore une part : sa courbe se trompe de 0,7 °C, sans
+            message."
+          - "Elle rend aussi le rang. Rang 2 pour 3 inconnues : c’est ton signal d’alarme."
+        image:
+          fichier: 20-outil.webp
+          credit: originale
+          alt: "Titre : avant de croire l’ajustement. 1 : centrer les colonnes ; à 10 000 h, même lstsq en perd une
+            part. 2 : QR, ou une bibliothèque ; environ 2 fois le travail de Aᵀ·A. 3 : lire le rang ; rang 2
+            pour 3 inconnues, alarme."
+        enSavoirPlus: >-
+          Pour n mesures et p inconnues, avec n bien plus grand que p, le nombre d’opérations est proche de :
+
+
+          - équations normales: n · p²
+
+          - QR de Householder: 2 · n · p²
+
+
+          Pour cent relevés et deux inconnues, la différence ne se voit pas.
+
+
+          ## Les équations normales sont-elles interdites ?
+
+
+          Non. Avec des colonnes recentrées et un petit κ, elles vont très bien : recentrée, notre parabole
+          est juste à 10⁻¹³ °C près. Elles servent quand n est énorme et que p est petit.
+
+
+          ## Lire la réponse de NumPy
+
+
+          np.linalg.lstsq(A, y) rend quatre choses : la solution, la somme des carrés des résidus, le rang, et
+          des nombres qui mesurent les étirements de A. Son seuil par défaut dépend de la précision de la
+          machine et de la taille de A. Une autre leçon expliquera ces étirements.
+    questions:
+      - question: Applique Gram-Schmidt à c₁ = (3 ; 4) et c₂ = (5 ; 10). Donne Q et R.
+        reponse: "‖c₁‖ = 5, donc q₁ = (0,6 ; 0,8). L’ombre : q₁ · c₂ = 3 + 8 = 11. Le reste : (5 ; 10) − 11 · (0,6 ;
+          0,8) = (−1,6 ; 1,2), de longueur 2. Donc q₂ = (−0,8 ; 0,6), et R = [5 11 ; 0 2]."
+      - question: Un miroir de Householder couche (5 ; 12) sur le premier axe. Quelles sont les deux images possibles
+          ? Laquelle choisis-tu ?
+        reponse: "La longueur est √(25 + 144) = 13. Les images sont (13 ; 0) et (−13 ; 0). On prend (−13 ; 0), de
+          signe opposé à 5 : w = (18 ; 12) vient alors d’une addition, pas d’une soustraction."
+      - question: Ton programme calcule Q par Gram-Schmidt. Quel contrôle fais-tu avant d’utiliser R · θ = Qᵀ · y ?
+        reponse: "Qᵀ · Q doit être l’identité, à très peu près. Si une case hors de la diagonale est grande, les
+          angles droits sont perdus et l’équation n’est plus valable. Vérifier A = Q · R ne suffit pas : ce
+          produit peut rester juste avec une Q défectueuse."
+  - titre: Lire les résidus et garder des mesures à part
+    introduction: "Le calcul est sûr : pour cette nuit, la droite des moindres carrés est T = 19,21 − 0,944 · t.
+      Mais le calcul rend toujours une droite, même quand une droite est une mauvaise idée. Il faut maintenant
+      interroger ce qu’elle rate."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: structure dans les résidus
+        phrases:
+          - "Trace chaque résidu selon l’heure. Si le modèle est bon, il ne reste que les erreurs du
+            thermomètre : des points au hasard, autour de zéro."
+          - Ici, les résidus sont surtout positifs au début, négatifs au milieu, et positifs à la fin. Ils
+            forment une cuvette.
+          - Une forme dans les résidus est une information que le modèle a laissée. La vraie courbe se creuse,
+            et une droite ne peut pas le montrer.
+        image:
+          fichier: 21-residus.webp
+          credit: originale
+          alt: "Titre : résidus de la droite, une cuvette. Cent points selon l’heure, de 0 à 10 h, avec la moyenne de
+            chaque heure : environ +0,5 au début, −0,3 vers le milieu, +0,45 à la fin. Résidu en °C : +, puis
+            −, puis +."
+        enSavoirPlus: >-
+          Un nombre peut aider l’œil. Compte les changements de signe d’un résidu au suivant. Si les erreurs
+          sont indépendantes et également réparties autour de zéro, on en attend un sur deux :
+
+
+          - attendu: environ 50 sur 99, à 10 près
+
+          - droite: 24
+
+
+          Avec 24, les résidus restent trop longtemps du même côté.
+
+
+          ## Ce que ce compte ne voit pas
+
+
+          Il ignore la taille des résidus. Si l’erreur du thermomètre grandissait pendant la nuit, il
+          resterait proche de 50. Il faut donc garder le graphique.
+
+
+          ## Le piège du R²
+
+
+          R² = 1 − (somme des carrés des résidus) / (somme des carrés des écarts à la moyenne). Ici, R² = 0,98
+          : on croirait l’ajustement excellent. Il dit que la droite explique presque toute la baisse. Il ne
+          dit pas que le modèle a la bonne forme.
+      - motCle: changer la colonne
+        phrases:
+          - "Une loi connue donne une meilleure colonne : une pièce refroidit comme u = e^(−t/10), si sa
+            constante de temps vaut 10 h. On remplace t par u : T = a + b · u. Il y a toujours deux inconnues,
+            et c’est encore une droite, en u."
+          - On trouve T = 4,96 + 15,07 · u. La cuvette a disparu des résidus.
+          - "s estime l’écart type des erreurs, avec n mesures et p inconnues. Il passe de 0,37 à 0,21 °C :
+            c’est à peu près l’erreur du thermomètre, 0,2 °C."
+        formule: s = √((r₁² + … + rₙ²) / (n − p))
+        formuleTex: s = \sqrt{\frac{r_1^2 + \dots + r_n^2}{n - p}}
+        image:
+          fichier: 22-nouvelle-colonne.webp
+          credit: originale
+          alt: "Titre : les mêmes relevés, selon u. L’axe horizontal va de 0,37 à 1, avec 0,61 marqué. Les points sont
+            alignés autour de la droite T = 4,96 + 15,07 u, avec s = 0,21 °C. En bas : u = e^(−t/10), le
+            départ est à droite."
+        enSavoirPlus: >-
+          La loi vient de « Chaleur, échanges et diffusion ». Les deux nombres ont un sens :
+
+
+          - a: la température du dehors, 5 °C en vérité
+
+          - b: l’écart de départ, 15 °C en vérité
+
+
+          Les signes des résidus changent maintenant 54 fois sur 99, près des 50 attendus.
+
+
+          ## Pourquoi n − p ?
+
+
+          Ajuster p inconnues rapproche le modèle des mesures : les résidus sont un peu plus petits que les
+          erreurs. Diviser par n − p corrige ce biais. Avec p = 1, on retrouve le n − 1 de « Du hasard aux
+          données ».
+
+
+          ## Ce qu’on a supposé
+
+
+          τ = 10 h vient d’ailleurs. Si τ est très faux, une forme revient dans les résidus : avec 6 h, les
+          signes ne changent plus que 26 fois. Mais de 8,7 à 11,8 h, les résidus ne montrent rien, alors que a
+          va de 6,2 à 3,3 °C.
+      - motCle: point aberrant (outlier)
+        phrases:
+          - "Un relevé peut être franchement faux : une fenêtre ouverte, un chiffre mal recopié. C’est un
+            point aberrant."
+          - Voici une autre pièce, inventée, qui perd exactement 1 °C par heure. Tous les relevés sont
+            parfaits, sauf un. Tu choisis lequel, et de combien il se trompe.
+          - Réponds d’abord à la question, puis déplace le relevé faux. Regarde la droite, et lis le résidu.
+        simulation: releve-faux
+        image:
+          fichier: 23-faux.webp
+          credit: originale
+          alt: "Titre : un relevé faux parmi onze. Dix points alignés descendent de 0 à 10 h. Celui de 8 h est tombé
+            bien plus bas : la faute, −6 °C. Question : où ira la droite ?"
+        enSavoirPlus: >-
+          Trois réglages :
+
+
+          - l’heure du relevé faux: 0, 5, 8 ou 10 h
+
+          - la taille de la faute: 0, −3 ou −6 °C
+
+          - le nombre de relevés: 11, un par heure, ou 101, un toutes les 6 minutes
+
+
+          ## Lire le dessin
+
+
+          Les tirets montrent la vraie température, connue ici. La flèche rouge montre la faute. Le trait
+          plein est la droite des moindres carrés, calculée avec tous les relevés, le faux compris.
+
+
+          ## Lire le texte
+
+
+          La faute est l’écart entre le relevé et la vérité. Le résidu est l’écart entre le relevé et la
+          droite. Dans la vie, tu ne connais que le second. Commence par une faute de 0 °C pour voir la droite
+          juste.
+      - motCle: levier (leverage)
+        phrases:
+          - Le levier h d’un relevé fait à l’heure t dit de combien la droite, à cet endroit, suit ce relevé.
+            S’il bouge de 1 °C, la droite y bouge de h °C.
+          - Avec n = 11 relevés de 0 à 10 h, l’heure moyenne est t̄ = 5 h, et h vaut 0,09 au milieu et 0,32
+            aux deux bouts. Une faute de −6 °C au bout laisse un résidu de (1 − 0,32) × (−6) ≈ −4,1 °C.
+          - "Un relevé loin des autres tire donc la droite vers lui, et se cache mieux. Ne le retire pas parce
+            qu’il dérange : cherche la cause, puis donne les deux droites, avec et sans lui."
+        formule: h = 1/n + (t − t̄)² / Σ(tᵢ − t̄)²
+        formuleTex: h = \frac{1}{n} + \frac{(t - \bar t)^2}{\sum (t_i - \bar t)^2}
+        image:
+          fichier: 24-levier.webp
+          credit: originale
+          alt: "Titre : le levier, la force de chaque relevé. Onze barres, de 0 à 10 h. Les deux du bout sont les plus
+            hautes : 0,32. Celle de 5 h est la plus basse : 0,09. En bas : loin de l’heure moyenne, forte
+            traction."
+        enSavoirPlus: >-
+          Dans la formule, n est le nombre de relevés, t l’heure du relevé étudié et t̄ l’heure moyenne. Pour
+          10 h :
+
+
+          = h = 1/11 + 25/110 = 0,318
+
+
+          Le levier ne dépend que des heures, pas des températures. La somme des leviers vaut le nombre
+          d’inconnues, ici 2.
+
+
+          ## Le faux peut se cacher tout à fait
+
+
+          Six relevés, à 0, 1, 2, 3, 4 et 10 h. Celui de 10 h est faux de −6 °C. Son levier vaut 0,87 :
+
+
+          - résidu à 10 h: −0,8 °C
+
+          - résidu à 4 h, un bon relevé: +1,4 °C
+
+
+          Le plus grand résidu accuse un innocent. Regarde donc aussi les leviers.
+
+
+          ## D’autres défenses
+
+
+          « La vision sans réseau de neurones » montre un ajustement robuste : il donne moins de poids aux
+          grands écarts.
+      - motCle: erreur type d’un coefficient
+        phrases:
+          - Une autre nuit, avec d’autres erreurs, donnerait d’autres coefficients. L’erreur type de b mesure
+            cette dispersion. Pour la droite en u, elle vaut 0,206 / √3,31 ≈ 0,113 °C.
+          - "Avec cent relevés, l’intervalle de confiance à 95 % s’étend à 1,98 erreur type de chaque côté : b
+            = 15,07 ± 0,22 °C. De même, a = 4,96 ± 0,15 °C."
+          - "Conditions : le modèle est juste, les erreurs sont indépendantes, de même écart type, et à peu
+            près normales."
+        formule: erreur type de b = s / √(Σ(uᵢ − ū)²), avec ū la moyenne des uᵢ
+        formuleTex: \begin{gathered} \text{erreur type de } b \\ = \frac{s}{\sqrt{\sum (u_i - \bar u)^2}} \end{gathered}
+        image:
+          fichier: 25-incertitude.webp
+          credit: originale
+          alt: "Titre : intervalles à 95 % pour les deux nombres. a : 4,96 ± 0,15 °C. b : 15,07 ± 0,22 °C. En tirets, la
+            vérité, 5 et 15 : elle tombe dans les deux intervalles. On la connaît ici car on a fabriqué les
+            données."
+        enSavoirPlus: >-
+          Le facteur 1,98 est celui de Student pour 100 − 2 = 98 degrés de liberté.
+
+
+          ## Est-ce honnête ?
+
+
+          2 000 nuits fabriquées avec la même loi : l’intervalle de b contient 15 dans 94,9 % des cas.
+
+
+          ## Mieux placer ses mesures
+
+
+          L’erreur type baisse si la somme des (u − ū)² grandit. Des relevés étalés renseignent mieux sur la
+          pente que des relevés serrés.
+
+
+          ## Les deux se tiennent
+
+
+          a et b ne se trompent pas séparément : leur corrélation vaut −0,96. Si b est trop grand, a est
+          presque toujours trop petit.
+
+
+          ## Et la droite en t ?
+
+
+          La formule donnerait −0,944 ± 0,025 °C/h. Mais son modèle est faux : cette marge ne dit rien de
+          l’erreur due à la courbure. Une petite erreur type ne sauve pas un mauvais modèle.
+      - motCle: validation sur des mesures à part
+        phrases:
+          - "Ajouter des colonnes ne fait jamais monter la somme des carrés des résidus : elle baisse, ou ne
+            change pas. Pour comparer des modèles, cache des relevés, ajuste sur les autres, puis prédis ceux
+            que tu as cachés."
+          - "Le programme affiche l’écart typique sur les relevés cachés. D’abord éparpillés dans la nuit : la
+            droite en t rate le plus, 0,37 °C. Les autres se valent, vers 0,2."
+          - "Puis les deux dernières heures : avec les puissances jusqu’à t⁵, le modèle rate de 2,69 °C. La
+            droite en u, de 0,22. Elle part gagnante : nos relevés sont fabriqués avec sa loi."
+        code: code/04-a-part.py
+        image:
+          fichier: 26-a-part.webp
+          credit: originale
+          alt: "Titre : écart sur des relevés jamais utilisés, en °C. Deux colonnes, éparpillés et deux dernières
+            heures. Droite en t : 0,37 et 0,85. Avec t² : 0,20 et 0,21. Jusqu’à t⁵ : 0,21 et 2,69. Droite en u
+            : 0,21 et 0,22. En bas : la fin de la nuit en dit plus."
+        enSavoirPlus: >-
+          Dans le programme, « a_part » désigne les relevés cachés, « rates » les écarts sur ces relevés, «
+          meles » les relevés éparpillés et « fin » les vingt derniers.
+
+
+          - éparpillés: on cache un relevé sur cinq, cinq fois, chacun son tour
+
+          - fin: on ajuste jusqu’à 7,9 h, on prédit de 8 à 9,9 h
+
+
+          ## Deux questions différentes
+
+
+          Un relevé éparpillé a des voisins à 6 minutes : le prédire est facile. Prédire la fin de la nuit
+          teste le prolongement. Cache des mesures qui ressemblent à ton usage futur.
+
+
+          ## Ne pas tricher
+
+
+          Si tu essaies dix modèles sur les mêmes relevés cachés et gardes le meilleur, ils ont servi à
+          choisir. Son score est alors flatteur. Garde un dernier groupe, regardé une seule fois. « La vision
+          sans réseau de neurones » applique la même règle.
+      - motCle: quelle droite choisir ?
+        phrases:
+          - "La règle : la plus petite somme de carrés. En t, elle donne 19,21 − 0,944 · t. Mais les résidus
+            font une cuvette : c’est un résumé de la baisse, pas un bon modèle."
+          - "La parabole et la droite en u réussissent toutes deux la validation. On prend la droite en u :
+            deux nombres au lieu de trois, et une loi physique derrière. T = 4,96 (± 0,15) + 15,07 (± 0,22) ·
+            u, avec u = e^(−t/10)."
+          - "Conditions : des erreurs indépendantes de même écart type, une nuit de 0 à 9,9 h, et τ = 10 h
+            connu exactement. La marge ne compte pas une erreur sur τ : de 8,7 à 11,8 h, a irait de 6,2 à 3,3
+            °C."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Titre : choisir la colonne, puis la droite. De 0 à 10 h, zone mesurée : les deux modèles suivent les
+            points. Au-delà, la droite a + b·t plonge, −3,4 °C à 24 h, hors du graphique. La droite en u reste
+            au-dessus des 5 °C du dehors : 6,3 °C à 24 h."
+        enSavoirPlus: >-
+          Au-delà de 9,9 h, c’est la loi qui parle, plus les mesures. Prolongeons les trois modèles jusqu’à 24
+          h, chauffage toujours coupé :
+
+
+          - droite en t: −3,4 °C
+
+          - parabole: 11,1 °C
+
+          - droite en u: 6,3 °C
+
+
+          La loi de départ donne 6,36 °C. La droite en t passe sous la température du dehors. La parabole,
+          elle, se réchauffe après 16,5 h, sans chauffage ! Elle avait pourtant réussi la validation, jusqu’à
+          9,9 h. Valider ne vaut que là où l’on a mesuré.
+
+
+          ## La liste à suivre
+
+
+          - écrire: une colonne par inconnue
+
+          - préparer: recentrer, tailles voisines
+
+          - calculer: QR, puis lire le rang
+
+          - regarder: résidus et leviers
+
+          - vérifier: des mesures gardées à part
+
+          - annoncer: coefficients, marges, conditions, domaine
+    questions:
+      - question: Cinq relevés à 0, 1, 2, 3 et 4 h. Le dernier est faux de +10 °C, les autres sont parfaitement
+          alignés. Quel résidu laisse-t-il ?
+        reponse: "t̄ = 2 h, et Σ(tᵢ − t̄)² = 4 + 1 + 0 + 1 + 4 = 10. Son levier vaut 1/5 + 4/10 = 0,6. Le résidu est
+          (1 − 0,6) × 10 = +4 °C : plus de la moitié de la faute est cachée."
+      - question: Un ajustement a R² = 0,99, et ses résidus dessinent des vagues régulières. Que conclus-tu ?
+        reponse: Le modèle explique presque toute la variation, mais il oublie quelque chose qui se répète. Il faut
+          chercher la cause, puis ajouter une colonne, par exemple un cycle, et retracer les résidus.
+      - question: Tu veux prévoir la consommation de la semaine prochaine. Caches-tu un jour sur cinq, au hasard, ou
+          les dernières semaines ?
+        reponse: "Les dernières semaines. L’essai ressemble alors à l’usage : prédire la suite. Un jour caché au
+          hasard a des voisins connus juste avant et juste après, ce qui rend l’essai trop facile."
+      - question: L’erreur type de ta pente est minuscule, mais les résidus font une cuvette. Peux-tu annoncer cette
+          pente avec sa marge ?
+        reponse: Pas comme une propriété de la pièce. La marge suppose que le modèle est juste, et la cuvette montre
+          le contraire. Change la colonne, ou présente la droite comme un simple résumé de la période mesurée.

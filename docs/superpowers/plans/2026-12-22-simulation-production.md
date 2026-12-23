@@ -138,6 +138,18 @@ que de 4 à 10 h), et la réponse à la question de la leçon restait cachée ou
 Lot 4 : aucun nombre faux. Une division régulière de l’erreur tenait à l’instant choisi pour le saut, et une marge d’erreur venait de la
 valeur exacte, que le lecteur n’a pas (N4).
 
+### Mesures de la vague 3
+
+| Lot | Leçon | Cartes | Programmes | Simulateurs | Points relevés |
+| --- | --- | --- | --- | --- | --- |
+| 1 | L2, moindres carrés et QR | 27 | 4 | 1 | 11 |
+| 1 | F1, Fourier et la convolution | 27 | 4 | 2 | 13 |
+| 1 | S1, simuler une équation différentielle | 27 | 4 | 1 | 7 |
+| 1 | A1, tirer au hasard | 27 | 4 | 1 | 11 |
+
+Lot 1 : un nombre visible faux, un rebond à 29 m donné pour un pas de 12 ms (17,7 m en réalité, S1). Sinon, des précisions chanceuses
+(S1), une marge qui oubliait l’erreur sur τ (L2), une lettre à deux sens (A1), un simulateur qui décrivait un sommet hors du dessin (F1).
+
 ## Circuit d’une leçon
 
 1. Relire la fiche du syllabus. Vérifier que chaque prérequis est vraiment enseigné ; corriger `programme.yaml` si besoin.
