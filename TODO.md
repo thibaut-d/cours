@@ -165,6 +165,13 @@ parcours a son schéma. Deux leçons bilingues ajoutées en brouillon, relues pa
   agent distinct. « Assembler plusieurs images » dans « De la caméra à la carte » ; « Combiner plusieurs photos » et
   « Voir autre chose que les couleurs » dans « De la lumière aux pixels » ; « Reconnaître dans un nuage de points »
   dans « Mesurer un creux avec deux caméras ».
+- [x] Rangs sans doublon (23 décembre) : la vision occupe 41 à 70, dans l’ordre image, réseaux, tâches, caméra et 3D,
+  mesure, poste. Le rang 68 est réservé à la leçon sur la vie privée et la sécurité. Les anciens rangs 61 à 77 passent à
+  71 à 87. Les cinq leçons citées nulle part ont chacune un renvoi.
+- [ ] Leçon courte (68, brouillon) : vie privée, droit et sécurité d’un modèle de vision.
+- [ ] Chapitre « action dans une vidéo » et suivi d’un seul objet dans « Suivre un défaut dans une vidéo ».
+- [ ] Schémas de volet : quatre leçons sur les transformers, « Choisir une méthode de vision », puis les sept brouillons.
+- [ ] Images aériennes et satellite : 3 ou 4 cartes, moins prioritaire.
 
 **Comparaison aux cours de référence (22 décembre)**, à la demande de l’auteur : les 20 leçons face à CS231n, CS231A, MIT,
 Columbia, d2l et d’autres. [Synthèse](docs/relectures/2026-12-22-vision-cours-de-reference.md). Onze erreurs de fond corrigées le jour même (FR et EN).
