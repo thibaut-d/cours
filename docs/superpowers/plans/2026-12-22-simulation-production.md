@@ -111,6 +111,11 @@ qu’elle annonce (M9, une coupe pour reconnaître une cuvette), une source cit�
 | 2 | P5, des bilans aux équations locales | 26 | 4 | 2 | 15 |
 | 2 | I5, un code scientifique fiable | 27 | 6 | 1 | 14 |
 | 2 | O1, construire un modèle | 27 | 4 | 1 | 15 |
+| 3 | P6, électricité et circuits | 27 | 4 | 1 | 12 |
+| 3 | L1, résoudre un système linéaire | 28 | 4 | 1 | 10 |
+| 3 | N2, trouver une racine | 27 | 4 | 1 | 15 |
+| 3 | N3, interpoler et approcher | 27 | 4 | 1 | 12 |
+| 3 | O2, adimensionner et changer d’échelle | 27 | 3 | 1 | 12 |
 
 Lot 1 : aucun résultat de programme faux, mais une règle plus forte que sa définition (I4, le O qui « annonce le gagnant »), des
 « partout » et des « rien ne bouge » démentis par le calcul ou par l’image (M10, I4), une cause affirmée sans preuve (I4, un temps
@@ -121,6 +126,11 @@ Lot 2 : les programmes étaient justes. Un contrôle conseillé validait un rés
 que « rien ne bouge »), des commandes Git échouaient dans l’ordre donné (I5), une fiche finale concluait sans ses conditions (O1), une
 comparaison partait gagnée sans le dire (O1), une graine avait été choisie pour tomber sur la théorie (M12), et des phrases donnaient un
 intervalle de confiance comme un fait (M12).
+
+Lot 3 : presque tous les nombres étaient justes. Un exemple de critère d’arrêt trompeur ne trompait pas ce critère (N2), des méthodes
+étaient comparées depuis des départs différents (N2), un contrôle vérifiait le pas double et non le pas utilisé (N3), une règle sur les
+chiffres perdus manquait de sa condition (L1), une conclusion contredisait une leçon en ligne (O2, le modèle à une température n’est bon
+que de 4 à 10 h), et la réponse à la question de la leçon restait cachée ou absente (L1, N3, O2).
 
 ## Circuit d’une leçon
 

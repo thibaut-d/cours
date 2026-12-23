@@ -48,8 +48,8 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Validation de la vague 1 par l’auteur
 - [x] Vague 2, lot 1 : M10, M11, I4, N1
 - [x] Vague 2, lot 2 : M12, P5, I5, O1
-- [ ] Vague 2, lot 3 : P6, L1, N2, N3
-- [ ] Vague 2, lot 4 : O2, N4
+- [x] Vague 2, lot 3 : P6, L1, N2, N3, avec O2, prête en même temps
+- [ ] Vague 2, lot 4 : N4
 - [ ] **Validation de la vague 2 par l’auteur**
 - [ ] Vagues 3 et 4 : reste du tronc commun
 - [ ] Vagues 5 à 10 : spécialisations

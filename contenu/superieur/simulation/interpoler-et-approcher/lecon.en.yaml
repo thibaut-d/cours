@@ -1,0 +1,1161 @@
+# Leçon en brouillon (vague 2, leçon N3, tronc commun).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : licence. Frontière : l’intégration (N4), le conditionnement (L1) et les moindres carrés (L2) sont annoncés.
+# Cas suivi « la pièce » : dehors 5 °C, départ 20 °C, τ = 10 h, chauffage coupé : T = 5 + 15 · e^(−t/10).
+# Inventés, et dits comme tels : la cuisson, T = 20 + 5/(1 + (t − 5)²), qui a la forme de la fonction de Runge ;
+# la fenêtre ouverte, le radiateur de 600 W, le bruit (loi normale, écart type 0,3 °C, graine 2026).
+# Lettres : n + 1 relevés, polynôme P de degré n au plus ; h pas entre deux relevés ; S spline ; ℓᵢ base de Lagrange.
+# Points de Tchebychev : seconde espèce, extrémités comprises.
+# Nombres : programmes de code/, contrôlés par scripts/verifier-code.mjs. Schémas : scripts/figures-simulation.
+titre: Interpolation and approximation
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 29
+langue: en
+statut: brouillon
+resume: Between two readings, what is the temperature? Rebuild a curve from a few readings, predict your
+  error, and choose between straight segments, a polynomial, a spline and a curve that misses the points on
+  purpose.
+sources:
+  - libelle: "Driscoll and Braun · Fundamentals of Numerical Computation, section 5.2: piecewise linear
+      interpolation, error in h², data errors not amplified"
+    url: https://tobydriscoll.net/fnc-julia/localapprox/pwlin.html
+  - libelle: "Driscoll and Braun · section 9.1: unique polynomial, Lagrange formula, error formula and its proof"
+    url: https://tobydriscoll.net/fnc-julia/globalapprox/polynomial.html
+  - libelle: "Driscoll and Braun · section 9.3: Runge phenomenon, Chebyshev points of the second kind"
+    url: https://tobydriscoll.net/fnc-julia/globalapprox/stability.html
+  - libelle: "Trefethen · Six myths of polynomial interpolation and quadrature: what Chebyshev points guarantee,
+      Faber’s theorem"
+    url: https://people.maths.ox.ac.uk/trefethen/mythspaper.pdf
+  - libelle: "Driscoll and Braun · section 5.3: cubic splines, counting the conditions, end conditions, order 4"
+    url: https://tobydriscoll.net/fnc-julia/localapprox/splines.html
+  - libelle: "SciPy 1.16 · CubicSpline: “not-a-knot” by default, meaning of “natural” and “clamped”"
+    url: https://docs.scipy.org/doc/scipy-1.16.0/reference/generated/scipy.interpolate.CubicSpline.html
+  - libelle: "SciPy 1.16 · PchipInterpolator: a curve without overshoot, a second derivative that may jump"
+    url: https://docs.scipy.org/doc/scipy-1.16.0/reference/generated/scipy.interpolate.PchipInterpolator.html
+  - libelle: "SciPy 1.16 · BarycentricInterpolator: evaluating the polynomial without looking for its coefficients"
+    url: https://docs.scipy.org/doc/scipy-1.16.0/reference/generated/scipy.interpolate.BarycentricInterpolator.html
+  - libelle: "Driscoll and Braun · section 3.1: fitting functions to data, least squares, overfitting"
+    url: https://tobydriscoll.net/fnc-julia/leastsq/fitting.html
+introduction: >-
+  The heating in a room has been switched off. A thermometer records the temperature every five hours: 20 °C,
+  then 14.10 °C, then 10.52 °C. You want to know how warm it was after 2 h 30. Nobody looked. Between two
+  readings, what is the temperature?
+
+
+  We have to invent a curve between the points. But which one? There are infinitely many. Some behave well,
+  others stray by several degrees. And a real thermometer is always slightly wrong: should the curve really go
+  through its points?
+
+
+  You need the idea of order from “Error, order and convergence”, bases and projection from “Bases, rank and
+  projections”, and the Taylor polynomial from “Approximating a function: Taylor and series”. The room comes
+  from “Heat, heat transfer and diffusion”. The four programs use NumPy and SciPy, a scientific computing
+  library. You can skip them without losing the thread.
+
+
+  By the end, you will be able to predict the error between two points and choose the right kind of curve. The
+  readings are made up: they come from known formulas, which lets us check.
+chapitres:
+  - titre: Joining the points
+    introduction: Three readings, and nothing between them. The simplest move is to take a ruler and join the
+      points. What is that answer worth, and how wrong can it be?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: interpolation
+        phrases:
+          - The readings are 20 °C at the start, 14.10 °C at 5 h and 10.52 °C at 10 h. We write t for the time
+            in hours since the heating stopped, and T for the temperature in °C.
+          - Interpolating means choosing a curve that goes exactly through all the readings, then reading it
+            between them.
+          - The readings alone do not say which curve to take. You choose it, and the choice needs a reason.
+        image:
+          fichier: 01-interpoler.webp
+          credit: originale
+          alt: "Title: three readings, and nothing between. Three points go down: 20 °C at 0, 14.10 °C at 5 h, 10.52 °C
+            at 10 h. At 2 h 30, a dashed line carries a question mark."
+        enSavoirPlus: >-
+          Where is interpolation used?
+
+
+          - table of values: reading a property of water at 23 °C from a table given every 10 °C
+
+          - simulation: giving a program, every second, weather known only hour by hour
+
+          - costly calculation: replacing a thousand long runs with ten, then reading between them
+
+
+          ## The true curve, to check with
+
+
+          Here we know it, because we chose it:
+
+
+          = T = 5 + 15 · e^(−t/10)
+
+
+          It gives 20 °C at 0 h, 14.10 °C at 5 h and 10.52 °C at 10 h. At 2 h 30, it is 16.68 °C. In real
+          life, this answer is missing: we use it here only to judge the methods.
+      - motCle: linear interpolation
+        phrases:
+          - Join two neighbouring readings, T₀ at time t₀ and T₁ at time t₁, with a segment.
+          - What share of the way have you gone? It is (t − t₀)/(t₁ − t₀). Take the same share of the change
+            in temperature.
+          - At 2 h 30, you are halfway between 0 and 5 h. So T = 20 + ½ · (14.10 − 20) = 17.05 °C.
+        formule: T = T₀ + (t − t₀)/(t₁ − t₀) · (T₁ − T₀)
+        formuleTex: T = T_0 + \dfrac{t - t_0}{t_1 - t_0}\,(T_1 - T_0)
+        image:
+          fichier: 02-segment.webp
+          credit: originale
+          alt: "Title: halfway in time, halfway in value. A segment joins 20 °C at 0 and 14.10 °C at 5 h. At 2 h 30, two
+            dashed lines lead to the midpoint: 17.05 °C."
+        enSavoirPlus: >-
+          Another way to read the same formula: a weighted average. At 1 h, you have gone 1/5 of the way.
+
+
+          = T = 0.8 · 20 + 0.2 · 14.10
+
+          T = 18.82 °C
+
+
+          The nearer reading weighs more. Both weights are positive and they add up to 1. The result therefore
+          always stays between the two readings: a segment never overshoots.
+
+
+          ## With many readings
+
+
+          First find the two neighbours of t, then apply the formula. The NumPy function “np.interp(x, t, T)”
+          does both, provided that the times t are sorted in increasing order.
+
+
+          The resulting curve is continuous, but it has a corner at every reading.
+      - motCle: error bound
+        phrases:
+          - The true curve, written f(t), leaves the segment when it bends. The second derivative f″ measures
+            that.
+          - Let h be the time between two readings, and M a number that |f″| never exceeds between them. If f
+            does have a second derivative and the readings are exact, the error is at most h²/8 · M. We accept
+            this result without proof here.
+          - "Our room is a model: it follows the law of cooling exactly, which gives M = 0.15 °C/h². With h =
+            5 h, the bound is 25/8 · 0.15 = 0.47 °C. So at 2 h 30 you can answer: 17.05 °C, to within 0.47 °C.
+            The actual error, at worst, is 0.37 °C."
+        formule: error ≤ h²/8 · M, if |f″| ≤ M between the two readings
+        formuleTex: \begin{gathered} \text{error} \le \dfrac{h^2}{8}\,M \\ \text{if } |f''| \le M \text{ between them}
+          \end{gathered}
+        image:
+          fichier: 03-borne.webp
+          credit: originale
+          alt: "Title: the curve sags below the segment. A segment and the true curve start at the same reading and end
+            at the same reading. Between them, a thin gap. Worst gap: 0.37 °C. Bound: 0.47 °C. At the bottom:
+            h = 5 h."
+        enSavoirPlus: >-
+          The room in the model loses heat according to T′ = −(T − 5)/10. Differentiate again:
+
+
+          = T″ = (T − 5)/100
+
+
+          T stays between 5 and 20 °C, so T″ stays between 0 and 15/100 = 0.15 °C/h². We know this without
+          knowing the curve.
+
+
+          ## Where does the 8 come from?
+
+
+          The error contains (t − t₀) · (t₁ − t). This product is largest in the middle, where it is h/2 · h/2
+          = h²/4. A factor ½, the same as in Taylor, gives h²/8. The card “product of distances” shows the
+          general formula.
+
+
+          ## When f″ is unknown
+
+
+          Three evenly spaced readings give an idea of it. Subtract twice the middle one from the sum of the
+          other two:
+
+
+          = (20 − 28.20 + 10.52) / 5²
+
+          = 0.093 °C/h²
+
+
+          This is an estimate, not a guarantee: the true value goes up to 0.15. And if the thermometer is
+          wrong by at most 0.1 °C, add 0.1 °C to the bound.
+      - motCle: error in h²
+        phrases:
+          - "The bound contains h². Twice as many readings: h is halved, and the bound is divided by four."
+          - The program prints the step h, the actual worst gap, the bound, then the factor by which the gap
+            has shrunk.
+          - "We read 3.5, then 3.8, then 3.9: this approaches 4 = 2². That is order 2. With a reading about
+            every 37 minutes, the worst gap is only 0.007 °C."
+        code: code/01-segments.py
+        image:
+          fichier: 04-ordre.webp
+          credit: originale
+          alt: "Title: worst gap in °C, about 4 times less. Four bars against the step h between readings, in hours. For
+            5: 0.368. For 2.5: 0.104. For 1.25: 0.028. For 0.625: 0.007."
+        enSavoirPlus: >-
+          Here the step h separates two readings. It plays the same part as in “Error, order and convergence”.
+          It is not the heat transfer coefficient h. In the program, “avant” is the previous gap, “borne” the
+          bound and “rapport” the ratio.
+
+
+          ## Choosing the step
+
+
+          We want an error of at most 0.01 °C. Solve the bound:
+
+
+          = h² ≤ 8 · 0.01 / 0.15
+
+          h ≤ 0.73 (in hours)
+
+
+          One reading every 40 minutes, or 0.67 hours, is enough. We knew that before measuring.
+
+
+          ## What if the curve has a corner?
+
+
+          The bound no longer applies to the interval that contains the corner, because f″ does not exist
+          everywhere there. For a corner halfway between two readings, the error then follows h, not h²: twice
+          as many readings only halve it.
+      - motCle: hidden event
+        phrases:
+          - The heating holds 20 °C. We read the temperature every hour, and it always says 20 °C.
+          - Shortly after 3 h, someone opens the window for a few minutes. The air near the thermometer cools,
+            then returns to 20 °C before 4 h. No reading saw the dip.
+          - "No interpolation can recover it. The bound is still correct, but it needs an M that allows for
+            the window: M comes from knowledge, not from the points."
+        image:
+          fichier: 05-evenement.webp
+          credit: originale
+          alt: "Title: nobody measured at half past three. Seven readings at 20 °C are in line, from 0 to 6 h. The true
+            curve plunges between 3 h and 4 h, when the window is open, then returns to 20 °C."
+        enSavoirPlus: >-
+          What can you do about a hidden event?
+
+
+          - know the quantity: a whole room changes slowly; the air near a window does not
+
+          - measure more often: the step must be shorter than the event you want to see
+
+          - record a minimum: many sensors keep the lowest value between two readings
+
+          - note the context: a window opened, an oven switched on
+
+
+          ## A useful test
+
+
+          Remove every other reading, interpolate, then compare with the ones you removed. A large gap proves
+          that a step twice as long would be too long. With your own step, if the curve is smooth, the error
+          is about four times smaller. A small gap proves nothing about a hidden event: here the test would
+          give a gap of 0 °C, and the window stays invisible.
+      - motCle: extrapolation
+        phrases:
+          - Interpolating means reading between the first and the last reading. Extrapolating means reading
+            beyond them.
+          - "Extend the segment drawn between 0 and 5 h. It gives 8.2 °C at 10 h, instead of 10.5. At 13 h, it
+            gives 4.7 °C: a room colder than the outside, at 5 °C!"
+          - Beyond the readings, the bound h²/8 · M no longer holds. To go further, you need a law, not just
+            points.
+        image:
+          fichier: 06-extrapoler.webp
+          credit: originale
+          alt: "Title: past the last reading, the line is alone. The measured zone goes from 0 to 5 h. After that, the
+            extended dashed line drops below the outside line, 5 °C: it gives 4.7 °C at 13 h. The true curve
+            gives 9.1 °C."
+        enSavoirPlus: >-
+          The line at 13 h, step by step:
+
+
+          = slope = (14.10 − 20) / 5
+
+          slope = −1.18 °C/h
+
+          T = 20 − 1.18 · 13
+
+          T = 4.66 °C
+
+
+          ## A polynomial can do much worse
+
+
+          “Building a model” passes a polynomial of degree 5 through six measurements taken between 10 pm and
+          3 am. At 8 am, five hours after the last one, it gives −451.7 °C.
+
+
+          ## One word, two meanings
+
+
+          Richardson extrapolation, in “Error, order and convergence”, also extends a calculation, towards a
+          zero step. It relies on a known rule, the order of the method, which is checked with three steps.
+          Extending a curve of readings without a law has no such support.
+    questions:
+      - question: The readings are 18 °C at 8 am and 21 °C at 11 am. What does linear interpolation give at 9 am?
+        reponse: "At 9 am, we have gone 1 h out of 3, or one third of the way. The temperature has covered one third
+          of the 3 °C rise: 18 + 1 = 19 °C."
+      - question: We know that |f″| never exceeds 0.4 °C/h². Readings are taken every 2 h. What maximum error do you
+          announce? And every hour?
+        reponse: "h²/8 · M = 4/8 · 0.4 = 0.2 °C. Every hour: 1/8 · 0.4 = 0.05 °C, four times less. This is the error
+          of the method; the error of the thermometer comes on top."
+      - question: All your hourly readings say 20 °C. Can you claim that it was 20 °C all the time?
+        reponse: "No. A short event may hide between two readings. You need other information: what the room can do in
+          one hour, or a faster sensor."
+  - titre: A single polynomial, the trap
+    introduction: Segments have corners, while the temperature varies smoothly. A polynomial has no corners. Can
+      we find one that goes through all the readings at once? And what happens when we add more?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: interpolating polynomial
+        phrases:
+          - Through two points goes a straight line, a polynomial of degree 1. Through our three readings goes
+            a parabola, of degree 2.
+          - An interpolating polynomial, written P, is a polynomial that goes exactly through all the readings.
+          - "At 2 h 30, our parabola gives 16.76 °C. The segment gave 17.05, and the truth is 16.68 °C: the
+            gap drops from 0.37 to 0.08 °C."
+        image:
+          fichier: 07-parabole.webp
+          credit: originale
+          alt: "Title: three points, one parabola. A smooth curve goes through 20 °C at 0, 14.10 °C at 5 h and 10.52 °C
+            at 10 h. At 2 h 30, it gives 16.76 °C; the truth is 16.68 °C."
+        enSavoirPlus: >-
+          In this lesson, P is a polynomial; elsewhere it is often a power. A polynomial of degree 2 is
+          written with three numbers, its coefficients:
+
+
+          = P(t) = b₀ + b₁ · t + b₂ · t²
+
+
+          Three readings give three equations. We find approximately:
+
+
+          = b₀ = 20
+
+          b₁ = −1.412
+
+          b₂ = 0.0464
+
+
+          ## The degree is “at most” 2
+
+
+          If the three readings are in line, b₂ = 0: the parabola becomes a straight line. That is why we say
+          “of degree at most 2”.
+
+
+          ## Do not extend it
+
+
+          This parabola is lowest at about 15.2 h. After that it rises: it would claim that the room warms up
+          by itself.
+      - motCle: Lagrange basis
+        phrases:
+          - Build one curve per reading. Each equals 1 at its own time and 0 at the times of the others. We
+            write them ℓ₀, ℓ₁, ℓ₂.
+          - "Multiply each curve by its temperature, then add. At each reading, only one term is left: we get
+            the right value back."
+          - At 2 h 30, the three curves equal 0.375, 0.75 and −0.125. So P = 0.375 · 20 + 0.75 · 14.10 − 0.125
+            · 10.52 = 16.76 °C.
+        formule: P(t) = T₀ · ℓ₀(t) + T₁ · ℓ₁(t) + T₂ · ℓ₂(t)
+        formuleTex: \begin{gathered} P(t) = T_0\,\ell_0(t) \\ {} + T_1\,\ell_1(t) + T_2\,\ell_2(t) \end{gathered}
+        image:
+          fichier: 08-base-lagrange.webp
+          credit: originale
+          alt: "Title: each curve is 1 at its point, 0 at the others. Three curves, ℓ₀, ℓ₁ and ℓ₂, between 0 and 10 h.
+            ℓ₀ is 1 at 0, ℓ₁ is 1 at 5 h, ℓ₂ is 1 at 10 h. ℓ₀ and ℓ₂ dip slightly below 0."
+        enSavoirPlus: >-
+          How do we make ℓ₀? It must be zero at 5 h and at 10 h: take the product (t − 5) · (t − 10). At t =
+          0, it is 50. So we divide by 50 to get 1.
+
+
+          = ℓ₀(t) = (t − 5)(t − 10) / 50
+
+          ℓ₀(2.5) = 18.75 / 50 = 0.375
+
+
+          With n + 1 readings, we do the same: a product of n factors, divided by its value at the chosen
+          time. That value is not zero, because the times are all different.
+
+
+          ## A real basis
+
+
+          These curves form a basis, in the sense of “Bases, rank and projections”, of the polynomials of
+          degree at most n. The coordinates of P in this basis are simply the recorded temperatures.
+      - motCle: one polynomial only
+        phrases:
+          - The Lagrange basis proves that there is always an answer, if the times are all different. Is there
+            a second one?
+          - Suppose that P and Q, of degree at most 2, go through the three readings. Then P − Q is zero three
+            times.
+          - "But a polynomial of degree at most 2, unless it is zero everywhere, is zero at most twice. So P −
+            Q = 0, and P = Q. With n + 1 readings: exactly one polynomial of degree at most n."
+        image:
+          fichier: 09-unique.webp
+          credit: originale
+          alt: "Title: suppose two answers, P and Q. P − Q is zero at all 3 points. A curve that crosses the axis three
+            times needs degree 3 or more. Yet P − Q has degree 2 or less. Only way out: P − Q = 0, so P = Q."
+        enSavoirPlus: >-
+          Why at most two zeros for degree 2? If a polynomial is zero at 1, we can take out the factor (t −
+          1). Each zero uses up one factor, so one degree. With three different zeros, the degree would be at
+          least 3.
+
+
+          ## What this changes
+
+
+          Every method that looks for the polynomial of degree at most n through n + 1 points gives the same
+          curve: Lagrange, a system of equations, or SciPy. They differ in the work involved and in rounding.
+
+
+          ## What this does not say
+
+
+          The polynomial is unique, but only among those of degree at most n. And nothing says that it
+          resembles the true curve between the readings.
+      - motCle: Vandermonde matrix
+        phrases:
+          - "We can also look for the coefficients b₀, b₁, b₂ directly. Each reading gives one equation: b₀ +
+            b₁ · t + b₂ · t² = T. The table of the powers of t is called the Vandermonde matrix."
+          - "With 3 readings, all is well. With many, the system becomes fragile: the high powers look too
+            much alike. Between 0 and 1, t⁹ and t¹⁰ never differ by more than 0.04."
+          - A small error in the readings can then change the coefficients a lot. We say that the system is
+            ill-conditioned.
+        formule: "[1 0 0 ; 1 5 25 ; 1 10 100] · (b₀, b₁, b₂) = (20, 14.10, 10.52)"
+        formuleTex: \begin{pmatrix}1&0&0\\1&5&25\\1&10&100\end{pmatrix}\begin{pmatrix}b_0\\b_1\\b_2\end{pmatrix}=\begin{pmatrix}20\\14.10\\10.52\end{pmatrix}
+        image:
+          fichier: 10-vandermonde.webp
+          credit: originale
+          alt: "Title: high powers look alike. Between 0 and 1, the curves of t and t² are well apart. Those of t⁹ and
+            t¹⁰ almost coincide: never more than 0.04 apart."
+        enSavoirPlus: >-
+          The rows of the matrix are the three readings, at t = 0, 5 and 10 h. The columns are 1, t and t².
+
+
+          ## What to do instead?
+
+
+          To read P at one time, we do not need the coefficients. A rearranged form of Lagrange, called
+          barycentric, computes the value without this matrix. SciPy provides it: “BarycentricInterpolator”.
+
+
+          If you want coefficients, first bring the time into the range from −1 to 1. That is what NumPy’s
+          “Polynomial.fit” does.
+
+
+          ## Two problems not to be confused
+
+
+          This fragility comes from the way P is computed. The end of this chapter is about P itself, computed
+          without any flaw. Conditioning will have its own chapter in “Solving a linear system”.
+      - motCle: adding readings
+        phrases:
+          - "Another day: the room is heated to 20 °C, and someone is cooking. The temperature climbs to 25 °C
+            at 5 h, then comes down as the room is aired. This curve is made up: it is smooth, with no
+            corners."
+          - With 5 evenly spaced readings, the polynomial of degree 4 is off by 2.2 °C at worst. That is too
+            much.
+          - So we take 11 readings, one per hour, and a polynomial of degree 10. Predict what it does, then
+            try.
+        simulation: nombre-et-place-des-points
+        image:
+          fichier: 11-cuisson.webp
+          credit: originale
+          alt: "Title: five readings of a warm bump. The true curve, dashed, rises to 25 °C at 5 h and comes down. The
+            readings are at 0, 2 h 30, 5 h, 7 h 30 and 10 h. On the left, a question: more readings?"
+        enSavoirPlus: >-
+          The curve made up for this cooking is:
+
+
+          = T = 20 + 5 / (1 + (t − 5)²)
+
+
+          At 5 h, it is 25 °C. At 4 h and at 6 h, 22.5 °C. At both ends, 20.19 °C.
+
+
+          ## What the simulator computes
+
+
+          It places the readings on the true curve, with no measurement error. It computes the polynomial with
+          the barycentric formula, then looks for the largest gap over 1,001 times between 0 and 10 h. It also
+          gives the largest gap between 3 h and 7 h, in the middle.
+
+
+          ## What to try next
+
+
+          Keep the same settings and choose the night without heating. Compare the two curves: the number of
+          readings is the same, the function is not.
+      - motCle: Runge phenomenon
+        phrases:
+          - With 11 evenly spaced readings, the polynomial does go through all the points. But 0.3 h from the
+            start or the end, it gives 29.8 °C instead of 20.2.
+          - "In the middle, it has improved. Near the ends, it oscillates, more and more: a gap of 9.6 °C with
+            11 readings, 18.3 °C with 13."
+          - This is the Runge phenomenon. It affects some curves, even very smooth ones, when a single
+            polynomial goes through more and more evenly spaced points.
+        image:
+          fichier: 12-runge.webp
+          credit: originale
+          alt: "Title: 11 regular readings, one polynomial. The polynomial follows the bump well in the middle, marked
+            “good here”. Near both ends, it shoots up to 29.8 °C while the true curve stays near 20 °C."
+        enSavoirPlus: >-
+          Is it a bug in the program? No. An exact calculation, with fractions and no rounding at all, gives
+          the same 29.8 °C. The oscillation belongs to the polynomial.
+
+
+          ## Not every curve is affected
+
+
+          For the night without heating, 11 evenly spaced readings give a gap below 0.001 °C. The card
+          “product of distances” says why.
+
+
+          ## A misleading check
+
+
+          “The polynomial goes through all my readings, so it is good.” Here this check says yes, with an
+          error of 9.6 °C. A better test: keep one reading aside, near one end, and compare.
+
+
+          The shape of this curve is the one Runge studied in 1901, adapted here to our room.
+      - motCle: product of distances
+        phrases:
+          - "Why near the ends? The error at time t contains the product of the distances from t to the n + 1
+            readings. Near one end, almost all the readings are far away: the product becomes huge."
+          - With 11 evenly spaced readings, its maximum near the ends is 87 times larger than between 4 h and
+            6 h.
+          - The other factor is the derivative of order n + 1 of f, taken at some unknown time c between 0 and
+            10 h. The function f must have all these derivatives. We accept this formula without proof.
+        formule: f(t) − P(t) = f⁽ⁿ⁺¹⁾(c)/(n + 1)! · (t − t₀) · … · (t − tₙ)
+        formuleTex: \begin{gathered} f(t) - P(t) = \dfrac{f^{(n+1)}(c)}{(n+1)!} \\ {} \times (t-t_0)\cdots(t-t_n)
+          \end{gathered}
+        image:
+          fichier: 13-produit.webp
+          credit: originale
+          alt: "Title: product of the distances to 11 readings. The curve is huge near both ends, and almost flat in the
+            middle. Between 4 h and 6 h, it is 87 times smaller."
+        enSavoirPlus: >-
+          Check with two readings, so n = 1. The formula contains f″(c)/2! and (t − t₀)(t − t₁). The size of
+          this product is at most h²/4. We get back h²/8 · M, the bound for the segment.
+
+
+          ## Why the night gets away with it
+
+
+          The first factor depends on the curve. With 11 readings, it is the 11th derivative divided by 11!.
+          For the night, it is tiny:
+
+
+          = 15 / 10¹¹ / 11! ≈ 4 × 10⁻¹⁸
+
+
+          Even multiplied by a product of 420,000, the error stays invisible. For the cooking, this factor
+          goes up to 4.5: the derivatives grow as fast as the factorial.
+
+
+          The factor depends on c, so on t. The product alone shows where the danger is, not the exact value
+          of the error.
+    questions:
+      - question: The readings are 2 at t = 0, 3 at t = 1 and 6 at t = 2. Does the polynomial P(t) = 2 + t² go through
+          all three? Can there be another one of degree 2?
+        reponse: "P(0) = 2, P(1) = 3, P(2) = 6: yes. With three different times, there is only one polynomial of
+          degree at most 2. So this is the only one."
+      - question: "A colleague has 21 evenly spaced readings of a smooth curve. They pass a polynomial of degree 20
+          through them: “It touches every point, so the error is zero.” What do you answer?"
+        reponse: "The error is zero only at the readings. Between them, and above all near the ends, the polynomial
+          may oscillate strongly: this is the Runge phenomenon. Check it with a reading kept aside, near one
+          end."
+      - question: The coefficients of a polynomial of degree 15 change a lot when one reading is barely modified. Is
+          this the Runge phenomenon?
+        reponse: "No, not necessarily. It is first of all the sign of an ill-conditioned system: the high powers of t
+          look alike. The Runge phenomenon is about the curve, even when computed with no rounding at all."
+  - titre: Placing the points well
+    introduction: The danger is at both ends, where almost all the readings are far away. What if we put more of
+      them near the ends, and fewer in the middle? The number of readings stays the same; only their places
+      change.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: Chebyshev points
+        phrases:
+          - Set a semicircle on the time axis, from 0 to 10 h. Walk along it in equal steps, then drop each
+            point straight down onto the axis.
+          - "At the top, the circle is almost flat: the points fall far apart. At the ends, it is almost
+            vertical: they fall close together. These are the Chebyshev points."
+          - For n + 1 points between 0 and 10 h, the number k goes from 0 to n. With 11 points, the first ones
+            are 0, 0.24, 0.95 and 2.06 h.
+        formule: tₖ = 5 − 5 · cos(k · π/n), for k from 0 to n
+        formuleTex: \begin{gathered} t_k = 5 - 5\cos\!\left(\dfrac{k\,\pi}{n}\right) \\ k = 0, 1, \ldots, n
+          \end{gathered}
+        image:
+          fichier: 14-demi-cercle.webp
+          credit: originale
+          alt: "Title: 11 points, equal steps on the circle. A semicircle carries 11 equally spaced points. Vertical
+            lines drop them onto the axis, from 0 to 10 h, with 5 h at the centre. On the ground, the points
+            are crowded at the ends."
+        enSavoirPlus: >-
+          Between any two times a and b, the centre becomes m = (a + b)/2 and the radius r = (b − a)/2:
+
+
+          = tₖ = m − r · cos(k · π/n)
+
+
+          The angle k · π/n is in radians.
+
+
+          ## The effect on the product of distances
+
+
+          With 11 readings, the largest product of distances is 4.4 times smaller than with evenly spaced
+          readings. Above all, it is spread out: the spikes near the ends have gone.
+
+
+          ## Two families
+
+
+          This one contains both ends, 0 and 10 h: it is called “of the second kind”. Another, “of the first
+          kind”, takes the middle of each arc and leaves the ends free. It makes the largest product of
+          distances as small as possible.
+      - motCle: same number, other places
+        phrases:
+          - Go back to the cooking. The program prints the number of readings, then the worst gap with evenly
+            spaced readings, then with Chebyshev points.
+          - "With 5 readings, they are about equal: 2.2 and 2.3 °C. With 11, we go from 9.6 to 0.7 °C. With
+            13, from 18.3 to 0.4 °C."
+          - "Here, adding evenly spaced points makes things worse. Adding Chebyshev points makes them better.
+            Between 3 h and 7 h, we lose a little: 0.7 instead of 0.4 °C with 11 readings."
+        code: code/02-runge.py
+        image:
+          fichier: 15-comparer.webp
+          credit: originale
+          alt: "Title: 11 readings, placed in two ways. With regular readings, the dashed polynomial shoots up at both
+            ends: 9.6 °C off. With Chebyshev points, it stays close to the bump: 0.7 °C off."
+        enSavoirPlus: >-
+          In the program, “reguliers” (evenly spaced) and “tcheb” (Chebyshev) are the two lists of times, and
+          “ecart” (gap) computes the worst gap. Everything else is identical: same curve, same number of
+          points, same calculation of the polynomial.
+
+
+          ## What about thermometer errors?
+
+
+          The polynomial also amplifies measurement errors. At worst, with 11 evenly spaced readings, an error
+          of 0.1 °C in the readings can become 3 °C near one end: thirty times more. With 11 Chebyshev points,
+          it becomes 0.24 °C at most.
+
+
+          ## Going further
+
+
+          With 41 Chebyshev points, the worst gap falls to 0.002 °C. So the high degree was not to blame on
+          its own. It was the high degree together with evenly spaced points.
+      - motCle: what is guaranteed
+        phrases:
+          - With Chebyshev points, the gap tends to 0 as we add points, if the slope of the curve never
+            exceeds some fixed limit. Corners are allowed. The smoother the curve, the faster it goes.
+          - "If the curve is only continuous, nothing is promised. Whatever rule is fixed in advance for
+            placing the points, some continuous curve defeats it: this is Faber’s theorem."
+          - "If there is a jump, failure is certain: a continuous curve misses at least half of it. We accept
+            the first two results without proof."
+        image:
+          fichier: 16-garantie.webp
+          credit: originale
+          alt: "Title: Chebyshev points, what is promised? Slope never above a fixed limit: more points, gap to 0, green
+            tick. Only continuous: no promise for every curve, cross. Jump, heater switched on: half the jump
+            missed, at least, cross. At the bottom: the smoother the curve, the faster."
+        enSavoirPlus: >-
+          The condition on the slope is written |f(x) − f(y)| ≤ L · |x − y|, with the same L for all times x
+          and y. We say that f is Lipschitz continuous. The temperature of a whole room, heated with limited
+          power, satisfies it.
+
+
+          ## Three trials
+
+
+          - smooth curve: for the night, 5 points are enough to get below 0.001 °C
+
+          - curve with a corner: for |t − 5|, the gap is 0.45 with 12 points, 0.22 with 24, 0.11 with 48
+
+          - curve with a jump: from 0 to 600 W at 5 h, the gap stays at 300 W or more, with 12 points as with
+          96
+
+
+          Faber’s theorem does not say that every continuous curve fails. It says that no rule succeeds with
+          all of them.
+      - motCle: approximating over an interval
+        phrases:
+          - "You already know a polynomial that imitates a curve: the Taylor polynomial. It uses everything
+            known at a single point, and gets worse as we move away."
+          - For the night, the Taylor parabola at 0 is off by 1.98 °C at 10 h. Even when built in the middle,
+            at 5 h, it is still off by 0.22 °C.
+          - "The parabola through three points, 0, 5 and 10 h, is never off by more than 0.08 °C, anywhere
+            between 0 and 10 h. Near one point: Taylor. Over a whole interval: well-placed points."
+        image:
+          fichier: 17-intervalle.webp
+          credit: originale
+          alt: "Title: two parabolas for the same night. The Taylor one at 0, dashed, follows the true curve at first,
+            then leaves it by 1.98 °C at 10 h. The one through 3 points stays within 0.08 °C."
+        enSavoirPlus: >-
+          Both parabolas have three coefficients, so the same cost.
+
+
+          - Taylor: 20 − 1.5 · t + 0.075 · t²
+
+          - three points: 20 − 1.412 · t + 0.0464 · t²
+
+
+          At 0.1 h, Taylor wins easily: its error is 0.0000025 °C, against 0.008 °C for the other. Each is
+          good in its own role.
+
+
+          ## What it is for
+
+
+          A function that takes long to compute can be replaced by a short polynomial, over the whole useful
+          interval. We compute it once at the Chebyshev points, then only evaluate the polynomial. This is
+          function approximation.
+
+
+          The next lesson, on numerical integration, will replace a curve with its interpolating polynomials
+          to compute an area.
+      - motCle: when you cannot choose
+        phrases:
+          - To use Chebyshev points, you must decide when to measure. That is possible for a calculation or a
+            planned experiment. A sensor that records one value per hour gives you no such choice.
+          - If it records every 10 minutes, keep the 11 readings closest to the Chebyshev points. For the
+            cooking, the gap goes from 9.6 to 0.6 °C.
+          - If it records only every hour, give up the single polynomial. With these 11 readings, plain
+            segments are off by 0.34 °C at worst.
+        image:
+          fichier: 18-capteur.webp
+          credit: originale
+          alt: "Title: one reading per hour, no choice. First row: 11 regular points. Second row, one every 10 min: keep
+            the 11 best placed, close together at the ends. Hourly readings: 9.6 °C off. Kept readings: 0.6 °C
+            off."
+        enSavoirPlus: >-
+          The 11 times kept, for a sensor recording every 10 minutes, are 0 h, 0 h 10, 1 h, 2 h, 3 h 30, 5 h,
+          then the same in mirror image: 6 h 30, 8 h, 9 h, 9 h 50 and 10 h.
+
+
+          ## But readings are thrown away
+
+
+          We keep 11 out of 61. That is reasonable if they are exact and if we want a single short polynomial.
+          With all 61 readings and segments, the 10-minute step already gives a gap below 0.04 °C, because the
+          bound is:
+
+
+          = h²/8 · M = (1/6)²/8 · 10
+
+          = 0.035 °C
+
+
+          Here, M = 10 °C/h² is the largest value of |f″|, at the top of the bump. With many readings, simple
+          pieces are often enough.
+    questions:
+      - question: "Calculate the 5 Chebyshev points between 0 and 10 h. Reminder: cos(π/4) = 0.707."
+        reponse: n = 4, so the angles are 0, π/4, π/2, 3π/4 and π. We find 0, 5 − 5 · 0.707 = 1.46, then 5, then 8.54
+          and 10 h. The points are symmetric about 5 h.
+      - question: A heater switches on suddenly at 5 h. You want to approximate its power with a polynomial, using 50
+          Chebyshev points. Good idea?
+        reponse: "No. The power jumps from 0 to 600 W. A polynomial is continuous: near the jump, it is off by at
+          least 300 W. It is better to treat before and after separately."
+      - question: You have 9 readings, one per hour, already recorded. Can you apply the Chebyshev formula?
+        reponse: No, it asks for times that you did not measure. Interpolating first to make them up would add no
+          information. Choose a piecewise curve instead.
+  - titre: Splines
+    introduction: Your readings are evenly spaced and you can no longer move them. Segments are safe, but they
+      have corners. A single polynomial is smooth, but risky. Can we have a smooth curve made of small pieces?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: cubic spline
+        phrases:
+          - Between two neighbouring readings, put a small polynomial of degree at most 3. At each joint, the
+            two pieces have the same value, the same slope and the same second derivative. This is a cubic
+            spline, written S.
+          - "The eye does not see the joints. And each piece keeps a low degree: adding readings adds pieces,
+            not degree."
+          - For the cooking, with one reading per hour, the spline is off by 0.11 °C at worst. The single
+            polynomial was off by 9.6 °C.
+        image:
+          fichier: 19-spline.webp
+          credit: originale
+          alt: "Title: four cubic pieces, smoothly joined. A curve goes down through five readings, at 0, 2 h 30, 5 h, 7
+            h 30 and 10 h. The pieces alternate two colours. At each joint: the same value, slope and S″."
+        enSavoirPlus: >-
+          Why degree 3? With degree 1, the slopes jump. With degree 2, there is not enough freedom to match
+          slopes and curvatures everywhere. Degree 3 is the smallest that works well.
+
+
+          ## How it is computed
+
+
+          The joints give a linear system. Each equation only links neighbouring readings: the matrix is
+          almost empty, and the calculation is fast, even with thousands of readings.
+
+
+          ## How fast the error falls
+
+
+          If f has four continuous derivatives, and with good end conditions, the error follows h⁴ when h is
+          small: this is order 4. For the night, going from 2.5 h to 1.25 h between readings divides the worst
+          gap by 13. The rule says 16, for a small enough step.
+      - motCle: end conditions
+        phrases:
+          - "With 5 readings, there are 4 pieces and 16 coefficients. The values and the joints give 14
+            equations. Two are missing: one at each end. The choice is yours."
+          - "Natural: S″ = 0 at both ends, where the curve stops bending. Not-a-knot: the first two pieces are
+            one single cubic, and so are the last two."
+          - "Clamped: you give the slope at each end, if you know it."
+        image:
+          fichier: 20-bords.webp
+          credit: originale
+          alt: "Title: 16 unknowns, 14 conditions, add 2. Natural: S″ = 0 at each end. Not-a-knot: the first two pieces
+            are one single cubic, and the last two pieces too. Clamped: you give the slope at each end."
+        enSavoirPlus: >-
+          The count, for 5 readings:
+
+
+          - coefficients: 4 pieces × 4 = 16
+
+          - values: each piece goes through its two readings, 4 × 2 = 8
+
+          - slopes: 3 interior joints, 3
+
+          - second derivatives: 3 interior joints, 3
+
+
+          = 8 + 3 + 3 = 14
+
+          16 − 14 = 2
+
+
+          With n pieces, it is always 4n − (4n − 2) = 2.
+
+
+          ## Not a knot?
+
+
+          A knot is a time where we change pieces. At the second reading, “not-a-knot” forbids this change:
+          that reading is no longer a knot. The same goes for the last but one. The curve still goes through
+          both readings.
+      - motCle: effect of the ends
+        phrases:
+          - The night is recorded every 2 h 30. The program prints the worst gap for four choices of end
+            conditions.
+          - "Natural: 0.045 °C, mostly near the start. It forces S″ = 0 where our curve bends the most.
+            Not-a-knot: 0.001 °C. This is the default in SciPy 1.16."
+          - "A trap: in SciPy, “clamped” forces a zero slope at both ends. Our room cools right from the
+            start: a gap of 0.64 °C. With the true slopes, the gap is only 0.0001 °C."
+        code: code/03-spline.py
+        image:
+          fichier: 21-effet-bords.webp
+          credit: originale
+          alt: "Title: gap to the true curve, in °C, from 0 to 10 h. The natural spline has a deep dip near the start,
+            0.045, and a smaller one near the end. The not-a-knot spline stays almost on the zero line:
+            0.001."
+        enSavoirPlus: >-
+          In the program, “nom” is the name of the choice, “bords” the end conditions, and “pentes” holds the
+          true slopes: −1.5 °C/h at 0 h, and −0.55 °C/h at 10 h. The 1 before each slope means “first
+          derivative”.
+
+
+          ## In the middle, the effect fades
+
+
+          Between 3 h and 7 h, the gap of the natural spline falls to 0.011 °C. With twice as many readings,
+          it is only 0.0008 °C there.
+
+
+          ## Which one to choose?
+
+
+          - known slopes: give them, it is the most accurate here
+
+          - nothing known: keep “not-a-knot”
+
+          - truly straight ends: “natural” then makes sense
+
+          - SciPy’s “clamped”: only if the curve starts and finishes flat
+      - motCle: overshoot
+        phrases:
+          - "Every hour we record the power of a heater: 0, 0, 0, then 600 W four times. It switched on
+            between 2 h and 3 h."
+          - The SciPy cubic spline, with default settings, goes down to −78 W and up to 664 W. A 600 W heater
+            does neither.
+          - The spline keeps its joints very smooth. To climb fast, it takes a run-up before and spills over
+            after. This is an overshoot.
+        image:
+          fichier: 22-depassement.webp
+          credit: originale
+          alt: "Title: heater power, the spline overshoots. Seven readings, from 0 to 6 h: 0 W until 2 h, then 600 W
+            from 3 h. The curve goes down to −78 W just before the climb and reaches 664 W just after."
+        enSavoirPlus: >-
+          When should you be wary? When the quantity has limits, or jumps:
+
+
+          - heater power, mass: never negative
+
+          - proportion: between 0 and 1
+
+          - level of a tank: never above the rim
+
+
+          ## Why it matters in a simulation
+
+
+          With a negative power, the heater would cool the room. A negative density often stops the
+          calculation. The error is small on the drawing, but it is physically impossible.
+
+
+          ## Clipping is not always enough
+
+
+          You can replace every negative value with 0. The curve then respects the limit, but the total energy
+          changes. A curve that does not overshoot is better.
+      - motCle: monotone interpolation
+        phrases:
+          - PCHIP is another curve made of cubic pieces. Between two readings, it only rises, only falls, or
+            stays flat. So it never leaves the range between their two values.
+          - "For the heater, it stays between 0 and 600 W. The price: the slopes match at the joints, but the
+            second derivative may jump."
+          - "On the night, which is very smooth, it is less accurate: a gap of 0.009 °C, against 0.001 for the
+            spline. And neither knows at which minute the heater switched on."
+        image:
+          fichier: 23-monotone.webp
+          credit: originale
+          alt: "Title: PCHIP stays between the readings. The spline, dashed, goes below 0 and above 600 W. The PCHIP
+            curve stays flat, climbs between 2 h and 3 h, then stays flat: 0 to 600 W."
+        enSavoirPlus: >-
+          PCHIP chooses the slope at each interior reading as follows:
+
+
+          - peak, dip or flat stretch: zero slope
+
+          - otherwise: a cautious average of the two neighbouring slopes, pulled towards the smaller
+
+
+          With a regular step and neighbouring slopes of 1 and 3 °C/h, this average, called harmonic, is
+          2/(1/1 + 1/3) = 1.5 °C/h, not 2.
+
+
+          ## In SciPy
+
+
+          “PchipInterpolator(t, T)” is used like “CubicSpline(t, T)”.
+
+
+          ## Another effect
+
+
+          At a peak, the slope is zero at the reading itself. If the true maximum lies between two readings,
+          PCHIP does not go above them: it shaves the peak off. A spline can recover part of it. So the choice
+          depends on what you know about the quantity.
+    questions:
+      - question: With 9 readings, how many pieces does the cubic spline have? How many coefficients, and how many
+          conditions before choosing the end conditions?
+        reponse: "8 pieces, so 32 coefficients. Values: 16. Slopes: 7. Second derivatives: 7. That makes 30
+          conditions. Two are missing, as always."
+      - question: You write bc_type="clamped" in SciPy, thinking “I am fixing the ends”. Your curve goes down from the
+          very first reading. What happens?
+        reponse: SciPy forces a zero slope at both ends. The spline starts flat, which is wrong here, and the error
+          appears mostly near the ends. Give the true slopes, or keep “not-a-knot”.
+      - question: We measure the amount of water in a tank that empties, then stays empty. Cubic spline or PCHIP?
+        reponse: PCHIP. The spline may go below zero when the tank runs out, and a negative amount of water does not
+          exist. PCHIP stays between the recorded values.
+  - titre: Approximating without going through the points
+    introduction: "Until now, the readings were exact. A real thermometer is slightly wrong each time: this is
+      noise. Should we still force the curve through points that are wrong?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: noise reproduced
+        phrases:
+          - "Here are 11 readings of the night, one per hour, with a poor thermometer: its typical error is
+            0.3 °C. The draw is made up, from a normal distribution."
+          - "Interpolating means going through every point, so following every error too. The polynomial of
+            degree 10 does worse: it amplifies them, up to a gap of 2.85 °C near the start."
+          - "Segments do not amplify them: 0.58 °C at worst, as much as the worst reading. But they copy the
+            noise too."
+        image:
+          fichier: 24-bruit.webp
+          credit: originale
+          alt: "Title: through 11 noisy readings. The readings are scattered around the true curve, from 0 to 10 h. The
+            polynomial goes through all the points, with a spike 2.85 °C off near the start."
+        enSavoirPlus: >-
+          The readings, in °C, from 0 to 10 h:
+
+
+          = 19.8  18.6  16.7  16.5
+
+          = 15.2  14.0  13.1  12.5
+
+          = 11.7  11.0  10.7
+
+
+          The worst is at 2 h: 16.7 °C instead of 17.28.
+
+
+          ## A hand-picked night?
+
+
+          No. The draw comes from an ordinary seed, 2026. Over 1,000 other draws, the worst gap of degree 10
+          has a median of 3.2 °C: half the time, it is larger.
+
+
+          ## More readings?
+
+
+          With segments, measuring more often does not remove the noise: the curve zigzags more. To reduce it,
+          we must blend several readings, and so accept no longer going through each one.
+      - motCle: least squares
+        phrases:
+          - We choose a simple curve, a straight line for example, and let it miss the points. The best one
+            makes the sum of the squared gaps as small as possible.
+          - "Readings: 20, 17 and 17 °C at 0, 1 and 2 h. The line is P(t) = 19.5 − 1.5 · t. The gaps are 0.5,
+            −1 and 0.5: the sum of squares is 1.5."
+          - This is an orthogonal projection. The possible values of straight lines form a plane, and we take
+            the point of this plane closest to the readings.
+        formule: minimise (T₀ − P(t₀))² + (T₁ − P(t₁))² + (T₂ − P(t₂))²
+        formuleTex: \begin{gathered} \text{minimise} \\ (T_0 - P(t_0))^2 + (T_1 - P(t_1))^2 \\ {} + (T_2 - P(t_2))^2
+          \end{gathered}
+        image:
+          fichier: 25-moindres-carres.webp
+          credit: originale
+          alt: "Title: pass between the points, on purpose. A line goes down between three readings, at 0, 1 h and 2 h.
+            The gaps are marked: +0.5, −1 and +0.5. Sum of squares: 1.5."
+        enSavoirPlus: >-
+          The values of a line at the three times are a combination of u = (1, 1, 1) and v = (0, 1, 2). These
+          two vectors span the plane.
+
+
+          ## Checking the right angle
+
+
+          The error is e = (0.5, −1, 0.5). It must be orthogonal to the plane:
+
+
+          = e · u = 0.5 − 1 + 0.5 = 0
+
+          e · v = 0 − 1 + 1 = 0
+
+
+          ## Comparison
+
+
+          Another line, 20 − 1.5 · t, touches the first reading. Its gaps are 0, −1.5 and 0: the sum of
+          squares goes up to 2.25.
+
+
+          With a polynomial of higher degree, the idea is the same, in a larger subspace. The full method will
+          have its own lesson, on least squares.
+      - motCle: choosing the degree
+        phrases:
+          - Go back to the 11 noisy readings. The program prints the degree, the typical gap to the readings,
+            then the worst gap to the true curve, which is known here.
+          - "The gap to the readings never goes back up: from 0.45 °C at degree 1 to 0.00 at degree 10. The
+            worst gap to the true curve falls from 0.88 to about 0.2 °C, then climbs to 2.85 °C."
+          - "Too stiff, the curve misses the shape. Too flexible, it learns the noise. Here, degrees 2 to 5
+            are almost equal: we take the simplest, 2."
+        code: code/04-degre.py
+        image:
+          fichier: 26-degre.webp
+          credit: originale
+          alt: "Title: worst gap to the true curve, in °C, against the degree of the polynomial. Degree 1: 0.88. Degree
+            2: 0.22. Degree 5: 0.22. Degree 10: 2.85."
+        enSavoirPlus: >-
+          In the program, “degre” is the degree, “bruit” the noise, “aux_points” the typical gap to the
+          readings, and “pire” the worst gap to the true curve.
+
+
+          ## Choosing without knowing the truth
+
+
+          Remove one reading, fit the curve to the ten others, and see by how much it misses the one you
+          removed. Repeat for each. The typical gap, in °C, is:
+
+
+          - degree 1: 0.59
+
+          - degree 2: 0.28
+
+          - degree 3: 0.33
+
+          - degree 4: 0.35
+
+          - degree 5: 0.70
+
+
+          Degree 2 wins, and we did not need the truth. But chance plays a part in this test too: over 1,000
+          other draws, and among degrees 1 to 9, it picks degree 2 in about two cases out of three.
+
+
+          This is the parsimony of “Building a model”. A fitted curve is no safer than any other beyond the
+          last reading.
+      - motCle: choosing your curve
+        phrases:
+          - Ask the questions in this order. Must you read beyond the readings? Then you need a law. Are the
+            readings noisy? Least squares, with few coefficients.
+          - "Are they almost exact? If the quantity jumps or has limits: segments or PCHIP. If it is smooth: a
+            cubic spline."
+          - Can you choose the times, for a smooth curve computed without noise? Chebyshev points and a single
+            polynomial. In every case, check with a reading kept aside.
+        image:
+          fichier: 27-choisir.webp
+          credit: originale
+          alt: "Five cases and their answers. Past the readings: none, use a law. Noisy readings: least squares. No
+            overshoot: segments, PCHIP. Smooth, exact: cubic spline. Smooth, exact, and you place the points:
+            Chebyshev."
+        enSavoirPlus: >-
+          Four methods on the same readings of the cooking, one per hour, without noise. The worst gap, in °C:
+
+
+          - segments: 0.34
+
+          - cubic spline: 0.11
+
+          - PCHIP: 0.09
+
+          - single polynomial: 9.6
+
+
+          PCHIP wins narrowly here. With a reading every half hour, the spline takes the lead again: 0.016,
+          against 0.063. No method is best everywhere.
+
+
+          ## What to write next to the result
+
+
+          - the method: cubic spline, “not-a-knot” ends
+
+          - the readings: how many, and at what times
+
+          - the check: the gap at a reading kept aside
+
+          - the limit: valid between the first and the last reading
+    questions:
+      - question: A fitted line leaves gaps of 1, −2 and 1 °C at times 0, 1 and 2 h. Is it really the least-squares
+          line? Check with the vectors (1, 1, 1) and (0, 1, 2).
+        reponse: "First product: 1 − 2 + 1 = 0. Second: 0 − 2 + 2 = 0. The error is orthogonal to both vectors, so to
+          the plane of lines. It is indeed the projection."
+      - question: Your polynomial of degree 10 goes exactly through 11 readings of a cheap thermometer. Why is that a
+          bad sign?
+        reponse: The readings contain errors. A zero gap means that the curve has followed them all. Between the
+          points, it may even amplify them. A gap close to the error of the thermometer would be more
+          reassuring.
+      - question: What do you choose? (a) The water height in a basin, accurate readings, never negative. (b) The
+          position of a drone, noisy, 200 readings. (c) A smooth function, slow to compute, to be replaced
+          over a whole interval.
+        reponse: "(a) PCHIP or segments: no overshoot below zero. (b) Least squares, with a simple curve or simple
+          pieces. (c) A polynomial on Chebyshev points, because you choose where to compute."

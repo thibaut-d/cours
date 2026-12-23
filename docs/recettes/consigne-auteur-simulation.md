@@ -177,6 +177,11 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
 - Une graine n’est jamais choisie pour tomber juste sur la théorie. Si un tirage d’image est choisi, la leçon le dit.
 - Une conclusion rappelle ses conditions sur la carte ; une comparaison où un modèle part gagnant le dit aussi.
 
+- Un exemple qui doit piéger une méthode est exécuté avec cette méthode, à la tolérance annoncée.
+- Des méthodes se comparent au même départ et à la même tolérance. Sinon, la carte le dit.
+- La question qui ouvre la leçon reçoit sa réponse sur une carte visible, avec son incertitude.
+- Un résultat repris d’une autre leçon garde aussi son domaine de validité.
+
 ## Contrôles de l’auteur
 
 Pour la leçon écrite : figures sans défaut et regardées, `pnpm check`, `pnpm vitest run src/lib/simulateurs`, `pnpm valider`,
