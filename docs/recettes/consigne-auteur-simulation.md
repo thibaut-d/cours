@@ -172,6 +172,10 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
 - « Partout », « aucun », « toujours », « rien ne bouge » : à vérifier par calcul, bords et cas rares compris, puis sur l’image.
 - Une cause n’est écrite que si elle est vérifiée ; sinon, « a pu ».
 - Un résultat admis est annoncé comme admis. Un nombre sans air, avant arrondi, au pire ou en moyenne le dit sur la carte.
+- Un contrôle conseillé au lecteur est essayé sur la faute qu’il doit attraper, et sur un cas où il pourrait la laisser passer.
+- Les étapes données au lecteur sont suivies depuis zéro, dans l’ordre écrit.
+- Une graine n’est jamais choisie pour tomber juste sur la théorie. Si un tirage d’image est choisi, la leçon le dit.
+- Une conclusion rappelle ses conditions sur la carte ; une comparaison où un modèle part gagnant le dit aussi.
 
 ## Contrôles de l’auteur
 

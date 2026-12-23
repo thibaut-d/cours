@@ -107,11 +107,20 @@ qu’elle annonce (M9, une coupe pour reconnaître une cuvette), une source cit�
 | 1 | M11, hasard et lois | 34 | 4 | 2 | 20 |
 | 1 | I4, algorithmes et coût | 27 | 6 | 2 | 15 |
 | 1 | N1, erreur et convergence | 27 | 4 | 1 | 16 |
+| 2 | M12, du hasard aux données | 34 | 4 | 2 | 16 |
+| 2 | P5, des bilans aux équations locales | 26 | 4 | 2 | 15 |
+| 2 | I5, un code scientifique fiable | 27 | 6 | 1 | 14 |
+| 2 | O1, construire un modèle | 27 | 4 | 1 | 15 |
 
 Lot 1 : aucun résultat de programme faux, mais une règle plus forte que sa définition (I4, le O qui « annonce le gagnant »), des
 « partout » et des « rien ne bouge » démentis par le calcul ou par l’image (M10, I4), une cause affirmée sans preuve (I4, un temps
 mesuré), un simulateur contredit par ses propres points au réglage de départ (N1) et des conditions absentes (M11, la loi normale n’est
 qu’un modèle ; N1, une portée sans air). Les axes des simulateurs acceptent une première graduation, `debut` (M11, « −1 client »).
+
+Lot 2 : les programmes étaient justes. Un contrôle conseillé validait un résultat faux de 1 °C (I5, resserrer la tolérance jusqu’à ce
+que « rien ne bouge »), des commandes Git échouaient dans l’ordre donné (I5), une fiche finale concluait sans ses conditions (O1), une
+comparaison partait gagnée sans le dire (O1), une graine avait été choisie pour tomber sur la théorie (M12), et des phrases donnaient un
+intervalle de confiance comme un fait (M12).
 
 ## Circuit d’une leçon
 
