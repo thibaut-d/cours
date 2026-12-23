@@ -150,6 +150,11 @@ valeur exacte, que le lecteur n’a pas (N4).
 | 2 | F2, échantillonnage et FFT | 27 | 4 | 2 | 14 |
 | 2 | S3, espace de phase et équilibres | 27 | 4 | 1 | 13 |
 | 2 | E1, comprendre une EDP | 28 | 4 | 2 | 9 |
+| 3 | L4, grandes matrices creuses | 26 | 4 | 2 | 15 |
+| 3 | S2, systèmes raides | 27 | 4 | 2 | 12 |
+| 3 | A3, marches et chaînes de Markov | 27 | 4 | 2 | 11 |
+| 3 | E3, transport et ondes | 25 | 4 | 1 | 9 |
+| 3 | Q1, chaîne de mesure | 27 | 4 | 2 | 11 |
 
 Lot 1 : un nombre visible faux, un rebond à 29 m donné pour un pas de 12 ms (17,7 m en réalité, S1). Sinon, des précisions chanceuses
 (S1), une marge qui oubliait l’erreur sur τ (L2), une lettre à deux sens (A1), un simulateur qui décrivait un sommet hors du dessin (F1).
@@ -157,6 +162,10 @@ Lot 1 : un nombre visible faux, un rebond à 29 m donné pour un pas de 12 ms (1
 Lot 2 : un théorème énoncé sans une de ses conditions, que la leçon contredisait elle-même (S3), un résultat du système linéarisé
 attribué au vrai système (S3), un seuil juste atteint donné pour suffisant (F2), un exemple trop favorable non signalé (E1), un
 nombre de causes déduit d’un nombre de motifs (L3).
+
+Lot 3 : un ordre de grandeur bâti avec deux substances différentes (A3), un gain annoncé sans dire qu’il dépend de la tolérance
+(S2), une méthode conseillée sans sa condition de stabilité (E3), un conseil final que les comptes ne soutenaient pas (L4), une
+formule appliquée hors de son hypothèse (Q1).
 
 ## Circuit d’une leçon
 

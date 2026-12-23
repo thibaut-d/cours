@@ -1,0 +1,1387 @@
+# Leçon en brouillon (vague 3, leçon S2, tronc commun).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : licence. Frontière : la nature des équilibres est enseignée en S3, la chaleur dans l’espace en E2.
+# Cas suivi « la pièce », en deux températures (« Chaleur, échanges et diffusion ») : air 0,10 MJ/K, murs 1,34 MJ/K,
+# échange 200 W/K, pertes 40 W/K, dehors 5 °C, départ 20 °C. L’échange de 200 W/K et le partage air-murs sont inventés.
+# Inventée aussi : la plaque chaude (1 m², 4 kJ/K, émissivité 0,9, 800 K, entourage à 293 K).
+# Lettres : u écarts avec le dehors (air, murs), A matrice (par heure), λ valeur propre, h pas, z = h · λ, G facteur d’un pas,
+# I matrice identité, v état d’arrivée cherché, F écart à annuler, J jacobienne de f, s correction de Newton.
+# Nombres : programmes de code/ et scripts/simulation/systemes-raides.py. Schémas : scripts/figures-simulation.
+titre: Systèmes raides et méthodes implicites
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 38
+langue: fr
+statut: brouillon
+resume: L’air de la pièce change en minutes, le mur en heures, et le calcul explose. Trouve le pas maximal,
+  puis avance avec une méthode implicite qui supporte de grands pas, et choisis ton solveur.
+sources:
+  - libelle: "Driscoll et Braun · Fundamentals of Numerical Computation, section 11.3 : équation test, stabilité
+      absolue, régions d’Euler et d’Euler implicite"
+    url: https://fncbook.com/absstab-diffusion/
+  - libelle: "Driscoll et Braun · section 11.4 : « raide » veut dire que la stabilité, et non la précision, impose
+      le pas ; rôle de la jacobienne, A-stabilité, seconde barrière de Dahlquist"
+    url: https://fncbook.com/stiffness/
+  - libelle: "Driscoll et Braun · section 6.6 : méthodes multipas, coefficients des BDF, valeurs de démarrage"
+    url: https://fncbook.com/multistep/
+  - libelle: "Mirzaei (université d’Uppsala) · Lecture Notes, Numerical Solution of ODEs : pas de définition
+      précise de la raideur, limites du rapport des valeurs propres, régions des BDF d’ordres 1 à 6"
+    url: https://arxiv.org/pdf/2412.19959
+  - libelle: "Université Purdue · cours sur la stabilité absolue : A-stable, L-stable, trapèzes qui ne lissent pas
+      les parts rapides, départ de Newton"
+    url: https://www.math.purdue.edu/~qi117/Spring26/docs/lecture4_stability.pdf
+  - libelle: "Moler (MathWorks) · Stiffness : la raideur est une question d’efficacité, elle dépend de l’équation,
+      du départ et de la méthode"
+    url: https://blogs.mathworks.com/cleve/2014/06/09/ordinary-differential-equations-stiffness/
+  - libelle: "SciPy 1.16 · solve_ivp : RK45, Radau, BDF, LSODA, argument jac, sens de nfev, njev et nlu"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/generated/scipy.integrate.solve_ivp.html
+  - libelle: "SciPy 1.16 · code source d’OdeSolver : les appels à f qui servent à estimer la jacobienne ne sont
+      pas comptés dans nfev"
+    url: https://github.com/scipy/scipy/blob/v1.16.2/scipy/integrate/_ivp/base.py
+introduction: >-
+  Le chauffage est coupé. L’air de la pièce change en minutes, le mur en heures. Tu veux suivre toute la nuit.
+  Avec un pas de 12 minutes, la méthode d’Euler tient. Avec 15 minutes, elle annonce plus de 35 000 °C au
+  matin. Pourquoi le calcul explose-t-il ?
+
+
+  La faute n’est ni dans l’équation, ni dans le programme. Elle vient de la rencontre entre une méthode et
+  deux vitesses très différentes. On appelle cela un système raide.
+
+
+  Il te faut Euler et RK4, vus dans « Simuler une équation différentielle », et les valeurs propres, vues dans
+  « Valeurs propres et directions privilégiées ». Le chapitre 2 se sert du plan complexe (« Nombres complexes
+  et rotations »). Le chapitre 4 utilise la méthode de Newton (« Trouver une racine ») et la factorisation LU
+  (« Résoudre un système linéaire »). Les quatre programmes utilisent Python, NumPy et SciPy.
+
+
+  À la fin, tu sauras calculer un pas maximal, programmer deux méthodes implicites, compter ce qu’elles
+  coûtent, et choisir un solveur. La pièce est inventée. Son partage entre l’air et les murs, et l’échange de
+  200 W/K entre eux, sont des valeurs supposées, comme la plaque chaude du chapitre 4.
+chapitres:
+  - titre: Deux vitesses dans un système
+    introduction: "Avec une seule température, la pièce était facile à calculer : un pas d’une heure suffisait.
+      Séparons maintenant l’air et les murs. Le modèle devient plus juste, et le même programme se met à
+      délirer. Que s’est-il passé ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: modèle à deux températures
+        phrases:
+          - "La pièce a deux réserves de chaleur. L’air et les objets légers stockent peu : C₁ = 0,10 MJ/K.
+            Les murs et les meubles stockent beaucoup : C₂ = 1,34 MJ/K."
+          - u₁ est l’écart de l’air avec le dehors, u₂ celui des murs, en °C. u₁′ et u₂′ sont leurs pentes
+            dans le temps. L’air perd 40 W/K vers le dehors, et échange 200 W/K avec les murs.
+          - "Au départ, tout est à 20 °C et il fait 5 °C dehors : les deux écarts valent 15 °C."
+        formule: C₁ · u₁′ = −40 · u₁ − 200 · (u₁ − u₂) ; C₂ · u₂′ = 200 · (u₁ − u₂)
+        formuleTex: \begin{gathered} C_1\,u_1' = -40\,u_1 \\ {} - 200\,(u_1 - u_2) \\ C_2\,u_2' = 200\,(u_1 - u_2)
+          \end{gathered}
+        image:
+          fichier: 01-deux-reserves.webp
+          credit: originale
+          alt: "Titre : deux réserves de chaleur, une seule sortie. Une grande boîte, les murs, 1,34 MJ/K, est reliée
+            par une flèche épaisse, 200 W/K, à une petite boîte, l’air, 0,10 MJ/K. Une flèche fine, 40 W/K, va
+            de l’air vers le dehors. En bas : l’air stocke peu, il réagit vite."
+        enSavoirPlus: >-
+          Ce modèle vient de la carte « une seule température ? » de « Chaleur, échanges et diffusion ». Le
+          total reste 1,44 MJ/K.
+
+
+          ## En heures, avec une matrice
+
+
+          Avec les capacités en J/K, on divise chaque équation par la sienne, puis on multiplie par 3 600 pour
+          compter en heures :
+
+
+          = −3 600 × 240 / 100 000
+
+          = −8,64 par heure
+
+
+          En rangeant u₁ et u₂ dans un vecteur u, on obtient u′ = A · u, avec :
+
+
+          = A = [−8,64 7,20 ;
+
+          0,537 −0,537]
+
+
+          ## Première lecture
+
+
+          - ligne du haut: grands nombres, l’air réagit fort
+
+          - ligne du bas: petits nombres, les murs réagissent peu
+
+
+          L’échange est le même des deux côtés. C’est la capacité qui change tout : 13,4 fois plus grande pour
+          les murs.
+      - motCle: deux échelles de temps
+        phrases:
+          - "Range les nombres des deux équations dans une matrice A, avec le temps en heures : u′ = A · u, où
+            u réunit u₁ et u₂. Ses valeurs propres donnent les vitesses du système : −9,09 et −0,085 par
+            heure. L’inverse de chacune, sans le signe, est une durée."
+          - "La première dure 6,6 minutes : l’air se met d’accord avec les murs. La seconde dure 11,8 heures :
+            la pièce entière se refroidit."
+          - Le rapport des deux vitesses est de 107. Au bout d’une demi-heure, il ne reste que 1 % de la part
+            rapide. Tout ce qu’on voit ensuite est lent.
+        image:
+          fichier: 02-deux-durees.webp
+          credit: originale
+          alt: "Titre : deux horloges dans une même pièce. Deux graphiques des murs, en tirets, et de l’air. De 0 à 30
+            min, l’air baisse vite et les murs presque pas : l’air, des minutes. De 0 à 24 h, les deux
+            baissent ensemble : les murs, des heures. En bas : les deux partent de 20 °C, deux fenêtres de
+            temps."
+        enSavoirPlus: >-
+          « Valeurs propres et directions privilégiées » a montré qu’un système u′ = A · u se sépare en
+          directions indépendantes. Ici :
+
+
+          - part rapide: l’air bouge seul, ou presque
+
+          - part lente: air et murs descendent ensemble, l’air à 84 % de l’écart des murs
+
+
+          ## La formule de l’air
+
+
+          Pour notre départ, avec t en heures :
+
+
+          = u₁ = 2,26 · e^(−9,09 t)
+
+          + 12,74 · e^(−0,085 t)
+
+
+          Après 1 h, le premier terme vaut 0,0003 °C. Il reste 11,70 °C d’écart, donc un air à 16,7 °C : la
+          valeur donnée par « Chaleur, échanges et diffusion ».
+
+
+          ## Pourquoi pas 10 h ?
+
+
+          Avec une seule température, on trouvait τ = 10 h. Ici, l’air est plus froid que les murs, donc la
+          pièce perd un peu moins, et dure un peu plus : 11,8 h.
+      - motCle: calcul qui explose (blow-up)
+        phrases:
+          - Lance la méthode d’Euler sur ces deux équations. Avec un pas de 12 min, l’air zigzague un peu,
+            puis se calme. Avec 15 min, chaque zigzag est plus grand que le précédent.
+          - "Le programme affiche les valeurs propres, une limite pour le pas, puis l’air après les quatre
+            premiers pas et à 10 h. Avec 15 min : 14,6, puis 20,9, puis 12,3, puis 22,6 °C, et 35 270 °C à la
+            fin."
+          - Rien ne prévient. La vraie température, elle, descend sagement.
+        code: code/01-explosion.py
+        image:
+          fichier: 03-explosion.webp
+          credit: originale
+          alt: "Titre : Euler explicite, 3 minutes de plus, et tout casse. L’air en °C, avec les repères 0 et 40, de 0 à
+            2 h et un peu plus. Pas de 12 min : un petit zigzag autour de la vraie courbe. Pas de 15 min : des
+            dents de plus en plus grandes. En bas : ligne verte, l’air vrai."
+        enSavoirPlus: >-
+          Dans le programme, « lam » contient les valeurs propres, « minutes » est le pas et « air » la liste
+          des températures calculées. Le signe @ multiplie la matrice par le vecteur.
+
+
+          ## Le premier pas, à la main
+
+
+          Au départ, les murs et l’air sont à la même température. L’air ne perd que vers le dehors :
+
+
+          = −8,64 × 15 + 7,20 × 15
+
+          = −21,6 °C par heure
+
+
+          En 15 min, soit 0,25 h, Euler retire 5,4 °C : 14,6 °C. La vraie température est alors de 17,7 °C.
+          Euler a gardé pendant tout le pas une pente qui, en vrai, s’effondre en quelques minutes.
+
+
+          ## Et ensuite ?
+
+
+          L’air calculé est trop froid par rapport aux murs. La pente devient fortement positive, et le pas
+          suivant dépasse de l’autre côté. Le chapitre 2 dit exactement quand ce balancement grandit, et d’où
+          vient la « limite » affichée.
+      - motCle: allonger le pas
+        phrases:
+          - "Euler n’est que d’ordre 1. RK4 est d’ordre 4 : pour le ballon, il était bien plus précis à pas
+            égal. Permet-il de plus longs pas ici ?"
+          - "Le simulateur calcule l’air pendant 10 h. Tu choisis la méthode, le pas, et la capacité de l’air
+            : plus elle est petite, plus l’air est rapide."
+          - Prédis ce que fait RK4 avec un pas de 20 min, puis essaie.
+        simulation: air-qui-explose
+        image:
+          fichier: 04-question.webp
+          credit: originale
+          alt: "Titre : un ordre plus élevé permet-il un pas plus long ? Deux axes de 0 à 1 h. Le premier porte quatre
+            pas : Euler, 15 min, il explose. Le second porte trois pas : RK4, 20 min, que se passe-t-il ? Un
+            grand point d’interrogation."
+        enSavoirPlus: >-
+          La courbe en tirets est la vraie température de l’air. Les points sont les valeurs calculées. Le
+          graphique s’arrête à 0 et à 30 °C : un point qui sort du cadre continue sa route, et le texte donne
+          sa valeur.
+
+
+          ## Que regarder ?
+
+
+          - la forme: les points suivent-ils la courbe, ou s’en éloignent-ils ?
+
+          - le bilan: l’écart à 10 h, et le plus grand écart
+
+          - la limite: le premier pas qui fait exploser le calcul
+
+
+          ## Trois capacités
+
+
+          0,10 MJ/K est notre pièce. 0,05 MJ/K serait une pièce presque vide d’objets légers. 0,20 MJ/K en
+          aurait deux fois plus. Les murs gardent toujours 1,34 MJ/K.
+
+
+          ## Un essai à faire ensuite
+
+
+          Pour chaque capacité, cherche le plus long pas qui tient, avec Euler puis avec RK4. Note tes
+          résultats : le chapitre 2 permettra de les retrouver par un calcul d’une ligne.
+      - motCle: système raide (stiff system)
+        phrases:
+          - Fais partir l’air à 17,6 °C, presque à sa place par rapport aux murs. La vraie courbe est alors
+            toute lisse. Si la part lente était seule, des pas d’une heure ne coûteraient que 0,20 °C d’erreur
+            sur l’air à 10 h.
+          - "Pourtant, avec des pas de 30 min, Euler explose encore. La part rapide ne se voit plus, mais une
+            trace infime suffit : le calcul l’amplifie."
+          - "C’est le signe pratique d’un système raide : le pas est imposé par la stabilité, pas par la
+            précision voulue."
+        image:
+          fichier: 05-raide.webp
+          credit: originale
+          alt: "Titre : la vraie courbe est calme, le pas n’est pas libre. L’air en °C, avec les repères 0 et 40, de 0 à
+            4 h. L’air vrai descend doucement. Euler, pas de 30 min, la suit pendant 1 h 30, puis fait des
+            bonds qui sortent du cadre. En bas : l’air part presque posé."
+        enSavoirPlus: >-
+          Voici l’air calculé, toutes les 30 min :
+
+
+          - calcul: 17,6 ; 17,2 ; 16,3 ; 17,1 ; 12,0 ; 28,1 ; −31,2 °C
+
+          - vérité: 17,6 ; 17,1 ; 16,6 ; 16,1 ; 15,6 ; 15,2 ; 14,8 °C
+
+
+          Les premiers pas semblent bons. L’air exactement posé serait à 17,62 °C : au départ, la part rapide
+          ne vaut que 0,02 °C environ. Chaque pas la multiplie par −3,5.
+
+
+          ## Il n’y a pas de définition unique
+
+
+          Les livres le disent franchement. Driscoll et Braun retiennent « le pas dicté par la stabilité ».
+          Moler parle d’efficacité : une méthode explicite réussit, mais avec beaucoup trop de pas. D’autres
+          partent du rapport des valeurs propres, que la carte « durée simulée » discute.
+
+
+          ## Les limites de ce signe
+
+
+          Il dépend de la méthode, de la précision demandée et du moment. Pendant les premières minutes, l’air
+          bouge vraiment : un petit pas est alors utile, et le problème n’est pas raide à cet instant.
+      - motCle: durée simulée
+        phrases:
+          - "Un rapport de 107 entre les vitesses suffit-il pour dire « raide » ? Non : il faut aussi regarder
+            la durée à simuler."
+          - "Pour rester stable, un pas d’Euler ne peut pas dépasser 13,2 min ici. Sur 10 min, un seul pas
+            passerait déjà : c’est la précision qui en demande plus. Sur 24 h, il en faut au moins 110, même
+            pour une courbe toute lisse."
+          - "Même matrice, même rapport : gênant dans un cas, pas dans l’autre. Compare donc la limite du pas
+            à la durée qui t’intéresse."
+        image:
+          fichier: 06-duree.webp
+          credit: originale
+          alt: "Titre : même pièce, combien de temps simules-tu ? Trois barres donnent le plus petit nombre de pas
+            d’Euler qui reste borné. 10 min : 1. 10 h : 46. 24 h : 110. En bas : la matrice est la même pour
+            les trois lignes."
+        enSavoirPlus: >-
+          Le compte est une division :
+
+
+          = 24 h / 13,2 min
+
+          1 440 / 13,2 = 109,1
+
+
+          On arrondit au-dessus : 110 pas.
+
+
+          ## Le rapport des valeurs propres
+
+
+          Certains cours définissent « raide » par ce rapport seul. C’est un bon indice, pas une preuve. Les
+          notes de Mirzaei donnent deux contre-exemples :
+
+
+          - une seule équation: elle peut être raide, alors que son rapport vaut toujours 1
+
+          - une valeur propre nulle: le rapport est infini, sans que le système soit forcément raide
+
+
+          ## Une seule équation raide
+
+
+          Imagine l’air relié à des murs dont la température est imposée et varie sur la journée. Il n’y a
+          plus qu’une inconnue. L’air suit les murs en minutes, la courbe est lente, et la limite sur le pas
+          reste d’environ 14 min. C’est raide, sans deuxième valeur propre.
+    questions:
+      - question: Un système a pour valeurs propres −200 et −2, par seconde. Quelles sont ses deux durées, et leur
+          rapport ?
+        reponse: 1/200 = 0,005 s et 1/2 = 0,5 s. Le rapport est de 100.
+      - question: Tu simules ce système pendant 0,01 s. Est-il raide pour toi ?
+        reponse: "Sans doute pas. La part rapide, 0,005 s, change beaucoup pendant ta simulation : c’est la précision
+          qui demande de petits pas. La gêne viendrait sur plusieurs secondes, quand cette part a disparu et
+          que le pas doit pourtant rester petit."
+      - question: Ton calcul explose avec un pas de 15 min et tient avec 12 min. Est-ce une preuve que le système est
+          raide ?
+        reponse: "Pas à lui seul. Il faut encore montrer que la précision voulue permettrait un pas bien plus long.
+          Ici oui, une fois l’air posé : la courbe varie en heures."
+  - titre: La région de stabilité
+    introduction: Douze minutes passent, quinze minutes cassent. On aimerait connaître la limite sans tâtonner.
+      Pour cela, on remplace la pièce par une équation si simple qu’un pas devient une multiplication.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: équation test (test equation)
+        phrases:
+          - "Dans la bonne base, celle des directions propres, la pièce se sépare en deux équations sans lien.
+            Chacune a la même forme : u′ = λ · u, où λ est une valeur propre."
+          - On étudie donc cette seule équation, dite « équation test ». Un pas d’Euler, de durée h, y devient
+            une multiplication par un nombre fixe G, le facteur d’amplification.
+          - "uₙ est l’état après n pas. Pour la pièce, λ est en « par heure » et h en heures : le produit z =
+            h · λ n’a pas d’unité."
+        formule: uₙ₊₁ = G · uₙ, avec G = 1 + z et z = h · λ
+        formuleTex: \begin{gathered} u_{n+1} = G\,u_n \\ G = 1 + z, \quad z = h\,\lambda \end{gathered}
+        image:
+          fichier: 07-equation-test.webp
+          credit: originale
+          alt: "Titre : une pièce, deux équations simples. En haut, u′ = A · u. Deux flèches vont vers λ = −9,09 par
+            heure, rapide, 6,6 min, et λ = −0,085 par heure, lente, 11,8 h. En bas, la forme commune : u′ = λ
+            · u."
+        enSavoirPlus: >-
+          D’où vient G ? La pente de l’équation test est λ · uₙ. Un pas d’Euler donne :
+
+
+          = uₙ₊₁ = uₙ + h · λ · uₙ
+
+          = (1 + z) · uₙ
+
+
+          ## Avec nos deux pas
+
+
+          Pour la part rapide, λ = −9,09 par heure :
+
+
+          - 12 min: z = −1,82, donc G = −0,82
+
+          - 15 min: z = −2,27, donc G = −1,27
+
+
+          Le signe moins fait le zigzag. La taille décide de la suite : 0,82 le réduit, 1,27 l’agrandit. En 40
+          pas, 1,27 devient plus de 14 000.
+
+
+          ## Les conditions
+
+
+          La séparation est exacte si A est constante et se diagonalise. Pour une équation non linéaire, on
+          regarde la jacobienne près de l’état du moment : un guide local, pas une garantie.
+
+
+          ## Même lettre, autre signe
+
+
+          « Différences finies pour la diffusion » notait aussi z une taille de pas, mais sans le signe : son
+          facteur s’écrivait 1 − z. Ici, λ n’est pas une conductivité.
+      - motCle: région de stabilité (stability region)
+        phrases:
+          - Après n pas, l’état est multiplié par Gⁿ. Il reste borné si la taille de G, notée |G|, ne dépasse
+            pas 1.
+          - "La région de stabilité est l’ensemble des z qui respectent cette condition. Pour Euler, c’est un
+            disque : centre −1, rayon 1."
+          - Place le point z = h · λ de ta part rapide. À 12 min, il est dans le disque. À 15 min, il est
+            dehors, et le calcul explose.
+        formule: "Euler : |1 + z| ≤ 1"
+        formuleTex: "|1 + z| \\le 1"
+        image:
+          fichier: 08-region.webp
+          credit: originale
+          alt: "Titre : Euler explicite, reste dans le disque. Le plan de z = h · λ. Un disque coloré centré en −1,
+            marqué borné, touche 0. Sur l’axe horizontal, le point 12 min est dans le disque, le point 15 min
+            dehors, du côté marqué explose."
+        enSavoirPlus: >-
+          Pourquoi un plan, et pas une simple ligne ? Parce que λ peut être un nombre complexe, quand le
+          système oscille. L’axe horizontal porte la partie réelle de z, l’axe vertical sa partie imaginaire.
+          |1 + z| est alors la distance entre z et −1 : d’où le disque.
+
+
+          ## Sur l’axe réel
+
+
+          Le disque va de −2 à 0. Avec λ négatif, il faut donc :
+
+
+          = −2 ≤ h · λ ≤ 0
+
+
+          ## Le bord
+
+
+          Sur le bord, |G| = 1 : l’erreur ne grandit pas, mais ne s’efface pas non plus. À l’intérieur, elle
+          s’efface.
+
+
+          ## À ne pas confondre
+
+
+          « Erreur, ordre et convergence » étudiait la stabilité quand h tend vers 0. Euler l’est toujours en
+          ce sens. Ici, h est fixé et l’on avance longtemps : on parle de stabilité absolue. C’est elle qui
+          décide si ton calcul de ce soir explose.
+      - motCle: pas maximal
+        phrases:
+          - Tous les points h · λ doivent être dans la région, un par valeur propre. C’est donc la plus rapide
+            qui commande.
+          - "Quand toutes les valeurs propres sont réelles et négatives, il suffit pour Euler que h ne dépasse
+            pas 2/|λ|, avec le plus grand |λ|. Pour la pièce : 2/9,09 = 0,22 h, soit 13,2 min."
+          - C’est la limite affichée par le programme. La part lente, seule, permettrait 23,5 h.
+        formule: h ≤ 2 / |λ| pour λ réel négatif
+        formuleTex: h \le \dfrac{2}{|\lambda|}
+        image:
+          fichier: 09-pas-max.webp
+          credit: originale
+          alt: "Titre : la direction la plus rapide fixe la limite. Une barre de 0 à 20 min : bornée jusqu’à 13,2 min,
+            elle explose ensuite. Dessous : limite = 2 / 9,09 h. En bas : la direction lente seule permettrait
+            23,5 h."
+        enSavoirPlus: >-
+          Retrouve ce que montrait le simulateur, en changeant la capacité de l’air :
+
+
+          - 0,05 MJ/K: λ = −17,7 par heure, limite 6,8 min
+
+          - 0,10 MJ/K: λ = −9,09 par heure, limite 13,2 min
+
+          - 0,20 MJ/K: λ = −4,78 par heure, limite 25,1 min
+
+
+          Une capacité deux fois plus petite : une limite presque deux fois plus courte.
+
+
+          ## Sans calculer de valeurs propres
+
+
+          Pour deux inconnues, c’est facile. Pour des milliers, on cherche seulement un ordre de grandeur du
+          plus grand |λ|. Ici, le plus grand coefficient de A, 8,64, en donne déjà une bonne idée.
+
+
+          ## Le lien avec le mur
+
+
+          « Différences finies pour la diffusion » trouvait un pas maximal pour la chaleur dans un mur. C’est
+          la même règle. Couper le mur en cases plus fines ajoute des valeurs propres de plus en plus rapides
+          : le système devient plus raide.
+      - motCle: valeur propre complexe
+        phrases:
+          - L’oscillateur de « Valeurs propres et directions privilégiées » a pour valeurs propres −1 ± 9,95i,
+            par seconde. En vrai, il oscille et s’éteint.
+          - Quand h grandit, le point z s’en va presque tout droit vers le haut. Or, près de 0, le disque
+            d’Euler est très étroit dans cette direction.
+          - "La limite est h = 0,02 s. Avec 0,05 s, Euler grandit à chaque pas, pour un mouvement qui
+            s’éteint. La règle 2/|λ| aurait promis 0,2 s : elle ne vaut que pour λ réel."
+        image:
+          fichier: 10-complexe.webp
+          credit: originale
+          alt: "Titre : un oscillateur sort vite du disque. Dans le plan de z, le disque d’Euler, marqué borné. Une
+            ligne en tirets monte depuis 0, tout près de l’axe vertical. Le point h = 0,02 s est sur le bord
+            du disque ; h = 0,05 s et h = 0,1 s sont dehors. En bas : λ = −1 + 9,95i par seconde."
+        enSavoirPlus: >-
+          Calcule la taille de G, pour λ = −1 + 9,95i. La partie imaginaire au carré vaut 99 :
+
+
+          = |1 + z|² = (1 − h)² + 99 h²
+
+          = 1 − 2h + 100 h²
+
+
+          Cette taille ne dépasse pas 1 si 100 h² ≤ 2h, donc si h ≤ 0,02 s.
+
+
+          ## Est-ce raide ?
+
+
+          Pas vraiment. Les deux valeurs propres ont la même taille, et le mouvement lui-même change vite :
+          une oscillation dure 0,63 s. Suivre sa courbe demande de toute façon de petits pas. Un pas limité ne
+          suffit donc pas pour dire « raide ».
+
+
+          ## Sans frottement
+
+
+          Avec λ = ±10i, |1 + z| dépasse 1 pour tout pas : Euler explose toujours, plus ou moins vite. Une
+          autre leçon s’occupera de ces mouvements qui doivent garder leur énergie.
+      - motCle: région de RK4
+        phrases:
+          - "RK4 a aussi un facteur G : les cinq premiers termes de la série de l’exponentielle. Sa région est
+            plus grande que le disque d’Euler. Sur l’axe réel, elle va jusqu’à −2,79."
+          - Pour la pièce, le pas maximal passe de 13,2 à 18,4 min seulement. Voilà pourquoi des pas de 20 min
+            explosent, malgré l’ordre 4.
+          - Et un pas de RK4 coûte quatre pentes. Pour tenir 24 h, il lui faut au moins 79 pas, soit 316
+            pentes, contre 110 à Euler. L’ordre rend plus précis ; il ne supprime pas la limite.
+        formule: G = 1 + z + z²/2 + z³/6 + z⁴/24
+        formuleTex: \begin{gathered} G = 1 + z + \dfrac{z^2}{2} \\ {} + \dfrac{z^3}{6} + \dfrac{z^4}{24} \end{gathered}
+        image:
+          fichier: 11-rk4.webp
+          credit: originale
+          alt: "Titre : RK4, une région plus grande, mais finie. Dans le plan de z = h · λ, le petit disque d’Euler est
+            à l’intérieur de la région de RK4, bien plus haute, qui coupe l’axe à −2,79 et à 0. Le point 20
+            min est juste dehors, à gauche. Le haut et le bas de la région sortent du cadre."
+        enSavoirPlus: >-
+          Pour 20 min, z = −3,03. Les termes, un par un :
+
+
+          = 1 − 3,03 + 4,59
+
+          − 4,64 + 3,52 = 1,44
+
+
+          La part rapide grandit de 44 % à chaque pas. Le vrai facteur serait e^(−3,03) = 0,05.
+
+
+          ## Pourquoi toujours une limite ?
+
+
+          Avec une méthode explicite de Runge-Kutta, G est un polynôme en z. Un polynôme non constant devient
+          aussi grand qu’on veut quand z s’éloigne. Sa région est donc toujours bornée. Aucune astuce
+          explicite de ce type n’y échappe.
+
+
+          ## Et l’oscillateur ?
+
+
+          La région de RK4 contient un morceau de l’axe vertical. Pour −1 ± 9,95i, le pas maximal passe de
+          0,02 à 0,295 s : presque quinze fois plus. Dans ce cas, RK4 gagne nettement, même en comptant ses
+          quatre pentes.
+
+
+          ## D’où viennent 316 pentes ?
+
+
+          = 1 440 / 18,38 = 78,3
+
+
+          Il faut 79 pas, et 4 × 79 = 316.
+      - motCle: trois questions à séparer
+        phrases:
+          - "Le modèle est-il stable ? Ici oui : la vraie pièce se calme, car ses deux valeurs propres sont
+            négatives. Le pas n’y change rien."
+          - Le calcul est-il stable ? Cela dépend de la méthode et du pas. Euler l’est à 12 min, pas à 15 min.
+          - Le calcul est-il précis ? C’est encore autre chose. À 12 min, Euler reste borné, mais l’air se
+            trompe de 2,2 °C au premier pas. À 3 min, l’écart ne dépasse pas 0,24 °C.
+        image:
+          fichier: 12-trois-questions.webp
+          credit: originale
+          alt: "Titre : trois questions, pas une. Un tableau pour Euler. Pas de 3 min : modèle calme oui, borné oui,
+            précis oui. 12 min : oui, oui, non. 15 min : oui, non, non. En bas : précis veut dire à moins de
+            0,5 °C de la vérité."
+        enSavoirPlus: >-
+          Le plus grand écart de l’air, sur 24 h, avec Euler :
+
+
+          - 1 min: 0,07 °C
+
+          - 3 min: 0,24 °C
+
+          - 6 min: 0,70 °C
+
+          - 12 min: 2,21 °C
+
+
+          Le pire arrive toujours dans les premières minutes, quand l’air bouge vraiment. À 24 h, même le pas
+          de 12 min n’a plus que 0,03 °C d’erreur.
+
+
+          ## Quand le modèle grandit
+
+
+          Prends u′ = +0,5 · u : la vraie solution grandit sans fin. Un calcul qui grandit est alors juste, et
+          un calcul qui reste petit serait faux. « Borné » n’est une qualité que si la vérité l’est aussi.
+
+
+          ## Le bon ordre
+
+
+          - d’abord: que fait le vrai système ?
+
+          - ensuite: mon pas respecte-t-il la région ?
+
+          - enfin: le résultat bouge-t-il encore quand je divise le pas ?
+    questions:
+      - question: Pour u′ = −50 · u, avec t en secondes, quel est le plus grand pas stable d’Euler ? Et de RK4 ?
+        reponse: "Euler : 2/50 = 0,04 s. RK4 : 2,79/50 = 0,056 s environ."
+      - question: Un système a pour valeurs propres −1, −3 et −400, par heure. Laquelle fixe le pas d’Euler, et
+          combien vaut-il au plus ?
+        reponse: "La plus rapide, −400 : h ≤ 2/400 = 0,005 h, soit 18 s."
+      - question: Ton calcul est borné et ne zigzague pas. Est-il précis ?
+        reponse: On ne peut pas le dire. La stabilité dit seulement que les erreurs ne grandissent pas sans fin. Il
+          faut diviser le pas et comparer.
+  - titre: Regarder depuis l’arrivée
+    introduction: Toutes nos méthodes partent d’ici et sautent en avant. Si la pente change vite, elles sautent
+      trop loin. Et si l’on choisissait la pente de l’endroit où l’on arrive ? Elle est inconnue, bien sûr.
+      Mais on peut l’écrire dans une équation.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: Euler implicite (backward Euler)
+        phrases:
+          - Euler explicite prend la pente du départ. Euler implicite prend celle de l’arrivée. f est la
+            fonction qui donne la pente, h le pas, et tₙ₊₁ l’instant d’arrivée.
+          - "L’inconnue uₙ₊₁ est alors des deux côtés de l’égalité : il faut résoudre, pas seulement calculer.
+            C’est le sens du mot « implicite »."
+          - Pour u′ = λ · u, c’est facile. Avec λ = −9,09 par heure, un départ à 10 et un pas de 1 h, on
+            trouve 10 / (1 + 9,09) = 0,99. Euler explicite aurait donné −80,9.
+        formule: uₙ₊₁ = uₙ + h · f(tₙ₊₁, uₙ₊₁)
+        formuleTex: \begin{gathered} u_{n+1} = u_n \\ {} + h\,f(t_{n+1}, u_{n+1}) \end{gathered}
+        image:
+          fichier: 13-implicite.webp
+          credit: originale
+          alt: "Titre : prends la pente de l’endroit où tu arrives. Une courbe descend. Depuis le départ, la ligne
+            explicite, en tirets, plonge jusqu’en bas bien avant la fin du pas. La ligne implicite, pente de
+            la fin, descend plus doucement et finit au-dessus de la courbe. Repères : départ, un pas plus
+            tard."
+        enSavoirPlus: >-
+          Pour l’équation test, déroule le calcul :
+
+
+          = uₙ₊₁ = uₙ + h · λ · uₙ₊₁
+
+          = uₙ / (1 − h · λ)
+
+
+          ## Pourquoi cela ne dépasse pas
+
+
+          La pente de l’arrivée est faible, puisque l’arrivée est déjà proche de l’équilibre. La méthode ne
+          peut pas s’élancer avec une pente énorme, puis dépasser. Dans notre exemple, plus h est grand, plus
+          on arrive près de 0, sans jamais le traverser.
+
+
+          ## La vraie valeur
+
+
+          = 10 · e^(−9,09) = 0,001
+
+
+          0,99 n’est donc pas précis. Mais l’erreur est petite devant 10, et elle va encore se réduire au pas
+          suivant.
+
+
+          ## Déjà rencontré
+
+
+          « Différences finies pour la diffusion » utilisait cette méthode pour les 19 points d’un mur. Ici,
+          elle s’applique à n’importe quelle équation u′ = f(t, u).
+      - motCle: A-stable
+        phrases:
+          - Le facteur d’Euler implicite est G = 1/(1 − z). Il reste borné partout, sauf dans un disque centré
+            en 1.
+          - "Toute la moitié gauche du plan est donc stable. Or, c’est là que tombent les systèmes qui se
+            calment : la partie réelle de leurs λ est négative, donc celle de z aussi. On la note Re z."
+          - Une méthode dont la région contient toute cette moitié gauche est dite A-stable. Pour l’équation
+            test, si le vrai système s’éteint, aucun pas ne la fait exploser.
+        formule: "|1 / (1 − z)| ≤ 1, dès que Re z ≤ 0"
+        formuleTex: \begin{gathered} \left|\dfrac{1}{1 - z}\right| \le 1 \\ \text{dès que } \operatorname{Re} z \le 0
+          \end{gathered}
+        image:
+          fichier: 14-a-stable.webp
+          credit: originale
+          alt: "Titre : Euler implicite, stable hors du disque. Le plan de z est coloré, sauf un disque blanc centré en
+            1, qui touche 0 et porte le mot grandit. À gauche de l’axe vertical : toute cette moitié est
+            bornée. En bas : A-stable, toute la moitié gauche."
+        enSavoirPlus: >-
+          Si Re z est négatif ou nul, z est au moins à la distance 1 du point 1. Donc |1 − z| ≥ 1, et G ne
+          dépasse pas 1.
+
+
+          ## Un revers
+
+
+          La région déborde sur la droite, là où le vrai système grandit. Prends u′ = +u, avec h = 3 :
+
+
+          = G = 1 / (1 − 3) = −0,5
+
+
+          Le calcul s’éteint en zigzaguant, alors que la vraie solution est multipliée par 20 à chaque pas.
+          Trop stable peut cacher une vraie explosion.
+
+
+          ## Ce que A-stable ne dit pas
+
+
+          - la précision: rien n’est promis sur l’erreur
+
+          - le non linéaire: la définition porte sur l’équation test
+
+          - l’explicite: aucune méthode explicite de Runge-Kutta n’est A-stable, car sa région est bornée
+      - motCle: stable mais faux
+        phrases:
+          - Puisque rien n’explose, prends un seul pas de 10 h. Euler implicite annonce un air à 11,9 °C. La
+            vraie valeur est 10,4 °C. Rien n’a zigzagué, et la réponse est fausse de 1,5 °C.
+          - Avec dix pas de 1 h, l’erreur tombe à 0,19 °C. La méthode reste d’ordre 1, comme Euler explicite.
+          - À pas égal, elle n’est pas plus précise en général. Avec 12 min pendant 24 h, les deux méthodes
+            finissent à 0,03 °C de la vérité. L’implicite achète le droit aux grands pas, pas la précision.
+        image:
+          fichier: 15-stable-faux.webp
+          credit: originale
+          alt: "Titre : stable, lisse, et faux. L’air en °C, de 20 à 5, sur 10 h. La vraie courbe finit à 10,4 °C. Un
+            seul pas de 10 h, en tirets, finit à 11,9 °C. En bas : petits points sombres, des pas de 1 h, tout
+            près de la vraie courbe."
+        enSavoirPlus: >-
+          D’où vient l’erreur ? Regarde la part lente, λ = −0,085 par heure, avec h = 10 h :
+
+
+          - calcul: 1 / (1 + 0,851) = 0,540
+
+          - vérité: e^(−0,851) = 0,427
+
+
+          Le calcul garde 54 % de l’écart, au lieu de 43 %. La part rapide, elle, a presque disparu dans les
+          deux cas.
+
+
+          ## Un amortissement inventé
+
+
+          Pour l’oscillateur, avec h = 0,1 s, Euler implicite garde 67 % de la taille à chaque pas. En vrai,
+          il en reste 90 %. Après 1 s, le calcul annonce 2 % au lieu de 37 %. Le mouvement semble bien plus
+          freiné qu’il ne l’est.
+
+
+          ## Le contrôle
+
+
+          Une courbe lisse ne prouve rien ici. Divise le pas, et regarde si la réponse bouge : 11,91 °C avec
+          un pas de 10 h, 10,63 °C avec 1 h, 10,49 °C avec 15 min. Elle se rapproche de 10,44 °C.
+      - motCle: méthode des trapèzes (trapezoidal method)
+        phrases:
+          - "Prends la moyenne de deux pentes : celle du départ, connue, et celle de l’arrivée, inconnue. La
+            méthode est encore implicite, mais d’ordre 2."
+          - "Son facteur est G = (1 + z/2)/(1 − z/2). Il reste borné dans toute la moitié gauche : elle est
+            A-stable aussi."
+          - Le programme lance les deux méthodes avec un pas de 1 h. À 10 h, les trapèzes donnent 10,46 °C,
+            Euler implicite 10,63 °C, pour 10,44 °C en vrai. Mais regarde aussi leurs premières valeurs.
+        formule: uₙ₊₁ = uₙ + h/2 · (f(tₙ, uₙ) + f(tₙ₊₁, uₙ₊₁))
+        formuleTex: \begin{gathered} u_{n+1} = u_n + \tfrac{h}{2}\bigl(f(t_n, u_n) \\ {} + f(t_{n+1}, u_{n+1})\bigr)
+          \end{gathered}
+        code: code/02-implicite.py
+        image:
+          fichier: 16-trapezes.webp
+          credit: originale
+          alt: "Titre : la moitié de la pente d’ici, la moitié de celle de là-bas. Une courbe descend. Un petit trait
+            montre la pente au départ, forte ; un autre la pente à la fin, faible. Le pas suit leur moyenne.
+            Repères : départ, un pas plus tard."
+        enSavoirPlus: >-
+          Le programme écrit les deux méthodes d’un coup. « p » est la part de la pente d’arrivée : 1 pour
+          Euler implicite, 0,5 pour les trapèzes. Il affiche l’air pendant les cinq premières heures, puis à
+          10 h :
+
+
+          - implicite: 16,97 ; 15,85 ; 14,98 ; 14,19 ; 13,47 °C
+
+          - trapèzes: 15,26 ; 16,67 ; 14,28 ; 14,44 ; 13,08 °C
+
+          - vérité: 16,70 ; 15,75 ; 14,87 ; 14,07 ; 13,33 °C
+
+
+          Les trapèzes gagnent à la fin, et perdent au début. La carte « zigzag » s’en occupe.
+
+
+          ## L’ordre 2, vérifié
+
+
+          Avec des pas de 3 min puis 1,5 min, l’erreur sur les murs à 10 h est divisée par 4. Celle d’Euler
+          implicite, par 2.
+
+
+          ## Trois noms
+
+
+          « Trapèzes » rappelle le calcul d’une aire, vu dans « Intégrer numériquement ». Pour l’équation de
+          la chaleur, la même idée s’appelle Crank-Nicolson.
+      - motCle: zigzag
+        phrases:
+          - Avec un pas de 1 h, les trapèzes placent l’air trop bas, puis trop haut, puis trop bas. Rien
+            n’explose, et pourtant la vraie température n’a jamais zigzagué.
+          - Que devient ce zigzag si l’on allonge encore le pas ? La méthode est A-stable, donc le calcul
+            reste borné. Cela ne dit pas tout.
+          - Prédis l’écart à 10 h avec un pas de 2 h, puis essaie.
+        simulation: zigzag-des-trapezes
+        image:
+          fichier: 17-zigzag.webp
+          credit: originale
+          alt: "Titre : trapèzes, pas de 1 h, ça zigzague. L’air en °C, avec les repères 10 et 20, de 0 à 6 h. L’air
+            calculé saute sous la vraie courbe, puis au-dessus, de moins en moins. L’air vrai, sans zigzag,
+            descend régulièrement. En bas : et avec un pas de 2 h ?"
+        enSavoirPlus: >-
+          Le simulateur reprend la pièce pendant 10 h, avec un air à 0,10 MJ/K. Deux méthodes : Euler
+          implicite et les trapèzes. Quatre pas, de 15 min à 2 h.
+
+
+          ## Que regarder ?
+
+
+          - les points: de quel côté de la courbe tombent-ils ?
+
+          - le bilan: le plus grand écart, puis l’écart à 10 h
+
+          - le changement de méthode: que fait Euler implicite avec le même pas ?
+
+
+          ## D’où vient le premier point ?
+
+
+          Le premier pas part de la pente du départ, −21,6 °C par heure. Pendant une heure entière, les
+          trapèzes en gardent la moitié, alors qu’en vrai elle ne dure que quelques minutes. L’air tombe à
+          15,3 °C, au lieu de 16,7 °C.
+
+
+          ## Pour prévoir
+
+
+          Calcule z pour la part rapide, puis G, avec la formule de la carte « méthode des trapèzes ». Compare
+          1 h et 2 h, et n’oublie pas de compter les pas.
+      - motCle: L-stable
+        phrases:
+          - "Pour une part très rapide, z est un très grand nombre négatif. Le facteur des trapèzes tend alors
+            vers −1 : cette part change de signe à chaque pas, et ne s’efface presque pas."
+          - "Celui d’Euler implicite tend vers 0 : elle disparaît, comme en vrai."
+          - "Une méthode A-stable dont le facteur tend vers 0 quand z part vers −∞ est dite L-stable. Euler
+            implicite l’est, les trapèzes non. Pour la pièce, avec un pas de 2 h : 0,05 contre −0,80."
+        formule: "L-stable : A-stable, et G → 0 quand z → −∞"
+        formuleTex: \begin{gathered} \text{A-stable, et } G \to 0 \\ \text{quand } z \to -\infty \end{gathered}
+        image:
+          fichier: 18-l-stable.webp
+          credit: originale
+          alt: "Titre : que reste-t-il d’une part très rapide ? Le facteur G d’un pas, entre −1 et 1, selon h · |λ| de
+            0,1 à 1000. Explicite : la courbe plonge sous −1. Euler implicite tend vers 0. Trapèzes : tend
+            vers −1."
+        enSavoirPlus: >-
+          Suis la part rapide de l’air, 2,26 °C au départ, pendant 10 h avec les trapèzes :
+
+
+          - pas de 1 h: G = −0,64, dix pas, il reste 0,03 °C
+
+          - pas de 2 h: G = −0,80, cinq pas, il reste 0,75 °C
+
+
+          Un pas plus long efface moins à chaque fois, et il y a moins de pas pour effacer.
+
+
+          ## Éviter le zigzag
+
+
+          Le facteur des trapèzes est positif tant que z > −2. Pour la pièce, cela demande un pas sous 13,2
+          min : la même limite qu’Euler explicite. Remèdes courants :
+
+
+          - au départ: quelques pas d’Euler implicite
+
+          - le pas: petit tant que l’air bouge
+
+          - la méthode: une autre, L-stable et d’ordre plus élevé
+
+
+          « Différences finies pour la diffusion » essaie le premier remède sur un mur.
+
+
+          ## L’autre face
+
+
+          Tuer les parts rapides est bon quand elles sont sans intérêt. Pour une onde ou un son, c’est l’effet
+          inverse de celui qu’on veut.
+    questions:
+      - question: Pour u′ = −4 · u, avec u = 10 au départ, fais un pas de 0,5 avec Euler explicite, Euler implicite,
+          puis les trapèzes. La vraie valeur est 1,35.
+        reponse: "z = −2. Explicite : 10 × (1 − 2) = −10. Implicite : 10/3 = 3,33. Trapèzes : 10 × (1 − 1)/(1 + 1) =
+          0. Aucun n’est précis : le pas est trop long."
+      - question: Une méthode est A-stable. Un collègue en conclut qu’on peut prendre n’importe quel pas. Que
+          réponds-tu ?
+        reponse: Pour un système linéaire qui se calme, le calcul n’explosera pas. Mais il peut être faux de 1,5 °C,
+          comme avec un seul pas de 10 h, ou zigzaguer, comme les trapèzes. Le pas se choisit alors selon la
+          précision voulue.
+      - question: Ton calcul zigzague, sans grandir, juste après une coupure brusque du chauffage. Quelle méthode
+          soupçonnes-tu, et que fais-tu ?
+        reponse: "Une méthode dont le facteur est négatif, proche de −1 : les trapèzes avec un grand pas, ou Euler
+          explicite juste sous sa limite, comme à 12 min. J’essaie Euler implicite sur les premiers pas, ou un
+          pas plus court."
+  - titre: Résoudre à chaque pas
+    introduction: Écrire « uₙ₊₁ des deux côtés » ne coûte rien. Le trouver, si. Pour la pièce, c’est un petit
+      système linéaire. Pour une équation non linéaire, il faut chercher une racine à chaque pas. Est-ce que
+      cela vaut le prix ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: un système linéaire par pas
+        phrases:
+          - "Pour la pièce, f(u) = A · u. Regroupe les inconnues à gauche : à chaque pas, il faut résoudre le
+            système ci-dessous. I est la matrice identité."
+          - Avec h = 1 h, les nombres de I − h · A sont 9,64 ; −7,20 ; −0,54 et 1,54.
+          - Cette matrice ne change pas tant que h et A ne changent pas. On la factorise en L · U une seule
+            fois. Chaque pas ne demande ensuite qu’une descente et une remontée. On ne calcule pas l’inverse.
+        formule: (I − h · A) · uₙ₊₁ = uₙ
+        formuleTex: (I - h\,A)\,u_{n+1} = u_n
+        image:
+          fichier: 19-systeme.webp
+          credit: originale
+          alt: "Titre : un pas = un système linéaire. La matrice 9,64 ; −7,2 ; −0,54 ; 1,54, puis l’état suivant, un
+            signe égal et l’état présent. Une flèche mène de la matrice à L · U, une fois, puis à : réutilise
+            à chaque pas. En bas : même A, même h, la matrice ne change jamais."
+        enSavoirPlus: >-
+          Pars de la formule d’Euler implicite :
+
+
+          = uₙ₊₁ = uₙ + h · A · uₙ₊₁
+
+          uₙ₊₁ − h · A · uₙ₊₁ = uₙ
+
+
+          ## Dans le programme « 02-implicite »
+
+
+          « lu_factor » factorise avant la boucle. « lu_solve » s’en sert à chaque tour. Pour les trapèzes, la
+          matrice est I − h/2 · A, et le côté connu contient la pente du départ.
+
+
+          ## Peut-on toujours résoudre ?
+
+
+          Oui, si aucun h · λ ne vaut 1. Pour un système qui se calme, les λ ont une partie réelle négative :
+          la matrice est toujours inversible.
+
+
+          ## Avec beaucoup d’inconnues
+
+
+          Factoriser une matrice pleine de taille n demande environ ⅔ n³ opérations ; chaque pas, 2n². Si
+          chaque équation ne relie que des voisins, comme dans un mur, presque tous les coefficients sont
+          nuls, et le travail baisse beaucoup.
+      - motCle: équation non linéaire du pas
+        phrases:
+          - "Nouvel objet, inventé : une plaque de métal de 1 m², chauffée à 800 K, dans une pièce à 293 K.
+            Elle ne perd que par rayonnement. Sa température T suit T′ = f(T), avec K = 1,276 × 10⁻¹¹, en K⁻³
+            par seconde."
+          - "Essaie un pas de 300 s. Euler explicite annonce −739 K : une température impossible, sous le zéro
+            absolu."
+          - "Euler implicite cherche la température d’arrivée v telle que v = 800 + 300 · f(v). L’inconnue v
+            est à la puissance 4 : plus question d’un système linéaire."
+        formule: f(T) = −K · (T⁴ − 293⁴)
+        formuleTex: f(T) = -K\,(T^4 - 293^4)
+        image:
+          fichier: 20-non-lineaire.webp
+          credit: originale
+          alt: "Titre : une plaque chaude, un pas de 300 s. Un axe des températures avec 0 K. À droite, le départ, 800
+            K. Un arc en tirets saute jusqu’à −739 K, dans la zone interdite : explicite, impossible. Un point
+            d’interrogation est entre 0 et 800 K. En bas : implicite, trouve v = 800 + 300 · f(v)."
+        enSavoirPlus: >-
+          La formule du rayonnement vient de « Chaleur, échanges et diffusion » : ε · σ · S · T⁴. Avec ε =
+          0,9, σ = 5,67 × 10⁻⁸ W/(m²·K⁴), S = 1 m² et une capacité C de 4 000 J/K, celle d’environ 1 mm
+          d’acier :
+
+
+          = K = ε · σ · S / C
+
+          = 1,276 × 10⁻¹¹
+
+
+          À 800 K, la pente vaut −5,13 K/s. En 300 s, Euler retire donc 1 539 K.
+
+
+          ## La limite du pas
+
+
+          Ici, λ est la dérivée de f :
+
+
+          = λ = −4 · K · T³
+
+          = −0,0261 par s à 800 K
+
+
+          Euler explicite demande donc h ≤ 76,5 s au départ. Plus froide, la plaque devient plus lente, et la
+          limite s’allonge. Avec une équation non linéaire, la raideur change en route.
+
+
+          ## Est-elle raide ?
+
+
+          Pas au départ : sa température change vraiment en une minute. Elle sert à montrer l’équation à
+          résoudre, sur une seule inconnue.
+      - motCle: Newton dans un pas
+        phrases:
+          - "Range tout du même côté : F(v) = v − 800 − 300 · f(v). On cherche où F vaut 0. C’est le travail
+            de la méthode de Newton."
+          - "Le premier essai est l’état connu, 800 K. Chaque tour suit la tangente : 626, puis 545, puis
+            529,3 K. Le programme s’arrête quand la correction passe sous 0,001 K : cinq tours, 528,84 K."
+          - "C’est la réponse exacte de ce pas, pas la vraie température : après 300 s, la plaque est à 434 K.
+            Newton résout l’équation ; il ne répare pas un pas trop long."
+        formule: v ← v − F(v) / F′(v), avec F′(v) = 1 − h · f′(v)
+        formuleTex: \begin{gathered} v \leftarrow v - \dfrac{F(v)}{F'(v)} \\ F'(v) = 1 - h\,f'(v) \end{gathered}
+        code: code/03-newton.py
+        image:
+          fichier: 21-newton.webp
+          credit: originale
+          alt: "Titre : Newton trouve la température suivante. La courbe F(v), ce qui reste faux, monte avec v. Depuis
+            800, une tangente descend à 626 ; de là, une autre mène près de 529, où F vaut 0. En bas : v en
+            kelvins ; F = 0 est la réponse."
+        enSavoirPlus: >-
+          Le premier tour, à la main :
+
+
+          - F(800): 0 − 300 × (−5,131) = 1 539
+
+          - F′(800): 1 + 300 × 0,02613 = 8,84
+
+
+          = 800 − 1 539 / 8,84 = 626 K
+
+
+          ## Y a-t-il une seule réponse ?
+
+
+          Oui, parmi les températures positives : F y augmente toujours, et passe du négatif au positif. Une
+          racine négative existe aussi, sans aucun sens. Vérifie donc que v est une température possible.
+
+
+          ## Dix pas au lieu d’un
+
+
+          Avec dix pas de 30 s, Euler implicite donne 447,8 K. C’est plus près des 434,4 K, et encore à 13 K.
+          L’ordre 1 se paie.
+
+
+          ## Lire le programme
+
+
+          « f » est la pente, « df » sa dérivée, « s » la correction. La première ligne affichée est l’essai
+          explicite. La limite de dix tours évite une boucle sans fin.
+      - motCle: jacobienne du pas
+        phrases:
+          - "Avec plusieurs inconnues, la pente f′ devient la jacobienne J : une ligne par équation, une
+            colonne par inconnue. Chaque tour résout un système linéaire pour trouver la correction s, puis
+            ajoute s à v."
+          - "J peut venir d’une formule. Sinon, on la mesure : on bouge une inconnue à la fois, donc un appel
+            à f de plus par inconnue."
+          - On peut aussi garder une vieille J. Pour la plaque, la pente de 800 K, jamais remise à jour, mène
+            à la même réponse, en 25 tours au lieu de 5.
+        formule: (I − h · J) · s = −F(v), puis v ← v + s
+        formuleTex: \begin{gathered} (I - h\,J)\,s = -F(v) \\ v \leftarrow v + s \end{gathered}
+        image:
+          fichier: 22-jacobienne.webp
+          credit: originale
+          alt: "Titre : une vieille pente marche encore, plus lentement. L’erreur en kelvins, de 1000 à 0,001, après
+            chaque tour de Newton, de 0 à 10. Pente fraîche : la courbe plonge en trois tours. Pente gardée du
+            départ : elle descend en ligne droite, bien plus lentement."
+        enSavoirPlus: >-
+          J est la jacobienne de f, celle du problème. « Trouver une racine » notait J la jacobienne de F.
+          Ici, celle de F est I − h · J.
+
+
+          ## Pourquoi une vieille J suffit parfois
+
+
+          La réponse est le point où F = 0. J n’y apparaît pas : elle dit seulement dans quelle direction
+          chercher. Si les tours convergent, la réponse est la bonne. Mais J décide si l’on converge, et à
+          quelle vitesse.
+
+
+          ## Pourquoi c’est rentable
+
+
+          Garder J, c’est aussi garder sa factorisation LU. À n inconnues, un tour de plus coûte environ 2n²
+          opérations ; une factorisation, ⅔ n³. Les solveurs professionnels réutilisent donc J autant qu’ils
+          peuvent.
+
+
+          ## Une J fausse
+
+
+          Avec un signe faux dans la dérivée, la plaque s’éloigne : 800, 1 025, 1 311, 1 663 K. Compare
+          toujours une J écrite à la main à des différences finies.
+      - motCle: coût d’un pas implicite
+        phrases:
+          - "Compte le travail pour 24 h de pièce. Euler explicite, à 12 min : 120 pas, donc 120 pentes. Euler
+            implicite, à 1 h : 24 pas, donc une factorisation LU et 24 résolutions."
+          - Un pas implicite coûte plus cher, mais il y en a moins. Plus le système est raide, plus l’échange
+            est bon.
+          - "Compare aussi l’erreur sur l’air, au même instant. À 24 h : 0,03 °C pour l’explicite, 0,14 °C
+            pour l’implicite. À 1 h, c’est l’inverse : 0,84 °C contre 0,26 °C. Mais l’implicite n’a rien
+            calculé avant 1 h : la chute rapide de l’air lui échappe."
+        image:
+          fichier: 23-cout.webp
+          credit: originale
+          alt: "Titre : 24 h de pièce, que paies-tu ? Deux boîtes. Euler explicite : 120 pas de 12 min, 120 pentes.
+            Euler implicite : 24 pas de 1 h, 1 LU, 24 résolutions. En bas : moins de pas, des pas plus chers."
+        enSavoirPlus: >-
+          Pour une équation non linéaire, chaque pas implicite demande :
+
+
+          - J: une formule, ou un appel à f par inconnue
+
+          - LU: une factorisation de I − h · J
+
+          - chaque tour: un appel à f, une descente et une remontée
+
+
+          Pour la plaque, dix pas de 30 s demandent 33 tours de Newton en tout, et l’erreur finale est de 13
+          K. Dix pas d’Euler explicite demandent 10 pentes, pour 16 K d’erreur. Ici, l’implicite n’apporte
+          presque rien.
+
+
+          ## Pourquoi pas des secondes ?
+
+
+          Un temps mesuré dépend de la machine, du langage et de la taille du système. Avec deux inconnues,
+          une boucle Python passe surtout son temps à faire tourner la boucle. Les comptes, eux, se
+          transportent.
+
+
+          ## Le seuil
+
+
+          L’implicite gagne quand le nombre de pas économisés dépasse le surcoût d’un pas. Pour de grands
+          systèmes, ce surcoût peut être énorme : on profite alors des zéros de la matrice.
+    questions:
+      - question: Pour u′ = −u², avec u = 1 et h = 1, écris l’équation d’Euler implicite, puis fais un tour de Newton
+          depuis v = 1.
+        reponse: F(v) = v − 1 + v². F(1) = 1 et F′(1) = 1 + 2 = 3. Donc v = 1 − 1/3 = 0,667. La racine est 0,618.
+      - question: Le pas h change au milieu d’un calcul linéaire. Que faut-il refaire ?
+        reponse: La factorisation LU, car la matrice I − h · A contient h. A, elle, ne change pas.
+      - question: Un système a 1 000 inconnues, et pas de formule pour J. Combien d’appels à f pour la mesurer une
+          fois ?
+        reponse: "Environ 1 000 : un par inconnue, en plus de l’appel au point de départ. C’est une bonne raison de
+          fournir J, ou de dire où sont ses zéros."
+  - titre: Choisir son solveur
+    introduction: Euler implicite est solide, mais d’ordre 1. Les trapèzes sont d’ordre 2, mais zigzaguent.
+      Existe-t-il mieux ? Et avec un vrai solveur, comment savoir lequel prendre sans tout calculer à la main
+      ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: méthode multipas (multistep method)
+        phrases:
+          - "RK4 regarde quatre fois dans un pas, puis oublie tout. Une méthode multipas fait le contraire :
+            elle se sert des valeurs déjà calculées, aux pas d’avant."
+          - "Fais passer une parabole par trois points : l’état d’avant, l’état présent, et l’état suivant,
+            inconnu. Demande que sa pente au dernier point soit celle que donne f."
+          - "On obtient une méthode implicite d’ordre 2, pour une seule résolution par pas. Au tout premier
+            pas, il manque une valeur passée : on démarre avec Euler implicite."
+        formule: (3uₙ₊₁ − 4uₙ + uₙ₋₁) / (2h) = f(tₙ₊₁, uₙ₊₁)
+        formuleTex: \begin{gathered} \dfrac{3u_{n+1} - 4u_n + u_{n-1}}{2h} \\ = f(t_{n+1}, u_{n+1}) \end{gathered}
+        image:
+          fichier: 24-multipas.webp
+          credit: originale
+          alt: "Titre : souviens-toi du passé au lieu de repartir de zéro. Trois points : avant, maintenant, suivant.
+            Une courbe passe par les trois. Au dernier point, un trait épais : sa pente = f. En bas : deux
+            points connus, un inconnu."
+        enSavoirPlus: >-
+          Pour l’équation test, la formule devient :
+
+
+          = (3 − 2z) · uₙ₊₁ = 4uₙ − uₙ₋₁
+
+
+          ## Sur la pièce
+
+
+          Avec un pas de 1 h, elle donne 16,97, puis 15,73, puis 14,90 °C : aucun zigzag. À 10 h, l’erreur est
+          de 0,02 °C, contre 0,2 °C pour Euler implicite. En divisant le pas par deux, elle est divisée par 4
+          : ordre 2.
+
+
+          ## D’où viennent 3, −4 et 1 ?
+
+
+          De l’interpolation, vue dans « Interpoler et approcher » : on dérive la parabole qui passe par les
+          trois points, puis on prend sa pente au dernier.
+
+
+          ## Implicite ou explicite
+
+
+          Multipas ne veut pas dire implicite. Les méthodes d’Adams-Bashforth sont multipas et explicites :
+          elles combinent des pentes passées. Elles coûtent un seul appel à f par pas, et ont, elles aussi,
+          une région bornée.
+
+
+          ## Le prix de la mémoire
+
+
+          Changer de pas est plus délicat : les valeurs passées ne tombent plus au bon endroit.
+      - motCle: méthodes BDF
+        phrases:
+          - Avec plus de points passés, on monte en ordre. Cette famille s’appelle BDF, pour « formules de
+            différentiation rétrograde ». L’ordre 1 est Euler implicite ; l’ordre 2, la méthode de la
+            parabole.
+          - Les ordres 1 et 2 sont A-stables. De 3 à 6, un morceau de la moitié gauche se perd, près de l’axe
+            vertical. À partir de 7, la méthode est inutilisable.
+          - "Tout l’axe réel négatif reste stable jusqu’à l’ordre 6 : parfait pour la chaleur. Pour un système
+            qui oscille peu amorti, méfie-toi des ordres élevés. On admet ces résultats."
+        image:
+          fichier: 25-bdf.webp
+          credit: originale
+          alt: "Titre : un ordre plus élevé perd du terrain. Deux plans de z = h · λ. BDF d’ordre 2 : seule une petite
+            zone à droite est blanche ; moitié gauche, tout est borné. BDF d’ordre 5 : une grande zone blanche
+            mord à gauche de l’axe vertical, en deux lobes ; moitié gauche, une bouchée est perdue. En bas :
+            vert, borné."
+        enSavoirPlus: >-
+          Les cours mesurent ce qui reste par un angle α, de part et d’autre de l’axe réel négatif. Notre
+          calcul du bord donne :
+
+
+          - ordres 1 et 2: 90°, toute la moitié gauche
+
+          - ordre 3: 86°
+
+          - ordre 4: 73°
+
+          - ordre 5: 52°
+
+          - ordre 6: 18°
+
+
+          Une méthode qui garde un tel secteur est dite A(α)-stable.
+
+
+          ## La barrière de Dahlquist
+
+
+          Un théorème, admis ici, dit qu’une méthode linéaire multipas A-stable est forcément implicite, et
+          d’ordre 2 au plus. Pour monter plus haut en restant A-stable, il faut changer de famille : Radau,
+          par exemple, est une méthode de Runge-Kutta implicite d’ordre 5.
+
+
+          ## Pourquoi 7 échoue
+
+
+          À partir de l’ordre 7, le calcul explose même pour u′ = 0 et des pas minuscules : la formule
+          elle-même amplifie les petites fautes, comme la formule à deux valeurs d’« Erreur, ordre et
+          convergence ».
+      - motCle: solve_ivp et ses méthodes
+        phrases:
+          - "Dans SciPy, « solve_ivp » règle le pas tout seul, selon une tolérance : l’erreur qu’il
+            s’autorise. Par défaut, il prend RK45, explicite. Pour un système raide : Radau ou BDF,
+            implicites. LSODA passe d’une famille à l’autre selon ce qu’il détecte."
+          - « nfev » compte les appels à f, « njev » les jacobiennes, « nlu » les factorisations. « jac »
+            permet de donner J ; sinon, SciPy l’estime.
+          - "Le programme compare les nfev, à la tolérance par défaut. RK45 en demande-t-il plus du triple des
+            autres ? Sur 1 h, non : False. Sur 24 h, oui : True, face aux trois. Mais cet écart fond quand on
+            resserre la tolérance : la précision impose alors, elle aussi, de petits pas."
+        code: code/04-solveurs.py
+        image:
+          fichier: 26-solve-ivp.webp
+          credit: originale
+          alt: "Titre : qui traverse 24 h à moindre prix ? Quatre méthodes. RK45 : explicite, beaucoup de pas courts.
+            Radau : implicite, ordre 5. BDF : implicite, ordres 1 à 5. LSODA : change tout seul. En bas : à la
+            tolérance par défaut, RK45, plus du triple d’appels."
+        enSavoirPlus: >-
+          Le programme n’affiche que des conclusions, car les comptes exacts peuvent changer avec la version
+          ou la machine. « accord » : les réponses finales sont à moins de 0,05 °C l’une de l’autre.
+
+
+          ## Le rôle de la tolérance
+
+
+          Par défaut, sur 100 h, l’écart dépasse un facteur 10. Avec rtol = 10⁻⁸ (tolérance relative) et atol
+          = 10⁻¹¹ (absolue), sur 24 h, Radau appelle f plus souvent que RK45.
+
+
+          ## RK45 n’explose pas
+
+
+          Son pas adaptatif voit l’erreur grandir et raccourcit. Il répond juste, mais reste bloqué à des pas
+          de 20 min environ, même sur une courbe presque plate. Avec un bon solveur, un système raide
+          n’explose pas : il est d’une lenteur inexpliquée.
+
+
+          ## Des comptes à lire avec soin
+
+
+          Pour Radau et BDF, nfev oublie les appels qui servent à estimer J. Les factorisations, coûteuses,
+          sont dans nlu.
+
+
+          ## Donner J
+
+
+          « jac » reçoit une fonction jac(t, u). Radau et BDF acceptent aussi une matrice constante ; LSODA
+          non.
+      - motCle: choisir, et répondre
+        phrases:
+          - Alors, pourquoi le calcul explose-t-il ? L’air, rapide, met le point z hors de la région d’Euler
+            dès que le pas dépasse 13,2 min. Son erreur grandit alors à chaque pas, même quand la vraie courbe
+            ne bouge presque plus.
+          - "Commence par RK45. S’il fait bien trop de pas pour une courbe lisse, essaie Radau ou BDF. Puis
+            resserre la tolérance, et compare de nouveau : les réponses doivent se rejoindre, mais le solveur
+            le moins cher peut changer."
+          - Notre limite dépend de valeurs supposées. Avec une capacité de l’air entre 0,05 et 0,20 MJ/K, elle
+            irait de 7 à 25 min environ.
+        image:
+          fichier: 27-choisir.webp
+          credit: originale
+          alt: "Un organigramme. Titre : quel solveur pour ce problème ? Essaie d’abord RK45. Question : des pas bien
+            trop petits ? Non : garde RK45. Oui : Radau ou BDF. En bas : tolérance plus serrée, compare de
+            nouveau."
+        enSavoirPlus: >-
+          C’est aussi le conseil de la documentation de SciPy : RK45 d’abord, puis Radau ou BDF s’il fait un
+          nombre inhabituel de pas, diverge ou échoue.
+
+
+          ## Radau ou BDF ?
+
+
+          - Radau: ordre 5, A-stable ; plus de travail par pas
+
+          - BDF: garde le passé, donc peu d’appels à f ; prudence si le système oscille peu amorti
+
+          - LSODA: pratique quand la raideur va et vient
+
+
+          ## Quand rester explicite
+
+
+          - durée courte: la simulation ne dépasse guère la part rapide
+
+          - part rapide utile: tu veux la voir en détail
+
+          - oscillation peu amortie: tu veux suivre chaque oscillation
+
+
+          ## Changer le modèle
+
+
+          Si l’air rapide ne t’intéresse pas, tu peux aussi l’enlever : poser qu’il suit les murs à chaque
+          instant. Il ne reste qu’une équation lente. C’est souvent la meilleure économie, à condition de dire
+          ce qu’on a perdu : ici, la première demi-heure.
+    questions:
+      - question: Avec h = 0,5 et u′ = −2u, l’état d’avant vaut 1 et l’état présent 0,5. Calcule l’état suivant avec
+          la formule de la carte « méthode multipas ».
+        reponse: 2h = 1, donc 3v − 4 × 0,5 + 1 = −2v. On a 5v = 1, donc v = 0,2.
+      - question: RK45 fait 20 000 pas pour une courbe presque plate. Que soupçonnes-tu, et quel essai fais-tu ?
+        reponse: "Un système raide, si la tolérance n’est pas très serrée : le pas est alors tenu par la stabilité.
+          J’essaie Radau ou BDF avec les mêmes tolérances, et je compare les réponses et les comptes."
+      - question: Un pont vibre très peu amorti, et tu veux chaque oscillation. Un collègue propose BDF d’ordre 5. Ton
+          avis ?
+        reponse: "Prudence. Ses valeurs propres sont près de l’axe vertical, là où cette méthode perd de la stabilité.
+          Et il faut de toute façon de petits pas pour voir chaque oscillation : une méthode explicite d’ordre
+          élevé peut suffire."

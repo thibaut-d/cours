@@ -1,0 +1,1417 @@
+# Leçon en brouillon (vague 3, leçon L4, tronc commun).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : licence. Frontière : LU, Cholesky, κ et le résidu sont en L1 ; le calcul de valeurs propres en L5 ;
+# le multigrille et la mesure des temps de calcul ont chacun leur leçon. Ici, on compte des opérations et des octets.
+# Inventés, et dits comme tels : la plaque d’acier, ses chauffages, le cube, la nappe d’eau.
+# Repris : K = [2 −1 ; −1 2] (« Valeurs propres et directions privilégiées »), 8n opérations pour un système tridiagonal
+# (« Différences finies pour la diffusion »), A = G · Gᵀ et ses coûts (« Résoudre un système linéaire »).
+# Lettres : A matrice, x inconnues, b second membre, r résidu, M matrice facile à résoudre, B matrice d’itération,
+# ρ son rayon spectral, p direction, α longueur du pas, G facteur de Cholesky, N points par côté, n inconnues, nz non-zéros.
+# Nombres : programmes de code/ et scripts/simulation/grandes-matrices-creuses.py, qui les écrit dans les références :
+# - « lecon » : recalculés à chaque contrôle ; - « grands » : un million d’inconnues, notés, recalculés par l’option --grand.
+# Seule exception : la fourchette 479 à 495 tours (deux matières, sans préconditionneur) réunit nos essais et ceux de la relecture.
+titre: Grandes matrices creuses et méthodes itératives
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 34
+langue: fr
+statut: brouillon
+resume: Un million d’inconnues, presque que des zéros. Apprends à ne stocker que l’utile, à prévoir le
+  remplissage d’une factorisation, puis à approcher la solution tour après tour avec le gradient conjugué et
+  un bon préconditionneur.
+sources:
+  - libelle: "Driscoll et Braun · Fundamentals of Numerical Computation, section 8.4 : sous-espaces de Krylov,
+      construits par des produits matrice-vecteur"
+    url: https://tobydriscoll.net/fnc-julia/krylov/subspace.html
+  - libelle: "Driscoll et Braun · section 8.5 : GMRES, résidu minimal, mémoire croissante, redémarrage"
+    url: https://tobydriscoll.net/fnc-julia/krylov/gmres.html
+  - libelle: "Driscoll et Braun · section 8.6 : gradient conjugué, plafond de l’erreur en √κ"
+    url: https://tobydriscoll.net/fnc-julia/krylov/minrescg.html
+  - libelle: "Driscoll et Braun · section 8.8 : préconditionneur diagonal, factorisation incomplète, compromis de
+      coût"
+    url: https://tobydriscoll.net/fnc-julia/krylov/precond.html
+  - libelle: "Shewchuk · An Introduction to the Conjugate Gradient Method Without the Agonizing Pain : cuvette,
+      directions conjuguées, arrondis"
+    url: https://www.cs.cmu.edu/~quake-papers/painless-conjugate-gradient.pdf
+  - libelle: "Barrett et al. · Templates for the Solution of Linear Systems : Jacobi, Gauss-Seidel, critères
+      d’arrêt, factorisation incomplète"
+    url: https://www.netlib.org/templates/templates.pdf
+  - libelle: "UC Santa Barbara, CS 219 · Gilbert, Fill Bounds for Nested Dissection : remplissage vu sur un
+      graphe, ordre ligne par ligne, grilles 2D et 3D"
+    url: https://sites.cs.ucsb.edu/~gilbert/cs219/cs219Spr2018/Notes/fill.pdf
+  - libelle: "Cornell, CS 4220 · Bindel, Direct to Iterative : matrice d’itération, diagonale dominante, rayon
+      spectral"
+    url: https://www.cs.cornell.edu/courses/cs4220/2023sp/lec/2023-03-13.pdf
+  - libelle: "SciPy 1.16 · sparse.csr_array : les trois listes du format CSR"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/generated/scipy.sparse.csr_array.html
+  - libelle: "SciPy 1.16 · sparse.linalg.splu : ordres proposés, COLAMD par défaut"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/generated/scipy.sparse.linalg.splu.html
+  - libelle: "SciPy 1.16 · sparse.linalg.cg : rtol, atol, info, rôle de M"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/generated/scipy.sparse.linalg.cg.html
+  - libelle: "SciPy 1.16 · sparse.linalg.gmres : redémarrage tous les 20 tours par défaut"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/generated/scipy.sparse.linalg.gmres.html
+introduction: >-
+  Une plaque d’acier est chauffée par endroits. Tu veux sa température en un million de points. Chaque point
+  donne une équation, donc une matrice d’un million de lignes et d’un million de colonnes. Presque toutes ses
+  cases sont nulles. Que faire ?
+
+
+  Écrite en entier, cette matrice ne tient pas dans la mémoire d’un ordinateur personnel. Et l’élimination de
+  « Résoudre un système linéaire » risque de remplir ses zéros. Il faut donc apprendre à garder les zéros,
+  puis à s’en servir.
+
+
+  Il te faut LU, Cholesky, le conditionnement et le résidu de « Résoudre un système linéaire », les valeurs
+  propres et les matrices définies positives de « Valeurs propres et directions privilégiées », les graphes de
+  « Algorithmes, structures et coût » et le point fixe de « Trouver une racine ». Les quatre programmes
+  utilisent Python ; trois demandent NumPy ou SciPy. Tu peux les sauter.
+
+
+  À la fin, tu sauras choisir entre une méthode directe, qui factorise, et une méthode itérative, qui corrige
+  une réponse tour après tour. Tu sauras aussi suivre cette correction par son résidu. La plaque et ses
+  chauffages sont inventés. On compte ici des opérations et des octets ; mesurer des durées est le sujet d’une
+  autre leçon.
+chapitres:
+  - titre: Ne stocker que l’utile
+    introduction: Avant de résoudre, il faut écrire le système et le ranger quelque part. D’où viennent ces zéros
+      ? Et comment ne pas les écrire, sans perdre la place des autres nombres ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: une équation par point
+        phrases:
+          - Une plaque carrée en acier, épaisse de 2 cm, est chauffée par endroits. Son bord est tenu à une
+            température fixe. On pose 1 000 × 1 000 points à l’intérieur.
+          - xᵢ est l’écart de température entre le point i et le bord, en °C. Entre deux points voisins, un
+            écart de 1 °C fait passer 1 W.
+          - À l’équilibre, le point i cède à ses quatre voisins toute la puissance bᵢ qu’il reçoit, en watts.
+            Cela donne une équation par point, donc un million d’équations.
+        formule: 4xᵢ − (somme des x des 4 voisins) = bᵢ
+        formuleTex: "\\begin{gathered} 4\\,x_i - S_i = b_i \\\\ S_i : \\text{somme des 4 voisins} \\end{gathered}"
+        image:
+          fichier: 01-plaque.webp
+          credit: originale
+          alt: "Titre : un point échange avec quatre voisins. Une grille de points. Le point central, marqué 4, est
+            relié à quatre voisins marqués −1. Une flèche rouge apporte la puissance bᵢ. Texte : 1 000 × 1 000
+            points, un million d’équations."
+        enSavoirPlus: >-
+          D’où vient 1 W par degré ? L’acier choisi conduit k = 50 W/(m·K), et la plaque a une épaisseur e = 2
+          cm. Entre deux points distants de Δx, la chaleur traverse une bande de largeur Δx et de longueur Δx.
+          Un degré d’écart y fait passer :
+
+
+          = k · e · Δx / Δx
+
+          50 × 0,02 = 1 W/K
+
+
+          La finesse de la grille ne change donc pas ce nombre.
+
+
+          ## Près du bord
+
+
+          Un voisin posé sur le bord a un écart de 0. Il disparaît de la somme, mais le 4 reste : le point lui
+          cède quand même de la chaleur.
+
+
+          ## Ce que le modèle suppose
+
+
+          Les deux faces de la plaque sont isolées, et la température est la même dans toute l’épaisseur. «
+          Différences finies pour la diffusion » montre d’où vient ce genre d’équation.
+      - motCle: matrice creuse (sparse matrix)
+        phrases:
+          - Range les équations dans A · x = b. Chaque ligne de A contient un 4 sur la diagonale, et un −1 par
+            voisin. Cela fait au plus 5 nombres non nuls sur un million.
+          - Une matrice est creuse quand elle a assez de zéros pour qu’il soit utile de ne pas les écrire.
+          - "Ses non-zéros dessinent un graphe : chaque point est un sommet, et chaque −1 une arête entre deux
+            voisins. Notre matrice est aussi symétrique et définie positive. Cela servira."
+        image:
+          fichier: 02-creuse.webp
+          credit: originale
+          alt: "Titre : la grille et sa matrice. À gauche, une grille de 4 × 4 points reliés à leurs voisins ; un point
+            et ses quatre voisins sont colorés. À droite, la matrice 16 × 16 : une diagonale, deux voisines
+            interrompues, deux plus loin, le reste vide. La ligne du point coloré est mise en couleur. Textes
+            : graphe, matrice."
+        enSavoirPlus: >-
+          Avec N points par côté, il y a n = N² inconnues. On compte 5 nombres par ligne, puis on retire les
+          voisins absents, N par côté :
+
+
+          = nz = 5N² − 4N
+
+          5 000 000 − 4 000
+
+          = 4 996 000
+
+
+          nz est le nombre de non-zéros. En moyenne, 5 cases sur un million sont utiles.
+
+
+          ## Pourquoi définie positive ?
+
+
+          Calcule x · (A · x). En regroupant les termes par arête, on trouve une somme de carrés : (xᵢ − xⱼ)²
+          pour chaque paire de voisins, et xᵢ² pour chaque liaison avec le bord.
+
+
+          Cette somme n’est jamais négative. Elle n’est nulle que si tous les voisins sont égaux et si ceux du
+          bord valent 0, donc si x = 0.
+
+
+          ## La numérotation compte
+
+
+          On numérote ici ligne par ligne. Un autre ordre donne une autre image, mais le même graphe.
+      - motCle: format CSR (compressed sparse row)
+        phrases:
+          - "Prends [4 −1 0 0 ; −1 4 0 −1 ; 0 0 5 0 ; 0 −1 0 3]. Lis-la ligne par ligne, sans les zéros. Tu
+            obtiens deux listes : les valeurs, et leur numéro de colonne, compté à partir de 0."
+          - "Il manque les fins de ligne. Une troisième liste donne la place où commence chaque ligne : 0, 2,
+            5, 6. On ajoute la fin : 8."
+          - La ligne numéro 1, la deuxième, occupe donc les places 2, 3 et 4. On y lit −1, 4 et −1, dans les
+            colonnes 0, 1 et 3.
+        image:
+          fichier: 03-csr.webp
+          credit: originale
+          alt: "Titre : trois listes au lieu de 16 cases. En haut, la matrice, avec sa deuxième ligne colorée. En
+            dessous, trois listes. values : 4, −1, −1, 4, −1, 5, −1, 3. columns : 0, 1, 0, 1, 3, 2, 1, 3.
+            starts : 0, 2, 5, 6, 8. Les places 2 à 4 sont colorées, ainsi que 2 et 5 dans starts."
+        enSavoirPlus: >-
+          SciPy nomme ces trois listes :
+
+
+          - data: les valeurs
+
+          - indices: les numéros de colonne
+
+          - indptr: le début de chaque ligne, puis la fin
+
+
+          Lignes et colonnes se comptent à partir de 0, comme partout en Python.
+
+
+          ## Lire une ligne
+
+
+          Pour la ligne i, on prend les places de indptr[i] jusqu’à indptr[i + 1], cette dernière exclue. Une
+          ligne vide a deux nombres égaux.
+
+
+          ## Ce que CSR fait bien
+
+
+          - parcourir une ligne: immédiat
+
+          - multiplier par un vecteur: direct
+
+          - parcourir une colonne: lent, car il faut fouiller toutes les lignes
+
+          - ajouter un non-zéro: coûteux, car il faut décaler les listes
+
+
+          Le format CSC range les colonnes au lieu des lignes. La factorisation splu de SciPy le préfère. Pour
+          construire une matrice, on part souvent de triplets (ligne, colonne, valeur), puis on convertit.
+      - motCle: 8 To en entier, 64 Mo en CSR
+        phrases:
+          - Une matrice pleine d’un million de lignes et de colonnes contient 10¹² nombres de 8 octets. Cela
+            fait 8 000 milliards d’octets, soit 8 To.
+          - En CSR, on garde nz non-zéros et n lignes. Chaque non-zéro prend 8 octets pour sa valeur et 4 pour
+            sa colonne. Chaque début de ligne en prend 4.
+          - "Le programme affiche les trois listes de la petite matrice, puis les octets de la grande. Total :
+            63 952 004 octets, soit 64 Mo. C’est 125 000 fois moins."
+        formule: octets = 12 · nz + 4 · (n + 1)
+        formuleTex: \text{octets} = 12\,nz + 4\,(n + 1)
+        code: code/01-csr.py
+        image:
+          fichier: 04-octets.webp
+          credit: originale
+          alt: "Titre : la même matrice, deux rangements. Un très grand carré : full, 8 TB. À droite : CSR, 64 MB. Trois
+            barres détaillent CSR : values 40 MB, columns 20 MB, starts 4 MB. Texte : 125 000 fois plus
+            petit."
+        enSavoirPlus: >-
+          Avec n = 1 000 000 et nz = 4 996 000 :
+
+
+          - valeurs: 8 × 4 996 000 = 39 968 000 octets
+
+          - colonnes: 4 × 4 996 000 = 19 984 000 octets
+
+          - débuts: 4 × 1 000 001 = 4 000 004 octets
+
+
+          ## Pourquoi 4 octets pour un numéro ?
+
+
+          Un entier de 4 octets va jusqu’à 2 147 483 647. SciPy le choisit ici, car tous nos numéros sont plus
+          petits. Au-delà, il en faut 8.
+
+
+          ## Est-ce toujours rentable ?
+
+
+          Non. Un non-zéro coûte 12 octets au lieu de 8. Si plus des deux tiers des cases sont pleines, CSR
+          prend plus de place que la matrice entière.
+
+
+          ## Le piège
+
+
+          A.toarray() écrit tous les zéros. Sur la petite matrice, rien ne se voit. Sur la grande, il demande
+          8 To.
+
+
+          ## Dans le programme
+
+
+          plaque(N) fabrique la matrice de la plaque de N × N points. Pour N = 3, on affiche la ligne du point
+          central.
+      - motCle: produit creux
+        phrases:
+          - Pour calculer A · x, chaque non-zéro multiplie une composante de x, puis on additionne ligne par
+            ligne. Les zéros ne coûtent rien.
+          - "Avec n lignes et nz non-zéros, cela demande environ 9 opérations par point de la plaque : 9
+            millions en tout. Avec tous les zéros, il en faudrait 2 000 milliards."
+          - "Ne calcule jamais A⁻¹ ici. Chauffer un seul point réchauffe tous les autres : pour cette plaque,
+            l’inverse n’a donc aucun zéro."
+        formule: coût de A · x = 2 · nz − n
+        formuleTex: \text{coût de } A\,x = 2\,nz - n
+        image:
+          fichier: 05-produit.webp
+          credit: originale
+          alt: "Titre : seuls les non-zéros travaillent. Une longue rangée de cases, la ligne de A : cinq sont remplies,
+            −1, −1, 4, −1, −1, les autres sont vides. Cinq traits les relient à une seule case du résultat.
+            Textes : 5 produits, 4 additions, 9 opérations par point."
+        enSavoirPlus: >-
+          Une ligne de k non-zéros demande k multiplications et k − 1 additions. On additionne sur les n
+          lignes :
+
+
+          = 2 · nz − n
+
+          2 × 4 996 000 − 1 000 000
+
+          = 8 992 000 opérations
+
+
+          Pour la matrice pleine, avec n multiplications et n − 1 additions par ligne :
+
+
+          = 2n² − n ≈ 2 × 10¹²
+
+
+          ## Pourquoi l’inverse est pleine
+
+
+          La colonne j de A⁻¹ contient les températures obtenues avec 1 W au seul point j. La chaleur se
+          répand dans toute la plaque : aucune de ces températures n’est nulle.
+
+
+          C’est vrai pour cette plaque d’un seul tenant. Une matrice diagonale, elle, a une inverse diagonale.
+
+
+          ## Ce qui compte pour la suite
+
+
+          Un produit A · x coûte peu et ne modifie pas A. Les méthodes des chapitres 3 à 5 s’appuient sur lui.
+    questions:
+      - question: Écris les trois listes CSR de [0 2 0 ; 1 0 3 ; 0 0 0].
+        reponse: "Valeurs : 2, 1, 3. Colonnes : 1, 0, 2. Débuts : 0, 1, 3, 3. La dernière ligne est vide, donc elle
+          commence et finit à la même place, 3."
+      - question: Une matrice a 100 000 lignes et 7 non-zéros par ligne. Combien d’octets en CSR ? Et pleine ?
+        reponse: "nz = 700 000. En CSR : 12 × 700 000 + 4 × 100 001 = 8 800 004 octets, soit 8,8 Mo. Pleine : 8 × 100
+          000² = 80 milliards d’octets, soit 80 Go."
+      - question: Dans une matrice, une case sur dix est nulle. Faut-il la ranger en CSR ?
+        reponse: Non. Neuf cases sur dix coûteraient 12 octets, soit 10,8 octets par case en moyenne, contre 8 pour la
+          matrice pleine. Quelques zéros ne suffisent pas à la rendre creuse.
+  - titre: Le remplissage, ennemi de LU
+    introduction: La matrice tient en 64 Mo. Il reste à résoudre. L’élimination marche toujours en théorie, mais
+      elle modifie la matrice à chaque étape. Que deviennent alors les zéros ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: "une dimension : résous directement"
+        phrases:
+          - "Commence par une tige au lieu d’une plaque. Chaque point n’a que deux voisins, et la matrice n’a
+            que trois diagonales : elle est tridiagonale."
+          - Effacer une inconnue ne touche que la ligne suivante, là où il y avait déjà un nombre. Aucun zéro
+            ne disparaît.
+          - "Pour n points, il faut environ 8n opérations : 8 millions pour un million de points, et la
+            réponse est là. Aucune méthode de cette leçon ne fera mieux sur une tige."
+        formule: coût ≈ 8n
+        formuleTex: \text{coût} \approx 8\,n
+        image:
+          fichier: 06-tige.webp
+          credit: originale
+          alt: "Titre : une tige reste creuse. En haut, une rangée de points reliés un à un. En bas, la matrice A à
+            trois diagonales, puis une flèche vers son facteur G, qui n’a que deux diagonales. Texte : aucun
+            zéro n’a été rempli."
+        enSavoirPlus: >-
+          C’est l’algorithme de Thomas, vu dans « Différences finies pour la diffusion ». Une descente, une
+          remontée, et c’est fini.
+
+
+          ## Comparer honnêtement
+
+
+          Au chapitre 4, un seul tour de gradient conjugué coûtera, sur cette tige :
+
+
+          - A · p: 2 × 3n − n = 5n
+
+          - le reste: 10n
+
+          - total: environ 15n
+
+
+          Un seul tour coûte déjà plus que toute la solution directe. Et il en faut en général beaucoup plus
+          qu’un.
+
+
+          ## Une bande étroite
+
+
+          Si les non-zéros restent à une distance w de la diagonale au plus, l’élimination sans échange de
+          lignes ne sort jamais de cette bande. Cholesky coûte alors environ n · w² opérations quand w est
+          grand. Une bande étroite se résout donc très bien directement. En Python, solve_banded et
+          solveh_banded sont faits pour cela.
+      - motCle: remplissage (fill-in)
+        phrases:
+          - "Prends [4 −1 −1 ; −1 4 0 ; −1 0 4]. Efface x₁ : la case nulle de la ligne 2, colonne 3 devient 0
+            − (−1) × (−1) ÷ 4 = −0,25. Un zéro s’est rempli."
+          - "La règle se lit sur le graphe : quand on élimine un point, tous ses voisins restants deviennent
+            voisins entre eux."
+          - Le facteur G de Cholesky, avec A = G · Gᵀ, garde ces nouveaux nombres. On appelle remplissage les
+            cases nulles dans A qui ne le sont plus dans G.
+        image:
+          fichier: 07-remplissage.webp
+          credit: originale
+          alt: "Titre : enlève un point, relie ses voisins. À gauche, avant : un point rouge relié à quatre voisins. Une
+            flèche. À droite, après : le point rouge a disparu, et les quatre voisins sont tous reliés entre
+            eux par six traits rouges. Texte : 6 nouvelles liaisons."
+        enSavoirPlus: >-
+          Pourquoi les voisins se relient-ils ? L’équation du point éliminé donne sa température selon ses
+          voisins. On la remplace partout. Chaque voisin dépend alors de tous les autres.
+
+
+          ## Compter G
+
+
+          Quand on élimine un point, on écrit une colonne de G : un nombre pour lui, plus un par voisin
+          restant. Le total de G est la somme, notée Σ, sur tous les points :
+
+
+          = Σ (1 + voisins restants)
+
+
+          C’est ce que fait le programme de la carte « l’ordre des inconnues ». Il ne calcule aucune
+          température : il ne suit que les places.
+
+
+          ## Un cas rare
+
+
+          Un nouveau nombre peut tomber exactement sur 0 par hasard. On compte quand même sa place : on ne
+          peut pas le savoir d’avance.
+
+
+          ## Et LU ?
+
+
+          Même phénomène, avec une difficulté de plus : les échanges de lignes du pivot changent l’ordre en
+          cours de route. Pour une matrice symétrique définie positive, Cholesky s’en passe.
+      - motCle: l’ordre des inconnues
+        phrases:
+          - "Imagine 200 points : un centre relié à tous les autres, et rien d’autre. Avec le centre en
+            premier, la matrice dessine une flèche."
+          - "Élimine le centre d’abord : ses 199 voisins se relient tous, et G contient 20 100 nombres.
+            Élimine-le en dernier : aucun remplissage, et G en contient 399."
+          - C’est le même système, avec la même solution. Seul l’ordre a changé. Le programme fait ce compte
+            en suivant le graphe.
+        code: code/02-remplissage.py
+        image:
+          fichier: 08-ordre.webp
+          credit: originale
+          alt: "Titre : même système, deux ordres. Quatre petites matrices de 10 × 10. En haut, centre en premier : A en
+            flèche vers le coin haut gauche, puis G, triangle entièrement plein, 20 100. En bas, centre en
+            dernier : A en flèche vers le coin bas droit, puis G, avec sa diagonale et sa dernière ligne
+            seulement, 399. Les nombres sont donnés pour 200 points."
+        enSavoirPlus: >-
+          Avec n = 200 points :
+
+
+          - centre en premier: 200 × 201 / 2 = 20 100
+
+          - centre en dernier: 200 + 199 = 399
+
+
+          ## Lire le programme
+
+
+          - voisins: un dictionnaire, comme dans « Algorithmes, structures et coût » ; à chaque point, ses
+          voisins
+
+          - amis: les voisins restants du point éliminé
+
+          - v[i] | amis: la réunion des deux ensembles ; c’est là que naissent les nouvelles liaisons
+
+          - ordre: la suite des points à éliminer
+
+
+          La première ligne affichée donne les deux comptes de la flèche. La seconde concerne une plaque de 30
+          × 30 points : c’est la carte « réordonner la plaque ».
+
+
+          ## Changer l’ordre, est-ce permis ?
+
+
+          Oui. On échange les mêmes lignes et les mêmes colonnes. La matrice reste symétrique et définie
+          positive, et les inconnues sont les mêmes, rangées autrement.
+      - motCle: réordonner la plaque
+        phrases:
+          - Sur une plaque de 30 × 30 points, la moitié utile de A, diagonale comprise, contient 2 640
+            nombres. Si on élimine ligne par ligne, G en contient 27 029.
+          - "Une règle simple aide : éliminer toujours le point qui a le moins de voisins. C’est le degré
+            minimum (minimum degree). G tombe à 10 351 nombres."
+          - "Avec un million de points, ligne par ligne, G contient un milliard de nombres, soit 8 Go de
+            valeurs. Avec le degré minimum, 39 millions, soit 0,31 Go de valeurs, pour 16 milliards
+            d’opérations. Mais splu, dans SciPy, garde L, U et leurs indices : environ 0,94 Go avec cet ordre,
+            et plus avec son ordre par défaut."
+        image:
+          fichier: 09-reordonner.webp
+          credit: originale
+          alt: "Titre : combien de nombres dans G ? Plaque de 30 × 30 points. Trois barres : A, moitié utile, 2 640 ; G,
+            degré minimum, 10 351 ; G, ligne par ligne, 27 029."
+        enSavoirPlus: >-
+          Ligne par ligne, G reste dans une bande de N cases sous la diagonale, mais il la remplit presque.
+          Avec N points par côté :
+
+
+          - nombres dans G: environ N³
+
+          - opérations: environ N⁴
+
+
+          ## Avec un bon ordre
+
+
+          Sur une plaque, les meilleurs ordres connus donnent un nombre de cases proportionnel à n · ln n.
+          Aucun ordre ne peut faire mieux que cette croissance : on l’admet ici.
+
+
+          ## D’où viennent nos nombres
+
+
+          - 0,31 Go: 39 261 135 valeurs de 8 octets
+
+          - 0,94 Go: deux facteurs, 12 octets par nombre
+
+          - 16 milliards: la somme des carrés des tailles de colonnes de G, qui compte les opérations de
+          Cholesky
+
+
+          ## Il existe d’autres règles
+
+
+          L’ordre par défaut de splu s’appelle COLAMD. Pour une matrice symétrique comme la nôtre, choisis
+          MMD_AT_PLUS_A, un degré minimum, dans l’option permc_spec. Sur 100 × 100 points, L et U passent de
+          646 000 à 371 000 nombres. C’est une bonne habitude, pas une garantie.
+      - motCle: le cube, là où cela déborde
+        phrases:
+          - "Remplace la plaque par un cube : 100 × 100 × 100 points. C’est encore un million d’inconnues, et
+            chaque point a six voisins."
+          - La matrice grossit peu. Mais, même avec un très bon ordre, G contient un milliard de nombres, soit
+            8,1 Go de valeurs. Il faut 6 300 milliards d’opérations, 400 fois plus que pour la plaque.
+          - "Retiens le contraste : sur une plaque, factoriser reste faisable. Dans un volume, le remplissage
+            coûte vite trop cher. On cherche alors une méthode qui ne modifie pas A."
+        image:
+          fichier: 10-cube.webp
+          credit: originale
+          alt: "Titre : un million de points, deux formes. À gauche, une plaque, 1 000 × 1 000 : les valeurs de G
+            prennent 0,31 GB, et factoriser demande 16 milliards d’opérations. À droite, un cube, 100 × 100 ×
+            100 : 8,1 GB et 6 300 milliards d’opérations."
+        enSavoirPlus: >-
+          Nous avons compté G sans le calculer, en suivant le graphe. L’ordre utilisé s’appelle la dissection
+          emboîtée (nested dissection) : on coupe le cube par un plan de points, on élimine les deux moitiés,
+          puis ce plan en dernier. Chaque moitié est coupée de la même façon. La plaque, elle, est comptée en
+          degré minimum, le meilleur de nos deux essais pour elle.
+
+
+          ## Pourquoi le volume est pire
+
+
+          Le dernier plan contient 100 × 100 = 10 000 points, qui finissent tous reliés entre eux. Pour la
+          plaque, 1 000 seulement. À lui seul, le plan du cube demande :
+
+
+          = 10 000² / 2
+
+          = 50 millions de cases
+
+
+          ## Quand on double la finesse
+
+
+          Avec cet ordre, les cases de G suivent n^(4/3) en volume, et les opérations n². Doubler la finesse
+          multiplie n par 8, et le travail par 64 environ.
+
+
+          ## Un avantage à garder
+
+
+          Une fois G connu, chaque nouveau b ne coûte qu’une descente et une remontée. Avec beaucoup de
+          seconds membres, factoriser peut rester rentable.
+    questions:
+      - question: Dans une chaîne de points, chacun est relié au suivant. Tu élimines d’abord un point du milieu.
+          Combien de liaisons nouvelles ? Et en partant d’un bout ?
+        reponse: "Le point du milieu a deux voisins : ils se relient, donc une liaison nouvelle. Le point du bout n’a
+          qu’un voisin : aucune liaison nouvelle. Partir d’un bout ne remplit aucun zéro."
+      - question: Ta plaque d’un million de points doit être résolue pour 1 000 chauffages différents. Une fois G
+          connu, une descente et une remontée coûtent environ 4 opérations par nombre de G. Que proposes-tu ?
+        reponse: "Factoriser une fois, avec un bon ordre : 16 milliards d’opérations. Puis chaque chauffage coûte
+          environ 4 × 39 = 156 millions, soit 156 milliards pour les 1 000. Total : environ 172 milliards.
+          Refaire la factorisation à chaque fois demanderait environ 16 000 milliards d’opérations."
+      - question: "Un collègue dit : « ma matrice est creuse, donc son facteur G l’est aussi ». Que réponds-tu ?"
+        reponse: Pas forcément. La matrice en flèche est très creuse, mais, avec le centre en premier, G est
+          entièrement plein. Il faut choisir un ordre, puis compter les nombres de G.
+  - titre: Corriger un peu à chaque tour
+    introduction: Pour le cube, modifier la matrice coûte trop cher. Mais la multiplier par un vecteur reste bon
+      marché. Est-ce assez pour trouver la solution ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: méthode itérative linéaire
+        phrases:
+          - "Pars d’une réponse x₀, par exemple 0 partout. Calcule le résidu r = b − A · x : ce qui manque
+            dans chaque équation, ici en watts."
+          - Transforme ce résidu en correction z. Pour cela, choisis une matrice M qui ressemble à A, mais
+            avec laquelle M · z = r se résout vite. Ajoute z à x, et recommence.
+          - "Un passage complet s’appelle un tour, ou une itération. A n’est jamais modifiée : il n’y a donc
+            aucun remplissage."
+        formule: M · z = b − A · xₖ, puis xₖ₊₁ = xₖ + z
+        formuleTex: \begin{gathered} M\,z = b - A\,x_k \\ x_{k+1} = x_k + z \end{gathered}
+        image:
+          fichier: 11-tour.webp
+          credit: originale
+          alt: "Titre : un tour. Trois boîtes reliées par des flèches : r = b − A·x, puis solve M·z = r, puis x ← x + z.
+            Une flèche revient de la dernière à la première, avec le texte : jusqu’à ce que r soit petit."
+        enSavoirPlus: >-
+          C’est un point fixe, comme dans « Trouver une racine ». Si r = 0, la correction est nulle et x ne
+          bouge plus. Et r = 0 veut dire A · x = b : la méthode ne peut se poser que sur la bonne réponse.
+
+
+          ## Deux choix extrêmes
+
+
+          - M = A: un seul tour suffit, mais il faut résoudre tout le système
+
+          - M = matrice identité: très bon marché, mais sur notre plaque la méthode diverge
+
+
+          Entre les deux, on cherche un compromis.
+
+
+          ## Le mot « linéaire »
+
+
+          La même règle s’applique à chaque tour : multiplier, soustraire, résoudre avec M. Le gradient
+          conjugué du chapitre 4, lui, adaptera ses pas.
+
+
+          ## Un avantage discret
+
+
+          Un bon point de départ fait gagner des tours. Dans une simulation, la réponse du pas de temps
+          précédent est souvent un bon départ. Une factorisation ne sait pas en profiter.
+      - motCle: Jacobi et Gauss-Seidel
+        phrases:
+          - "Prends K = [2 −1 ; −1 2] et b = (3 ; 0). La solution est (2 ; 1). On part de (0 ; 0), et chaque
+            équation recalcule sa propre inconnue : x₁ = (3 + x₂) / 2 et x₂ = x₁ / 2."
+          - "Jacobi n’utilise que les valeurs du tour précédent : (1,5 ; 0), puis (1,5 ; 0,75). Son M est la
+            diagonale de la matrice."
+          - "Gauss-Seidel utilise tout de suite chaque valeur nouvelle : (1,5 ; 0,75), puis (1,875 ; 0,9375).
+            Son M est le triangle du bas de la matrice, diagonale comprise. Ici, un tour de Gauss-Seidel vaut
+            deux tours de Jacobi."
+        image:
+          fichier: 12-jacobi.webp
+          credit: originale
+          alt: "Titre : anciennes valeurs, ou nouvelles ? Un tableau. Départ : (0 ; 0) pour les deux. Tour 1 : Jacobi
+            (1,5 ; 0), Gauss-Seidel (1,5 ; 0,75). Tour 2 : Jacobi (1,5 ; 0,75), Gauss-Seidel (1,875 ; 0,9375).
+            Texte : solution (2 ; 1)."
+        enSavoirPlus: >-
+          Les deux méthodes ont la forme de la carte « méthode itérative linéaire » ; seul M change. Diviser
+          par la diagonale est immédiat. Un triangle se résout par une descente.
+
+
+          ## Sur la plaque
+
+
+          Pour Jacobi, chaque point devient la moyenne de ses quatre voisins, plus bᵢ / 4 :
+
+
+          = xᵢ = (Sᵢ + bᵢ) / 4
+
+          Sᵢ : somme des 4 voisins
+
+
+          ## Lequel choisir ?
+
+
+          - Jacobi: tous les points se calculent en même temps, ce qui convient à beaucoup de processeurs
+
+          - Gauss-Seidel: souvent moins de tours, et un seul tableau à garder, mais le résultat dépend de
+          l’ordre des points
+
+
+          Gauss-Seidel n’est pas toujours le meilleur : il existe des matrices où Jacobi converge et pas lui.
+
+
+          Ici, K est la matrice des deux masses de « Valeurs propres et directions privilégiées ».
+      - motCle: rayon spectral ρ (spectral radius)
+        phrases:
+          - À chaque tour, l’erreur, x − xₖ, est multipliée par une même matrice, notée B. Si I est la matrice
+            identité, B = I − M⁻¹ · A.
+          - Le rayon spectral de B, noté ρ (rhô), est la plus grande taille de ses valeurs propres. Au bout
+            d’un moment, l’erreur est multipliée par ρ environ à chaque tour.
+          - "La règle est exacte : la méthode converge depuis tous les départs si ρ < 1, et seulement dans ce
+            cas. Pour K, ρ vaut 0,5 avec Jacobi et 0,25 avec Gauss-Seidel."
+        formule: erreurₖ₊₁ = B · erreurₖ ; il faut ρ(B) < 1
+        formuleTex: "\\begin{gathered} e_{k+1} = B\\,e_k \\quad (e : \\text{erreur}) \\\\ \\text{il faut } \\rho(B) <
+          1 \\end{gathered}"
+        image:
+          fichier: 13-rayon.webp
+          credit: originale
+          alt: "Titre : ρ règle la vitesse. La taille de l’erreur selon le tour, de 0 à 6, échelle logarithmique de 1 à
+            0,0001. Deux séries de points descendent en ligne presque droite : Jacobi, ρ = 0,5, lentement ;
+            Gauss-Seidel, ρ = 0,25, deux fois plus vite."
+        enSavoirPlus: >-
+          Appelle x la vraie solution, et eₖ = x − xₖ l’erreur. Comme b = A · x, le résidu vaut A · eₖ. La
+          correction est donc M⁻¹ · A · eₖ, et il reste :
+
+
+          = eₖ₊₁ = eₖ − M⁻¹ · A · eₖ
+
+          eₖ₊₁ = (I − M⁻¹ · A) · eₖ
+
+
+          ## Pour K, avec Jacobi
+
+
+          M = [2 0 ; 0 2], donc B = [0 0,5 ; 0,5 0]. Ses valeurs propres sont 0,5 et −0,5 : ρ = 0,5.
+
+
+          ## Pourquoi la règle est exacte
+
+
+          Si B se diagonalise, l’erreur est une somme de vecteurs propres, chacun multiplié par sa valeur
+          propre à chaque tour. Tous s’éteignent si toutes les tailles sont sous 1. Si l’une vaut 1 ou plus,
+          un départ dans cette direction ne s’éteint pas. La règle reste vraie sans diagonalisation ; on
+          l’admet ici.
+
+
+          ## Attention au début
+
+
+          ρ décrit la suite lointaine. Pendant les premiers tours, l’erreur peut grandir, même si ρ < 1.
+      - motCle: diagonale strictement dominante
+        phrases:
+          - "Calculer ρ est long. Un test plus simple suffit parfois : dans chaque ligne, le nombre de la
+            diagonale dépasse strictement la somme des autres, tous pris sans leur signe. Alors Jacobi et
+            Gauss-Seidel convergent tous les deux."
+          - "S = [1 0,8 0,8 ; 0,8 1 0,8 ; 0,8 0,8 1] échoue au test : 0,8 + 0,8 = 1,6 > 1. Elle est pourtant
+            symétrique et définie positive."
+          - "Pour elle, ρ vaut 1,6 avec Jacobi. La solution cherchée est 1 partout. Parti de 0, Jacobi
+            s’éloigne : après 20 tours, le programme affiche −12 088. Gauss-Seidel, avec ρ = 0,716, s’approche
+            de 1."
+        code: code/03-tours.py
+        image:
+          fichier: 14-dominance.webp
+          credit: originale
+          alt: "Titre : Jacobi peut diverger. x₁ selon le tour, de 0 à 6, pour la matrice S. En rouge, Jacobi saute de
+            part et d’autre, de plus en plus loin, jusqu’à −15,8. En vert, Gauss-Seidel, lui, se pose près de
+            la ligne en tirets, à la hauteur 1. Texte : Jacobi, ρ = 1,6."
+        enSavoirPlus: >-
+          Le test est suffisant, pas nécessaire. La plaque ne le passe pas : au milieu, 4 n’est pas
+          strictement plus grand que 1 + 1 + 1 + 1. Jacobi y converge pourtant, comme le montre la carte «
+          lent sur une grille fine ».
+
+
+          ## Un autre cas sûr
+
+
+          Si A est symétrique et définie positive, Gauss-Seidel converge toujours. Jacobi, non : S en est la
+          preuve. On admet le premier résultat ici.
+
+
+          ## Lire le programme
+
+
+          - tours: fait k tours depuis 0 ; « frais » choisit Gauss-Seidel
+
+          - lu: les valeurs que la formule relit, anciennes ou nouvelles
+
+          - rho: les deux rayons spectraux, puis True si A est définie positive
+
+          - lignes 2, 4, 20: le nombre de tours, puis Jacobi, puis Gauss-Seidel
+
+
+          Le premier bloc concerne K, le second S.
+
+
+          ## Reconnaître une divergence
+
+
+          Le résidu grandit durablement. Arrête, et change de méthode : plus de tours n’y feront rien.
+      - motCle: lent sur une grille fine
+        phrases:
+          - "Sur la plaque de N × N points, Jacobi converge, mais ρ est proche de 1. Pour N = 100, ρ = 0,9995
+            : il faut environ 4 760 tours pour diviser par 10 la partie la plus lente de l’erreur."
+          - Pour N = 1 000, il en faut environ 467 500. Doubler le nombre de points par côté demande environ
+            quatre fois plus de tours.
+          - "La raison se voit sur la grille : à chaque tour, un point ne parle qu’à ses voisins. Une erreur
+            étalée sur toute la plaque ne se corrige que très lentement."
+        formule: ρ = cos(π / (N + 1)), pour Jacobi sur la plaque
+        formuleTex: \rho = \cos\dfrac{\pi}{N + 1}
+        image:
+          fichier: 15-lenteur.webp
+          credit: originale
+          alt: "Titre : les bosses larges s’effacent lentement. Deux coupes de l’erreur sur une plaque de 32 × 32
+            points, avant et après 20 tours de Jacobi. En haut, dix ondulations serrées : grandes en tirets
+            avant, presque plates après. En bas, une seule bosse large : avant et après se confondent
+            presque."
+        enSavoirPlus: >-
+          Le nombre de tours pour diviser par 10 vient de ρᵏ = 1/10 :
+
+
+          = k = ln 10 / (−ln ρ)
+
+          2,303 / 0,000 483 8 ≈ 4 760
+
+
+          ## Pourquoi quatre fois plus ?
+
+
+          Pour un petit angle u, cos u ≈ 1 − u²/2. L’écart à 1 suit donc 1/N² environ. Quand N double, il est
+          divisé par quatre.
+
+
+          ## Gauss-Seidel
+
+
+          Sur cette plaque, avec les points pris ligne par ligne, son rayon spectral est le carré de celui de
+          Jacobi. Il lui faut donc environ deux fois moins de tours. La croissance reste la même.
+
+
+          ## Une exception parmi les ondulations serrées
+
+
+          Une erreur en damier, + et − d’un point à l’autre, change de signe à chaque tour de Jacobi et
+          s’efface aussi lentement que la bosse large.
+
+
+          ## Le total pour un million de points
+
+
+          Chauffe un quart de la plaque, pars de 0, et demande un résidu d’un millionième de b. Notre calcul
+          donne 2,6 millions de tours de Jacobi. Une autre leçon, sur le multigrille, s’attaque aux bosses
+          larges.
+    questions:
+      - question: "La matrice [3 1 ; 1 2] : Jacobi converge-t-il ? Peux-tu le dire sans calculer ρ ?"
+        reponse: "Oui. Dans chaque ligne, la diagonale domine strictement : 3 > 1 et 2 > 1. Cela suffit. Contrôle : B
+          = [0 −1/3 ; −1/2 0], de valeurs propres ±√(1/6), donc ρ ≈ 0,41."
+      - question: "On écrit les mêmes équations dans l’autre ordre : [1 2 ; 3 1]. Que fait Jacobi ?"
+        reponse: "ρ > 1 : en général, il diverge. B = [0 −2 ; −3 0], de valeurs propres ±√6, donc ρ ≈ 2,45. La
+          solution est la même, mais chaque équation sert à recalculer la mauvaise inconnue. Remets les grands
+          nombres sur la diagonale."
+      - question: Une méthode a ρ = 0,9. Environ combien de tours pour diviser l’erreur par 1 000 ?
+        reponse: "On cherche 0,9ᵏ = 1/1 000 : k = ln 1 000 / (−ln 0,9) = 6,908 / 0,1054 ≈ 66 tours. C’est une
+          estimation pour la suite, une fois les premiers tours passés."
+  - titre: Le gradient conjugué
+    introduction: Jacobi applique toujours la même règle et oublie ce que les tours passés lui ont appris. Peut-on
+      faire mieux avec le même outil, un produit par A à chaque tour ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: descendre dans une cuvette
+        phrases:
+          - Si A est symétrique et définie positive, q(x) = ½ x · (A · x) − b · x dessine une cuvette. Son
+            point le plus bas est la solution de A · x = b.
+          - "Au point x, la descente la plus raide suit le résidu r = b − A · x. On avance dans cette
+            direction jusqu’au plus bas possible : on ajoute α fois r."
+          - "Reprends K = [2 −1 ; −1 2] et b = (3 ; 0). Depuis (0 ; 0), r = (3 ; 0) et α = 9 / 18 = ½. On
+            arrive en (1,5 ; 0). Le pas suivant mène à (1,5 ; 0,75) : on zigzague."
+        formule: x ← x + α · r, avec α = (r · r) / (r · (A · r))
+        formuleTex: x \leftarrow x + \alpha\,r, \quad \alpha = \dfrac{r \cdot r}{r \cdot (A\,r)}
+        image:
+          fichier: 16-cuvette.webp
+          credit: originale
+          alt: "Titre : la descente la plus raide zigzague. Des ovales emboîtés, vus de dessus, autour du point (2 ; 1),
+            marqué solution. Un chemin part de (0 ; 0), va à (1,5 ; 0), puis monte à (1,5 ; 0,75), et continue
+            par petits angles droits vers la solution."
+        enSavoirPlus: >-
+          Pourquoi le fond est-il la solution ? Le gradient de q est A · x − b, car A est symétrique. Il est
+          nul exactement quand A · x = b. Et la cuvette n’a qu’un fond, car A est définie positive. Le résidu
+          r est l’opposé du gradient : il pointe vers le bas.
+
+
+          ## D’où vient α
+
+
+          Le long de la droite x + α · r, q est une parabole en α. Sa pente s’annule quand :
+
+
+          = α · (r · (A · r)) = r · r
+
+
+          Pour r = (3 ; 0), A · r = (6 ; −3), donc :
+
+
+          = α = 9 / 18 = ½
+
+
+          ## Pourquoi on zigzague
+
+
+          Au point le plus bas d’une droite, la nouvelle pente est perpendiculaire à cette droite. Chaque pas
+          fait donc un angle droit avec le précédent. Dans une cuvette allongée, on traverse souvent la vallée
+          au lieu de la suivre.
+
+
+          Cette méthode s’appelle la plus grande pente (steepest descent).
+      - motCle: directions conjuguées
+        phrases:
+          - Même matrice, notée A cette fois. Le premier pas suivait p₀ = (3 ; 0). Pour ne pas gâcher son
+            travail, choisis la direction suivante p₁ telle que p₀ · (A · p₁) = 0. Les deux directions sont
+            dites conjuguées.
+          - "Le résidu en (1,5 ; 0) est (0 ; 1,5). On lui ajoute un quart de p₀ : p₁ = (0,75 ; 1,5). Alors A ·
+            p₁ = (0 ; 2,25), et le produit avec p₀ est bien nul."
+          - "On avance de ⅔ de p₁, et on arrive en (2 ; 1) : la solution exacte, en deux pas pour deux
+            inconnues."
+        formule: p₀ · (A · p₁) = 0
+        formuleTex: p_0 \cdot (A\,p_1) = 0
+        image:
+          fichier: 17-conjuguees.webp
+          credit: originale
+          alt: "Titre : la deuxième direction vise le fond. Les mêmes ovales autour de (2 ; 1). Une première flèche, p₀,
+            va de (0 ; 0) à (1,5 ; 0). Une seconde, p₁, va tout droit de (1,5 ; 0) à la solution (2 ; 1). En
+            gris, en tirets, le zigzag de la descente la plus raide."
+        enSavoirPlus: >-
+          Suis le calcul en entier. Au départ, r₀ = p₀ = (3 ; 0). Après le premier pas :
+
+
+          = r₁ = r₀ − ½ · A · p₀
+
+          r₁ = (3 ; 0) − ½ · (6 ; −3)
+
+          r₁ = (0 ; 1,5)
+
+
+          Le quart vient du rapport des carrés des longueurs :
+
+
+          = β = (r₁ · r₁) / (r₀ · r₀)
+
+          β = 2,25 / 9 = ¼
+
+
+          La longueur du second pas est r₁ · r₁ divisé par p₁ · (A · p₁) :
+
+
+          = α₁ = 2,25 / 3,375 = ⅔
+
+
+          ## Ce que « conjuguées » veut dire
+
+
+          Avec p₀ · (A · p₁) = 0, avancer selon p₁ ne change pas la pente le long de p₀. Elle reste nulle : on
+          n’aura jamais à refaire ce premier pas.
+
+
+          ## La bonne surprise
+
+
+          Il suffit de corriger le résidu avec la dernière direction. La nouvelle direction est alors
+          conjuguée à toutes les anciennes, sans les garder en mémoire. On l’admet ici.
+      - motCle: espace de Krylov (Krylov subspace)
+        phrases:
+          - En partant de 0, les méthodes de ce chapitre font en k tours un mélange de b, A · b, A · A · b, et
+            ainsi de suite, jusqu’à k vecteurs. Ces mélanges forment l’espace de Krylov.
+          - Jacobi, sur la plaque, prend un mélange fixé d’avance. Le gradient conjugué prend, à chaque tour,
+            le mélange qui descend le plus bas dans la cuvette.
+          - Avec n inconnues, il finit donc en n tours au plus, mais seulement en calcul exact. Avec les
+            arrondis, ce n’est plus garanti. En pratique, on veut s’arrêter bien avant n tours.
+        image:
+          fichier: 18-krylov.webp
+          credit: originale
+          alt: "Titre : chaque produit atteint un voisin de plus. Trois grilles de 7 × 7 points, chauffées au centre. b
+            : un seul point coloré. A·b : cinq points, en croix. A·A·b : treize points, en losange."
+        enSavoirPlus: >-
+          « Mélange » veut dire combinaison linéaire. Pour A = [2 −1 ; −1 2] :
+
+
+          - b: (3 ; 0)
+
+          - A · b: (6 ; −3)
+
+
+          La solution (2 ; 1) est un mélange des deux :
+
+
+          = 4/3 · b − 1/3 · A · b
+
+
+          Contrôle : 4 − 2 = 2 et 0 + 1 = 1. Deux vecteurs suffisent, d’où les deux tours.
+
+
+          ## Une limite visible sur la grille
+
+
+          Chaque produit par A n’étend la zone touchée que d’un voisin. Si on chauffe un seul point près d’un
+          coin, il faut donc plus de N tours pour que le coin opposé sente quelque chose.
+
+
+          ## Pourquoi ne pas garder b, A · b, A · A · b… ?
+
+
+          Ces vecteurs finissent souvent par pointer presque tous dans la même direction, et les arrondis
+          effacent leurs différences. Les méthodes utilisent donc d’autres vecteurs du même espace, mieux
+          séparés.
+      - motCle: gradient conjugué (conjugate gradient, CG)
+        phrases:
+          - "Un tour demande un produit de A par la direction p, deux produits scalaires et trois mises à jour
+            de vecteurs. Sur la plaque, cela fait environ 19 opérations par point. En mémoire : A et quatre
+            vecteurs, x, r, p et A · p."
+          - "La condition est stricte : A doit être symétrique et définie positive."
+          - Dans le simulateur, un quart de la plaque est chauffé, et chaque méthode part de 0. On compte les
+            tours jusqu’à ce que le résidu soit un million de fois plus petit que b. Prédis, puis essaie.
+        simulation: tours-et-taille
+        image:
+          fichier: 19-gradient.webp
+          credit: originale
+          alt: "Titre : un tour de gradient conjugué. Cinq lignes : w = A·p ; α = r·r / p·w ; x ← x + α p ; r ← r − α w
+            ; p ← r + β p. Texte : 19 opérations par point, 4 vecteurs."
+        enSavoirPlus: >-
+          Au départ, x = 0 et r = p = b. L’ancien r · r est gardé d’un tour à l’autre. À chaque tour :
+
+
+          - w: A · p
+
+          - α: (r · r) / (p · w)
+
+          - x: devient x + α · p
+
+          - r: devient r − α · w
+
+          - β: nouveau r · r / ancien r · r
+
+          - p: devient r + β · p
+
+
+          ## Compter un tour
+
+
+          - A · p: 2 · nz − n, soit environ 9n
+
+          - deux produits scalaires: 4n
+
+          - trois mises à jour: 6n
+
+
+          Total : 19n environ sur la plaque.
+
+
+          ## Lire le simulateur
+
+
+          L’axe des tours est logarithmique. Le résidu du gradient conjugué peut remonter un peu avant de
+          redescendre. C’est normal : la méthode descend dans la cuvette, elle ne vise pas la taille du
+          résidu.
+      - motCle: plafond en √κ
+        phrases:
+          - Mesure l’erreur e = x − xₖ par ‖e‖_A = √(e · (A · e)). En calcul exact, après k tours, cette
+            erreur, divisée par celle du départ, ne dépasse pas 2 · cᵏ, où c dépend de κ, le conditionnement
+            de A.
+          - "Quand on double les points par côté, κ est multiplié par quatre environ, donc √κ par deux. Le
+            nombre de tours promis suit √κ, et ceux du simulateur aussi : 42, puis 80."
+          - C’est un plafond, pas une prévision. Pour un million de points, √κ ≈ 637, et le plafond promet un
+            millionième en 4 623 tours. Notre calcul, arrêté sur le résidu, en a pris environ 2 550.
+        formule: ‖eₖ‖_A / ‖e₀‖_A ≤ 2 · cᵏ, avec c = (√κ − 1) / (√κ + 1)
+        formuleTex: \begin{gathered} \frac{\lVert e_k\rVert_A}{\lVert e_0\rVert_A} \le 2\,c^{\,k} \\ c =
+          \frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1} \end{gathered}
+        image:
+          fichier: 20-plafond.webp
+          credit: originale
+          alt: "Titre : un plafond, pas une prévision. Plaque de 16 × 16 points, κ = 116. L’erreur selon le tour, de 0 à
+            40, échelle logarithmique de 1 à 10⁻⁶. Une droite en tirets, le plafond, descend doucement. La
+            courbe de l’erreur reste dessous et plonge de plus en plus vite."
+        enSavoirPlus: >-
+          Pour la plaque, κ se calcule :
+
+
+          = κ = 1 / tan²(π / (2(N + 1)))
+
+
+          - N = 16: κ ≈ 116, √κ ≈ 10,8
+
+          - N = 32: κ ≈ 441, √κ ≈ 21,0
+
+          - N = 1 000: κ ≈ 406 000, √κ ≈ 637
+
+
+          ## Appliquer le plafond
+
+
+          On veut 2 · cᵏ ≤ 10⁻⁶. Pour √κ grand, −ln c ≈ 2/√κ, donc :
+
+
+          = k ≈ ½ · √κ · ln(2 × 10⁶)
+
+          ½ × 637 × 14,51 ≈ 4 620
+
+
+          ## Pourquoi on fait souvent mieux
+
+
+          Le plafond ne connaît que la plus petite et la plus grande valeur propre. Le gradient conjugué
+          profite aussi de leur répartition. Si elles forment quelques paquets serrés, peu de tours suffisent
+          souvent.
+
+
+          ## Pourquoi la norme A ?
+
+
+          C’est l’erreur que la méthode rend minimale à chaque tour. Le résidu en est une autre mesure : les 4
+          623 et 2 550 tours ne se comparent donc qu’en ordre de grandeur.
+      - motCle: s’arrêter sur le résidu
+        phrases:
+          - On ne connaît pas l’erreur, mais on connaît le résidu r = b − A · x. SciPy arrête cg quand ‖r‖ est
+            sous rtol × ‖b‖, ou sous atol si atol est plus grand. Par défaut, rtol = 10⁻⁵ et atol = 0.
+          - "cg rend aussi un nombre, info. S’il vaut 0, la tolérance est atteinte. S’il est strictement
+            positif, cg s’est arrêté au nombre maximal de tours sans l’avoir constaté : traite la réponse
+            comme non finie, et recalcule le résidu."
+          - Un petit résidu ne prouve pas une petite erreur. Sur 100 × 100 points, avec 100 W en un point au
+            centre, Jacobi atteint un résidu de 1 % de b. Pourtant, sur toute la plaque, ‖x − xₖ‖ vaut encore
+            34 % de ‖x‖. Au sommet, il ne manque que 8 % ; en proportion, l’écart est bien plus grand tout
+            autour.
+        formule: ‖b − A · x‖ ≤ max(rtol · ‖b‖, atol)
+        formuleTex: \begin{gathered} \lVert b - A\,x\rVert \le t \\ t = \max(\text{rtol}\,\lVert b\rVert,\
+          \text{atol}) \end{gathered}
+        image:
+          fichier: 21-arret.webp
+          credit: originale
+          alt: "Titre : résidu 1 %, erreur 34 % sur la plaque. Une coupe de la plaque : deux courbes en pic. En sombre,
+            la vraie température, avec un sommet à 89 °C. En rouge, la réponse de Jacobi, plus basse, avec un
+            sommet à 82 °C."
+        enSavoirPlus: >-
+          Le plafond de « Résoudre un système linéaire » l’annonçait, pour l’erreur relative :
+
+
+          = erreur ≤ κ · ‖r‖ / ‖b‖
+
+
+          Ici, κ vaut environ 4 134. Un résidu de 1 % ne promet donc rien. Il a fallu 2 129 tours pour
+          l’atteindre, et l’erreur qui reste est une large bosse, presque invisible dans les équations.
+
+
+          ## La méthode compte aussi
+
+
+          Au même résidu de 1 %, le gradient conjugué s’arrête après 97 tours, avec une erreur de 1 % environ.
+          Dans cet essai, il a aussi effacé la bosse large. Cela n’a rien d’une garantie.
+
+
+          ## Une bonne habitude
+
+
+          Lis info avant d’utiliser x. Recalcule b − A · x toi-même : dans la boucle, le résidu est seulement
+          mis à jour, et il peut dériver avec les arrondis. Divise enfin la tolérance par 10, et regarde si la
+          grandeur qui t’intéresse bouge.
+      - motCle: GMRES, sans symétrie
+        phrases:
+          - "Remplace l’acier par une nappe d’eau qui coule vers la droite. Chaque point reçoit plus de
+            chaleur de gauche que de droite : la matrice n’est plus symétrique. Il n’y a plus de cuvette à
+            descendre."
+          - "Le programme essaie quand même cg sur cette matrice, notée F. Après 1 000 tours, info vaut 1 000
+            : échec. gmres, lui, rend 0."
+          - "À chaque tour, GMRES cherche dans l’espace de Krylov le x qui rend le résidu le plus petit. Il
+            accepte une matrice inversible non symétrique, mais il garde un vecteur de plus à chaque tour. De
+            temps en temps, on le fait donc repartir du x obtenu : c’est le redémarrage."
+        code: code/04-solveurs.py
+        image:
+          fichier: 22-gmres.webp
+          credit: originale
+          alt: "Titre : quel solveur de Krylov ? Un arbre de choix. A est-elle symétrique et définie positive ? Oui :
+            CG, 4 vecteurs. Non : GMRES, un vecteur de plus par tour. Texte : 100 tours, un million
+            d’inconnues, 0,8 GB."
+        enSavoirPlus: >-
+          GMRES construit une base orthonormée de l’espace de Krylov, un vecteur à la fois. Trouver le
+          meilleur x devient alors un petit problème de moindres carrés, comme dans « Moindres carrés et QR ».
+
+
+          ## Le prix
+
+
+          Pour un million d’inconnues, chaque vecteur prend 8 Mo. Après 100 tours :
+
+
+          = 100 × 8 Mo = 800 Mo
+
+
+          ## Redémarrer
+
+
+          Redémarrer, c’est jeter la base et repartir du x obtenu. SciPy le fait tous les 20 tours par défaut
+          : c’est l’option restart. On oublie alors ce qu’on a appris : ici, il faut 158 tours au lieu de 69
+          sans redémarrage. Parfois, la méthode n’avance plus du tout.
+
+
+          ## Lire le programme
+
+
+          - V: l’eau ajoute 1 W/K, toujours de gauche à droite
+
+          - maxiter=40: on coupe cg trop tôt ; info vaut 40, pas 0
+
+          - dernière colonne: le résidu, recalculé, est-il sous la tolérance ?
+    questions:
+      - question: A = [1 2 ; 2 1] est symétrique. Tu lances le gradient conjugué depuis 0 avec b = (1 ; −1). Que vaut
+          p · (A · p) au premier tour ? Que conclus-tu ?
+        reponse: "p = b = (1 ; −1) et A · p = (−1 ; 1), donc p · (A · p) = −2. Un nombre strictement négatif : A n’est
+          pas définie positive, et il n’y a pas de cuvette. Le gradient conjugué ne convient pas."
+      - question: κ passe de 100 à 10 000. Que devient, à peu près, le nombre de tours garanti par le plafond ?
+        reponse: "Il suit √κ, qui passe de 10 à 100 : environ dix fois plus de tours. Le nombre réel peut être plus
+          petit, car ce n’est qu’un plafond."
+      - question: cg rend un x sans avertir, et info = 40. Peux-tu tracer la température ?
+        reponse: Non. Un info strictement positif dit que cg s’est arrêté sans constater que la tolérance est
+          atteinte. Je calcule ‖b − A · x‖ / ‖b‖. S’il est trop grand, j’autorise plus de tours ou je cherche
+          un préconditionneur, le sujet du chapitre 5. Je vérifie aussi que A est bien symétrique et définie
+          positive.
+  - titre: Préconditionner
+    introduction: Le nombre de tours dépend de κ, et κ dépend de la matrice. Peut-on changer de matrice sans
+      changer la solution ? Et si chaque tour devient plus cher, y gagne-t-on encore ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: préconditionneur (preconditioner)
+        phrases:
+          - "Choisis une matrice M proche de A, telle que M · z = r se résout vite. Multiplie les deux côtés
+            par M⁻¹ : la solution est la même, mais le conditionnement qui compte devient celui de M⁻¹ · A. M
+            est le préconditionneur."
+          - Pour le gradient conjugué, M doit être symétrique et définie positive, comme A. À chaque tour, on
+            résout M · z = r en plus.
+          - Dans le simulateur, M peut être la diagonale de A, ou une factorisation de Cholesky incomplète,
+            expliquée plus loin. La moitié droite de la plaque peut conduire 100 fois moins que l’acier.
+            Compare les tours et les opérations.
+        formule: M⁻¹ · A · x = M⁻¹ · b
+        formuleTex: M^{-1} A\,x = M^{-1} b
+        simulation: preconditionner-la-plaque
+        image:
+          fichier: 23-preconditionneur.webp
+          credit: originale
+          alt: "Titre : arrondir la cuvette. À gauche, des ovales très allongés, étiquetés A, large κ. Une flèche
+            marquée M⁻¹. À droite, des ovales presque ronds, étiquetés M⁻¹A, small κ. Un point rouge marque le
+            centre de chaque dessin. Texte : la solution reste la même."
+        enSavoirPlus: >-
+          M est la même lettre qu’au chapitre 3, et pour la même raison : une matrice qui ressemble à A, mais
+          facile à résoudre.
+
+
+          ## Le compromis
+
+
+          - M = matrice identité: gratuit, mais inutile
+
+          - M = A: un seul tour, mais il faut résoudre tout le système
+
+
+          Le bon M est entre les deux. Il se juge au total :
+
+
+          = travail = préparation
+
+          + tours × coût d’un tour
+
+
+          ## Dans la boucle
+
+
+          On ne calcule jamais M⁻¹ · A. On résout M · z = r, puis z remplace r dans les directions :
+
+
+          - p: devient z + β · p
+
+          - β: nouveau r · z / ancien r · z
+
+
+          ## Un détail
+
+
+          M⁻¹ · A n’est pas symétrique en général. Mais elle a les mêmes valeurs propres qu’une matrice
+          symétrique et définie positive. C’est le κ de celle-ci qui entre dans le plafond.
+      - motCle: préconditionneur diagonal
+        phrases:
+          - "Le plus simple : M est la diagonale de A. À chaque tour, on divise chaque résidu par la diagonale
+            de son point."
+          - "Sur 32 × 32 points avec deux matières, la diagonale va de 0,04 à 4 W/K. Diviser remet tous les
+            points à la même échelle : κ tombe de 17 800 à 430 environ, et les tours de près de 500 à 90."
+          - Avec un seul acier, la diagonale vaut 4 partout. Diviser tout par 4 ne change pas κ, donc aucun
+            tour gagné. Regarde ta diagonale avant de choisir.
+          - "Attention : l’option M de cg, dans SciPy, attend l’inverse de notre M. Donne-lui 1/aᵢᵢ."
+        formule: "zᵢ = rᵢ / aᵢᵢ (aᵢᵢ : diagonale de A)"
+        formuleTex: "\\begin{gathered} z_i = r_i / a_{ii} \\\\ a_{ii} : \\text{diagonale de } A \\end{gathered}"
+        image:
+          fichier: 24-diagonal.webp
+          credit: originale
+          alt: "Titre : deux matières, deux échelles. En haut, une plaque coupée en deux : à gauche, steel, diagonale 4
+            ; à droite, 100 fois moins conductrice, diagonale 0,04. Une flèche, « divide each row by its
+            diagonal ». En bas, la même plaque : 1 à gauche, 1 à droite. Texte : les nombres sont ceux de la
+            diagonale."
+        enSavoirPlus: >-
+          Le coût d’un tour, en opérations par point :
+
+
+          - sans préconditionneur: environ 19
+
+          - avec la diagonale: environ 22, car il faut une division et un produit scalaire de plus
+
+
+          Dans le simulateur, avec deux matières, le total passe de 9,37 à 2,00 millions d’opérations.
+
+
+          Le nombre de tours sans préconditionneur varie un peu selon l’ordre des additions, car les arrondis
+          s’accumulent : nous avons obtenu de 479 à 495. Sans arrondis, il en faudrait environ 410.
+
+
+          ## Le piège de SciPy
+
+
+          Si tu donnes aᵢᵢ au lieu de 1/aᵢᵢ, aucun message ne t’avertit. Dans notre essai, cg converge, mais
+          avec plus de tours qu’avant.
+
+
+          ## Quand cela aide
+
+
+          Surtout quand la diagonale varie beaucoup : matières différentes, mailles de tailles très
+          différentes, unités mêlées.
+      - motCle: Cholesky incomplet (incomplete Cholesky)
+        phrases:
+          - Calcule le facteur G de Cholesky, mais jette tout nombre qui tomberait sur un zéro de A. G reste
+            aussi creux que A, et G · Gᵀ ressemble à A sans lui être égal. On prend M = G · Gᵀ.
+          - Sur 32 × 32 points en acier, il faut 26 tours au lieu de 80. Avec deux matières, 29 au lieu de
+            près de 500.
+          - "Mais chaque tour ajoute une descente et une remontée : environ 30 opérations par point au lieu de
+            19. Au total, sur l’acier : 0,81 million d’opérations au lieu de 1,54. On fait 3 fois moins de
+            tours, mais seulement 1,9 fois moins de travail."
+        image:
+          fichier: 25-incomplet.webp
+          credit: originale
+          alt: "Titre : moins de tours, chacun plus cher. Plaque de 32 × 32 points en acier. Deux rectangles : la
+            largeur est le nombre de tours, la hauteur le nombre d’opérations par point. Sans préconditionneur
+            : 80 tours × 19, surface 1,54 million. Cholesky incomplet : 26 tours × 30, surface 0,81 million."
+        enSavoirPlus: >-
+          Détail d’un tour sur cette plaque, en opérations par point :
+
+
+          - gradient conjugué seul: 18,8
+
+          - descente et remontée: 9,8
+
+          - un produit scalaire de plus: 2,0
+
+
+          La préparation de G coûte environ 7 opérations par point, une seule fois : moins d’un tour. Le total
+          de la carte ne la compte pas.
+
+
+          ## Il n’abolit pas la croissance
+
+
+          Pour 64 × 64 points en acier, il faut 49 tours au lieu de 158. Le rapport reste d’environ 3, mais
+          les tours continuent de presque doubler quand la grille est deux fois plus fine.
+
+
+          ## Quand il échoue
+
+
+          Pour la plaque, G existe toujours : on l’admet ici. Pour d’autres matrices symétriques et définies
+          positives, jeter des nombres peut mener à la racine d’un nombre strictement négatif. Des variantes
+          renforcent alors la diagonale.
+
+
+          ## Dans SciPy
+
+
+          spilu calcule une factorisation LU incomplète, qui peut servir à gmres. Son résultat n’est pas
+          symétrique en général, alors que cg demande un M symétrique et défini positif.
+      - motCle: "choisir : directe ou itérative ?"
+        phrases:
+          - "Un million d’inconnues : range d’abord la matrice en CSR, puis regarde sa forme. Une tige :
+            résous directement, en 8 millions d’opérations."
+          - "Pour un seul chauffage et un résidu d’un millionième de b, compare une factorisation de Cholesky
+            dans un bon ordre au gradient conjugué avec Cholesky incomplet. La plaque : 16 milliards
+            d’opérations et 0,47 Go, contre 24 milliards et 0,14 Go. La première calcule moins, le second
+            prend trois fois moins de mémoire : les deux se défendent."
+          - "Le cube : 6 300 milliards et 12 Go, contre 4 milliards et 0,18 Go. Le gradient conjugué l’emporte
+            nettement. Si A n’est pas symétrique et définie positive, essaie GMRES, préconditionné lui aussi.
+            Ces comptes valent pour nos grilles régulières en acier."
+        image:
+          fichier: 26-choisir.webp
+          credit: originale
+          alt: "Titre : un million d’inconnues, un seul chauffage. Un tableau, en milliards d’opérations puis en
+            gigaoctets. Plaque : factoriser, 16 et 0,47 ; CG avec M, 24 et 0,14. Cube : factoriser, 6 300 et
+            12 ; CG avec M, 4 et 0,18. En vert, le plus petit de chaque comparaison. Textes : M est Cholesky
+            incomplet ; on s’arrête au résidu 10⁻⁶."
+        enSavoirPlus: >-
+          Un coin est chauffé : un quart de la plaque, un huitième du cube. Le gradient conjugué
+          préconditionné fait 759 tours sur la plaque, 106 sur le cube, qui n’a que 100 points par côté. Seul,
+          il en ferait 2 547 et 330, soit 48 et 7,6 milliards d’opérations.
+
+
+          ## La mémoire comptée
+
+
+          - factoriser: 12 octets par nombre de G, valeur et indice
+
+          - gradient conjugué: A, G incomplet et cinq vecteurs
+
+
+          Avec splu, qui calcule L et U, compte environ le double en opérations et en mémoire. Sur la plaque,
+          32 milliards dépassent alors les 24 du gradient conjugué.
+
+
+          ## Ce qui peut changer le choix
+
+
+          - beaucoup de seconds membres: la factorisation se réutilise
+
+          - une précision modeste: moins de tours
+
+          - un très mauvais κ: préconditionneur, ou méthode directe
+
+          - A donnée par ses produits: méthode itérative
+
+
+          Une opération n’a pas toujours la même durée. Ces comptes guident un premier choix ; ensuite, il
+          faut mesurer.
+    questions:
+      - question: Un préconditionneur divise le nombre de tours par 2, mais chaque tour coûte 3 fois plus. Le
+          gardes-tu ?
+        reponse: Non. Le travail est multiplié par 3 / 2 = 1,5, sans compter la préparation. Moins de tours ne veut
+          pas dire moins de travail.
+      - question: Un collègue veut le préconditionneur diagonal, et donne à cg la diagonale de A dans l’option M. Le
+          calcul finit avec info = 0, mais demande plus de tours. Pourquoi ?
+        reponse: "SciPy attend une matrice proche de A⁻¹ : il faut donner 1/aᵢᵢ. Avec aᵢᵢ, les échelles des deux
+          matières s’écartent encore plus au lieu de se rapprocher. Sur notre plaque de 32 × 32 points, on
+          passe de près de 500 tours à plus de 1 000."
+      - question: "Trois systèmes de 500 000 inconnues : une matrice tridiagonale ; un volume conducteur, symétrique
+          et défini positif ; le même volume traversé par un courant d’eau. Que choisis-tu ?"
+        reponse: "Tridiagonale : solution directe, environ 4 millions d’opérations. Volume : gradient conjugué
+          préconditionné, car G se remplirait beaucoup. Avec le courant, la matrice n’est plus symétrique :
+          GMRES, avec redémarrage et préconditionneur. Dans les deux derniers cas, je lis info et je recalcule
+          le résidu."

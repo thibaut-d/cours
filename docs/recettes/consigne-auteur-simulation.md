@@ -188,6 +188,10 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
 - Un théorème s’essaie sur les cas de la leçon : si l’un d’eux remplit les conditions écrites sans donner la conclusion, il en manque une.
 - Un résultat du modèle simplifié (linéarisé, par exemple) le dit, sur la carte et sur l’image.
 - Un choix fait après avoir vu les données se lit sur la carte, pas seulement dans un volet.
+- Un gain mesuré (« trois fois moins ») dit ses réglages : tolérance, durée, taille. Il se teste avec un réglage plus sévère.
+- Deux erreurs se comparent au même instant et sur la même grandeur.
+- Une méthode conseillée à la fin de la leçon a sa condition d’emploi sur la carte.
+- Une sortie qui tombe juste entre deux arrondis (0,125 avec deux décimales) prend une décimale de plus.
 - Une marge d’erreur annoncée au lecteur se calcule avec ce qu’il possède, pas avec la valeur exacte.
 
 ## Contrôles de l’auteur

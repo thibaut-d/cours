@@ -1,0 +1,1406 @@
+# Leçon en brouillon (vague 3, leçon L4, tronc commun).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : licence. Frontière : LU, Cholesky, κ et le résidu sont en L1 ; le calcul de valeurs propres en L5 ;
+# le multigrille et la mesure des temps de calcul ont chacun leur leçon. Ici, on compte des opérations et des octets.
+# Inventés, et dits comme tels : la plaque d’acier, ses chauffages, le cube, la nappe d’eau.
+# Repris : K = [2 −1 ; −1 2] (« Valeurs propres et directions privilégiées »), 8n opérations pour un système tridiagonal
+# (« Différences finies pour la diffusion »), A = G · Gᵀ et ses coûts (« Résoudre un système linéaire »).
+# Lettres : A matrice, x inconnues, b second membre, r résidu, M matrice facile à résoudre, B matrice d’itération,
+# ρ son rayon spectral, p direction, α longueur du pas, G facteur de Cholesky, N points par côté, n inconnues, nz non-zéros.
+# Nombres : programmes de code/ et scripts/simulation/grandes-matrices-creuses.py, qui les écrit dans les références :
+# - « lecon » : recalculés à chaque contrôle ; - « grands » : un million d’inconnues, notés, recalculés par l’option --grand.
+# Seule exception : la fourchette 479 à 495 tours (deux matières, sans préconditionneur) réunit nos essais et ceux de la relecture.
+titre: Large sparse matrices and iterative methods
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 34
+langue: en
+statut: brouillon
+resume: A million unknowns, almost nothing but zeros. Learn to store only what is useful, to predict the
+  fill-in of a factorisation, then to approach the solution round after round with the conjugate gradient and
+  a good preconditioner.
+sources:
+  - libelle: "Driscoll and Braun · Fundamentals of Numerical Computation, section 8.4: Krylov subspaces, built
+      from matrix-vector products"
+    url: https://tobydriscoll.net/fnc-julia/krylov/subspace.html
+  - libelle: "Driscoll and Braun · section 8.5: GMRES, minimal residual, growing memory, restarting"
+    url: https://tobydriscoll.net/fnc-julia/krylov/gmres.html
+  - libelle: "Driscoll and Braun · section 8.6: conjugate gradients, error bound in √κ"
+    url: https://tobydriscoll.net/fnc-julia/krylov/minrescg.html
+  - libelle: "Driscoll and Braun · section 8.8: diagonal preconditioner, incomplete factorisation, cost trade-off"
+    url: https://tobydriscoll.net/fnc-julia/krylov/precond.html
+  - libelle: "Shewchuk · An Introduction to the Conjugate Gradient Method Without the Agonizing Pain: bowl,
+      conjugate directions, rounding"
+    url: https://www.cs.cmu.edu/~quake-papers/painless-conjugate-gradient.pdf
+  - libelle: "Barrett et al. · Templates for the Solution of Linear Systems: Jacobi, Gauss-Seidel, stopping
+      criteria, incomplete factorisation"
+    url: https://www.netlib.org/templates/templates.pdf
+  - libelle: "UC Santa Barbara, CS 219 · Gilbert, Fill Bounds for Nested Dissection: fill seen on a graph,
+      row-by-row order, 2D and 3D grids"
+    url: https://sites.cs.ucsb.edu/~gilbert/cs219/cs219Spr2018/Notes/fill.pdf
+  - libelle: "Cornell, CS 4220 · Bindel, Direct to Iterative: iteration matrix, diagonal dominance, spectral radius"
+    url: https://www.cs.cornell.edu/courses/cs4220/2023sp/lec/2023-03-13.pdf
+  - libelle: "SciPy 1.16 · sparse.csr_array: the three lists of the CSR format"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/generated/scipy.sparse.csr_array.html
+  - libelle: "SciPy 1.16 · sparse.linalg.splu: available orders, COLAMD by default"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/generated/scipy.sparse.linalg.splu.html
+  - libelle: "SciPy 1.16 · sparse.linalg.cg: rtol, atol, info, role of M"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/generated/scipy.sparse.linalg.cg.html
+  - libelle: "SciPy 1.16 · sparse.linalg.gmres: restart every 20 rounds by default"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/generated/scipy.sparse.linalg.gmres.html
+introduction: >-
+  A steel plate is heated in places. You want its temperature at a million points. Each point gives one
+  equation, so you get a matrix with a million rows and a million columns. Almost all of its entries are zero.
+  What should you do?
+
+
+  Written out in full, this matrix does not fit in the memory of a personal computer. And the elimination from
+  “Solving a linear system” may fill in its zeros. So you need to learn how to keep the zeros, then how to use
+  them.
+
+
+  You need LU, Cholesky, conditioning and the residual from “Solving a linear system”, eigenvalues and
+  positive definite matrices from “Eigenvalues and special directions”, graphs from “Algorithms, structures
+  and cost”, and fixed points from “Finding a root”. The four programs use Python; three need NumPy or SciPy.
+  You can skip them.
+
+
+  By the end, you will be able to choose between a direct method, which factorises, and an iterative method,
+  which corrects an answer round after round. You will also be able to follow that correction through its
+  residual. The plate and its heating are made up. Here we count operations and bytes; measuring run times is
+  the subject of another lesson.
+chapitres:
+  - titre: Store only what is useful
+    introduction: Before solving, you have to write the system down and store it somewhere. Where do these zeros
+      come from? And how can you leave them out without losing track of where the other numbers go?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: one equation per point
+        phrases:
+          - A square steel plate, 2 cm thick, is heated in places. Its edge is held at a fixed temperature. We
+            place 1,000 × 1,000 points inside it.
+          - xᵢ is the temperature difference between point i and the edge, in °C. Between two neighbouring
+            points, a difference of 1 °C makes 1 W flow.
+          - At equilibrium, point i passes on to its four neighbours all the power bᵢ it receives, in watts.
+            That gives one equation per point, so a million equations.
+        formule: 4xᵢ − (sum of x over the 4 neighbours) = bᵢ
+        formuleTex: "\\begin{gathered} 4\\,x_i - S_i = b_i \\\\ S_i : \\text{sum over the 4 neighbours} \\end{gathered}"
+        image:
+          fichier: 01-plaque.webp
+          credit: originale
+          alt: "Title: a point trades with four neighbours. A grid of points. The central point, marked 4, is linked to
+            four neighbours marked −1. A red arrow brings in the power bᵢ. Text: 1,000 × 1,000 points, one
+            million equations."
+        enSavoirPlus: >-
+          Where does 1 W per degree come from? The steel chosen here conducts k = 50 W/(m·K), and the plate
+          has a thickness e = 2 cm. Between two points a distance Δx apart, heat crosses a strip of width Δx
+          and length Δx. A difference of one degree makes this much flow:
+
+
+          = k · e · Δx / Δx
+
+          50 × 0.02 = 1 W/K
+
+
+          So the fineness of the grid does not change this number.
+
+
+          ## Near the edge
+
+
+          A neighbour sitting on the edge has a difference of 0. It drops out of the sum, but the 4 stays: the
+          point still passes heat to it.
+
+
+          ## What the model assumes
+
+
+          Both faces of the plate are insulated, and the temperature is the same through the thickness.
+          “Finite differences for diffusion” shows where this kind of equation comes from.
+      - motCle: sparse matrix
+        phrases:
+          - Put the equations into A · x = b. Each row of A holds a 4 on the diagonal, and a −1 for each
+            neighbour. That is at most 5 non-zero numbers out of a million.
+          - A matrix is sparse when it has enough zeros to make it worth not writing them down.
+          - "Its non-zeros draw a graph: each point is a vertex, and each −1 an edge between two neighbours.
+            Our matrix is also symmetric and positive definite. That will be useful."
+        image:
+          fichier: 02-creuse.webp
+          credit: originale
+          alt: "Title: the grid and its matrix. Left, a grid of 4 × 4 points linked to their neighbours; one point and
+            its four neighbours are coloured. Right, the 16 × 16 matrix: one diagonal, two broken ones beside
+            it, two further out, the rest empty. The row of the coloured point is in colour. Texts: graph,
+            matrix."
+        enSavoirPlus: >-
+          With N points per side, there are n = N² unknowns. Count 5 numbers per row, then remove the missing
+          neighbours, N per side:
+
+
+          = nz = 5N² − 4N
+
+          5,000,000 − 4,000
+
+          = 4,996,000
+
+
+          nz is the number of non-zeros. On average, 5 entries out of a million are useful.
+
+
+          ## Why positive definite?
+
+
+          Compute x · (A · x). Grouping the terms link by link gives a sum of squares: (xᵢ − xⱼ)² for each
+          pair of neighbours, and xᵢ² for each link to the rim of the plate.
+
+
+          This sum is never negative. It is zero only if all neighbours are equal and those next to the rim
+          are 0, so only if x = 0.
+
+
+          ## The numbering matters
+
+
+          Here we number row by row. Another order gives another picture, but the same graph.
+      - motCle: CSR format (compressed sparse row)
+        phrases:
+          - "Take [4 −1 0 0 ; −1 4 0 −1 ; 0 0 5 0 ; 0 −1 0 3]. Read it row by row, skipping the zeros. You get
+            two lists: the values, and their column numbers, counted from 0."
+          - "The ends of the rows are missing. A third list gives the place where each row starts: 0, 2, 5, 6.
+            We add the end: 8."
+          - So row number 1, the second one, takes up places 2, 3 and 4. There you read −1, 4 and −1, in
+            columns 0, 1 and 3.
+        image:
+          fichier: 03-csr.webp
+          credit: originale
+          alt: "Title: three lists instead of 16 entries. Top, the matrix, with its second row coloured. Below, three
+            lists. values: 4, −1, −1, 4, −1, 5, −1, 3. columns: 0, 1, 0, 1, 3, 2, 1, 3. starts: 0, 2, 5, 6, 8.
+            Places 2 to 4 are coloured, and so are 2 and 5 in starts."
+        enSavoirPlus: >-
+          SciPy names these three lists:
+
+
+          - data: the values
+
+          - indices: the column numbers
+
+          - indptr: the start of each row, then the end
+
+
+          Rows and columns are counted from 0, as everywhere in Python.
+
+
+          ## Reading a row
+
+
+          For row i, take the places from indptr[i] up to indptr[i + 1], the last one excluded. An empty row
+          has two equal numbers.
+
+
+          ## What CSR does well
+
+
+          - going through a row: immediate
+
+          - multiplying by a vector: direct
+
+          - going through a column: slow, because every row must be searched
+
+          - adding a non-zero: expensive, because the lists must be shifted
+
+
+          The CSC format stores columns instead of rows. SciPy’s factorisation splu prefers it. To build a
+          matrix, you often start from triplets (row, column, value), then convert.
+      - motCle: 8 TB in full, 64 MB in CSR
+        phrases:
+          - A full matrix with a million rows and columns holds 10¹² numbers of 8 bytes. That is 8 trillion
+            bytes, or 8 TB.
+          - In CSR, we keep nz non-zeros and n rows. Each non-zero takes 8 bytes for its value and 4 for its
+            column. Each row start takes 4.
+          - "The program prints the three lists of the small matrix, then the bytes of the large one. Total:
+            63,952,004 bytes, or 64 MB. That is 125,000 times less."
+        formule: bytes = 12 · nz + 4 · (n + 1)
+        formuleTex: \text{bytes} = 12\,nz + 4\,(n + 1)
+        code: code/01-csr.py
+        image:
+          fichier: 04-octets.webp
+          credit: originale
+          alt: "Title: the same matrix, stored two ways. A very large square: full, 8 TB. Right: CSR, 64 MB. Three bars
+            break CSR down: values 40 MB, columns 20 MB, starts 4 MB. Text: 125,000 times smaller."
+        enSavoirPlus: >-
+          With n = 1,000,000 and nz = 4,996,000:
+
+
+          - values: 8 × 4,996,000 = 39,968,000 bytes
+
+          - columns: 4 × 4,996,000 = 19,984,000 bytes
+
+          - starts: 4 × 1,000,001 = 4,000,004 bytes
+
+
+          ## Why 4 bytes for a number?
+
+
+          A 4-byte integer goes up to 2,147,483,647. SciPy chooses it here, because all our numbers are
+          smaller. Beyond that, 8 bytes are needed.
+
+
+          ## Does it always pay off?
+
+
+          No. A non-zero costs 12 bytes instead of 8. If more than two thirds of the entries are filled, CSR
+          takes more room than the whole matrix.
+
+
+          ## The trap
+
+
+          A.toarray() writes every zero. On the small matrix, you notice nothing. On the large one, it asks
+          for 8 TB.
+
+
+          ## In the program
+
+
+          plaque(N) (plate) builds the matrix for the plate of N × N points. For N = 3, we print the row of
+          the central point. octets means bytes.
+      - motCle: sparse product
+        phrases:
+          - To compute A · x, each non-zero multiplies one component of x, then you add row by row. The zeros
+            cost nothing.
+          - "With n rows and nz non-zeros, this takes about 9 operations per point of the plate: 9 million in
+            all. With every zero included, it would take 2 trillion."
+          - "Never compute A⁻¹ here. Heating a single point warms all the others: for this plate, the inverse
+            therefore has no zeros at all."
+        formule: cost of A · x = 2 · nz − n
+        formuleTex: \text{cost of } A\,x = 2\,nz - n
+        image:
+          fichier: 05-produit.webp
+          credit: originale
+          alt: "Title: only the non-zeros work. A long line of boxes, one row of A: five are filled, −1, −1, 4, −1, −1,
+            the others are empty. Five lines link them to a single entry of the result. Texts: 5 products, 4
+            additions, 9 operations per point."
+        enSavoirPlus: >-
+          A row with k non-zeros takes k multiplications and k − 1 additions. Add over the n rows:
+
+
+          = 2 · nz − n
+
+          2 × 4,996,000 − 1,000,000
+
+          = 8,992,000 operations
+
+
+          For the full matrix, with n multiplications and n − 1 additions per row:
+
+
+          = 2n² − n ≈ 2 × 10¹²
+
+
+          ## Why the inverse is full
+
+
+          Column j of A⁻¹ holds the temperatures you get with 1 W at point j only. Heat spreads through the
+          whole plate: none of these temperatures is zero.
+
+
+          This is true for this plate, which is all in one piece. A diagonal matrix, by contrast, has a
+          diagonal inverse.
+
+
+          ## What matters for the rest
+
+
+          A product A · x is cheap and does not change A. The methods in chapters 3 to 5 are built on it.
+    questions:
+      - question: Write the three CSR lists for [0 2 0 ; 1 0 3 ; 0 0 0].
+        reponse: "Values: 2, 1, 3. Columns: 1, 0, 2. Starts: 0, 1, 3, 3. The last row is empty, so it starts and ends
+          at the same place, 3."
+      - question: A matrix has 100,000 rows and 7 non-zeros per row. How many bytes in CSR? And in full?
+        reponse: "nz = 700,000. In CSR: 12 × 700,000 + 4 × 100,001 = 8,800,004 bytes, or 8.8 MB. In full: 8 × 100,000²
+          = 80 billion bytes, or 80 GB."
+      - question: In a matrix, one entry in ten is zero. Should you store it in CSR?
+        reponse: No. Nine entries in ten would cost 12 bytes, so 10.8 bytes per entry on average, against 8 for the
+          full matrix. A few zeros are not enough to make it sparse.
+  - titre: Fill-in, the enemy of LU
+    introduction: The matrix fits in 64 MB. Now it has to be solved. Elimination still works in theory, but it
+      changes the matrix at every step. So what happens to the zeros?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: "one dimension: solve directly"
+        phrases:
+          - "Start with a rod instead of a plate. Each point has only two neighbours, and the matrix has only
+            three diagonals: it is tridiagonal."
+          - Clearing one unknown affects only the next row, where there was already a number. No zero
+            disappears.
+          - "For n points, it takes about 8n operations: 8 million for a million points, and the answer is
+            there. No method in this lesson will do better on a rod."
+        formule: cost ≈ 8n
+        formuleTex: \text{cost} \approx 8\,n
+        image:
+          fichier: 06-tige.webp
+          credit: originale
+          alt: "Title: a rod stays sparse. Top, a row of points linked one after the other. Bottom, the matrix A with
+            three diagonals, then an arrow to its factor G, which has only two diagonals. Text: no zero was
+            filled."
+        enSavoirPlus: >-
+          This is the Thomas algorithm, seen in “Finite differences for diffusion”. One sweep down, one sweep
+          up, and it is done.
+
+
+          ## Comparing fairly
+
+
+          In chapter 4, a single round of the conjugate gradient will cost, on this rod:
+
+
+          - A · p: 2 × 3n − n = 5n
+
+          - the rest: 10n
+
+          - total: about 15n
+
+
+          One round alone already costs more than the whole direct solution. And in general, many more than
+          one are needed.
+
+
+          ## A narrow band
+
+
+          If the non-zeros stay within a distance w of the diagonal, elimination without row swaps never
+          leaves that band. Cholesky then costs about n · w² operations when w is large. So a narrow band is
+          easily solved directly. In Python, solve_banded and solveh_banded are made for this.
+      - motCle: fill-in
+        phrases:
+          - "Take [4 −1 −1 ; −1 4 0 ; −1 0 4]. Clear x₁: the zero entry in row 2, column 3 becomes 0 − (−1) ×
+            (−1) ÷ 4 = −0.25. A zero has been filled."
+          - "The rule can be read on the graph: when a point is eliminated, all its remaining neighbours
+            become neighbours of each other."
+          - The Cholesky factor G, with A = G · Gᵀ, keeps these new numbers. Fill-in is the set of entries
+            that are zero in A but no longer zero in G.
+        image:
+          fichier: 07-remplissage.webp
+          credit: originale
+          alt: "Title: remove a point, link its neighbours. Left, before: a red point linked to four neighbours. An
+            arrow. Right, after: the red point is gone, and the four neighbours are all linked to each other
+            by six red lines. Text: 6 new links."
+        enSavoirPlus: >-
+          Why do the neighbours become linked? The equation of the eliminated point gives its temperature in
+          terms of its neighbours. We substitute it everywhere. Each neighbour then depends on all the others.
+
+
+          ## Counting G
+
+
+          Eliminating a point writes one column of G: one number for itself, plus one for each remaining
+          neighbour. The total for G is the sum, written Σ, over all the points:
+
+
+          = Σ (1 + neighbours left)
+
+
+          That is what the program on the card “the order of the unknowns” does. It computes no temperature:
+          it only tracks positions.
+
+
+          ## A rare case
+
+
+          A new number may land exactly on 0 by chance. We count its place anyway: there is no way to know in
+          advance.
+
+
+          ## What about LU?
+
+
+          The same thing happens, with one more difficulty: the row swaps from pivoting change the order along
+          the way. For a symmetric positive definite matrix, Cholesky does without them.
+      - motCle: the order of the unknowns
+        phrases:
+          - "Imagine 200 points: a centre linked to all the others, and nothing else. With the centre first,
+            the matrix draws an arrow."
+          - "Eliminate the centre first: its 199 neighbours all become linked, and G holds 20,100 numbers.
+            Eliminate it last: no fill-in, and G holds 399."
+          - It is the same system, with the same solution. Only the order has changed. The program makes this
+            count by following the graph.
+        code: code/02-remplissage.py
+        image:
+          fichier: 08-ordre.webp
+          credit: originale
+          alt: "Title: same system, two orders. Four small 10 × 10 matrices. Top, centre first: A as an arrow towards
+            the top left corner, then G, a completely full triangle, 20,100. Bottom, centre last: A as an
+            arrow towards the bottom right corner, then G, with only its diagonal and its last row, 399. The
+            numbers are for 200 points."
+        enSavoirPlus: >-
+          With n = 200 points:
+
+
+          - centre first: 200 × 201 / 2 = 20,100
+
+          - centre last: 200 + 199 = 399
+
+
+          ## Reading the program
+
+
+          - voisins (neighbours): a dictionary, as in “Algorithms, structures and cost”; for each point, its
+          neighbours
+
+          - amis (friends): the remaining neighbours of the eliminated point
+
+          - v[i] | amis: the union of the two sets; this is where new links are born
+
+          - ordre (order): the sequence of points to eliminate
+
+
+          The function remplir (fill) returns the count. The first line printed is about fleche (the arrow),
+          the second about plaque (the plate) of 30 × 30 points: see the card “reordering the plate”.
+
+
+          ## Is changing the order allowed?
+
+
+          Yes. We swap the same rows and the same columns. The matrix stays symmetric and positive definite,
+          and the unknowns are the same, arranged differently.
+      - motCle: reordering the plate
+        phrases:
+          - On a plate of 30 × 30 points, the useful half of A, diagonal included, holds 2,640 numbers. If you
+            eliminate row by row, G holds 27,029.
+          - "A simple rule helps: always eliminate the point with the fewest neighbours. This is called
+            minimum degree. G drops to 10,351 numbers."
+          - "With a million points, row by row, G holds a billion numbers, or 8 GB of values. With minimum
+            degree, 39 million, or 0.31 GB of values, for 16 billion operations. But splu, in SciPy, keeps L,
+            U and their indices: about 0.94 GB with this order, and more with its default order."
+        image:
+          fichier: 09-reordonner.webp
+          credit: originale
+          alt: "Title: how many numbers in G? Plate of 30 × 30 points. Three bars: A, useful half, 2,640; G, minimum
+            degree, 10,351; G, row by row, 27,029."
+        enSavoirPlus: >-
+          Row by row, G stays within a band of N entries below the diagonal, but almost fills it. With N
+          points per side:
+
+
+          - numbers in G: about N³
+
+          - operations: about N⁴
+
+
+          ## With a good order
+
+
+          On a plate, the best known orders give a number of entries proportional to n · ln n. No order can
+          beat this growth: we accept this here without proof.
+
+
+          ## Where our numbers come from
+
+
+          - 0.31 GB: 39,261,135 values of 8 bytes
+
+          - 0.94 GB: two factors, 12 bytes per number
+
+          - 16 billion: the sum of the squares of the column sizes of G, which counts the operations of
+          Cholesky
+
+
+          ## There are other rules
+
+
+          The default order of splu is called COLAMD. For a symmetric matrix like ours, choose MMD_AT_PLUS_A,
+          a minimum degree order, in the option permc_spec. On 100 × 100 points, L and U go from 646,000 to
+          371,000 numbers. It is a good habit, not a guarantee.
+      - motCle: the cube, where it overflows
+        phrases:
+          - "Replace the plate with a cube: 100 × 100 × 100 points. That is still a million unknowns, and each
+            point has six neighbours."
+          - The matrix grows only a little. But even with a very good order, G holds a billion numbers, or 8.1
+            GB of values. It takes 6,300 billion operations, 400 times more than for the plate.
+          - "Remember the contrast: on a plate, factorising is still feasible. In a volume, fill-in soon costs
+            too much. We then look for a method that does not change A."
+        image:
+          fichier: 10-cube.webp
+          credit: originale
+          alt: "Title: a million points, two shapes. Left, a plate, 1,000 × 1,000: the values of G take 0.31 GB, and
+            factorising takes 16 billion operations. Right, a cube, 100 × 100 × 100: 8.1 GB and 6,300 billion
+            operations."
+        enSavoirPlus: >-
+          We counted G without computing it, by following the graph. The order used is called nested
+          dissection: cut the cube with a plane of points, eliminate the two halves, then that plane last.
+          Each half is cut in the same way. The plate is counted with minimum degree, the better of our two
+          attempts for it.
+
+
+          ## Why the volume is worse
+
+
+          The last plane holds 100 × 100 = 10,000 points, which all end up linked to each other. For the
+          plate, only 1,000. On its own, the plane in the cube needs:
+
+
+          = 10,000² / 2
+
+          = 50 million entries
+
+
+          ## When you double the fineness
+
+
+          With this order, the entries of G grow like n^(4/3) in a volume, and the operations like n².
+          Doubling the fineness multiplies n by 8, and the work by about 64.
+
+
+          ## One advantage worth keeping
+
+
+          Once G is known, each new b costs only one forward and one back substitution. With many right-hand
+          sides, factorising can still pay off.
+    questions:
+      - question: In a chain of points, each is linked to the next. You eliminate a middle point first. How many new
+          links? And starting from one end?
+        reponse: "The middle point has two neighbours: they become linked, so there is one new link. The end point has
+          only one neighbour: no new link. Starting from an end fills no zero."
+      - question: Your plate of a million points must be solved for 1,000 different heating patterns. Once G is known,
+          a forward and a back substitution cost about 4 operations per number in G. What do you suggest?
+        reponse: "Factorise once, with a good order: 16 billion operations. Each heating pattern then costs about 4 ×
+          39 = 156 million, so 156 billion for all 1,000. Total: about 172 billion. Repeating the
+          factorisation each time would take about 16,000 billion operations."
+      - question: "A colleague says: “my matrix is sparse, so its factor G is too”. What do you reply?"
+        reponse: Not necessarily. The arrow matrix is very sparse, but with the centre first, G is completely full.
+          You have to choose an order, then count the numbers in G.
+  - titre: Correct a little in each round
+    introduction: For the cube, changing the matrix costs too much. But multiplying it by a vector is still cheap.
+      Is that enough to find the solution?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: linear iterative method
+        phrases:
+          - "Start from an answer x₀, for example 0 everywhere. Compute the residual r = b − A · x: what is
+            missing in each equation, here in watts."
+          - Turn this residual into a correction z. To do so, choose a matrix M that resembles A, but for
+            which M · z = r is quick to solve. Add z to x, and start again.
+          - "One complete pass is called a round, or an iteration. A is never changed: so there is no fill-in
+            at all."
+        formule: M · z = b − A · xₖ, then xₖ₊₁ = xₖ + z
+        formuleTex: \begin{gathered} M\,z = b - A\,x_k \\ x_{k+1} = x_k + z \end{gathered}
+        image:
+          fichier: 11-tour.webp
+          credit: originale
+          alt: "Title: one round. Three boxes linked by arrows: r = b − A·x, then solve M·z = r, then x ← x + z. An
+            arrow goes back from the last to the first, with the text: until r is small."
+        enSavoirPlus: >-
+          This is a fixed point, as in “Finding a root”. If r = 0, the correction is zero and x no longer
+          moves. And r = 0 means A · x = b: the method can only settle on the right answer.
+
+
+          ## Two extreme choices
+
+
+          - M = A: one round is enough, but you have to solve the whole system
+
+          - M = identity matrix: very cheap, but on our plate the method diverges
+
+
+          In between, we look for a compromise.
+
+
+          ## The word “linear”
+
+
+          The same rule applies in every round: multiply, subtract, solve with M. The conjugate gradient in
+          chapter 4 will adapt its steps.
+
+
+          ## A quiet advantage
+
+
+          A good starting point saves rounds. In a simulation, the answer from the previous time step is often
+          a good start. A factorisation cannot take advantage of it.
+      - motCle: Jacobi and Gauss-Seidel
+        phrases:
+          - "Take K = [2 −1 ; −1 2] and b = (3, 0). The solution is (2, 1). We start from (0, 0), and each
+            equation recomputes its own unknown: x₁ = (3 + x₂) / 2 and x₂ = x₁ / 2."
+          - "Jacobi uses only the values from the previous round: (1.5, 0), then (1.5, 0.75). Its M is the
+            diagonal of the matrix."
+          - "Gauss-Seidel uses each new value straight away: (1.5, 0.75), then (1.875, 0.9375). Its M is the
+            lower triangle of the matrix, diagonal included. Here, one round of Gauss-Seidel is worth two
+            rounds of Jacobi."
+        image:
+          fichier: 12-jacobi.webp
+          credit: originale
+          alt: "Title: old values, or fresh ones? A table. Start: (0, 0) for both. Round 1: Jacobi (1.5, 0),
+            Gauss-Seidel (1.5, 0.75). Round 2: Jacobi (1.5, 0.75), Gauss-Seidel (1.875, 0.9375). Text:
+            solution (2, 1)."
+        enSavoirPlus: >-
+          Both methods have the form given on the card “linear iterative method”; only M changes. Dividing by
+          the diagonal is immediate. A triangle is solved by forward substitution.
+
+
+          ## On the plate
+
+
+          With Jacobi, each point becomes the average of its four neighbours, plus bᵢ / 4:
+
+
+          = xᵢ = (Sᵢ + bᵢ) / 4
+
+          Sᵢ: sum of the 4 neighbours
+
+
+          ## Which should you choose?
+
+
+          - Jacobi: all points are computed at the same time, which suits many processors
+
+          - Gauss-Seidel: often fewer rounds, and only one array to keep, but the result depends on the order
+          of the points
+
+
+          Gauss-Seidel is not always better: there are matrices for which Jacobi converges and it does not.
+
+
+          Here, K is the matrix of the two masses in “Eigenvalues and special directions”.
+      - motCle: spectral radius ρ
+        phrases:
+          - In each round, the error, x − xₖ, is multiplied by the same matrix, called B. If I is the identity
+            matrix, B = I − M⁻¹ · A.
+          - The spectral radius of B, written ρ (rho), is the largest size among its eigenvalues. After a
+            while, the error is multiplied by about ρ in each round.
+          - "The rule is exact: the method converges from every starting point if ρ < 1, and only then. For K,
+            ρ is 0.5 with Jacobi and 0.25 with Gauss-Seidel."
+        formule: errorₖ₊₁ = B · errorₖ; we need ρ(B) < 1
+        formuleTex: "\\begin{gathered} e_{k+1} = B\\,e_k \\quad (e : \\text{error}) \\\\ \\text{we need } \\rho(B) < 1
+          \\end{gathered}"
+        image:
+          fichier: 13-rayon.webp
+          credit: originale
+          alt: "Title: ρ sets the speed. The size of the error against the round, from 0 to 6, on a logarithmic scale
+            from 1 to 0.0001. Two sets of points go down in almost straight lines: Jacobi, ρ = 0.5, slowly;
+            Gauss-Seidel, ρ = 0.25, twice as fast."
+        enSavoirPlus: >-
+          Call x the true solution, and eₖ = x − xₖ the error. Since b = A · x, the residual is A · eₖ. So the
+          correction is M⁻¹ · A · eₖ, and what remains is:
+
+
+          = eₖ₊₁ = eₖ − M⁻¹ · A · eₖ
+
+          eₖ₊₁ = (I − M⁻¹ · A) · eₖ
+
+
+          ## For K, with Jacobi
+
+
+          M = [2 0 ; 0 2], so B = [0 0.5 ; 0.5 0]. Its eigenvalues are 0.5 and −0.5: ρ = 0.5.
+
+
+          ## Why the rule is exact
+
+
+          If B can be diagonalised, the error is a sum of eigenvectors, each multiplied by its eigenvalue in
+          every round. They all die out if all the sizes are below 1. If one of them is 1 or more, a start in
+          that direction does not die out. The rule also holds without diagonalisation; we accept that here.
+
+
+          ## Beware of the beginning
+
+
+          ρ describes the long run. During the first rounds, the error may grow, even if ρ < 1.
+      - motCle: strictly dominant diagonal
+        phrases:
+          - "Computing ρ takes a long time. A simpler test is sometimes enough: in every row, the diagonal
+            number is strictly larger than the sum of the others, all taken without their signs. Then Jacobi
+            and Gauss-Seidel both converge."
+          - "S = [1 0.8 0.8 ; 0.8 1 0.8 ; 0.8 0.8 1] fails the test: 0.8 + 0.8 = 1.6 > 1. Yet it is symmetric
+            and positive definite."
+          - "For S, ρ is 1.6 with Jacobi. The solution we want is 1 everywhere. Starting from 0, Jacobi moves
+            away: after 20 rounds, the program prints −12,088. Gauss-Seidel, with ρ = 0.716, approaches 1."
+        code: code/03-tours.py
+        image:
+          fichier: 14-dominance.webp
+          credit: originale
+          alt: "Title: Jacobi can diverge. x₁ against the round, from 0 to 6, for the matrix S. In red, Jacobi jumps
+            from side to side, further and further, down to −15.8. In green, Gauss-Seidel settles near the
+            dashed line, at height 1. Text: Jacobi, ρ = 1.6."
+        enSavoirPlus: >-
+          The test is sufficient, not necessary. The plate does not pass it: in the middle, 4 is not strictly
+          larger than 1 + 1 + 1 + 1. Yet Jacobi converges there, as the card “slow on a fine grid” shows.
+
+
+          ## Another safe case
+
+
+          If A is symmetric and positive definite, Gauss-Seidel always converges. Jacobi does not: S proves
+          it. We accept the first result here without proof.
+
+
+          ## Reading the program
+
+
+          - tours (rounds): does k rounds from 0; “frais” (fresh) selects Gauss-Seidel
+
+          - lu (read): the values the formula reads, old or new
+
+          - juste (correct): the known solution
+
+          - rho: the two spectral radii, then True if A is positive definite
+
+          - lines 2, 4, 20: the number of rounds, then Jacobi, then Gauss-Seidel
+
+
+          The first block is about K, the second about S.
+
+
+          ## Recognising divergence
+
+
+          The residual keeps growing. Stop, and change method: more rounds will not help.
+      - motCle: slow on a fine grid
+        phrases:
+          - "On the plate of N × N points, Jacobi converges, but ρ is close to 1. For N = 100, ρ = 0.9995: it
+            takes about 4,760 rounds to divide the slowest part of the error by 10."
+          - For N = 1,000, it takes about 467,500. Doubling the number of points per side needs about four
+            times as many rounds.
+          - "The reason shows on the grid: in each round, a point only talks to its neighbours. An error
+            spread over the whole plate is corrected only very slowly."
+        formule: ρ = cos(π / (N + 1)), for Jacobi on the plate
+        formuleTex: \rho = \cos\dfrac{\pi}{N + 1}
+        image:
+          fichier: 15-lenteur.webp
+          credit: originale
+          alt: "Title: wide bumps fade slowly. Two slices of the error on a plate of 32 × 32 points, before and after 20
+            rounds of Jacobi. Top, ten tight ripples: large and dashed before, almost flat after. Bottom, a
+            single wide bump: before and after almost coincide."
+        enSavoirPlus: >-
+          The number of rounds to divide by 10 comes from ρᵏ = 1/10:
+
+
+          = k = ln 10 / (−ln ρ)
+
+          2.303 / 0.000 483 8 ≈ 4,760
+
+
+          ## Why four times as many?
+
+
+          For a small angle u, cos u ≈ 1 − u²/2. So the gap to 1 goes roughly like 1/N². When N doubles, it is
+          divided by four.
+
+
+          ## Gauss-Seidel
+
+
+          On this plate, with the points taken row by row, its spectral radius is the square of Jacobi’s. So
+          it needs about half as many rounds. The growth stays the same.
+
+
+          ## One exception among tight ripples
+
+
+          A checkerboard error, + and − from one point to the next, flips sign in every round of Jacobi and
+          fades as slowly as the wide bump.
+
+
+          ## The total for a million points
+
+
+          Heat a quarter of the plate, start from 0, and ask for a residual of one millionth of b. Our
+          calculation gives 2.6 million rounds of Jacobi. Another lesson, on multigrid, tackles the wide
+          bumps.
+    questions:
+      - question: For the matrix [3 1 ; 1 2], does Jacobi converge? Can you tell without computing ρ?
+        reponse: "Yes. In every row, the diagonal strictly dominates: 3 > 1 and 2 > 1. That is enough. Check: B = [0
+          −1/3 ; −1/2 0], with eigenvalues ±√(1/6), so ρ ≈ 0.41."
+      - question: "We write the same equations in the other order: [1 2 ; 3 1]. What does Jacobi do?"
+        reponse: "ρ > 1: in general, it diverges. B = [0 −2 ; −3 0], with eigenvalues ±√6, so ρ ≈ 2.45. The solution
+          is the same, but each equation is used to recompute the wrong unknown. Put the large numbers back on
+          the diagonal."
+      - question: A method has ρ = 0.9. About how many rounds does it take to divide the error by 1,000?
+        reponse: "We want 0.9ᵏ = 1/1,000: k = ln 1,000 / (−ln 0.9) = 6.908 / 0.1054 ≈ 66 rounds. This is an estimate
+          for the long run, once the first few rounds are over."
+  - titre: The conjugate gradient
+    introduction: Jacobi always applies the same rule and forgets what past rounds have taught it. Can we do
+      better with the same tool, one product with A per round?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: going down into a bowl
+        phrases:
+          - If A is symmetric and positive definite, q(x) = ½ x · (A · x) − b · x draws a bowl. Its lowest
+            point is the solution of A · x = b.
+          - "At the point x, the steepest way down follows the residual r = b − A · x. We move in that
+            direction to the lowest point we can reach: we add α times r."
+          - "Go back to K = [2 −1 ; −1 2] and b = (3, 0). From (0, 0), r = (3, 0) and α = 9 / 18 = ½. We
+            arrive at (1.5, 0). The next step leads to (1.5, 0.75): we zigzag."
+        formule: x ← x + α · r, with α = (r · r) / (r · (A · r))
+        formuleTex: x \leftarrow x + \alpha\,r, \quad \alpha = \dfrac{r \cdot r}{r \cdot (A\,r)}
+        image:
+          fichier: 16-cuvette.webp
+          credit: originale
+          alt: "Title: steepest descent zigzags. Nested ovals, seen from above, around the point (2, 1), marked
+            solution. A path starts at (0, 0), goes to (1.5, 0), then up to (1.5, 0.75), and continues in
+            small right angles towards the solution."
+        enSavoirPlus: >-
+          Why is the bottom the solution? The gradient of q is A · x − b, because A is symmetric. It is zero
+          exactly when A · x = b. And the bowl has only one bottom, because A is positive definite. The
+          residual r is the opposite of the gradient: it points downhill.
+
+
+          ## Where α comes from
+
+
+          Along the line x + α · r, q is a parabola in α. Its slope is zero when:
+
+
+          = α · (r · (A · r)) = r · r
+
+
+          For r = (3, 0), A · r = (6, −3), so:
+
+
+          = α = 9 / 18 = ½
+
+
+          ## Why we zigzag
+
+
+          At the lowest point of a line, the new slope is perpendicular to that line. So each step makes a
+          right angle with the one before. In a long, narrow bowl, we often cross the valley instead of
+          following it.
+
+
+          This method is called steepest descent.
+      - motCle: conjugate directions
+        phrases:
+          - Same matrix, called A this time. The first step followed p₀ = (3, 0). To avoid spoiling its work,
+            choose the next direction p₁ so that p₀ · (A · p₁) = 0. The two directions are said to be
+            conjugate.
+          - "The residual at (1.5, 0) is (0, 1.5). We add a quarter of p₀ to it: p₁ = (0.75, 1.5). Then A · p₁
+            = (0, 2.25), and its product with p₀ is indeed zero."
+          - "We move by ⅔ of p₁, and arrive at (2, 1): the exact solution, in two steps for two unknowns."
+        formule: p₀ · (A · p₁) = 0
+        formuleTex: p_0 \cdot (A\,p_1) = 0
+        image:
+          fichier: 17-conjuguees.webp
+          credit: originale
+          alt: "Title: the second direction aims at the bottom. The same ovals around (2, 1). A first arrow, p₀, goes
+            from (0, 0) to (1.5, 0). A second one, p₁, goes straight from (1.5, 0) to the solution (2, 1). In
+            grey, dashed, the zigzag of steepest descent."
+        enSavoirPlus: >-
+          Follow the whole calculation. At the start, r₀ = p₀ = (3, 0). After the first step:
+
+
+          = r₁ = r₀ − ½ · A · p₀
+
+          r₁ = (3, 0) − ½ · (6, −3)
+
+          r₁ = (0, 1.5)
+
+
+          The quarter comes from the ratio of the squared lengths:
+
+
+          = β = (r₁ · r₁) / (r₀ · r₀)
+
+          β = 2.25 / 9 = ¼
+
+
+          The length of the second step is r₁ · r₁ divided by p₁ · (A · p₁):
+
+
+          = α₁ = 2.25 / 3.375 = ⅔
+
+
+          ## What “conjugate” means
+
+
+          With p₀ · (A · p₁) = 0, moving along p₁ does not change the slope along p₀. It stays zero: we will
+          never have to redo that first step.
+
+
+          ## The good surprise
+
+
+          It is enough to correct the residual using the last direction. The new direction is then conjugate
+          to all the earlier ones, without keeping them in memory. We accept this here.
+      - motCle: Krylov subspace
+        phrases:
+          - Starting from 0, the methods in this chapter spend k rounds building a mixture of b, A · b, A · A
+            · b and so on, up to k vectors. These mixtures form the Krylov subspace.
+          - Jacobi, on the plate, takes a mixture fixed in advance. In each round, the conjugate gradient
+            takes the mixture that goes lowest in the bowl.
+          - So with n unknowns, it finishes in at most n rounds, but only in exact arithmetic. With rounding,
+            this is no longer guaranteed. In practice, we want to stop long before n rounds.
+        image:
+          fichier: 18-krylov.webp
+          credit: originale
+          alt: "Title: each product reaches one neighbour further. Three grids of 7 × 7 points, heated at the centre. b:
+            a single coloured point. A·b: five points, in a cross. A·A·b: thirteen points, in a diamond."
+        enSavoirPlus: >-
+          “Mixture” means linear combination. For A = [2 −1 ; −1 2]:
+
+
+          - b: (3, 0)
+
+          - A · b: (6, −3)
+
+
+          The solution (2, 1) is a mixture of the two:
+
+
+          = 4/3 · b − 1/3 · A · b
+
+
+          Check: 4 − 2 = 2 and 0 + 1 = 1. Two vectors are enough, hence the two rounds.
+
+
+          ## A limit you can see on the grid
+
+
+          Each product with A widens the affected area by only one neighbour. If you heat a single point near
+          one corner, it therefore takes more than N rounds before the opposite corner feels anything.
+
+
+          ## Why not keep b, A · b, A · A · b…?
+
+
+          These vectors often end up almost all pointing in the same direction, and rounding wipes out their
+          differences. So the methods use other, better separated vectors from the same subspace.
+      - motCle: conjugate gradient (CG)
+        phrases:
+          - "One round takes one product of A with the direction p, two dot products and three vector updates.
+            On the plate, this makes about 19 operations per point. In memory: A and four vectors, x, r, p and
+            A · p."
+          - "The condition is strict: A must be symmetric and positive definite."
+          - In the simulator, a quarter of the plate is heated, and each method starts from 0. We count the
+            rounds until the residual is a million times smaller than b. Make a prediction, then try it.
+        simulation: tours-et-taille
+        image:
+          fichier: 19-gradient.webp
+          credit: originale
+          alt: "Title: one round of conjugate gradient. Five lines: w = A·p; α = r·r / p·w; x ← x + α p; r ← r − α w; p
+            ← r + β p. Text: 19 operations per point, 4 vectors."
+        enSavoirPlus: >-
+          At the start, x = 0 and r = p = b. The old r · r is kept from one round to the next. In each round:
+
+
+          - w: A · p
+
+          - α: (r · r) / (p · w)
+
+          - x: becomes x + α · p
+
+          - r: becomes r − α · w
+
+          - β: new r · r / old r · r
+
+          - p: becomes r + β · p
+
+
+          ## Counting a round
+
+
+          - A · p: 2 · nz − n, so about 9n
+
+          - two dot products: 4n
+
+          - three updates: 6n
+
+
+          Total: about 19n on the plate.
+
+
+          ## Reading the simulator
+
+
+          The axis of rounds is logarithmic. The residual of the conjugate gradient may rise a little before
+          going down again. That is normal: the method goes down in the bowl; it does not aim at the size of
+          the residual.
+      - motCle: a bound in √κ
+        phrases:
+          - Measure the error e = x − xₖ by ‖e‖_A = √(e · (A · e)). In exact arithmetic, after k rounds, this
+            error, divided by the starting one, is at most 2 · cᵏ, where c depends on κ, the condition number
+            of A.
+          - "When we double the points per side, κ is multiplied by about four, so √κ by two. The promised
+            number of rounds follows √κ, and so do those in the simulator: 42, then 80."
+          - This is an upper bound, not a forecast. For a million points, √κ ≈ 637, and the bound promises one
+            millionth in 4,623 rounds. Our calculation, stopped on the residual, took about 2,550.
+        formule: ‖eₖ‖_A / ‖e₀‖_A ≤ 2 · cᵏ, with c = (√κ − 1) / (√κ + 1)
+        formuleTex: \begin{gathered} \frac{\lVert e_k\rVert_A}{\lVert e_0\rVert_A} \le 2\,c^{\,k} \\ c =
+          \frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1} \end{gathered}
+        image:
+          fichier: 20-plafond.webp
+          credit: originale
+          alt: "Title: a ceiling, not a forecast. Plate of 16 × 16 points, κ = 116. The error against the round, from 0
+            to 40, on a logarithmic scale from 1 to 10⁻⁶. A dashed line, the bound, goes down gently. The
+            error curve stays below it and dives faster and faster."
+        enSavoirPlus: >-
+          For the plate, κ can be computed:
+
+
+          = κ = 1 / tan²(π / (2(N + 1)))
+
+
+          - N = 16: κ ≈ 116, √κ ≈ 10.8
+
+          - N = 32: κ ≈ 441, √κ ≈ 21.0
+
+          - N = 1,000: κ ≈ 406,000, √κ ≈ 637
+
+
+          ## Applying the bound
+
+
+          We want 2 · cᵏ ≤ 10⁻⁶. For large √κ, −ln c ≈ 2/√κ, so:
+
+
+          = k ≈ ½ · √κ · ln(2 × 10⁶)
+
+          ½ × 637 × 14.51 ≈ 4,620
+
+
+          ## Why we often do better
+
+
+          The bound knows only the smallest and the largest eigenvalue. The conjugate gradient also benefits
+          from how they are spread. If they form a few tight clusters, few rounds are often enough.
+
+
+          ## Why the A-norm?
+
+
+          It is the error that the method makes as small as possible in each round. The residual is a
+          different measure: so the 4,623 and 2,550 rounds can only be compared as orders of magnitude.
+      - motCle: stopping on the residual
+        phrases:
+          - You do not know the error, but you do know the residual r = b − A · x. SciPy stops cg when ‖r‖ is
+            below rtol × ‖b‖, or below atol if atol is larger. By default, rtol = 10⁻⁵ and atol = 0.
+          - "cg also returns a number, info. If it is 0, the tolerance has been reached. If it is strictly
+            positive, cg stopped at the maximum number of rounds without confirming it: treat the answer as
+            unfinished, and recompute the residual."
+          - A small residual does not prove a small error. On 100 × 100 points, with 100 W at one point in the
+            centre, Jacobi reaches a residual of 1% of b. Yet over the whole plate, ‖x − xₖ‖ is still 34% of
+            ‖x‖. At the peak, only 8% is missing; in proportion, the gap is much larger all around it.
+        formule: ‖b − A · x‖ ≤ max(rtol · ‖b‖, atol)
+        formuleTex: \begin{gathered} \lVert b - A\,x\rVert \le t \\ t = \max(\text{rtol}\,\lVert b\rVert,\
+          \text{atol}) \end{gathered}
+        image:
+          fichier: 21-arret.webp
+          credit: originale
+          alt: "Title: residual 1%, error 34% over the plate. A slice through the plate: two peaked curves. In dark, the
+            true temperature, with a peak at 89 °C. In red, the answer from Jacobi, lower, with a peak at 82
+            °C."
+        enSavoirPlus: >-
+          The bound in “Solving a linear system” warned us about the relative error:
+
+
+          = error ≤ κ · ‖r‖ / ‖b‖
+
+
+          Here, κ is about 4,134. So a residual of 1% promises nothing. It took 2,129 rounds to reach it, and
+          the error that remains is a wide bump, almost invisible in the equations.
+
+
+          ## The method matters too
+
+
+          At the same residual of 1%, the conjugate gradient stops after 97 rounds, with an error of about 1%.
+          In this test, it also removed the wide bump. This is in no way a guarantee.
+
+
+          ## A good habit
+
+
+          Read info before using x. Recompute b − A · x yourself: inside the loop, the residual is only
+          updated, and it can drift with rounding. Finally, divide the tolerance by 10, and see whether the
+          quantity you care about moves.
+      - motCle: GMRES, without symmetry
+        phrases:
+          - "Replace the steel with a sheet of water flowing to the right. Each point receives more heat from
+            the left than from the right: the matrix is no longer symmetric. There is no bowl to go down any
+            more."
+          - "The program tries cg on this matrix, called F, anyway. After 1,000 rounds, info is 1,000:
+            failure. gmres returns 0."
+          - "In each round, GMRES looks in the Krylov subspace for the x that makes the residual smallest. It
+            accepts a non-symmetric invertible matrix, but it keeps one more vector in each round. So from
+            time to time, we start it again from the x we have: this is a restart."
+        code: code/04-solveurs.py
+        image:
+          fichier: 22-gmres.webp
+          credit: originale
+          alt: "Title: which Krylov solver? A decision tree. Is A symmetric positive definite? Yes: CG, 4 vectors. No:
+            GMRES, one more vector per round. Text: 100 rounds, a million unknowns, 0.8 GB."
+        enSavoirPlus: >-
+          GMRES builds an orthonormal basis of the Krylov subspace, one vector at a time. Finding the best x
+          then becomes a small least squares problem, as in “Least squares and QR”.
+
+
+          ## The price
+
+
+          For a million unknowns, each vector takes 8 MB. After 100 rounds:
+
+
+          = 100 × 8 MB = 800 MB
+
+
+          ## Restarting
+
+
+          Restarting means throwing the basis away and starting again from the x we have. SciPy does this
+          every 20 rounds by default: this is the option restart. What was learned is then forgotten: here, it
+          takes 158 rounds instead of 69 without restarting. Sometimes the method stops making any progress.
+
+
+          ## Reading the program
+
+
+          - V: the water adds 1 W/K, always from left to right
+
+          - essai (trial): runs a solver, called resoudre (solve), and prints its name, nom
+
+          - maxiter=40: we cut cg off too early; info is 40, not 0
+
+          - last column: is the residual, recomputed, below the tolerance?
+    questions:
+      - question: A = [1 2 ; 2 1] is symmetric. You run the conjugate gradient from 0 with b = (1, −1). What is p · (A
+          · p) in the first round? What do you conclude?
+        reponse: "p = b = (1, −1) and A · p = (−1, 1), so p · (A · p) = −2. A strictly negative number: A is not
+          positive definite, and there is no bowl. The conjugate gradient is not suitable."
+      - question: κ goes from 100 to 10,000. What happens, roughly, to the number of rounds guaranteed by the bound?
+        reponse: "It follows √κ, which goes from 10 to 100: about ten times as many rounds. The actual number may be
+          smaller, since this is only an upper bound."
+      - question: cg returns an x without any warning, and info = 40. Can you plot the temperature?
+        reponse: No. A strictly positive info means cg stopped without confirming the tolerance. I compute ‖b − A · x‖
+          / ‖b‖. If it is too large, I allow more rounds or look for a preconditioner, the subject of chapter
+          5. I also check that A really is symmetric and positive definite.
+  - titre: Preconditioning
+    introduction: The number of rounds depends on κ, and κ depends on the matrix. Can we change the matrix without
+      changing the solution? And if each round becomes more expensive, do we still gain?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: preconditioner
+        phrases:
+          - "Choose a matrix M close to A, such that M · z = r is quick to solve. Multiply both sides by M⁻¹:
+            the solution is the same, but the conditioning that matters is now that of M⁻¹ · A. M is the
+            preconditioner."
+          - For the conjugate gradient, M must be symmetric and positive definite, like A. In each round, we
+            solve M · z = r as well.
+          - In the simulator, M can be the diagonal of A, or an incomplete Cholesky factorisation, explained
+            further on. The right half of the plate can conduct 100 times less than steel. Compare the rounds
+            and the operations.
+        formule: M⁻¹ · A · x = M⁻¹ · b
+        formuleTex: M^{-1} A\,x = M^{-1} b
+        simulation: preconditionner-la-plaque
+        image:
+          fichier: 23-preconditionneur.webp
+          credit: originale
+          alt: "Title: make the bowl rounder. Left, very long ovals, labelled A, large κ. An arrow marked M⁻¹. Right,
+            almost round ovals, labelled M⁻¹A, small κ. A red point marks the centre of each drawing. Text:
+            the solution stays the same."
+        enSavoirPlus: >-
+          M is the same letter as in chapter 3, and for the same reason: a matrix that resembles A but is easy
+          to solve.
+
+
+          ## The trade-off
+
+
+          - M = identity matrix: free, but useless
+
+          - M = A: a single round, but you have to solve the whole system
+
+
+          The right M lies in between. It is judged on the total:
+
+
+          = work = preparation
+
+          + rounds × cost of one round
+
+
+          ## Inside the loop
+
+
+          We never compute M⁻¹ · A. We solve M · z = r, then z replaces r in the directions:
+
+
+          - p: becomes z + β · p
+
+          - β: new r · z / old r · z
+
+
+          ## A detail
+
+
+          M⁻¹ · A is not symmetric in general. But it has the same eigenvalues as a symmetric positive
+          definite matrix. It is the κ of that matrix that goes into the bound.
+      - motCle: diagonal preconditioner
+        phrases:
+          - "The simplest choice: M is the diagonal of A. In each round, we divide each residual by the
+            diagonal entry of its point."
+          - "On 32 × 32 points with two materials, the diagonal goes from 0.04 to 4 W/K. Dividing puts all the
+            points back on the same scale: κ falls from 17,800 to about 430, and the rounds from nearly 500 to
+            90."
+          - With steel only, the diagonal is 4 everywhere. Dividing everything by 4 does not change κ, so no
+            rounds are saved. Look at your diagonal before you choose.
+          - "Careful: the option M of cg, in SciPy, expects the inverse of our M. Give it 1/aᵢᵢ."
+        formule: "zᵢ = rᵢ / aᵢᵢ (aᵢᵢ: diagonal of A)"
+        formuleTex: "\\begin{gathered} z_i = r_i / a_{ii} \\\\ a_{ii} : \\text{diagonal of } A \\end{gathered}"
+        image:
+          fichier: 24-diagonal.webp
+          credit: originale
+          alt: "Title: two materials, two scales. Top, a plate cut in two: left, steel, diagonal 4; right, 100 times
+            less conductive, diagonal 0.04. An arrow, “divide each row by its diagonal”. Bottom, the same
+            plate: 1 on the left, 1 on the right. Text: the numbers are the diagonal entries."
+        enSavoirPlus: >-
+          The cost of one round, in operations per point:
+
+
+          - without a preconditioner: about 19
+
+          - with the diagonal: about 22, because it takes one more division and one more dot product
+
+
+          In the simulator, with two materials, the total goes from 9.37 to 2.00 million operations.
+
+
+          The number of rounds without a preconditioner varies a little with the order of the additions,
+          because rounding errors build up: we got between 479 and 495. Without rounding, it would take about
+          410.
+
+
+          ## The SciPy trap
+
+
+          If you pass aᵢᵢ instead of 1/aᵢᵢ, no message warns you. In our test, cg converges, but in more
+          rounds than before.
+
+
+          ## When it helps
+
+
+          Mostly when the diagonal varies a lot: different materials, cells of very different sizes, mixed
+          units.
+      - motCle: incomplete Cholesky
+        phrases:
+          - Compute the Cholesky factor G, but throw away any number that would land on a zero of A. G stays
+            as sparse as A, and G · Gᵀ resembles A without being equal to it. We take M = G · Gᵀ.
+          - On 32 × 32 points of steel, it takes 26 rounds instead of 80. With two materials, 29 instead of
+            nearly 500.
+          - "But each round adds a forward and a back substitution: about 30 operations per point instead of
+            19. In total, on steel: 0.81 million operations instead of 1.54. We do 3 times fewer rounds, but
+            only 1.9 times less work."
+        image:
+          fichier: 25-incomplet.webp
+          credit: originale
+          alt: "Title: fewer rounds, each one dearer. Steel plate of 32 × 32 points. Two rectangles: the width is the
+            number of rounds, the height the number of operations per point. No preconditioner: 80 rounds ×
+            19, area 1.54 million. Incomplete Cholesky: 26 rounds × 30, area 0.81 million."
+        enSavoirPlus: >-
+          One round in detail on this plate, in operations per point:
+
+
+          - conjugate gradient alone: 18.8
+
+          - forward and back substitution: 9.8
+
+          - one more dot product: 2.0
+
+
+          Preparing G costs about 7 operations per point, only once: less than one round. The total on the
+          card does not include it.
+
+
+          ## It does not stop the growth
+
+
+          For 64 × 64 points of steel, it takes 49 rounds instead of 158. The ratio stays at about 3, but the
+          rounds still almost double when the grid is twice as fine.
+
+
+          ## When it fails
+
+
+          For the plate, G always exists: we accept this here. For other symmetric positive definite matrices,
+          throwing numbers away can lead to the square root of a strictly negative number. Variants then
+          strengthen the diagonal.
+
+
+          ## In SciPy
+
+
+          spilu computes an incomplete LU factorisation, which can be used with gmres. Its result is not
+          symmetric in general, whereas cg asks for a symmetric positive definite M.
+      - motCle: "choosing: direct or iterative?"
+        phrases:
+          - "A million unknowns: first store the matrix in CSR, then look at its shape. A rod: solve directly,
+            in 8 million operations."
+          - "For a single heating pattern and a residual of one millionth of b, compare a Cholesky
+            factorisation in a good order with the conjugate gradient using incomplete Cholesky. The plate: 16
+            billion operations and 0.47 GB, against 24 billion and 0.14 GB. The first computes less, the
+            second takes three times less memory: both are reasonable."
+          - "The cube: 6,300 billion and 12 GB, against 4 billion and 0.18 GB. The conjugate gradient clearly
+            wins. If A is not symmetric and positive definite, try GMRES, preconditioned too. These counts
+            hold for our regular steel grids."
+        image:
+          fichier: 26-choisir.webp
+          credit: originale
+          alt: "Title: a million unknowns, one heating. A table, in billions of operations, then in gigabytes. Plate:
+            factorise, 16 and 0.47; CG with M, 24 and 0.14. Cube: factorise, 6,300 and 12; CG with M, 4 and
+            0.18. In green, the smaller number in each comparison. Texts: M is incomplete Cholesky; stop at
+            residual 10⁻⁶."
+        enSavoirPlus: >-
+          One corner is heated: a quarter of the plate, an eighth of the cube. The preconditioned conjugate
+          gradient takes 759 rounds on the plate, and 106 on the cube, which has only 100 points per side. On
+          its own, it would take 2,547 and 330, or 48 and 7.6 billion operations.
+
+
+          ## The memory we count
+
+
+          - factorising: 12 bytes per number in G, value and index
+
+          - conjugate gradient: A, incomplete G and five vectors
+
+
+          With splu, which computes L and U, expect about twice the operations and twice the memory. On the
+          plate, 32 billion then exceeds the 24 of the conjugate gradient.
+
+
+          ## What can change the choice
+
+
+          - many right-hand sides: the factorisation can be reused
+
+          - modest accuracy: fewer rounds
+
+          - a very bad κ: a preconditioner, or a direct method
+
+          - A given by its products: an iterative method
+
+
+          An operation does not always take the same time. These counts guide a first choice; after that, you
+          have to measure.
+    questions:
+      - question: A preconditioner divides the number of rounds by 2, but each round costs 3 times as much. Do you
+          keep it?
+        reponse: No. The work is multiplied by 3 / 2 = 1.5, not counting the preparation. Fewer rounds does not mean
+          less work.
+      - question: A colleague wants the diagonal preconditioner, and passes the diagonal of A to cg in the option M.
+          The run ends with info = 0, but takes more rounds. Why?
+        reponse: "SciPy expects a matrix close to A⁻¹: you must pass 1/aᵢᵢ. With aᵢᵢ, the scales of the two materials
+          are pushed even further apart instead of being brought together. On our plate of 32 × 32 points, we
+          go from nearly 500 rounds to more than 1,000."
+      - question: "Three systems with 500,000 unknowns: a tridiagonal matrix; a conducting volume, symmetric positive
+          definite; the same volume with water flowing through it. What do you choose?"
+        reponse: "Tridiagonal: direct solution, about 4 million operations. Volume: preconditioned conjugate gradient,
+          because G would fill in a lot. With the flow, the matrix is no longer symmetric: GMRES, with
+          restarts and a preconditioner. In the last two cases, I read info and recompute the residual."
