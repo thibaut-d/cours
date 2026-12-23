@@ -21,7 +21,7 @@
 - [x] Robotique : lecture des colonnes d’une rotation, 0 d’une direction, calcul de l’inverse d’une pose.
 - [ ] Relecture des trois cours par l’auteur, puis passage en publié.
 - [ ] À l’écriture de « Moindres carrés et QR » (parcours de simulation), revoir le partage avec « Moindres carrés et rang ».
-- [ ] Autoriser dans AGENTS.md § 7 les schémas SVG par script pour les mathématiques du supérieur (à confirmer par l’auteur).
+- [x] Schémas SVG par script autorisés pour les mathématiques du supérieur (décision de l’auteur, 23 décembre, AGENTS.md § 7).
 
 ## Parcours « Modélisation, simulation et calcul scientifique » (2026-12-22)
 
