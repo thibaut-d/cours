@@ -292,3 +292,5 @@ toutes réécrites. En ligne en brouillon. Reste à faire :
   humanoïdes viennent surtout des fabricants, sans contrôle indépendant trouvé.
 - [ ] Cours 34 : comparer au PDF officiel de VDA 5050, qui fait foi ; ISO 3691-4 non ouverte ; Kuhn, Coffman et Sharon lus en résumé.
 - [ ] Cours 30 : Ferrari et Canny (1992) lu en partie, Ayral (2026) en résumé.
+- [x] Formules visibles des 35 cours relues : une lettre qui n’est pas expliquée dans la carte ou plus tôt dans le cours est remplacée par des mots (79 cartes
+  dans 21 cours, en plus des cours 30, 32 et 34). Les formules dont chaque lettre est expliquée restent en symboles.
