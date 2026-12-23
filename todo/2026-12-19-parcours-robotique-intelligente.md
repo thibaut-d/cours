@@ -254,7 +254,7 @@ Sources du cours 28 et du cours 27 : Anthropic, « Project Fetch » (12 novembre
 
 Reste à faire sur ces huit cours :
 
-- [ ] Relecture de l’auteur, puis passage en `statut: publie`.
+- [ ] Relecture de l’auteur, puis passage en `statut: publie`. Publié : cours 11 (23 décembre 2026).
 - [ ] Sources non lues en entier : thèse de Pieper, articles de STOMP, du test du pont et d’EPA ; plusieurs articles lus en
   résumé seulement (voir l’en-tête de chaque cours). Licence des maillages UR10e fournis avec cuRobo non contrôlée.
 - [ ] Cours 28 : chercher une spécification publique complète du standard annoncé en décembre 2026 pour relier agents et machines.
