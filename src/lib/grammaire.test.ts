@@ -99,6 +99,10 @@ describe('normaliserReponse', () => {
   });
   it('accepte les écritures égales d’un même nombre décimal', () => {
     for (const s of ['2,7', '2.7', '2,70', ' 2,700 ']) expect(normaliserReponse(s)).toBe('2,7');
+    for (const s of ['-2,5', '− 2.50', '–2,5']) expect(normaliserReponse(s)).toBe('−2,5');
+    expect(normaliserReponse('-π/3')).toBe('−π/3');
+    expect(normaliserReponse('- ils chantent')).toBe('- ils chantent');
+    expect(normaliserReponse('-2')).not.toBe(normaliserReponse('2'));
     expect(normaliserReponse('3,00')).toBe('3');
     expect(normaliserReponse('1\u202f200')).toBe('1200');
     expect(normaliserReponse('2,07')).not.toBe(normaliserReponse('2,7'));
