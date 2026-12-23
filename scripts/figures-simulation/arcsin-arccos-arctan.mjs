@@ -14,7 +14,7 @@ const trace = (R, f, a, b, c, e = 8, d = '') => Ch(suite(a, b, 200, (x) => R.p(x
   const C = cercle(400, 350, 210), a = C.p(rad(30)), b = C.p(rad(150));
   F['01-deux-angles'] = T(400, 60, 'height 1 m, arm 2 m: two angles', { s: 42 }) + C.axes(240) + C.trait(clair, 5) + Lg(120, 245, 680, 245, rouge, 5, '14 12') +
     Fl(400, 350, ...a, bleu, 10) + Fl(400, 350, ...b, bleu, 10) + C.arcFleche(0, rad(30), 95) + C.arcFleche(0, rad(150), 60) +
-    T(520, 334, '30°', { ...S, c: violet, s: 40 }) + halo(T(296, 338, '150°', { ...G, c: violet, s: 40 })) + T(690, 210, 'height 1 m', { ...G, c: rouge, s: 36 }) + Pt(400, 350, encre, 12);
+    T(520, 334, '30°', { ...S, c: violet, s: 40 }) + halo(T(296, 338, '150°', { ...G, c: violet, s: 40 })) + T(604, 226, 'height 1 m', { ...S, c: rouge, s: 34 }) + Pt(400, 350, encre, 12);
 }
 {
   const C = cercle(210, 330, 150), R = plan(-1.25, 1.25, -PI / 2 - 0.25, PI / 2 + 0.25, { x: 440, y: 130, l: 310, h: 400 });
@@ -41,14 +41,13 @@ const trace = (R, f, a, b, c, e = 8, d = '') => Ch(suite(a, b, 200, (x) => R.p(x
 {
   const R = plan(-100, 460, -115, 115, { x: 50, y: 110, l: 700, h: 400 }), f = (d) => (Math.asin(Math.sin(rad(d))) * 180) / PI;
   F['05-aller-retour'] = T(400, 60, 'arcsin(sin θ) is not always θ', { s: 42 }) + `<rect x="${R.X(-90)}" y="${R.Y(100)}" width="${R.X(90) - R.X(-90)}" height="${R.Y(-100) - R.Y(100)}" fill="${lilas}"/>` + R.croix +
-    Lg(...R.p(-90, -90), ...R.p(112, 112), gris, 5, '10 12') + Ch([-90, 90, 270, 450].map((d) => R.p(d, f(d))), rouge, 8) + Lg(...R.p(150, 0), ...R.p(150, 30), encre, 4) + Pt(...R.p(150, 30), encre, 12) +
-    T(R.X(160), R.Y(38), '150° → 30°', { ...S, s: 38 }) + T(R.X(0), R.Y(-100) + 60, '−90° to 90°: equal', { c: violet, s: 34 }) + T(R.X(120), R.Y(98), 'θ', { ...S, c: gris, s: 40 }) + T(R.X(455), R.Y(0) + 42, 'θ', { ...G, c: gris, s: 40 }) + T(400, 590, 'elsewhere: another angle, same sine', { s: 34 });
+    Ch([-90, 90, 270, 450].map((d) => R.p(d, f(d))), rouge, 8) + Lg(...R.p(150, 0), ...R.p(150, 30), encre, 4) + Pt(...R.p(150, 30), encre, 12) +
+    Lg(...R.p(0, 30), ...R.p(150, 30), encre, 4, '8 10') + T(R.X(0) - 12, R.Y(30) + 4, '30°', { ...G, s: 34 }) + T(R.X(-90) + 2, R.Y(0) + 38, '−90°', { ...S, c: violet, s: 32 }) + T(R.X(90) - 4, R.Y(0) + 38, '90°', { ...G, c: violet, s: 32 }) + T(R.X(150), R.Y(0) + 38, '150°', { s: 32 }) + T(R.X(0) - 10, R.Y(100) + 32, 'answer', { ...G, c: gris, s: 28 }) + T(R.X(270), R.Y(0) - 14, 'start angle', { c: gris, s: 30 }) + T(R.X(0), R.Y(-100) + 60, 'same as θ', { c: violet, s: 34 }) + T(400, 590, 'elsewhere: another angle, same sine', { s: 34 });
 }
 {
-  const V = (x, d1, d2, c, t, u, l) => { const C = cercle(x, 270, 92), a = C.p(rad(d1)), b = C.p(rad(d2)); return C.axes(108) + C.trait(gris, 4) + l(C, a, b) + Fl(x, 270, ...a, bleu, 8) + Fl(x, 270, ...b, bleu, 8) + T(x, 128, t, { c, s: 38 }) + T(x, 432, u, { s: 36 }); };
+  const V = (x, d1, d2, c, t, u, l) => { const C = cercle(x, 300, 100), a = C.p(rad(d1)), b = C.p(rad(d2)), [ax, ay] = C.p(rad(d1), 134); return C.axes(112) + C.trait(gris, 4) + l(C, a, b) + Fl(x, 300, ...a, bleu, 8) + Fl(x, 300, ...b, bleu, 8) + T(x, 150, t, { c, s: 38 }) + halo(T(ax, ay + 12, 'α', { c: violet, s: 42 })) + T(x, 486, u, { s: 34 }); };
   const L = (c) => (C, a, b) => Lg(...a, ...b, c, 5, '10 10');
-  F['06-toutes-les-solutions'] = T(400, 60, 'the other angle, by symmetry', { s: 42 }) + V(140, 30, 150, rouge, 'same sin', 'π − α', L(rouge)) + V(400, 50, -50, vert, 'same cos', '−α', L(vert)) + V(660, 35, 215, bleu, 'same tan', 'α + π', L(bleu)) +
-    Bx(120, 480, 560, 84, ciel, 'none') + T(400, 534, 'then add full turns: + 2kπ', { s: 38 });
+  F['06-toutes-les-solutions'] = T(400, 60, 'the other angle, by symmetry', { s: 42 }) + V(134, 30, 150, rouge, 'same sin', 'π − α + 2kπ', L(rouge)) + V(400, 50, -50, vert, 'same cos', '−α + 2kπ', L(vert)) + V(666, 35, 215, bleu, 'same tan', 'α + kπ', L(bleu));
 }
 {
   const A = [150, 470], B = [550, 470], C = [550, 170];

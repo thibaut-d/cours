@@ -19,8 +19,12 @@
   rattachée à Mathématiques, avec les cinq autres leçons de simulation prévues.
 - [x] Vision : calcul du rayon jusqu’au sol, carte « triangles du sténopé », ambiguïté focale–distance et bilan d’erreur.
 - [x] Robotique : lecture des colonnes d’une rotation, 0 d’une direction, calcul de l’inverse d’une pose.
-- [ ] Relecture des trois cours par l’auteur, puis passage en publié.
 - [x] À l’écriture de « Moindres carrés et QR » (parcours de simulation), revoir le partage avec « Moindres carrés et rang ».
+- [x] 23 décembre, à la demande de l’auteur : les trois cours ci-dessus et « Arcsinus, arccosinus, arctangente » relus par deux lecteurs
+  débutants simulés et comparés à une trentaine de cours externes (Georgia Tech, MIT, OpenStax, Exo7, 3Blue1Brown, etc.).
+  Réécrits : l’étape qui justifie un résultat est maintenant sur la carte, plus seulement dans le volet. Trois cartes et
+  trois schémas ajoutés, une phrase fausse corrigée sur la dérivée d’arctan. Corrections vérifiées par des agents distincts.
+- [ ] Relecture des quatre cours par l’auteur, puis passage en publié.
 - [x] Schémas SVG par script autorisés pour les mathématiques du supérieur (décision de l’auteur, 23 décembre, AGENTS.md § 7).
 
 ## Parcours « Modélisation, simulation et calcul scientifique » (2026-12-22)
