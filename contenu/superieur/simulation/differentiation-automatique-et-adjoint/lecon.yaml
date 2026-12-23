@@ -1,0 +1,1323 @@
+# Leçon en brouillon (vague 4, leçon T4).
+# Public : supérieur, tronc commun. Frontière : simulation différentiable et apprentissage, réseaux informés par la physique,
+# commande optimale et assimilation de données sont dans d’autres leçons.
+# La pièce est celle du parcours (40 W/K, 1,44 MJ/K, 5 °C dehors, 20 °C au départ), avec un pas d’Euler d’une heure.
+# La pompe, les prix, la note d’inconfort et la fuite de la fenêtre sont inventés.
+# Convention de signe : ℒ = f − Σ μ · (contrainte), comme dans « Optimiser sous contraintes ».
+# Nombres : scripts/simulation/differentiation-automatique-et-adjoint.py.
+titre: Différentiation automatique et méthode adjointe
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 47
+langue: fr
+statut: brouillon
+resume: Ton programme a un million de réglages. Lequel faut-il tourner, et dans quel sens ? Fais calculer les
+  dérivées par le programme lui-même, vers l’avant ou en remontant depuis la fin, puis vérifie-les.
+sources:
+  - libelle: "Baydin et al. · Automatic Differentiation in Machine Learning, a Survey (JMLR) : ni formel ni
+      numérique, nombres duaux, coût des deux modes, mémoire"
+    url: https://arxiv.org/abs/1502.05767
+  - libelle: "MIT 18.336 · Johnson, Adjoint methods for recurrence relations : récurrence adjointe, origine du
+      mot, coût d’environ deux calculs, stockage des états"
+    url: https://math.mit.edu/~stevenj/18.336/recurrence2.pdf
+  - libelle: "Kia · From Inverse Problems to Adjoint Gradients : adjoint du programme ou de l’équation, courbe en
+      V, test du produit scalaire"
+    url: https://arxiv.org/abs/2610.04789
+  - libelle: "Hückelheim et al. · Understanding Automatic Differentiation Pitfalls : branches, critères d’arrêt,
+      limites du test du produit scalaire"
+    url: https://arxiv.org/abs/2305.07546
+  - libelle: "JAX · Autodiff cookbook : une colonne ou une ligne par passage, coût d’environ trois évaluations,
+      mémoire du mode inverse"
+    url: https://docs.jax.dev/en/latest/notebooks/autodiff_cookbook.html
+  - libelle: "JAX · Gradient checkpointing : garder moins de valeurs et les recalculer"
+    url: https://docs.jax.dev/en/latest/gradient-checkpointing.html
+  - libelle: "JAX · Custom derivative rules : donner sa propre règle, dériver l’équation résolue plutôt que la boucle"
+    url: https://docs.jax.dev/en/latest/notebooks/Custom_derivative_rules_for_Python_code.html
+  - libelle: "PyTorch · Autograd mechanics : graphe refait à chaque exécution, règles aux points non dérivables"
+    url: https://docs.pytorch.org/docs/2.16/notes/autograd.html
+  - libelle: "PyTorch · Zeroing out gradients : les gradients s’ajoutent d’un retour à l’autre"
+    url: https://docs.pytorch.org/tutorials/recipes/recipes/zeroing_out_gradients.html
+introduction: >-
+  Un programme simule une pièce chauffée pendant 24 heures. Tu choisis 24 puissances, une par heure. Il rend
+  une seule note, en centimes : l’électricité, plus l’inconfort. Pour améliorer cette note, il faut savoir ce
+  que change chaque puissance. Il faut donc 24 dérivées.
+
+
+  Essayer chaque puissance l’une après l’autre demande 25 simulations. Passe encore. Mais avec une puissance
+  toutes les 30 secondes pendant un an, il y a plus d’un million de réglages. Comment dériver un programme par
+  rapport à un million de paramètres ?
+
+
+  Il te faut la règle de la chaîne et la jacobienne de « Dériver avec plusieurs variables », les différences
+  finies de « Erreur, ordre et convergence », et la méthode d’Euler de « Simuler une équation différentielle
+  ». Le lien avec les multiplicateurs vient de « Optimiser sous contraintes ». Les quatre programmes
+  n’utilisent que Python ; tu peux les sauter.
+
+
+  À la fin, tu sauras choisir un mode de dérivation, écrire l’adjoint d’une petite simulation et vérifier un
+  gradient. La pompe à chaleur, les prix et la note d’inconfort sont inventés, pour donner des nombres
+  simples.
+chapitres:
+  - titre: Trois façons de dériver
+    introduction: "Un programme prend des nombres et rend un nombre : c’est une fonction. Elle a donc des
+      dérivées. Mais personne ne t’en donne la formule. Voyons les trois façons de les obtenir, et ce que
+      chacune coûte."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: un programme est une fonction
+        phrases:
+          - Tu règles 24 puissances de chauffage, une par heure. Le programme simule la pièce, puis rend une
+            seule note f, en centimes. Plus elle est basse, mieux c’est.
+          - Avec 0,4 kW toute la journée, f vaut 1 227 centimes. Faut-il chauffer plus ? À quelle heure
+            surtout ?
+          - "Le gradient de f répond : il contient 24 dérivées, une par puissance. Chacune dit de combien f
+            change, en centimes par kilowatt, si l’on touche un peu à cette puissance seule."
+        image:
+          fichier: 01-score.webp
+          credit: originale
+          alt: "Titre : 24 réglages, une note. À gauche, 24 barres égales : 24 puissances, 0,4 kW chacune. Une flèche
+            mène à un cadre, simuler 24 h. Une autre mène à la note, f = 1 227 centimes. En bas : quel réglage
+            compte le plus ?"
+        enSavoirPlus: >-
+          La note réunit deux choses, pour chaque heure :
+
+
+          - électricité: 5 · P² centimes la nuit, 20 · P² ensuite, avec P en kW
+
+          - inconfort: 4 centimes par degré d’écart au carré, autour de 20 °C
+
+
+          Le tarif vient de « Optimiser sous contraintes » : 10 centimes le kilowattheure pendant 7 heures de
+          nuit, 40 ensuite, et une pompe qui consomme P²/2. La journée commence à 22 h.
+
+
+          ## Pourquoi une seule note ?
+
+
+          Une descente de gradient a besoin d’un seul nombre à réduire. Les 24 températures sont calculées en
+          route, mais elles ne sont pas la sortie. Ce détail comptera plus tard.
+      - motCle: formule à la main, calcul formel (symbolic differentiation)
+        phrases:
+          - Prends une seule heure, au tarif du matin. La pièce part de T₀ = 20 °C, et tu chauffes avec P =
+            0,4 kW. Une heure plus tard, il fait T₁ = 0,9 · T₀ + 0,5 + 2,5 · P = 19,5 °C.
+          - "La note est f = 20 · P² + 4 · (T₁ − 20)² = 4,2 centimes. À la main, en gardant T₀ fixe : ∂f/∂P =
+            40 · P + 20 · (T₁ − 20) = 16 − 10 = 6 centimes par kW."
+          - Un logiciel de calcul formel sait faire ce travail sur des formules. Mais il lui faut une formule.
+            Un long programme, avec des boucles et des tests, n’en donne pas une petite.
+        formule: ∂f/∂P = 40P + 20 · (T₁ − 20)
+        formuleTex: \dfrac{\partial f}{\partial P} = 40\,P + 20\,(T_1 - 20)
+        image:
+          fichier: 02-formule.webp
+          credit: originale
+          alt: "Titre : une formule, puis sa dérivée. Premier cadre : f = 20 P² + 4 (T₁ − 20)². Une flèche, dériver à la
+            main. Second cadre : 40 P + 20 (T₁ − 20). À P = 0,4 kW : 16 − 10 = 6 centimes par kW. En bas :
+            exact, mais il faut une formule."
+        enSavoirPlus: >-
+          D’où viennent 0,9, 0,5 et 2,5 ? D’un pas d’Euler d’une heure sur la pièce du parcours. Elle perd en
+          une heure un dixième de son écart avec les 5 °C du dehors :
+
+
+          = T₁ = T₀ + 0,1(5 − T₀) + 2,5P
+
+          = 0,9 · T₀ + 0,5 + 2,5P
+
+
+          Un kilowatt pendant une heure apporte 3,6 MJ, et la pièce demande 1,44 MJ par degré :
+
+
+          = 3,6 / 1,44 = 2,5 °C
+
+
+          ## D’où vient le 20 ?
+
+
+          T₁ dépend de P avec la pente 2,5. Par la règle de la chaîne, 4 · (T₁ − 20)² donne :
+
+
+          = 4 × 2 × (T₁ − 20) × 2,5
+
+          = 20 · (T₁ − 20)
+
+
+          ## Le défaut des formules
+
+
+          Dérivée naïvement, une formule longue grossit vite : chaque produit en donne deux. Les logiciels
+          simplifient, mais pas toujours assez.
+      - motCle: "différences finies : n + 1 calculs"
+        phrases:
+          - "Deuxième façon : ne rien dériver. Lance le programme, change une entrée d’un petit pas h,
+            relance, puis divise la différence par h. C’est la différence avant de « Erreur, ordre et
+            convergence »."
+          - "Pour P, avec h = 0,01 kW, on trouve 6,45 au lieu de 6 centimes par kW. Avec h = 0,001 : 6,045. Un
+            pas trop petit finirait par effacer les chiffres."
+          - "Surtout, il faut une simulation de plus par entrée. Pour n entrées, cela fait n + 1 simulations :
+            25 pour nos 24 puissances."
+        formule: ∂f/∂P ≈ [f(P + h) − f(P)] / h
+        formuleTex: \dfrac{\partial f}{\partial P} \approx \dfrac{f(P+h) - f(P)}{h}
+        image:
+          fichier: 03-differences.webp
+          credit: originale
+          alt: "Titre : change une entrée, relance. La courbe de la note f selon P, de 0 à 0,8 kW. Deux points, en P et
+            en P + h, et la droite qui les joint. À droite : h = 0,01, 6,45 ; h = 0,001, 6,045 ; vraie pente,
+            6. En bas : 24 entrées, 25 simulations."
+        enSavoirPlus: >-
+          Le calcul, avec h = 0,01 kW :
+
+
+          = f(0,41) = 4,2645
+
+          (4,2645 − 4,2) / 0,01 = 6,45
+
+
+          La formule centrée utilise P − h et P + h. Ici, elle tombe juste, car f est de degré 2 en P. En
+          général, elle garde une erreur en h². Elle demande 2n simulations au lieu de n + 1.
+
+
+          ## Quand s’en servir
+
+
+          - peu d’entrées: deux ou trois, et un programme rapide
+
+          - boîte noire: tu ne peux pas lire ni modifier le programme
+
+          - contrôle: vérifier une dérivée obtenue autrement ; c’est leur meilleur rôle, au chapitre 5
+
+
+          ## Le coût, en vrai
+
+
+          Si une simulation dure une heure, 24 entrées demandent une journée. Mille entrées, six semaines.
+      - motCle: différentiation automatique (automatic differentiation)
+        phrases:
+          - "Troisième façon : un programme n’est qu’une suite d’opérations simples, + et ×, parfois une
+            racine ou un sinus. On connaît la dérivée de chacune. La règle de la chaîne les assemble pendant
+            que le programme tourne."
+          - "C’est la différentiation automatique. Elle ne fabrique pas de grande formule : elle calcule des
+            nombres. Elle n’a pas non plus de pas h, donc pas d’erreur de troncature."
+          - Son résultat est la dérivée de ce que le programme calcule, aux arrondis près, là où cette dérivée
+            existe.
+        image:
+          fichier: 04-automatique.webp
+          credit: originale
+          alt: "Titre : trois façons d’obtenir une pente. Trois colonnes. Formule : exacte ; il faut une formule.
+            Différences finies : n + 1 simulations ; erreur selon h. Automatique : exacte aux arrondis près ;
+            suit le programme."
+        enSavoirPlus: >-
+          Les trois familles, sur notre petite note :
+
+
+          - à la main: 40P + 20 · (T₁ − 20), puis 6
+
+          - différences finies: 6,45 avec h = 0,01
+
+          - automatique: 6, sans jamais écrire la formule
+
+
+          ## « Exacte », mais de quoi ?
+
+
+          Du programme, pas de la réalité. Nos pas d’une heure approchent la vraie pièce. La différentiation
+          automatique dérive ces pas-là, avec leur erreur. Un modèle faux donne une dérivée exacte d’un modèle
+          faux.
+
+
+          ## Et les arrondis ?
+
+
+          Ils restent. Si le programme soustrait deux nombres presque égaux, sa dérivée peut en souffrir
+          aussi.
+
+
+          ## Tu l’as peut-être déjà vue
+
+
+          La rétropropagation de « Les maths des réseaux de neurones » en est un cas particulier : une seule
+          sortie, l’erreur du réseau, et beaucoup de poids.
+    questions:
+      - question: Une simulation dure 2 minutes et a 12 entrées. Combien de temps pour le gradient par différences
+          avant ? Et par différences centrées ?
+        reponse: "Différences avant : 13 simulations, soit 26 minutes. Différences centrées : 2 × 12 = 24 simulations,
+          soit 48 minutes."
+      - question: Sur la petite note, calcule à la main ∂f/∂T₀, avec P fixe.
+        reponse: Seul l’inconfort dépend de T₀, et T₁ en dépend avec la pente 0,9. Donc 4 × 2 × (T₁ − 20) × 0,9 = 8 ×
+          (−0,5) × 0,9 = −3,6 centimes par °C.
+      - question: "Un collègue dit : « La différentiation automatique, ce sont des différences finies avec un h
+          minuscule. » Que réponds-tu ?"
+        reponse: "Non : il n’y a aucun h. Chaque opération applique sa propre règle de dérivation, et la règle de la
+          chaîne les assemble. Il n’y a donc pas d’erreur de troncature, ni de choix de pas."
+  - titre: Un programme est un graphe
+    introduction: "Pour laisser la règle de la chaîne travailler seule, il faut voir le programme comme elle le
+      voit : des valeurs, et des liens entre elles. Dessinons-les."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: graphe de calcul (computational graph)
+        phrases:
+          - Coupe la petite note en étapes simples. T₁ = 0,9 · T₀ + 0,5 + 2,5 · P est la température, e = T₁ −
+            20 l’écart avec 20 °C. c₁ = 20 · P² est le coût de l’électricité, c₂ = 4 · e² celui de
+            l’inconfort. Enfin, f = c₁ + c₂.
+          - Chaque valeur est un sommet du graphe. Une flèche va d’une valeur à celle qui l’utilise.
+          - "P a deux flèches qui partent : il sert à chauffer, et il se paie. Les flèches ne reviennent
+            jamais en arrière, car une étape n’utilise que des valeurs déjà calculées."
+        image:
+          fichier: 05-graphe.webp
+          credit: originale
+          alt: "Titre : des valeurs, et qui s’en sert. Sept cadres reliés par des flèches. T₀ = 20 et P = 0,4 mènent à
+            T₁ = 19,5, puis e = −0,5, puis c₂ = 1. P mène aussi à c₁ = 3,2. c₁ et c₂ mènent à f = 4,2. En bas
+            : c₁, électricité ; c₂, inconfort."
+        enSavoirPlus: >-
+          Les valeurs, dans l’ordre du calcul :
+
+
+          - T₁: 18 + 0,5 + 1 = 19,5 °C
+
+          - e: 19,5 − 20 = −0,5 °C
+
+          - c₁: 20 × 0,16 = 3,2 centimes
+
+          - c₂: 4 × 0,25 = 1 centime
+
+          - f: 4,2 centimes
+
+
+          ## Un graphe, comme pour les portes
+
+
+          « Algorithmes, structures et coût » reliait des pièces par des portes. Ici, les sommets sont des
+          nombres, et les arêtes ont un sens. On parle de graphe orienté sans cycle.
+
+
+          ## Plus fin, plus gros
+
+
+          Un ordinateur coupe plus fin : 20 · P · P fait deux multiplications, donc deux sommets. Le résultat
+          est le même. Dans l’autre sens, on peut réunir plusieurs opérations en une seule étape, si l’on
+          connaît sa dérivée.
+      - motCle: pente locale (local derivative)
+        phrases:
+          - "Écris sur chaque flèche une pente locale : de combien bouge la valeur d’arrivée quand seule la
+            valeur de départ bouge un peu ?"
+          - T₁ = 0,9 · T₀ + 0,5 + 2,5 · P donne 0,9 et 2,5. e = T₁ − 20 donne 1. c₂ = 4 · e² donne 8 · e, soit
+            −4 ici. c₁ = 20 · P² donne 40 · P, soit 16.
+          - "Certaines pentes sont fixes. D’autres, comme 8 · e, dépendent de la valeur du moment : il faut
+            donc avoir calculé e pour connaître la pente."
+        image:
+          fichier: 06-locale.webp
+          credit: originale
+          alt: "Titre : une pente par flèche. Le même graphe, avec une pente sur chaque flèche : T₀ vers T₁, × 0,9 ; P
+            vers T₁, × 2,5 ; T₁ vers e, × 1 ; e vers c₂, × −4 ; P vers c₁, × 16 ; c₁ et c₂ vers f, × 1. En bas
+            : change le départ de 1, l’arrivée change de ce nombre."
+        enSavoirPlus: >-
+          Il suffit d’une petite table de règles, pour les valeurs u et v :
+
+
+          - u + v: pentes 1 et 1
+
+          - u − v: pentes 1 et −1
+
+          - u · v: pentes v et u
+
+          - u / v: pentes 1/v et −u/v²
+
+          - √u: pente 1 / (2√u)
+
+          - sin u: pente cos u
+
+
+          Avec ces quelques lignes, on dérive tout programme bâti sur ces opérations, là où elles sont
+          dérivables.
+
+
+          ## Les unités aident
+
+
+          Une pente locale a l’unité de l’arrivée, divisée par celle du départ. Celle de P vers T₁ est en °C
+          par kW. Celle de e vers c₂, en centimes par °C. Le long d’un chemin, les unités du milieu se
+          simplifient : il reste des centimes par kW.
+      - motCle: multiplier le long, ajouter entre
+        phrases:
+          - Pour connaître l’effet de P sur f, suis tous les chemins de P à f. Le long d’un chemin, multiplie
+            les pentes. Entre les chemins, ajoute.
+          - "Chemin du chauffage : 2,5 × 1 × (−4) × 1 = −10. Chauffer rapproche de 20 °C, la note baisse.
+            Chemin de la facture : 16 × 1 = 16. Total : 6 centimes par kW, comme à la main."
+          - "C’est la règle de la chaîne. Mais lister les chemins un par un devient vite impossible : dans un
+            grand graphe, il y en a beaucoup trop. Il faut un ordre de calcul malin."
+        formule: ∂f/∂P = 2,5 × 1 × (−4) × 1 + 16 × 1 = 6
+        formuleTex: \begin{gathered} \dfrac{\partial f}{\partial P} = 2{,}5 \times 1 \times (-4) \times 1 \\ {} + 16
+          \times 1 = 6 \end{gathered}
+        image:
+          fichier: 07-chemins.webp
+          credit: originale
+          alt: "Titre : deux chemins de P à f. Le graphe, avec un chemin bleu par T₁, e et c₂, et un chemin rouge par
+            c₁. En bas : par la chaleur, 2,5 × 1 × (−4) × 1 = −10 ; par la facture, 16 × 1 = 16 ; total, 6."
+        enSavoirPlus: >-
+          Combien de chemins peut-il y avoir ? Imagine 25 valeurs à la suite, et deux flèches entre chaque
+          valeur et la suivante. À chacun des 24 passages, tu as deux choix :
+
+
+          = 2²⁴ = 16 777 216 chemins
+
+
+          Le graphe n’a pourtant que 48 flèches. Le piège n’est pas la règle, c’est de refaire sans cesse les
+          mêmes produits.
+
+
+          ## Deux ordres malins
+
+
+          - depuis le début: garder, pour chaque valeur, sa pente par rapport à une entrée ; c’est le chapitre
+          3
+
+          - depuis la fin: garder, pour chaque valeur, la pente de la sortie par rapport à elle ; c’est le
+          chapitre 4
+
+
+          Dans les deux cas, on passe une seule fois par chaque flèche. C’est la même somme de produits,
+          rangée autrement.
+      - motCle: boucle déroulée (unrolled loop)
+        phrases:
+          - "Et une boucle ? À chaque tour, elle remplace T par une nouvelle valeur. Dans le graphe, chaque
+            tour ajoute de nouveaux sommets : T₁, T₂, T₃…"
+          - Notre simulation de 24 heures est donc une longue chaîne de 24 copies de la même étape. Le graphe
+            est grand, mais il reste simple.
+          - Un « if » n’apparaît pas dans ce graphe. On n’y trouve que les opérations vraiment faites, dans la
+            branche choisie. Si les entrées changent, le graphe peut changer.
+        image:
+          fichier: 08-deroule.webp
+          credit: originale
+          alt: "Titre : une boucle devient une chaîne. T₀, T₁, T₂, T₃ reliés par des flèches, × 0,9 chacune, puis des
+            points jusqu’à T₂₄. Sous la chaîne, P₀, P₁, P₂ montent vers T₁, T₂, T₃, × 2,5 chacun. En bas : 24
+            tours, 24 copies de la même étape."
+        enSavoirPlus: >-
+          Deux familles d’outils construisent ce graphe.
+
+
+          - pendant l’exécution: chaque opération s’inscrit quand elle est faite ; PyTorch refait ainsi le
+          graphe à chaque passage
+
+          - avant l’exécution: l’outil lit le programme et en écrit un second, qui calcule les dérivées
+
+
+          Dans la première famille, une boucle peut faire 3 tours un jour et 300 le lendemain. Le graphe suit.
+
+
+          ## Un ordre de grandeur
+
+
+          Notre simulation fait 11 additions, soustractions et multiplications par heure, note comprise :
+
+
+          = 11 × 24 = 264 opérations
+
+
+          Avec un pas de 30 secondes pendant un an, il y en aurait 11 × 1 051 200, soit près de 11,6 millions.
+
+
+          C’est peu pour un ordinateur. Mais garder tout le graphe en mémoire commence à compter : le chapitre
+          5 y revient.
+    questions:
+      - question: Dans la petite note, passe P à 0,6 kW. Que valent les pentes locales qui changent, puis ∂f/∂P ?
+        reponse: T₁ = 18,5 + 1,5 = 20 °C, donc e = 0. La pente de e vers c₂ devient 8 × 0 = 0, celle de P vers c₁
+          devient 40 × 0,6 = 24. Donc ∂f/∂P = 2,5 × 1 × 0 + 24 = 24 centimes par kW.
+      - question: Un programme calcule y = u + v, avec u = x · x et v = 3 · x. Trouve dy/dx en x = 2 par les chemins.
+        reponse: "x entre deux fois dans u : deux flèches, de pente 2 chacune. Il entre une fois dans v, avec la pente
+          3. On ajoute : 2 + 2 + 3 = 7. C’est bien 2x + 3."
+      - question: "Un programme contient « if P > 1 : … else : … ». Tu le dérives avec P = 0,4. Que sait la dérivée de
+          la première branche ?"
+        reponse: Rien. Seules les opérations exécutées sont dans le graphe, ici celles du « else ». La dérivée est
+          juste tant qu’un petit changement de P ne fait pas changer de branche.
+  - titre: Propager vers l’avant
+    introduction: "Premier ordre malin : partir d’une entrée et suivre le calcul. Chaque valeur transporte alors
+      sa dérivée avec elle. C’est si simple qu’un petit programme suffit."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: mode direct (forward mode)
+        phrases:
+          - "Choisis une entrée, par exemple P. À côté de chaque valeur, écris sa dérivée par rapport à P. Au
+            départ : 1 pour P lui-même, 0 pour T₀, qui ne bouge pas."
+          - "Puis avance avec les pentes locales. T₁ : 2,5 × 1 = 2,5. e : 2,5. c₁ : 16 × 1 = 16. c₂ : −4 × 2,5
+            = −10. Enfin f : 16 − 10 = 6 centimes par kW."
+          - La valeur et la dérivée avancent ensemble, dans l’ordre du programme. Rien n’est à garder pour
+            plus tard.
+        image:
+          fichier: 09-direct.webp
+          credit: originale
+          alt: "Titre : chaque valeur porte sa pente. Le graphe ; sous chaque valeur, en bleu, sa dérivée par rapport à
+            P : T₀, 0 ; P, 1 ; T₁, 2,5 ; e, 2,5 ; c₂, −10 ; c₁, 16 ; f, 6. En bas : en bleu, le changement par
+            kW de P."
+        enSavoirPlus: >-
+          Pour l’autre entrée, T₀, il faut recommencer. Le départ est 1 pour T₀ et 0 pour P :
+
+
+          - T₁: 0,9
+
+          - e: 0,9
+
+          - c₁: 0, car la facture ne dépend pas de T₀
+
+          - c₂: −4 × 0,9 = −3,6
+
+          - f: −3,6 centimes par °C
+
+
+          Une pièce plus chaude au départ réduit donc la note.
+
+
+          ## Le vocabulaire
+
+
+          Les livres notent souvent la dérivée transportée avec un point : v̇, « v point ». On parle aussi de
+          valeur tangente (tangent).
+
+
+          ## Rien à garder
+
+
+          Pour calculer c₂ et sa dérivée, il suffit de connaître e et la sienne. Dès qu’une valeur ne sert
+          plus, on peut l’oublier, dérivée comprise.
+      - motCle: nombre dual (dual number)
+        phrases:
+          - "Range la valeur v et la dérivée d dans un seul objet, v + d · δ. Le symbole δ (delta) suit une
+            seule règle nouvelle : δ² = 0. C’est un nombre dual."
+          - "Multiplie-en deux : (u + a · δ) · (v + b · δ) = u · v + (a · v + u · b) · δ. Le terme en δ² a
+            disparu, et il reste la règle du produit."
+          - "Le programme apprend + et × à ces objets. La fonction « score » n’est pas modifiée : elle reçoit
+            des nombres duaux, et rend f = 4,20 avec sa dérivée, d = −3,60 pour T₀, puis 6,00 pour P."
+        formule: (u + aδ)(v + bδ) = uv + (av + ub)δ, avec δ² = 0
+        formuleTex: \begin{gathered} (u + a\,\delta)(v + b\,\delta) \\ = uv + (av + ub)\,\delta \\ \text{avec }
+          \delta^2 = 0 \end{gathered}
+        code: code/01-duaux.py
+        image:
+          fichier: 10-duaux.webp
+          credit: originale
+          alt: "Titre : la règle du produit, dessinée. Un rectangle de côtés u et v, d’aire u · v. Deux bandes fines
+            l’agrandissent : a · v et u · b. Le petit coin, a · b · δ², est barré. En bas : δ² = 0, le coin ne
+            compte pas."
+        enSavoirPlus: >-
+          δ n’est pas un nombre très petit : c’est une étiquette. Elle empêche de mélanger valeur et dérivée.
+          Beaucoup de livres l’écrivent ε. Dans ce parcours, ε est déjà l’epsilon machine.
+
+
+          ## Un essai à la main
+
+
+          20 · P² avec P = 0,4 + 1δ :
+
+
+          = P · P = 0,16 + 0,8δ
+
+          20 · P² = 3,2 + 16δ
+
+
+          On retrouve la valeur 3,2 et la pente 16.
+
+
+          ## Lire le programme
+
+
+          - s.v et s.d: la valeur et la dérivée
+
+          - la première ligne de + et de ×: transforme 20 en 20 + 0δ
+
+          - (1 ; 0) puis (0 ; 1): l’entrée que l’on suit, T₀ puis P
+
+
+          Pour d’autres fonctions, on ajoute une règle chacune. Pour la racine : √(v + dδ) = √v + d/(2√v) · δ,
+          si v > 0.
+      - motCle: une direction par passage
+        phrases:
+          - Un passage suit une seule direction de départ. Avec (1 ; 0), seul T₀ bouge. Avec (0 ; 1), seul P
+            bouge. Il faut donc deux passages pour les deux dérivées de f.
+          - "On peut aussi partir de (1 ; 1) : T₀ monte de 1 °C pour chaque kW ajouté à P. On obtient −3,6 + 6
+            = 2,4 en un seul passage, mais sans savoir quelle part vient de qui."
+          - "Pour n entrées, le gradient complet demande n passages. Pour 24 puissances : 24. C’est exact,
+            mais ce n’est pas moins de travail que les différences finies."
+        formule: "un passage : jacobienne J × direction d"
+        formuleTex: \text{un passage} \;\rightarrow\; J \cdot d
+        image:
+          fichier: 11-direction.webp
+          credit: originale
+          alt: "Titre : un passage, une direction. Trois lignes : direction (1 ; 0), T₀ seul, −3,6 ; direction (0 ; 1),
+            P seul, 6 ; direction (1 ; 1), les deux, 2,4. En bas : 24 entrées, 24 passages pour le gradient."
+        enSavoirPlus: >-
+          J est la jacobienne de « Dériver avec plusieurs variables » : une ligne par sortie, une colonne par
+          entrée. d est la liste des dérivées de départ. Ici :
+
+
+          = J = [−3,6 6]
+
+          J · d = −3,6 + 6 = 2,4
+
+
+          Le mode direct calcule J · d sans jamais écrire J.
+
+
+          ## Quand un seul passage suffit
+
+
+          Tu veux la pente de f dans une direction précise, pas le gradient entier ? Un passage suffit, quel
+          que soit le nombre d’entrées. Cela servira à vérifier un gradient.
+
+
+          ## Le vrai coût
+
+
+          Chaque passage refait le programme et transporte une dérivée en plus. La documentation de JAX
+          l’estime à environ trois fois le coût du programme. On peut aussi transporter plusieurs directions à
+          la fois, pour ne calculer les valeurs qu’une fois.
+      - motCle: un angle, une branche (kink, branch)
+        phrases:
+          - "La différentiation automatique ne regarde pas la fonction : elle suit les opérations faites. En
+            un point sans dérivée, elle rend quand même un nombre, sans prévenir."
+          - "|x| a un angle en 0 : la pente y passe de −1 à 1. Notre essai, écrit avec un « if x > 0 », rend
+            −1. Une autre écriture rendrait 1."
+          - "Pire, un raccourci : « si P = 0, saute le chauffage et rends 0,9 · T₀ + 0,5 ». La valeur est
+            juste. Mais en P = 0, la dérivée calculée est 0 au lieu de 2,5 : le programme conclut que chauffer
+            ne sert à rien."
+        image:
+          fichier: 12-pas-lisse.webp
+          credit: originale
+          alt: "Titre : bonne valeur, mauvaise pente. À gauche, la courbe de |x|, un angle en 0 : pente −1 ou 1 ? À
+            droite, T₁ selon P, une droite de pente 2,5. Au point P = 0, un petit trait horizontal rouge :
+            pente calculée, 0. Texte : raccourci si P = 0 ; vraie pente, 2,5. En bas : l’outil ne prévient
+            pas."
+        enSavoirPlus: >-
+          Les bibliothèques choisissent une règle. À un angle convexe comme celui de |x|, la documentation de
+          PyTorch dit prendre la pente la plus petite en taille, parmi celles qui conviennent : 0 pour |x|.
+
+
+          ## Le thermostat
+
+
+          Un thermostat chauffe à 1 kW si T est sous un seuil, sinon il s’arrête. Dans notre pièce, après 24 h
+          :
+
+
+          - seuil 17 °C: 18,06 °C
+
+          - seuil 19 °C: 19,18 °C
+
+
+          Le seuil compte donc. Pourtant, la dérivée calculée par rapport au seuil est 0 : il n’entre que dans
+          le test, jamais dans une opération. Le résultat change par sauts, et entre deux sauts il ne bouge
+          pas.
+
+
+          ## Que faire
+
+
+          - repérer: les « if », abs, max, les arrondis
+
+          - décaler: calculer aussi la dérivée juste à côté
+
+          - adoucir: remplacer un saut par une pente raide, si le modèle le permet
+      - motCle: boucle qui s’arrête trop tôt
+        phrases:
+          - Beaucoup de boucles tournent « jusqu’à ce que ce soit assez juste ». Ce critère surveille la
+            valeur, pas la dérivée.
+          - "Exemple : √a par la méthode de Newton, en remplaçant x par (x + a/x) / 2 tant que x² est à plus
+            de 10⁻⁶ de a. Prends a = 4 et pars de x = 2. La réponse est déjà juste : la boucle ne fait aucun
+            tour."
+          - Le résultat, 2, n’a donc jamais utilisé a. La dérivée calculée est 0, alors que la vraie est 1 /
+            (2√a) = 0,25. Un tour de plus, et la dérivée devient 0,25.
+        image:
+          fichier: 13-critere.webp
+          credit: originale
+          alt: "Titre : bonne réponse, zéro tour. La courbe de √a, de a = 0 à 8. Au point a = 4, √a = 2, deux droites :
+            en vert, la vraie pente, 0,25 ; en rouge, à plat, la pente calculée, 0. En bas : un tour de plus
+            corrige la pente."
+        enSavoirPlus: >-
+          Pourquoi un tour suffit-il ici ? Dérive (x + a/x)/2 par rapport à a, avec x = 2 et une dérivée de x
+          nulle au départ :
+
+
+          = (0 + 1/x − 0) / 2 = 1 / (2x)
+
+          1 / (2 × 2) = 0,25
+
+
+          À chaque tour, l’ancienne dérivée de x est multipliée par (1 − a/x²)/2, presque nul près de √a :
+          l’oubli du départ s’efface vite. Avec une méthode lente, la dérivée peut rester en retard bien plus
+          longtemps.
+
+
+          ## En partant de 3
+
+
+          La boucle fait 4 tours, et la dérivée affiche 0,2500. Depuis 2,001, elle n’en fait qu’un : la valeur
+          est juste à 10⁻⁶ près, mais la dérivée vaut 0,2499. Elle est en retard, sans être nulle.
+
+
+          ## Le meilleur remède
+
+
+          Dérive l’équation résolue plutôt que la boucle. x · x = a donne, avec x′ la dérivée cherchée :
+
+
+          = 2x · x′ = 1
+
+          x′ = 1 / (2x) = 0,25
+
+
+          Les bibliothèques acceptent une telle règle, écrite par toi.
+    questions:
+      - question: Calcule x² + 2x avec le nombre dual x = 3 + 1δ. Que lis-tu ?
+        reponse: "x² = 9 + 6δ et 2x = 6 + 2δ. La somme est 15 + 8δ : la valeur est 15 et la dérivée 8. C’est bien 2x +
+          2 en x = 3."
+      - question: Un programme a 5 entrées. Combien de passages directs pour son gradient ? Et pour sa pente dans une
+          seule direction donnée ?
+        reponse: "5 passages pour le gradient, un par entrée. Un seul pour la pente dans une direction : on met cette
+          direction dans les dérivées de départ."
+      - question: Un outil annonce une dérivée nulle par rapport à une entrée qui, tu en es sûr, change le résultat.
+          Cite deux causes possibles.
+        reponse: "L’entrée n’est utilisée que dans un test, comme le seuil du thermostat. Ou bien les opérations qui
+          l’utilisent ont été sautées : un raccourci « si P = 0 », ou une boucle arrêtée avant son premier
+          tour. La pente peut aussi être vraiment nulle en ce point, comme au fond d’une cuvette."
+  - titre: Remonter depuis la fin
+    introduction: "Suivre 24 puissances vers l’avant demande 24 passages. Pourtant, tous ces chemins finissent au
+      même endroit : la note f. Et si l’on partait de là ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: mode inverse, adjoint (reverse mode, adjoint)
+        phrases:
+          - Fais d’abord le calcul normal, et garde les valeurs. Puis pars de f et remonte les flèches. Pour
+            chaque valeur v, calcule de combien f change quand v bouge un peu. Ce nombre est l’adjoint de v,
+            noté μ avec le nom de la valeur en indice.
+          - "Pour f, c’est 1. Pour c₁ et c₂, 1 aussi. Pour e : −4 × 1 = −4. Pour T₁ : 1 × (−4) = −4 centimes
+            par °C."
+          - "Enfin les entrées. T₀ : 0,9 × (−4) = −3,6 centimes par °C. P : 16 × 1 + 2,5 × (−4) = 6 centimes
+            par kW. Les deux dérivées sortent du même retour."
+        formule: μ d’une valeur = somme de (pente × μ d’arrivée)
+        formuleTex: \mu_v = \sum_{v \to w} \dfrac{\partial w}{\partial v}\,\mu_w
+        image:
+          fichier: 14-inverse.webp
+          credit: originale
+          alt: "Titre : pars de f, reviens en arrière. Le graphe, flèches retournées ; sous chaque valeur, en violet,
+            son adjoint : f, 1 ; c₁, 1 ; c₂, 1 ; e, −4 ; T₁, −4 ; T₀, −3,6 ; P, 6. En bas : en violet, le
+            changement de f par unité."
+        enSavoirPlus: >-
+          Dans la formule, w parcourt toutes les valeurs qui utilisent v directement, et ∂w/∂v est la pente
+          locale de la flèche. Beaucoup de livres écrivent v̄ au lieu de μ. Dans ce parcours, la barre désigne
+          déjà une moyenne.
+
+
+          ## Pourquoi μ ?
+
+
+          « Optimiser sous contraintes » notait μ le prix d’une contrainte. L’adjoint est lui aussi un prix :
+          −4 centimes par °C dit ce que rapporte un degré de plus à cet instant. Le chapitre 5 montre que
+          c’est bien le même objet.
+
+
+          ## Direct ou inverse, la même somme
+
+
+          Le chemin du chauffage vaut 2,5 × 1 × (−4) × 1. Le mode direct le multiplie en partant de 2,5. Le
+          mode inverse part du 1 de la fin. Le produit est le même, mais le mode inverse partage le bout « −4
+          » entre T₀ et P : il ne le calcule qu’une fois.
+      - motCle: accumuler les retours (accumulation)
+        phrases:
+          - "P sert deux fois : à chauffer et à payer. Au retour, il reçoit donc deux contributions, −10 et
+            16. Il faut les ajouter : 6."
+          - La faute classique est d’écraser la première par la seconde. On annoncerait alors 16 ou −10, selon
+            l’ordre. Le premier dit « baisse P », le second « monte P ».
+          - "Dans un programme, tout tient en deux caractères : « += » ajoute, « = » écrase. Tous les adjoints
+            doivent partir de 0, sauf celui de f, qui part de 1."
+        image:
+          fichier: 15-accumuler.webp
+          credit: originale
+          alt: "Titre : utilisé deux fois, payé deux fois. Deux flèches arrivent sur P : −10, venant de T₁, et 16,
+            venant de c₁. À droite : « += » donne 6, juste ; « = » donne 16 ou −10, faux. En bas : ajoute,
+            n’écrase jamais."
+        enSavoirPlus: >-
+          Essai réel : dans le programme de la carte « ruban », remplace « += » par « = ». Il affiche alors
+          −1,80 pour T₀ et −5,00 pour P, au lieu de −3,60 et 6,00.
+
+
+          ## Pourquoi pas −10 ?
+
+
+          Le programme écrit e · e, où e sert deux fois lui aussi. Son adjoint devrait être −2 + (−2) = −4. En
+          écrasant, il reste −2, donc :
+
+
+          = T₀ : 0,9 × (−2) = −1,8
+
+          P : 2,5 × (−2) = −5
+
+
+          La faute se cumule d’un sommet à l’autre.
+
+
+          ## L’autre oubli
+
+
+          Si tu lances le retour deux fois sans remettre les adjoints à zéro, tout s’ajoute, et le gradient
+          est faux. PyTorch, par exemple, accumule aussi d’un appel à l’autre : on y remet les gradients à
+          zéro entre deux tours de descente.
+      - motCle: ruban (tape)
+        phrases:
+          - "Pour remonter, il faut se souvenir du chemin. Pendant l’aller, chaque opération s’inscrit dans
+            une liste : sa valeur, ses parents, et les pentes locales. Cette liste s’appelle un ruban."
+          - Au retour, on lit le ruban à l’envers. Chaque case envoie à ses parents son adjoint multiplié par
+            la pente. Quand vient le tour d’une case, tous ceux qui l’ont utilisée sont déjà passés.
+          - Le programme tient en vingt lignes, hors ligne vide. Il affiche −3,60 pour T₀ et 6,00 pour P, en
+            un seul retour, avec un ruban de 18 cases.
+        code: code/02-ruban.py
+        image:
+          fichier: 16-ruban.webp
+          credit: originale
+          alt: "Titre : enregistre l’aller, lis à l’envers. Un ruban de cinq cases : T₁, 19,5 ; e, −0,5 ; c₂, 1 ; c₁,
+            3,2 ; f, 4,2. Au-dessus, une flèche bleue vers la droite : aller, garde les valeurs. Au-dessous,
+            une flèche violette vers la gauche : retour, ajoute les adjoints."
+        enSavoirPlus: >-
+          Pourquoi 18 cases, et non 7 comme sur le dessin ? Le programme coupe plus fin :
+
+
+          - 2 entrées: T₀ et P
+
+          - 6 nombres fixes: 0,9, 2,5, 0,5, −20, 20 et 4
+
+          - 10 opérations: 4 additions et 6 multiplications
+
+
+          Un nombre fixe reçoit aussi un adjoint. On l’ignore.
+
+
+          ## Lire le programme
+
+
+          - Noeud: une case ; s.v est la valeur, s.mu l’adjoint
+
+          - parents: les paires (case utilisée, pente locale)
+
+          - ruban: les cases, dans l’ordre du calcul
+
+
+          ## Le prix du ruban
+
+
+          Sa longueur suit le nombre d’opérations, pas le nombre d’entrées. Une longue simulation fait donc un
+          long ruban. Le mode direct, lui, n’a rien à garder.
+      - motCle: quel mode choisir ?
+        phrases:
+          - "Range toutes les dérivées d’un programme dans sa jacobienne : une ligne par sortie, une colonne
+            par entrée."
+          - "Jusqu’ici, une seule sortie, la note f. Change la question : tu règles 3 puissances, une par
+            tranche de 8 heures, et tu veux savoir comment chacune agit sur les 24 températures. La jacobienne
+            a 24 lignes et 3 colonnes, soit 72 dérivées."
+          - Quel mode la remplit en moins de passages ? Prédis, puis essaie.
+        simulation: passages-et-jacobienne
+        image:
+          fichier: 17-choisir.webp
+          credit: originale
+          alt: "Titre : 72 cases à remplir. Une grille vide de 24 lignes et 3 colonnes. En haut : 3 puissances, les
+            entrées. À gauche : 24 températures, les sorties. À droite : mode direct ou inverse ?"
+        enSavoirPlus: >-
+          Deux réglages :
+
+
+          - entrées: 1, 3, 12 ou 24 puissances, chacune tenue pendant une part égale de la journée
+
+          - sorties: 1, 3, 12 ou 24 températures, lues à intervalles égaux
+
+
+          ## Lire le dessin
+
+
+          Le cadre est la jacobienne entière. À chaque tour, les deux modes font un passage de plus. La zone
+          colorée montre les cases remplies par le mode direct, les points celles du mode inverse. Le premier
+          mode qui couvre tout le cadre a gagné.
+
+
+          ## Ce que le modèle suppose
+
+
+          Un passage direct et un passage inverse coûtent autant. En vrai, ils sont du même ordre, mais pas
+          égaux. Et on ne compte ici que les passages, pas la mémoire.
+    questions:
+      - question: Un programme calcule u = x + 2, puis y = u · x. En x = 3, fais le retour à la main.
+        reponse: "Aller : u = 5 et y = 15. Retour : l’adjoint de y est 1. Celui de u est x = 3. x reçoit u = 5
+          directement, et 3 × 1 en passant par u : 5 + 3 = 8. Contrôle : y = x² + 2x, donc 2x + 2 = 8."
+      - question: Tu lances le retour du ruban deux fois de suite, sans rien remettre à zéro et en reposant f.mu = 1.
+          Le gradient double-t-il exactement ?
+        reponse: Non, c’est pire. Les adjoints du milieu gardent aussi leur ancienne valeur et l’envoient une seconde
+          fois. Il faut remettre tous les adjoints à zéro avant chaque retour.
+      - question: Pourquoi ne peut-on pas faire le retour en même temps que l’aller ?
+        reponse: Le retour commence par la dernière opération. Et ses pentes, comme 8 · e, demandent des valeurs
+          calculées à l’aller. Il faut donc finir l’aller, et avoir gardé ou recalculer ces valeurs.
+  - titre: L’adjoint d’une simulation
+    introduction: "Les deux modes sont prêts. Reste à les utiliser sur la vraie simulation : 24 heures, 24
+      puissances, une note. On va remonter le temps, à la main d’abord. Puis il faudra se méfier du résultat,
+      et le vérifier."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: coût des deux modes
+        phrases:
+          - "Un passage direct remplit une colonne de la jacobienne : une entrée, toutes les sorties. Un
+            passage inverse remplit une ligne : une sortie, toutes les entrées."
+          - Pour n entrées et m sorties, le mode direct coûte donc n × c fois le programme, et le mode inverse
+            m × c fois. En nombre d’opérations, on sait que c reste sous 6, et vaut en général 2 à 3.
+          - "Peu d’entrées : mode direct. Peu de sorties : mode inverse. Mais le mode inverse demande de la
+            mémoire, au pire en proportion du nombre d’opérations."
+        formule: "direct : n × c ; inverse : m × c ; c < 6"
+        formuleTex: "\\begin{gathered} \\text{direct} : n \\times c \\\\ \\text{inverse} : m \\times c \\\\ c < 6
+          \\end{gathered}"
+        image:
+          fichier: 18-cout.webp
+          credit: originale
+          alt: "Titre : compte les entrées et les sorties. Deux colonnes. Mode direct : un passage par entrée, n × c,
+            presque pas de mémoire. Mode inverse : un passage par sortie, m × c, garde les valeurs. En bas :
+            c, un petit facteur, 2 à 3 en général."
+        enSavoirPlus: >-
+          Le plafond 6 vient du livre de Griewank et Walther, repris dans l’article de Baydin et ses
+          collègues, cité en source. Il compte des opérations. Le temps réel dépend aussi de la mémoire et de
+          l’outil. La documentation de JAX annonce environ 3 pour un passage, dans les deux modes.
+
+
+          ## Notre pièce, comptée
+
+
+          Par heure, l’aller fait 11 opérations, et le retour écrit à la main 7, si l’on a gardé eₖ :
+
+
+          = aller : 11 × 24 = 264
+
+          en tout : 18 × 24 = 432
+
+          432 / 264 ≈ 1,6
+
+
+          Un gradient de 24 dérivées coûte donc à peu près 1,6 simulation, au lieu de 25 par différences
+          finies.
+
+
+          ## À égalité
+
+
+          Si n et m sont proches, le mode direct a souvent l’avantage : il n’a rien à garder. Il existe aussi
+          des mélanges des deux modes.
+      - motCle: la simulation à dériver
+        phrases:
+          - Voici le programme complet. Tₖ est la température après k heures, en °C, et Pₖ la puissance de
+            l’heure qui commence alors, en kW. On part de T₀ = 20 °C.
+          - La note ajoute, heure après heure, l’électricité aₖ · Pₖ² et l’inconfort 4 · eₖ², où eₖ = Tₖ − 20.
+            Le tarif aₖ vaut 5 centimes par kW² pendant les 7 heures de nuit, puis 20.
+          - Avec 0,4 kW partout, la pièce descend à 15,4 °C en 24 h, et f vaut 1 227 centimes. Une puissance
+            donnée tôt agit sur toutes les heures suivantes.
+        formule: Tₖ₊₁ = 0,9 · Tₖ + 0,5 + 2,5 · Pₖ ; f = Σ aₖPₖ² + Σ 4eₖ²
+        formuleTex: \begin{gathered} T_{k+1} = 0{,}9\,T_k + 0{,}5 + 2{,}5\,P_k \\ f = \sum_{k=0}^{23} a_k P_k^2 +
+          \sum_{k=1}^{24} 4\,e_k^2 \end{gathered}
+        image:
+          fichier: 19-piece.webp
+          credit: originale
+          alt: "Titre : 0,4 kW toute la journée. La température selon les heures, de 0 à 24 : une suite de points qui
+            descend de 20 à 15,4 °C. Une ligne en tirets à 20 °C, la cible. Des traits verticaux montrent les
+            écarts. En bas : note, 1 227 centimes."
+        enSavoirPlus: >-
+          C’est la méthode d’Euler explicite, avec un pas d’une heure, sur le modèle de la pièce :
+
+
+          = dT/dt = (5 − T)/10 + 2,5P
+
+
+          t est en heures, et 10 h est la constante de temps. Un pas d’une heure est grossier, mais stable :
+          la limite est de 20 h.
+
+
+          ## Vers quoi va-t-on ?
+
+
+          Avec 0,4 kW, l’équilibre serait :
+
+
+          = 5 + 25 × 0,4 = 15 °C
+
+
+          Après 24 h, on en est tout près. Pour tenir 20 °C, il faudrait 0,6 kW.
+
+
+          ## La taille du problème
+
+
+          - entrées: 24 puissances
+
+          - valeurs du milieu: 24 températures
+
+          - sortie: 1 note
+
+
+          Une seule sortie : c’est le terrain du mode inverse.
+      - motCle: remonter le temps
+        phrases:
+          - "Commence par une question plus simple, sur 3 heures seulement : comment chaque puissance
+            change-t-elle la température finale T₃ ?"
+          - Pars de la fin. Un degré de plus à la fin compte pour 1. Un degré de plus une heure avant n’en
+            laisse que 0,9. Deux heures avant, 0,9 × 0,9 = 0,81. Ce sont les adjoints μ₃, μ₂ et μ₁.
+          - Chaque kW ajoute 2,5 °C à la fin de son heure. Donc ∂T₃/∂P₂ = 2,5, ∂T₃/∂P₁ = 2,25 et ∂T₃/∂P₀ =
+            2,025 °C par kW. La chaleur donnée tôt a le temps de fuir.
+        formule: μ₃ = 1 ; μₖ = 0,9 · μₖ₊₁ ; ∂T₃/∂Pₖ = 2,5 · μₖ₊₁
+        formuleTex: \begin{gathered} \mu_3 = 1, \quad \mu_k = 0{,}9\,\mu_{k+1} \\ \dfrac{\partial T_3}{\partial P_k} =
+          2{,}5\,\mu_{k+1} \end{gathered}
+        image:
+          fichier: 20-remonter.webp
+          credit: originale
+          alt: "Titre : de T₃, retour vers le départ. Trois cadres, T₁, T₂, T₃, et des flèches violettes vers la gauche,
+            × 0,9. Leurs adjoints : 0,81, 0,9 et 1. Sous eux, des flèches × 2,5 vers P₀, 2,025, P₁, 2,25, et
+            P₂, 2,5. En bas : en °C à la fin, par kW de chaque heure."
+        enSavoirPlus: >-
+          Vérifions ∂T₃/∂P₀ en avançant. Ajoute 1 kW pendant la première heure seulement :
+
+
+          = après 1 h : +2,5 °C
+
+          après 2 h : +2,25 °C
+
+          après 3 h : +2,025 °C
+
+
+          C’est le même nombre. Mais cet aller n’a donné que l’effet de P₀. Le retour a donné les trois effets
+          d’un coup.
+
+
+          ## Sur 24 heures
+
+
+          La même règle donne :
+
+
+          = ∂T₂₄/∂Pₖ = 2,5 × 0,9²³⁻ᵏ
+
+
+          - dernière heure, k = 23: 2,5 °C par kW
+
+          - douze heures plus tôt, k = 11: 0,706
+
+          - première heure, k = 0: 0,222
+
+
+          ## Le mot « adjoint »
+
+
+          Pour un état à plusieurs nombres, 0,9 devient une matrice, et le retour utilise sa transposée. En
+          algèbre linéaire, l’adjointe d’une matrice réelle est sa transposée. D’où le nom.
+      - motCle: méthode adjointe (adjoint method)
+        phrases:
+          - "Revenons à la note f. La température Tₖ agit sur f de deux façons : tout de suite, par
+            l’inconfort, avec la pente 8 · eₖ ; et plus tard, par Tₖ₊₁, avec 0,9 · μₖ₊₁. On ajoute les deux. À
+            la fin, il n’y a plus de « plus tard » : μ₂₄ = 8 · e₂₄."
+          - "La puissance Pₖ agit aussi de deux façons : par la facture, 2 · aₖ · Pₖ, et par la chaleur, 2,5 ·
+            μₖ₊₁."
+          - "Le programme remonte ainsi les 24 heures et donne les 24 dérivées. Elles sont toutes strictement
+            négatives : chauffer un peu plus améliore la note, surtout pendant l’heure k = 9, qui commence à 7
+            h du matin : −602 centimes par kW. Les 25 simulations donnent la même chose, à moins de 0,01
+            centime par kW près."
+        formule: μₖ = 8eₖ + 0,9 · μₖ₊₁ ; ∂f/∂Pₖ = 2aₖPₖ + 2,5 · μₖ₊₁
+        formuleTex: \begin{gathered} \mu_k = 8\,e_k + 0{,}9\,\mu_{k+1} \\ \dfrac{\partial f}{\partial P_k} = 2\,a_k
+          P_k + 2{,}5\,\mu_{k+1} \end{gathered}
+        code: code/03-adjoint.py
+        image:
+          fichier: 21-recurrence.webp
+          credit: originale
+          alt: "Titre : un retour, 24 pentes. 24 barres vers le bas, une par heure, de 22 h à 22 h : la dérivée de f, en
+            centimes par kW. La première vaut −446, la plus longue, à 7 h, −602, la dernière −76. En bas :
+            chauffer plus aide à chaque heure, surtout à 7 h."
+        enSavoirPlus: >-
+          Pourquoi la récurrence est-elle juste ? C’est la règle « pente × μ d’arrivée », appliquée à Tₖ. Deux
+          flèches seulement en partent : vers l’inconfort de l’heure k, et vers Tₖ₊₁.
+
+
+          ## Les derniers pas, à la main
+
+
+          e₂₄ = 15,40 − 20 = −4,60 et e₂₃ = −4,56 :
+
+
+          = μ₂₄ = 8 × (−4,60) = −36,8
+
+          8 × (−4,56) ≈ −36,5
+
+          0,9 × (−36,8) ≈ −33,1
+
+          μ₂₃ ≈ −36,5 − 33,1 = −69,6
+
+
+          Puis facture, chaleur et total, avec P₂₃ = 0,4 et a₂₃ = 20 :
+
+
+          = 2 × 20 × 0,4 = 16
+
+          2,5 × (−36,8) = −92
+
+          16 − 92 = −76
+
+
+          ## À quoi ça sert
+
+
+          Un tour de descente, avec un pas de 0,0005 kW² par centime, fait passer la note de 1 227 à 278
+          centimes.
+
+
+          ## Lire le programme
+
+
+          Il affiche les dérivées des heures 0, 6, 9 et 23. « mu » vaut μₖ₊₁ quand g[k] est calculé. D garde
+          les différences avant, h = 10⁻⁶ kW.
+      - motCle: l’adjoint est un multiplicateur
+        phrases:
+          - "Vois chaque pas de la simulation comme une contrainte d’égalité : Tₖ₊₁ − (0,9 · Tₖ + 0,5 + 2,5 ·
+            Pₖ) = 0. Dans « Optimiser sous contraintes », chaque contrainte a un prix, son multiplicateur de
+            Lagrange."
+          - Écris le lagrangien avec le même signe, f − Σ μₖ₊₁ × contrainte, puis annule sa pente selon chaque
+            Tₖ. Tu retrouves exactement la récurrence adjointe.
+          - "μ₇ = −241,5 centimes par °C est donc le prix d’un degré à 5 h du matin. Pousse la pièce de 0,01
+            °C à cet instant : la note change de −2,41 centimes. C’est un prix local : pour 1 °C entier, on
+            trouve −221."
+        formule: ℒ = f − Σ μₖ₊₁ · [Tₖ₊₁ − (0,9 · Tₖ + 0,5 + 2,5 · Pₖ)]
+        formuleTex: \begin{gathered} \mathcal{L} = f - \sum_k \mu_{k+1}\,\bigl[\,T_{k+1} \\ {} - (0{,}9\,T_k + 0{,}5 +
+          2{,}5\,P_k)\,\bigr] \end{gathered}
+        image:
+          fichier: 22-prix.webp
+          credit: originale
+          alt: "Titre : combien vaut un degré ? L’adjoint μ, en centimes par °C, selon l’heure : une courbe violette qui
+            part de −180, descend jusqu’à −247, puis remonte à −37 à la fin. Un point à 5 h : −241,5. En bas :
+            +0,01 °C à 5 h, note −2,41 centimes."
+        enSavoirPlus: >-
+          Le calcul, pour une heure k entre 1 et 23. Tₖ apparaît dans l’inconfort, dans la contrainte qui le
+          fixe, et dans la suivante :
+
+
+          = 8eₖ − μₖ + 0,9 · μₖ₊₁ = 0
+
+
+          On retrouve μₖ = 8eₖ + 0,9 · μₖ₊₁. Les pentes de ℒ selon Pₖ donnent alors 2aₖPₖ + 2,5 · μₖ₊₁ : le
+          gradient de f.
+
+
+          ## Une différence
+
+
+          Dans la leçon sur les contraintes, on cherchait le meilleur réglage. Ici, les puissances sont
+          fixées, et le prix existe quand même. Au meilleur réglage, le gradient serait nul en plus.
+
+
+          ## Deux adjoints
+
+
+          Nous avons dérivé le programme, pas après pas : c’est l’adjoint du programme, dit discret. On peut
+          aussi dériver d’abord l’équation différentielle, puis simuler le résultat : c’est l’adjoint de
+          l’équation, dit continu. Avec un pas donné, les deux ne donnent en général pas exactement le même
+          nombre.
+      - motCle: points de reprise (checkpointing)
+        phrases:
+          - Le retour a besoin de T₂₄, puis T₂₃, puis T₂₂… L’aller les calcule dans l’autre sens. Le plus
+            simple est de tout garder.
+          - "Si la mémoire manque, garde seulement quelques états, les points de reprise. Ici : T₀, T₆, T₁₂ et
+            T₁₈. Pour remonter les 6 dernières heures, repars de T₁₈ et recalcule ce morceau. Puis repars de
+            T₁₂, et ainsi de suite."
+          - "On garde alors une dizaine d’états au lieu de 25. Le prix : on simule à peu près deux fois au
+            lieu d’une. On échange de la mémoire contre du calcul."
+        image:
+          fichier: 23-memoire.webp
+          credit: originale
+          alt: "Titre : garde quelques états, recalcule le reste. Une ligne du temps de 0 à 24 h. Quatre points pleins,
+            les états gardés : 0, 6, 12, 18. Une flèche bleue, 1, recalcule à partir de 18 h ; une flèche
+            violette, 2, revient ensuite en arrière. En bas : 10 états en mémoire au lieu de 25."
+        enSavoirPlus: >-
+          Le compte : 4 points de reprise, plus les 6 états du morceau en cours, soit 10.
+
+
+          ## Pour un million de pas
+
+
+          Avec 1 051 200 pas, coupe en 1 025 morceaux d’environ 1 026 pas. On garde :
+
+
+          = 1 025 + 1 026 ≈ 2 050 états
+
+
+          au lieu d’un million, toujours pour environ une simulation de plus. En plaçant les points à
+          plusieurs niveaux, on descend encore, contre davantage de calcul.
+
+
+          ## Est-ce utile ici ?
+
+
+          Non. Un million de températures à 8 octets chacune font 8,4 Mo. Mais une simulation en trois
+          dimensions peut suivre des millions de nombres à chaque pas, pendant des milliers de pas : tout
+          garder peut alors dépasser la mémoire.
+
+
+          ## Faut-il toujours garder les états ?
+
+
+          Non. Pour la température finale seule, notre retour ne multiplie que par 0,9 et 2,5 : il n’a besoin
+          d’aucun Tₖ. Dès qu’une pente dépend de l’état, comme 8 · eₖ, il le faut.
+      - motCle: vérification de gradient (gradient check)
+        phrases:
+          - "Un gradient faux ne plante pas. Vérifie-le toujours. Tire une direction d au hasard, et compare
+            deux pentes de f dans cette direction : le produit scalaire ∇f · d, et une différence centrée.
+            Leur écart est E."
+          - "Fais varier h. On entrouvre ici la fenêtre : la fuite croît plus vite que l’écart avec le dehors.
+            Gradient juste : de h = 0,1 à 0,01, E est divisé par 100, puis encore par 100. Trop petit, h le
+            fait remonter : c’est la courbe en V."
+          - "Gradient faux, où le retour a oublié la fenêtre : E reste vers 131 centimes par kW, de h = 0,1 à
+            10⁻¹². Un plateau dénonce la faute."
+        formule: E(h) = |[f(P + h·d) − f(P − h·d)] / (2h) − ∇f · d|
+        formuleTex: \begin{gathered} E(h) = \Bigl|\,\dfrac{f(P + h\,d) - f(P - h\,d)}{2h} \\ {} - \nabla f \cdot
+          d\,\Bigr| \end{gathered}
+        code: code/04-verifier.py
+        image:
+          fichier: 24-courbe-v.webp
+          credit: originale
+          alt: "Titre : un V, ou un plateau. L’écart E selon le pas h, deux axes logarithmiques, h de 10⁻¹² à 1. En
+            vert, gradient juste : des points en forme de V, avec un creux juste sous 10⁻⁴. En rouge, gradient
+            faux : des points à plat, vers 131. Axe vertical : 10⁻⁸, 10⁻⁴, 1."
+        enSavoirPlus: >-
+          La fenêtre retire chaque heure 0,01 · (T − 5)^1,5 °C, un modèle inventé. Le retour doit alors
+          utiliser 0,9 − 0,015 · √(Tₖ − 5) au lieu de 0,9.
+
+
+          ## Pourquoi changer de pièce ?
+
+
+          Sans fenêtre, f est de degré 2 : la différence centrée n’a pas d’erreur de troncature. La branche
+          droite du V disparaît, et E ne montre que des arrondis.
+
+
+          ## Pourquoi au hasard ?
+
+
+          Avec d = (1 ; 0 ; … ; 0), on ne contrôle que la première dérivée. Une direction tirée au hasard les
+          mêle toutes. Deux ou trois tirages valent mieux qu’un : une faute perpendiculaire à d passerait
+          inaperçue.
+
+
+          ## Lire le programme
+
+
+          Il écrit E, en centimes par kW, pour les deux gradients, « juste » (right) et « faux » (wrong). Avec
+          h = 10⁻¹², même le bon gradient paraît moins bon. À gauche du creux, l’écart vient des arrondis :
+          ses points irréguliers, et la place exacte du creux, changent d’une machine à l’autre.
+      - motCle: test du produit scalaire (dot-product test)
+        phrases:
+          - Second contrôle, sans aucun pas h. Prends J, la jacobienne des 24 températures selon les 24
+            puissances. Le mode direct calcule J · d ; le mode inverse calcule Jᵀ · w. d et w sont deux listes
+            tirées au hasard, une par entrée et une par sortie.
+          - "Les deux doivent donner le même nombre : (J · d) · w = d · (Jᵀ · w). Avec la fenêtre : −2,789 des
+            deux côtés. Si le retour oublie la fenêtre : −2,789 contre −3,126. La faute est vue."
+          - "Attention : si les deux modes partagent la même pente fausse, ils sont d’accord, et le test
+            passe. Il ne remplace donc pas la courbe en V."
+        formule: (J · d) · w = d · (Jᵀ · w)
+        formuleTex: (J\,d) \cdot w = d \cdot (J^{\mathsf T} w)
+        image:
+          fichier: 25-produit-scalaire.webp
+          credit: originale
+          alt: "Titre : deux routes, un seul nombre. Tableau à trois lignes, avec le mode direct et le mode inverse. Les
+            deux justes : −2,789 et −2,789, coche verte. Le retour oublie la fenêtre : −2,789 et −3,126, croix
+            rouge. Même faute des deux côtés : −2,905 et −2,905, point d’interrogation. En bas : égaux, et
+            pourtant faux ; la dernière faute n’est pas vue."
+        enSavoirPlus: >-
+          Pourquoi cette égalité ? Le produit scalaire u · w s’écrit uᵀ · w. Donc :
+
+
+          = (J · d) · w = (J · d)ᵀ · w
+
+          (J · d)ᵀ · w = dᵀ · Jᵀ · w
+
+          dᵀ · Jᵀ · w = d · (Jᵀ · w)
+
+
+          Elle est vraie pour toute matrice J, aux arrondis près.
+
+
+          ## La faute partagée, essayée
+
+
+          La vraie fuite croît comme la puissance 1,5. Mets 1 au lieu de 1,5 dans la pente, à l’aller et au
+          retour. Les deux côtés donnent −2,905 : le test passe. Mais sur la note f, la courbe en V stagne
+          vers 47 centimes par kW : elle, elle voit la faute.
+
+
+          ## Dans quel ordre
+
+
+          - produit scalaire: rapide, sans pas à choisir ; il dit si le retour est bien le miroir de l’aller
+
+          - courbe en V: plus chère ; elle compare le gradient au vrai programme
+
+
+          Fais les deux. Et refais-les quand le programme change.
+      - motCle: un million de paramètres
+        phrases:
+          - "Réponse : avec le mode inverse. Une puissance toutes les 30 secondes pendant un an fait 1 051 200
+            réglages. Les différences finies demandent 1 051 201 simulations. Pour un gradient, l’adjoint
+            demande un aller et un retour : le travail de quelques simulations, quel que soit le nombre de
+            réglages. Une descente recommence à chaque tour."
+          - "Conditions : une seule sortie, ou très peu ; un programme dérivable là où l’on est ; assez de
+            mémoire, ou des points de reprise. Avec un million de sorties aussi, aucun des deux modes ne donne
+            toute la jacobienne à bas prix."
+          - "Des bibliothèques comme JAX et PyTorch font ce retour pour toi. Vérifie quand même leur gradient
+            : ton programme peut contenir un angle, un raccourci ou une boucle arrêtée trop tôt."
+        image:
+          fichier: 26-million.webp
+          credit: originale
+          alt: "Titre : 1 051 200 réglages, une note. Deux cadres. Différences finies : 1 051 201 simulations. Mode
+            inverse : un aller, un retour. En bas : si une seule sortie, si dérivable, si assez de mémoire."
+        enSavoirPlus: >-
+          Si une simulation dure une seconde, un million de simulations durent 12 jours. L’adjoint, quelques
+          secondes.
+
+
+          ## Le compte des réglages
+
+
+          = 365 × 24 × 120 = 1 051 200
+
+
+          car il y a 120 demi-minutes par heure.
+
+
+          ## Choisir, en quatre questions
+
+
+          - entrées et sorties: peu d’entrées, mode direct ; peu de sorties, mode inverse
+
+          - boîte noire: différences finies, si les entrées sont peu nombreuses
+
+          - mémoire: tout garder, ou des points de reprise
+
+          - contrôle: courbe en V, et produit scalaire si l’on a les deux modes
+
+
+          ## Ce que le gradient ne dit pas
+
+
+          Il est local : il décrit un petit changement autour des réglages actuels. Il ne dit pas si le
+          minimum trouvé sera global. Et si le modèle de la pièce est faux, le gradient répond juste à une
+          mauvaise question.
+    questions:
+      - question: Un programme a 10 entrées et 4 sorties. Quel mode choisis-tu pour toute la jacobienne ? Et si tu ne
+          veux que l’effet de la première entrée ?
+        reponse: "Toute la jacobienne : 4 passages inverses contre 10 directs, donc le mode inverse, si la mémoire
+          suffit. Pour la première entrée seule : un passage direct donne sa colonne, avec les 4 sorties."
+      - question: Avec la pièce sans fenêtre, que vaut ∂T₂₄/∂P₂₂ ? Pourquoi moins que ∂T₂₄/∂P₂₃ ?
+        reponse: 2,5 × 0,9 = 2,25 °C par kW, contre 2,5 pour P₂₃. La chaleur de l’heure 22 a une heure de plus pour
+          s’échapper, et il en reste 90 %.
+      - question: Tu fais varier h de 0,1 à 0,0001. L’écart E reste à 40, alors que la pente vaut 300. Que conclus-tu ?
+        reponse: "Le gradient est sans doute faux : un écart de troncature aurait été divisé par 100 à chaque division
+          de h par 10. Cherche un terme oublié au retour. Vérifie aussi qu’on n’est pas sur un angle du
+          programme."
+      - question: Une simulation fait 8 millions de pas, avec 3 nombres de 8 octets par état. Combien de mémoire pour
+          garder tous les états ? Que faire si c’est trop ?
+        reponse: 8 000 000 × 3 × 8 = 192 millions d’octets, soit 192 Mo. Si c’est trop, on place des points de
+          reprise, et on recalcule les morceaux au retour.

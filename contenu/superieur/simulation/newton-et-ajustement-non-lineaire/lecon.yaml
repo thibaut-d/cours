@@ -1,0 +1,1396 @@
+# Leçon en brouillon (vague 4, leçon T2).
+# Public : supérieur, tronc commun. Frontière : contraintes et KKT, différentiation automatique, maximum de vraisemblance et
+# Bayes, identifiabilité et régularisation sont dans d’autres leçons. Ici, on dit seulement que le refroidissement ne donne que C/G.
+# Cas suivi « la pièce » : G = 40 W/K, C = 1,44 MJ/K, 5 °C dehors, τ = 10 h. Le bac vient de « Descendre une pente ».
+# Fabriqués, et dits comme tels : six relevés (« Construire un modèle »), cent relevés (« Moindres carrés et QR »),
+# 41 relevés avec 600 W (loi normale, écart type 0,2 °C, graine [2026, 2] fixée d’avance, arrondi au dixième).
+# Lettres : S somme des carrés, r résidu, θ inconnues, J jacobienne du modèle, d déplacement, H hessienne, B sa remplaçante,
+# μ ajout sur la diagonale, λ frein (dans T1, λ est une valeur propre), D diagonale de JᵀJ, s écart type des résidus, V covariance.
+# Nombres : scripts/simulation/newton-et-ajustement-non-lineaire.py, code/ et le simulateur.
+titre: Newton, quasi-Newton et ajustement non linéaire
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 45
+langue: fr
+statut: brouillon
+resume: Retrouve ce qu’une courbe de refroidissement dit d’une pièce. Utilise la courbure pour arriver en
+  quelques tours, freine quand le départ est mauvais, puis dis à combien près tu connais la réponse.
+sources:
+  - libelle: "Université technique du Danemark · Madsen, Nielsen et Tingleff, Methods for Non-Linear Least Squares
+      Problems : Newton et hessienne définie positive (2.2), région de confiance (2.4), Gauss-Newton et la
+      part négligée (3.1), Levenberg-Marquardt (3.2)"
+    url: https://www2.imm.dtu.dk/pubdb/edoc/imm3215.pdf
+  - libelle: "Université du Wisconsin · Chen, Quasi-Newton Methods : équation de la sécante, condition de courbure
+      et règle de Wolfe, convergence plus rapide que linéaire"
+    url: https://pages.cs.wisc.edu/~yudongchen/cs726_sp25/Lecture_21_quasi_Newton.pdf
+  - libelle: "Université du Wisconsin · Chen, The BFGS and SR1 Methods : BFGS change le moins possible l’inverse
+      de B, matrice définie positive conservée, parenté avec DFP"
+    url: https://pages.cs.wisc.edu/~yudongchen/cs726_sp23/Lecture_22_BFGS_SR1.pdf
+  - libelle: "Driscoll et Braun · Fundamentals of Numerical Computation, « Nonlinear least squares » :
+      Gauss-Newton, effet de la taille des résidus sur la vitesse"
+    url: https://fncbook.com/nlsq/
+  - libelle: "Driscoll et Braun · Fundamentals of Numerical Computation, « Quasi-Newton methods » : jacobienne par
+      différences finies, frein de Levenberg, essai gardé ou refusé"
+    url: https://fncbook.com/quasinewton/
+  - libelle: "Université d’État de Caroline du Nord · Smith, Uncertainty Quantification, chapitre 7 : covariance
+      des paramètres, hypothèses sur les erreurs, intervalle de Student"
+    url: https://rsmith.math.ncsu.edu/MA573_F20/Chapter7.pdf
+  - libelle: "NIST/SEMATECH · Engineering Statistics Handbook, section 4.1.4.2 : moindres carrés non linéaires,
+      valeurs de départ, minimum local, points aberrants"
+    url: https://www.itl.nist.gov/div898/handbook/pmd/section1/pmd142.htm
+  - libelle: "SciPy 1.16 · optimize.least_squares : méthodes, x_scale, facteur ½ du coût"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.optimize.least_squares.html
+  - libelle: "SciPy 1.16 · optimize.curve_fit : départ par défaut, absolute_sigma, covariance infinie"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.optimize.curve_fit.html
+  - libelle: "SciPy 1.16 · optimize.minimize : BFGS par défaut, L-BFGS-B, méthodes à région de confiance"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.optimize.minimize.html
+introduction: >-
+  Le chauffage est coupé. La pièce passe de 20 à 14 °C en cinq heures, et un thermomètre a tout noté. Peut-on
+  en déduire si elle est bien isolée ? Comment retrouver l’isolation de la pièce d’après sa courbe de
+  refroidissement ?
+
+
+  On connaît la forme de la courbe, pas ses nombres. Il faut donc chercher les nombres qui passent au plus
+  près des relevés. « Descendre une pente » sait le faire, mais avance à petits pas. Ici, on utilise aussi la
+  courbure, pour arriver en quelques tours. Puis on demande à combien près la réponse est connue, et ce que la
+  courbe ne peut pas dire.
+
+
+  Il te faut le gradient, la hessienne et la recherche linéaire de « Descendre une pente », la méthode de
+  Newton de « Trouver une racine », les résidus et la factorisation QR de « Moindres carrés et QR », l’erreur
+  type et le facteur de Student de « Du hasard aux données ». Les quatre programmes utilisent NumPy, et le
+  dernier SciPy. Tu peux les sauter.
+
+
+  À la fin, tu sauras ajuster un modèle non linéaire, choisir une méthode, et donner chaque paramètre avec sa
+  marge. Tous les relevés de la leçon sont inventés ou fabriqués avec une loi connue, ce qui permet de
+  vérifier.
+chapitres:
+  - titre: Utiliser la courbure
+    introduction: « Construire un modèle » essayait 151 valeurs, une par une, pour ajuster la courbe de la pièce.
+      Or, en un point, la pente dit de quel côté aller, et la courbure dit jusqu’où. D’abord, voyons ce que la
+      courbe peut nous apprendre.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: ce que dit le refroidissement
+        phrases:
+          - Chauffage coupé, la pièce part de 20 °C et descend vers les 5 °C du dehors. Sa courbe ne dépend
+            que d’un nombre, la constante de temps τ = C/G.
+          - "G est la perte de chaleur, en watts par degré : mieux la pièce est isolée, plus G est petit. C
+            est la réserve de chaleur, en joules par degré."
+          - "Divise G et C par deux : τ ne change pas, et la courbe non plus. Le refroidissement seul donne
+            donc τ, jamais G. Cherchons τ d’abord ; le dernier chapitre ira plus loin avec un chauffage
+            connu."
+        formule: T = 5 + 15 · e^(−t/τ), avec τ = C / G
+        formuleTex: T = 5 + 15\,e^{-t/\tau}, \quad \tau = \dfrac{C}{G}
+        image:
+          fichier: 01-tau.webp
+          credit: originale
+          alt: "Une seule courbe de température, de 20 °C vers 5 °C en 24 heures, porte deux étiquettes. « G = 40 W/K, C
+            = 1.44 MJ/K » : beaucoup de pertes, grosse réserve. « G = 20 W/K, C = 0.72 MJ/K » : moitié moins
+            des deux. En bas : « same τ = 10 h, same curve », même constante de temps, même courbe."
+        enSavoirPlus: >-
+          Les deux nombres de notre pièce viennent de « Chaleur, échanges et diffusion » : G = 40 W/K et C =
+          1,44 MJ/K.
+
+
+          = τ = 1 440 000 / 40
+
+          36 000 s = 10 h
+
+
+          ## Et si l’on connaît déjà C ?
+
+
+          Alors τ donne G. Avec τ = 10,1 h et C = 1,44 MJ/K :
+
+
+          = G = 1 440 000 / (10,1 × 3 600)
+
+          ≈ 39,6 W/K
+
+
+          Mais une erreur de 20 % sur C donne une erreur de 20 % sur G. Or C, avec les meubles et la surface
+          des murs, se connaît mal.
+
+
+          ## G n’est pas seulement l’isolant
+
+
+          Dans notre pièce, le mur perd 10 W/K, la fenêtre 10, et l’air renouvelé 20. G additionne les trois.
+          Même bien mesuré, il ne dit pas lequel améliorer.
+      - motCle: somme des carrés S(τ)
+        phrases:
+          - "Six relevés inventés, un par heure de 0 à 5 h : 20,1, 18,7, 17,3, 15,9, 15,2 et 14,2 °C."
+          - "Choisis une valeur de τ, en heures. Le modèle prévoit six températures, et chaque résidu est le
+            relevé moins la prévision. S(τ) est la somme de leurs carrés, en °C². C’est notre fonction
+            objectif : le nombre à réduire."
+          - "Essayer 151 valeurs, de 5 à 20 h, donne le creux : τ = 10,1 h, avec S ≈ 0,10 °C². Mais regarde
+            aussi à droite : S remonte, puis s’aplatit."
+        formule: S(τ) = Σ (relevé − prévision)²
+        formuleTex: S(\tau) = \sum (\text{relevé} - \text{prévision})^2
+        image:
+          fichier: 02-somme.webp
+          credit: originale
+          alt: Courbe de la somme des carrés S, en °C², selon τ de 4 à 40 h. Elle plonge depuis 75, touche presque zéro
+            en un point marqué « 10.1 h », puis remonte en s’aplatissant vers 42 à droite. Les étiquettes «
+            steep » et « flat » marquent le côté raide et le côté plat.
+        enSavoirPlus: >-
+          Le calcul pour τ = 8 h. Les prévisions sont 20, 18,24, 16,68, 15,31, 14,10 et 13,03 °C. Les résidus,
+          dans le même ordre :
+
+
+          = 0,10 ; 0,46 ; 0,62 ;
+
+          0,59 ; 1,10 ; 1,17
+
+
+          Leurs carrés s’additionnent en S ≈ 3,5 °C².
+
+
+          ## Pourquoi S s’aplatit
+
+
+          Avec un τ immense, le modèle ne refroidit plus : il prévoit 20 °C partout. S tend alors vers 82,5
+          °C², et changer τ n’y fait presque plus rien.
+
+
+          ## Pourquoi pas la grille ?
+
+
+          Avec une inconnue, 151 essais suffisent. Avec deux inconnues, 151 valeurs chacune demandent 22 801
+          essais. Et la réponse ne serait connue qu’au dixième d’heure.
+
+
+          ## Un modèle non linéaire
+
+
+          τ est dans l’exponentielle. « Moindres carrés et QR » ne pouvait donc pas remplir une colonne pour
+          lui, et promettait une méthode plus rapide que la grille. La voici.
+      - motCle: méthode de Newton pour minimiser
+        phrases:
+          - "En τ = 8 h, S descend : sa pente vaut S′ = −3,94. Cette pente change elle-même : la courbure vaut
+            S″ = 3,00."
+          - "Newton remplace S par la parabole qui a la même hauteur, la même pente et la même courbure en ce
+            point. Puis il saute au fond de la parabole : 8 + 3,94 / 3,00 = 9,31 h."
+          - "On recommence depuis là. Premier bloc du programme : 9,31, puis 9,97, 10,10 et 10,10 h. C’est la
+            méthode de « Trouver une racine », appliquée à la pente : on cherche où S′ = 0."
+        formule: τ ← τ − S′(τ) / S″(τ)
+        formuleTex: \tau \leftarrow \tau - \dfrac{S'(\tau)}{S''(\tau)}
+        code: code/01-newton.py
+        image:
+          fichier: 03-newton.webp
+          credit: originale
+          alt: "La courbe S en bleu, entre 6 et 13 h. Au point τ = 8 h, une parabole en tirets violets colle à la
+            courbe. Une flèche va de 8 h au fond de la parabole, à 9.31 h. Le vrai creux, vert, est à 10.1 h.
+            Étiquettes : « S », « parabola », « 8 », « 9.31 », « 10.1 »."
+        enSavoirPlus: >-
+          D’où vient la parabole ? C’est Taylor à l’ordre 2, pour un déplacement d :
+
+
+          = S(τ + d) ≈ S(τ)
+
+          + S′(τ) · d + ½ · S″(τ) · d²
+
+
+          Sa pente selon d vaut S′ + S″ · d. Elle est nulle pour :
+
+
+          = d = −S′(τ) / S″(τ)
+
+
+          ## Les unités tombent juste
+
+
+          S′ est en °C² par heure, S″ en °C² par heure². Leur quotient est en heures : c’est bien un
+          déplacement de τ. Dans « Descendre une pente », il fallait choisir un pas α. Ici, la courbure le
+          fixe : α = 1/S″.
+
+
+          ## Lire le programme
+
+
+          Chaque ligne donne le tour, τ, S, S′ et S″. « m1 » et « m2 » sont les deux premières dérivées du
+          modèle selon τ. Le second bloc part de 20 h : la carte « courbure négative » l’explique.
+      - motCle: convergence quadratique
+        phrases:
+          - "Appelle Eₙ l’erreur après n tours : la distance entre τ et le creux. Depuis 8 h, elle vaut 2,1 h,
+            puis 0,79, 0,13, 0,0041 et 0,000 004 h."
+          - Près du creux, chaque erreur est environ 0,24 fois le carré de la précédente. Le nombre de
+            chiffres justes double à peu près à chaque tour.
+          - "Conditions : au creux, la courbure est strictement positive ; S a trois dérivées continues ; et
+            le départ est assez proche. Loin du creux, rien n’est promis."
+        formule: Eₙ₊₁ ≈ 0,24 · Eₙ² (en heures, pour nos relevés)
+        formuleTex: \begin{gathered} E_{n+1} \approx 0{,}24\,E_n^2 \\ \text{(en heures, pour nos relevés)} \end{gathered}
+        image:
+          fichier: 04-quadratique.webp
+          credit: originale
+          alt: "Erreur en heures selon le tour, de 0 à 4, sur une échelle logarithmique. Les points violets de Newton
+            plongent de plus en plus vite : 2.1, 0.79, 0.13, 0.0041, 0.000004. Une droite grise en tirets
+            montre une erreur seulement divisée par deux à chaque tour : « halved each round »."
+        enSavoirPlus: >-
+          Le nombre 0,24 vient de la partie de S que la parabole ignore. Au creux, c’est la dérivée troisième,
+          divisée par deux fois la dérivée seconde, sans son signe :
+
+
+          = |S‴ / (2 · S″)|
+
+          ≈ 0,24 par heure
+
+
+          Contrôle avec les nombres :
+
+
+          = 0,24 × 0,13² ≈ 0,0041
+
+          0,24 × 0,0041² ≈ 0,000 004
+
+
+          ## Loin du creux, une autre histoire
+
+
+          Au premier tour, 0,24 × 2,1² donnerait 1,1 h, et on trouve 0,79. La règle ne vaut que tout près.
+
+
+          ## Comparer avec la descente
+
+
+          Avec une erreur divisée par deux à chaque tour, il faudrait environ 19 tours pour passer de 2,1 h à
+          0,000 004 h, contre 4 ici. C’est la convergence linéaire de « Descendre une pente ».
+
+
+          ## Si S″ est nul au creux
+
+
+          Pour x⁴, chaque tour de Newton multiplie x par 2/3 seulement. Le minimum n’est pas « régulier », et
+          la convergence redevient linéaire.
+      - motCle: courbure négative
+        phrases:
+          - "Pars maintenant de 20 h. S′ = +1,84 : S monte vers la droite, donc le creux est à gauche.
+            Pourtant, Newton part à droite : 49 h, puis 80, puis 125."
+          - "La courbure y est négative : S″ = −0,06. La parabole est retournée, et Newton saute vers son
+            sommet. S passe de 16 à 48 °C², puis continue de monter."
+          - Newton cherche une pente nulle. Il ne sait pas si c’est un creux, une bosse ou un col. Avant de
+            sauter, vérifie donc que la courbure est strictement positive.
+        formule: "S″(τ) ≤ 0 : ne saute pas"
+        formuleTex: S''(\tau) \le 0 \;:\ \text{ne saute pas}
+        image:
+          fichier: 05-bosse.webp
+          credit: originale
+          alt: "La courbe S de 5 à 60 h, avec son creux vert à gauche, à 10.1 h. Au point τ = 20 h, la parabole en
+            tirets est retournée, avec son sommet à 49 h. Une flèche rouge va de 20 à 49 h, à l’opposé du
+            creux. Étiquettes : « minimum », « start 20 h », « 49 h », « upside-down parabola »."
+        enSavoirPlus: >-
+          Le premier saut, avec un chiffre de plus :
+
+
+          = 20 − 1,839 / (−0,0625)
+
+          ≈ 20 + 29,4 = 49,4 h
+
+
+          Sur nos relevés, la courbure de S change de signe vers 16,3 h. Au-delà, Newton pur s’éloigne.
+
+
+          ## Un cas encore plus net
+
+
+          Prends f(x) = −x², qui a un maximum en 0. Sa pente est −2x, sa courbure −2 :
+
+
+          = x − (−2x) / (−2) = 0
+
+
+          En un seul tour, depuis n’importe où, Newton arrive au sommet. Pour lui, tout va bien : la pente est
+          nulle.
+
+
+          ## Une courbure positive ne suffit pas
+
+
+          Depuis 14 h, S″ vaut +0,13 : positive, mais petite. La parabole est très large, et Newton saute à
+          0,18 h, bien trop loin. Il faut donc aussi vérifier que S baisse. C’est le rôle de la recherche
+          linéaire, ou du frein du chapitre 4.
+      - motCle: Newton avec la hessienne
+        phrases:
+          - Avec plusieurs variables, la pente devient le gradient ∇f et la courbure devient la hessienne H.
+            Le déplacement d se trouve en résolvant un système linéaire.
+          - "Reprends le bac de « Descendre une pente » : largeur x, longueur y, coût f en euros, minimum en
+            (1 ; 2) m. Depuis (1,2 ; 2,4), Newton donne (0,966 ; 1,931), puis (0,999 ; 1,998), puis (1,000 ;
+            2,000)."
+          - Trois tours, à 1 mm près. Et si l’on compte y en centimètres ? Encore trois tours, avec les mêmes
+            bacs. La descente à pas fixe, elle, passait de 19 à 194 585 tours.
+        formule: H · d = −∇f, puis (x ; y) ← (x ; y) + d
+        formuleTex: \begin{gathered} H\,d = -\nabla f \\ (x\,;y) \leftarrow (x\,;y) + d \end{gathered}
+        image:
+          fichier: 06-systeme.webp
+          credit: originale
+          alt: Carte des coûts du bac, x en largeur et y en longueur, avec des lignes de niveau grises. Depuis le départ
+            (1.2, 2.4), la flèche violette « Newton » file presque droit au minimum vert (1, 2). La flèche
+            rouge « steepest descent », plus forte descente, part de travers, à angle droit de la ligne de
+            niveau.
+        enSavoirPlus: >-
+          Le premier tour à la main. En (1,2 ; 2,4), le gradient vaut (101,1 ; 50,6) en €/m, et :
+
+
+          = H = [231,5 100 ; 100 57,9]
+
+
+          La solution est d = (−0,234 ; −0,469). Contrôle de la première ligne :
+
+
+          = −231,5 × 0,234 − 100 × 0,469
+
+          ≈ −101,1
+
+
+          ## Une cuvette parfaite, un seul tour
+
+
+          Si f est quadratique avec H définie positive, Taylor à l’ordre 2 est exact. Newton arrive en un
+          tour, quelle que soit la forme de la vallée.
+
+
+          ## Pourquoi les unités ne comptent plus
+
+
+          Changer d’unité change le gradient et H de façon compatible : le système rend le même déplacement
+          réel. Le conditionnement de H influence encore les arrondis, pas le chemin.
+
+
+          ## Résoudre, sans inverser
+
+
+          np.linalg.solve(H, -g) suffit. Si H est définie positive, Cholesky, vu dans « Résoudre un système
+          linéaire », coûte moitié moins que LU.
+      - motCle: hessienne modifiée
+        phrases:
+          - "Depuis (2 ; 2), Newton propose un bac de (3 ; 0) : longueur nulle ! Les valeurs propres de H y
+            sont −28 et 178 €/m². L’une est négative : la surface y est courbée comme une selle."
+          - "Il faut une hessienne définie positive : toutes ses valeurs propres strictement positives. Alors
+            d descend, au moins au début. Sinon, ajoute un nombre μ (mu) sur sa diagonale : I est la matrice
+            identité."
+          - Ici, μ = 40 €/m² suffit. Une recherche linéaire raccourcit ensuite d si le coût ne baisse pas
+            assez. Le minimum est atteint en 4 tours, à 0,1 €/m près sur le gradient.
+        formule: (H + μ · I) · d = −∇f
+        formuleTex: (H + \mu I)\,d = -\nabla f
+        image:
+          fichier: 07-modifiee.webp
+          credit: originale
+          alt: Carte des coûts du bac. Depuis le départ (2, 2), une flèche rouge « pure Newton » descend jusqu’à (3, 0),
+            sur le bord interdit « y = 0 ». Un chemin violet « modified » va du départ au minimum vert (1, 2)
+            en quelques segments.
+        enSavoirPlus: >-
+          En (2 ; 2), le gradient vaut (150 ; 100) €/m et :
+
+
+          = H = [50 100 ; 100 100]
+
+
+          Vérifie d = (1 ; −2) :
+
+
+          = 50 × 1 − 100 × 2 = −150
+
+          100 × 1 − 100 × 2 = −100
+
+
+          ## Pourquoi « définie positive » fait descendre
+
+
+          La pente le long de d est ∇f · d. Avec H · d = −∇f :
+
+
+          = ∇f · d = −d · (H · d) < 0
+
+
+          car d · (H · d) est strictement positif pour tout d non nul.
+
+
+          ## Le test, presque gratuit
+
+
+          On tente Cholesky : elle échoue exactement quand la matrice n’est pas définie positive, aux arrondis
+          près. On essaie μ = 0, puis 10, 20, 40… Ajouter μ augmente chaque valeur propre de μ : −28 + 40 =
+          12.
+
+
+          ## Près du minimum
+
+
+          H y est définie positive, μ redevient 0, et l’on retrouve la vitesse de Newton.
+    questions:
+      - question: f(x) = x² − ln x, pour x > 0. Fais un tour de Newton depuis x = 1. Le minimum est en 0,707.
+        reponse: f′ = 2x − 1/x = 1 et f″ = 2 + 1/x² = 3. Donc x = 1 − 1/3 = 0,667. L’erreur passe de 0,293 à 0,040.
+      - question: "Newton s’arrête : le gradient est nul, et H a pour valeurs propres 3 et −1. Que conclus-tu ?"
+        reponse: C’est un col, pas un minimum. Newton cherche seulement un gradient nul. Je repars d’un point un peu
+          décalé, avec une hessienne modifiée et une recherche linéaire.
+      - question: Deux pièces ont exactement la même courbe de refroidissement. Sont-elles aussi bien isolées l’une
+          que l’autre ?
+        reponse: On ne peut pas le dire. Elles ont le même τ = C/G. L’une peut perdre deux fois moins de chaleur et en
+          stocker deux fois moins.
+  - titre: L’apprendre en chemin
+    introduction: Newton demande toutes les dérivées secondes. Avec mille inconnues, cela fait 500 500 nombres
+      différents, à recalculer à chaque tour. Or on calcule déjà la pente à chaque point. En la comparant d’un
+      point à l’autre, on peut deviner la courbure.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: équation de la sécante
+        phrases:
+          - "La pente de S vaut −3,94 à 8 h et −1,57 à 9 h. Elle a changé de 2,37 en une heure : la courbure
+            moyenne entre les deux est donc 2,37 °C²/h². On n’a calculé aucune dérivée seconde."
+          - Avec plusieurs variables, d est le déplacement qu’on vient de faire, et Δg le changement du
+            gradient. On cherche une matrice B, remplaçante de H, qui explique ce changement.
+          - C’est l’équation de la sécante. Une méthode qui apprend ainsi la courbure s’appelle quasi-Newton.
+        formule: B · d = Δg
+        formuleTex: B\,d = \Delta g
+        image:
+          fichier: 08-secante.webp
+          credit: originale
+          alt: "La pente S′ selon τ, de 7 à 11 h : une courbe bleue qui monte et coupe zéro à 10.1 h. Deux points, à 8 h
+            (−3.94) et à 9 h (−1.57), sont reliés par une droite violette. Un escalier montre « 1 h » à
+            l’horizontale et « 2.37 » à la verticale."
+        enSavoirPlus: >-
+          Les vraies courbures sont 3,00 à 8 h et 1,84 à 9 h. La valeur 2,37 est entre les deux : c’est la
+          moyenne de la courbure sur tout le trajet, de 8 à 9 h.
+
+
+          « Trouver une racine » faisait la même chose avec la méthode de la sécante : une droite entre deux
+          essais remplaçait la tangente.
+
+
+          ## Avec le bac
+
+
+          De (1,2 ; 2,4) à (0,966 ; 1,931), le bac a bougé de d et son gradient de Δg :
+
+
+          = d = (−0,234 ; −0,469) m
+
+          Δg = (−122,5 ; −61,2) €/m
+
+
+          ## Une équation ne suffit pas
+
+
+          B est symétrique, comme H. Pour deux variables, elle a trois nombres différents, et l’équation de la
+          sécante n’en fixe que deux. Pour mille variables : mille équations pour 500 500 nombres. Beaucoup de
+          matrices conviennent. Il faut une règle pour en choisir une.
+      - motCle: BFGS
+        phrases:
+          - "BFGS part d’une matrice B très simple, un multiple de l’identité. Après chaque tour, il la
+            corrige : elle doit vérifier la dernière équation de la sécante et rester symétrique. Parmi toutes
+            les matrices possibles, il prend celle dont l’inverse a le moins changé, en un sens bien choisi."
+          - "Le reste ressemble à Newton : on résout B · d = −∇f, puis une recherche linéaire règle la
+            longueur."
+          - "Pour le bac, depuis (2 ; 2), avec B = 100 · I, en €/m², au départ : 7 tours et 8 gradients, sans
+            aucune dérivée seconde. Le chemin se redresse à mesure que B apprend."
+        formule: B · d = −∇f, puis corriger B
+        formuleTex: B\,d = -\nabla f, \ \text{ puis corriger } B
+        image:
+          fichier: 09-bfgs.webp
+          credit: originale
+          alt: "Une boucle de quatre boîtes reliées par des flèches. « solve B d = −∇f », résoudre ; « line search »,
+            régler la longueur ; « compare gradients », comparer les gradients ; « correct B », corriger B.
+            Puis retour à la première. Au centre : « no second derivative », aucune dérivée seconde."
+        enSavoirPlus: >-
+          Le nom vient de quatre auteurs : Broyden, Fletcher, Goldfarb et Shanno. BFGS change le moins
+          possible l’inverse de B. Une méthode voisine, DFP, change le moins possible B elle-même.
+
+
+          ## En pratique, l’inverse
+
+
+          La plupart des programmes gardent une approximation de l’inverse de H. La direction se calcule alors
+          par un simple produit, sans système à résoudre. Pour n inconnues, un tour coûte de l’ordre de n²
+          opérations, en plus du gradient, contre n³ pour résoudre le système de Newton.
+
+
+          ## Quelle vitesse ?
+
+
+          Près d’un minimum où H est définie positive, et sous des conditions admises ici sans démonstration,
+          la convergence est plus rapide que linéaire (superlinear) : le facteur par lequel l’erreur est
+          multipliée tend vers 0. C’est moins rapide que Newton par tour, mais chaque tour coûte moins.
+
+
+          ## Avec énormément d’inconnues
+
+
+          Une matrice de n² nombres ne tient plus en mémoire. L-BFGS ne la range pas : il garde seulement les
+          derniers couples (d, Δg).
+      - motCle: condition de courbure
+        phrases:
+          - "Passe de 30 à 25 h : S baisse de 31,6 à 24,8 °C². La règle d’Armijo, qui demande une baisse
+            suffisante, est contente. Pourtant, la pente passe de 1,21 à 1,50 : la courbure mesurée est (1,50
+            − 1,21) / (−5) = −0,06. BFGS apprendrait une parabole retournée."
+          - "Il faut donc d · Δg > 0 : alors B reste définie positive, et la direction suivante descend. On
+            l’obtient en ajoutant à Armijo la seconde condition de Wolfe : à l’arrivée, la pente le long de d
+            doit être nettement plus faible."
+          - "À 11 h, la pente n’est plus que 0,79 : moins que 0,9 × 1,21. Ce déplacement-là est accepté. c₂,
+            entre 0 et 1, vaut souvent 0,9."
+        formule: ∇f(arrivée) · d ≥ c₂ · ∇f(départ) · d
+        formuleTex: \begin{gathered} \nabla f(\text{arrivée}) \cdot d \\ \ge c_2\,\nabla f(\text{départ}) \cdot d
+          \end{gathered}
+        image:
+          fichier: 10-wolfe.webp
+          credit: originale
+          alt: "La courbe S de 5 à 35 h, avec trois tangentes. Au départ, à 30 h, « slope 1.21 ». À 25 h, en rouge, «
+            steeper: 1.50 », plus raide : refusé, avec une croix. À 11 h, en vert, « gentler: 0.79 », plus
+            douce : accepté, avec une coche."
+        enSavoirPlus: >-
+          Pourquoi cette condition suffit-elle ? La pente au départ, ∇f(départ) · d, est strictement négative,
+          car d descend. Alors :
+
+
+          = Δg · d
+
+          ≥ (c₂ − 1) · ∇f(départ) · d
+
+          > 0
+
+
+          C’est un produit de deux nombres négatifs.
+
+
+          ## Le signe, sur l’exemple
+
+
+          Quand on va vers la gauche, d = −19 h de 30 à 11 h :
+
+
+          = Δg · d = (0,79 − 1,21) × (−19)
+
+          ≈ +8
+
+
+          De 30 à 25 h, au contraire :
+
+
+          = (1,50 − 1,21) × (−5) ≈ −1,5
+
+
+          ## Armijo et Wolfe se complètent
+
+
+          - Armijo: refuse les déplacements trop longs
+
+          - seconde condition: refuse les déplacements trop courts
+
+
+          ## Si l’on n’a qu’Armijo
+
+
+          On peut sauter la correction de B quand d · Δg n’est pas strictement positif. Pour une fonction
+          strictement convexe, le problème ne se pose pas : d · Δg est toujours strictement positif.
+      - motCle: compter le vrai travail
+        phrases:
+          - "Même bac, même départ (2 ; 2), même arrêt : un gradient sous 0,1 €/m. La descente fait 10 tours,
+            BFGS 7, Newton modifié 4."
+          - Mais un tour n’a pas partout le même prix. La descente calcule 30 coûts et 11 gradients, BFGS 9 et
+            8. Newton calcule 6 coûts, 5 gradients et 4 hessiennes.
+          - "Ici, une hessienne ne coûte rien. Si chaque coût demande une simulation d’une heure, elle coûte
+            très cher. Règle pratique : Newton si H est facile à obtenir, BFGS si tu n’as que le gradient. Si
+            l’objectif est une somme de carrés, le prochain chapitre fait mieux."
+        image:
+          fichier: 11-compter.webp
+          credit: originale
+          alt: "Trois groupes de barres comptent les calculs jusqu’à l’arrêt. « descent » : 30 coûts, 11 gradients. «
+            BFGS » : 9 et 8. « Newton » : 6 coûts, 5 gradients et 4 hessiennes. Légende : « costs » en bleu, «
+            gradients » en violet, « Hessians » en rouge."
+        enSavoirPlus: >-
+          D’autres départs, avec le même arrêt, en nombre de tours (descente, BFGS, Newton) :
+
+
+          - départ (3 ; 3): 8, 6 et 7
+
+          - départ (0,5 ; 3): 16, 8 et 5
+
+
+          Avec un arrêt cent fois plus sévère, 0,001 €/m :
+
+
+          - départ (2 ; 2): 16, 8 et 4
+
+          - départ (3 ; 3): 14, 8 et 8
+
+          - départ (0,5 ; 3): 24, 10 et 6
+
+
+          Le classement change un peu avec le départ. L’écart avec la descente grandit quand on demande plus
+          de précision. Ce ne sont que six essais, sur un seul bac.
+
+
+          ## Conditions de l’essai
+
+
+          Les trois méthodes utilisent la règle d’Armijo avec c = 0,1. BFGS et Newton essaient d’abord le
+          déplacement entier ; la descente, un pas de 0,02 m²/€. Le coût de départ est compté ; un bac de
+          longueur négative est refusé sans calcul. La seconde condition de Wolfe n’est pas imposée ici : sur
+          ces six essais, d · Δg est toujours resté positif.
+    questions:
+      - question: Une fonction d’une variable a une pente de −6 en x = 1 et de −2 en x = 3. Quelle courbure mesures-tu
+          ? Où vas-tu ensuite ?
+        reponse: "B = (−2 + 6) / (3 − 1) = 2. Depuis x = 3 : d = 2 / 2 = 1, donc x = 4."
+      - question: Avec 200 inconnues, combien de dérivées secondes différentes contient H ? Combien d’égalités donne
+          l’équation de la sécante à chaque tour ?
+        reponse: "H est symétrique : 200 × 201 / 2 = 20 100 nombres. L’équation de la sécante en donne 200. Le reste
+          vient de la symétrie et de la règle « changer le moins possible l’inverse de B »."
+      - question: Pendant BFGS, tu trouves d · Δg = −3. Que s’est-il passé, et que fais-tu ?
+        reponse: "Le long de d, la pente est devenue plus raide : la courbure mesurée est négative. Je cherche un
+          déplacement plus long qui vérifie la seconde condition de Wolfe, ou je saute la correction de B pour
+          ce tour."
+  - titre: Ajuster une courbe
+    introduction: "BFGS convient à beaucoup d’objectifs. Le nôtre a un avantage : c’est une somme de carrés, et
+      elle donne une bonne courbure presque gratuitement. Au passage, libérons une deuxième inconnue : l’écart
+      de départ b avec le dehors, qu’on supposait égal à 15 °C. Le modèle devient T = 5 + b · e^(−t/τ)."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: jacobienne du modèle
+        phrases:
+          - "Si τ augmente d’une heure, de combien bouge chaque prévision ? Et si b augmente d’un degré ?
+            Range les réponses dans un tableau J : une ligne par relevé, une colonne par inconnue."
+          - "Avec b = 15 °C et τ = 10 h, l’effet de τ est nul à 0 h : toutes les courbes partent du même
+            point. Il vaut 0,14 °C à 1 h, 0,45 °C à 5 h, et il est le plus fort à t = τ : 0,55 °C."
+          - "L’effet de b fait l’inverse : 1 °C au départ, puis de moins en moins. Des relevés à des heures
+            variées séparent donc bien les deux inconnues."
+        formule: "colonne de b : e^(−t/τ) ; colonne de τ : (b · t / τ²) · e^(−t/τ)"
+        formuleTex: \begin{gathered} \text{colonne de } b :\ e^{-t/\tau} \\ \text{colonne de } \tau :\
+          \dfrac{b\,t}{\tau^2}\,e^{-t/\tau} \end{gathered}
+        image:
+          fichier: 12-jacobienne.webp
+          credit: originale
+          alt: Deux courbes selon le temps, de 0 à 24 h. En bleu, « +1 °C on b » part de 1 °C et descend. En violet, «
+            +1 h on τ » part de 0, monte jusqu’à 0.55 °C à 10 h, puis redescend. Six points sur chaque courbe
+            marquent les heures des relevés, de 0 à 5 h.
+        enSavoirPlus: >-
+          Une ligne de J, celle de 5 h, avec b = 15 et τ = 10 :
+
+
+          = e^(−0,5) = 0,607
+
+          15 × 5 / 100 × 0,607 = 0,455
+
+
+          La première case est sans unité : des °C par °C. La seconde est en °C par heure.
+
+
+          ## Lien avec les moindres carrés
+
+
+          Dans « Moindres carrés et QR », la matrice A contenait des colonnes fixes. J joue le même rôle, mais
+          ses colonnes changent avec les inconnues : il faut la recalculer à chaque tour. Si le modèle est
+          linéaire, J est A.
+
+
+          ## Sans formule
+
+
+          Ajoute un petit écart à une inconnue, relance le modèle, et divise. Cela coûte un appel au modèle de
+          plus par inconnue, à chaque tour. Compte ces appels quand tu compares des méthodes.
+
+
+          ## Un piège de signe
+
+
+          Certaines bibliothèques, comme SciPy avec least_squares, attendent la jacobienne des résidus. Avec
+          un résidu « relevé − prévision », c’est −J.
+      - motCle: Gauss-Newton
+        phrases:
+          - "Remplace le modèle par sa tangente : si les inconnues bougent de d, les prévisions bougent
+            d’environ J · d. Il reste alors r − J · d, où r contient les résidus actuels."
+          - "Rendre ce reste le plus petit possible est un problème de moindres carrés ordinaire : J remplace
+            A, et r remplace y. On le résout par QR, sans former JᵀJ, qui élèverait le conditionnement au
+            carré."
+          - On ajoute d, on recalcule r et J, on recommence. Depuis b = 15 °C et τ = 5 h, le programme donne τ
+            = 8,08, puis 9,69, 9,95 et 9,95 h, avec b = 15,075 °C.
+        formule: "rendre minimale ‖r − J · d‖² : J = Q · R, puis R · d = Qᵀ · r"
+        formuleTex: "\\begin{gathered} \\text{rendre minimale } \\lVert r - J d \\rVert^2 : \\\\ J = QR, \\quad R\\,d
+          = Q^\\top r \\end{gathered}"
+        code: code/02-gauss-newton.py
+        image:
+          fichier: 13-gauss-newton.webp
+          credit: originale
+          alt: "Six relevés noirs, de 20 à 14 °C, et trois courbes. En rouge, « start τ = 5 h » passe trop bas. En
+            violet, « round 1: 8.08 h » se rapproche. En vert, « round 3: 9.95 h » passe par les points."
+        enSavoirPlus: >-
+          Sous forme d’équations normales, le même déplacement vérifie :
+
+
+          = (Jᵀ · J) · d = Jᵀ · r
+
+
+          C’est utile pour raisonner. Pour calculer, QR est plus sûr. Ici, le conditionnement κ(J) vaut
+          environ 4 : les deux marcheraient. Avec des inconnues d’unités très différentes, la différence
+          devient réelle.
+
+
+          ## 9,95 ou 10,10 h ?
+
+
+          Avec b fixé à 15 °C, le meilleur τ est 10,10 h. Avec b libre, c’est 9,95 h. Les deux répondent à des
+          questions différentes. L’écart est petit devant la marge, que le chapitre 5 calcule.
+
+
+          ## Un seul tour si le modèle est linéaire
+
+
+          Alors J · d est exact, et le premier déplacement mène au minimum.
+
+
+          ## Lire le programme
+
+
+          Chaque ligne donne le tour, b, τ et la somme des carrés S. « db » et « dtau » forment le déplacement
+          d.
+      - motCle: la part négligée
+        phrases:
+          - La vraie courbure de S a deux parts. La première, 2 · JᵀJ, ne demande que des dérivées premières.
+            La seconde ajoute, pour chaque relevé, son résidu fois la courbure du modèle. Gauss-Newton oublie
+            cette seconde part.
+          - "C’est permis dans deux cas : les résidus sont petits, ou le modèle est presque droit dans la zone
+            où l’on cherche. Au creux, pour τ seul, l’oubli ne change la courbure que de 0,1 %."
+          - "À 20 h, les résidus sont grands, et tout change : la vraie courbure vaut −0,06, celle de
+            Gauss-Newton +0,10. Cette dernière n’est jamais négative, donc la direction descend, tant que la
+            pente n’est pas nulle et que les colonnes de J sont indépendantes."
+        formule: "H = 2 · JᵀJ − 2 · Σ rᵢ · Mᵢ (Mᵢ : hessienne de la prévision i)"
+        formuleTex: "\\begin{gathered} H = 2J^\\top J - 2\\sum r_i\\,M_i \\\\ (M_i : \\text{hessienne de la prévision
+          } i) \\end{gathered}"
+        image:
+          fichier: 14-negligee.webp
+          credit: originale
+          alt: "Deux courbures de S selon τ, de 8 à 24 h. La vraie, en bleu, « true curvature », descend et passe sous
+            zéro à 16.3 h. Celle de Gauss-Newton, en violet, « Gauss–Newton », reste au-dessus de zéro. Elles
+            se croisent au creux, à 10.1 h, marqué en vert : « equal here », égales ici, ou presque."
+        enSavoirPlus: >-
+          Les deux courbures, en °C²/h² :
+
+
+          - à 10,1 h, le creux: 1,080 et 1,081
+
+          - à 8 h: 3,00 et 2,25
+
+          - à 20 h: −0,06 et +0,10
+
+
+          ## L’effet sur la vitesse
+
+
+          Près du creux, avec une inconnue, chaque tour de Gauss-Newton multiplie l’erreur par :
+
+
+          = 1 − S″ / (2 · JᵀJ)
+
+          ≈ 0,001 ici
+
+
+          C’est une convergence linéaire, mais très rapide. Avec des résidus nuls, elle devient quadratique.
+          Avec de grands résidus, elle peut être lente.
+
+
+          ## Un cas où elle échoue
+
+
+          Exemple de Madsen, Nielsen et Tingleff : deux résidus, x + 1 et −2x² + x − 1. S a un minimum en 0,
+          mais les résidus y valent 1 et −1. Depuis 0,1, Gauss-Newton donne −0,30, puis 0,14, puis −0,47. Près
+          de 0, l’erreur double à chaque tour, en changeant de signe : le calcul ne se pose jamais.
+
+
+          Regarde donc tes résidus à la fin. S’ils sont grands, essaie aussi BFGS.
+    questions:
+      - question: Tu ajustes y = a · t² + c, d’inconnues a et c, par Gauss-Newton. Combien de tours faut-il ?
+        reponse: "Un seul, aux arrondis près. Le modèle est linéaire en a et c : ses colonnes, t² et 1, ne changent
+          pas, et la tangente est exacte. C’est un ajustement ordinaire."
+      - question: Le modèle est y = a · e^(−k·t). Écris la ligne de J pour un relevé à t = 2, avec a = 3 et k = 0,5.
+        reponse: "Pour a : e^(−1) = 0,37. Pour k : −a · t · e^(−k·t) = −3 × 2 × 0,37 = −2,2. La ligne est (0,37 ;
+          −2,2)."
+      - question: Gauss-Newton avance très lentement près du but, et les résidus finaux sont énormes. Donne une
+          explication possible et deux actions.
+        reponse: "La part négligée, résidu fois courbure du modèle, n’est peut-être plus petite. J’essaie BFGS ou
+          Newton. Et surtout, je remets en cause le modèle : de grands résidus disent qu’il décrit mal les
+          mesures."
+  - titre: Freiner quand il faut
+    introduction: Depuis 5 h, Gauss-Newton a trouvé la réponse en quelques tours. Mais dans la vie, on ne sait pas
+      d’avance si le départ est bon. Que se passe-t-il quand on part de loin ? Pour bien le voir, reviens à
+      une seule inconnue, τ, avec b = 15 °C.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: partir de loin
+        phrases:
+          - "Voici nos six relevés, et quatre départs : 2, 5, 20 et 30 h. Le bon τ est 10,10 h."
+          - "Choisis aussi la méthode : Newton, Gauss-Newton, ou Levenberg-Marquardt, qui est Gauss-Newton
+            avec un frein, expliqué juste après."
+          - À chaque tour, le simulateur trace la courbe essayée et donne S, la somme des carrés. Fais d’abord
+            ta prédiction, puis compte les tours.
+        simulation: depart-et-methode
+        image:
+          fichier: 15-loin.webp
+          credit: originale
+          alt: "Six relevés noirs, de 20 à 14 °C. Deux courbes de départ en tirets les encadrent : « start 2 h » plonge
+            bien en dessous, « start 30 h » reste bien au-dessus. Un grand point d’interrogation demande
+            quelle courbe la méthode trouvera."
+        enSavoirPlus: >-
+          Le dessin montre trois choses :
+
+
+          - points: les six relevés
+
+          - tirets: la courbe du départ choisi
+
+          - trait plein: la courbe essayée à ce tour
+
+
+          ## Quand il s’arrête
+
+
+          - arrivé: la correction est passée sous 0,01 h
+
+          - arrêté: le calcul ne peut plus continuer ; le bilan dit pourquoi
+
+          - trop long: 12 tours sont passés
+
+
+          ## À observer
+
+
+          Compare d’abord les méthodes depuis 5 h : elles arrivent toutes. Puis change de départ. Avec
+          Levenberg-Marquardt, certains essais sont refusés : la courbe est tracée, mais on reste au τ
+          précédent.
+
+
+          Ne compte pas seulement les tours. Un essai refusé coûte lui aussi un calcul du modèle. Newton
+          demande en plus la dérivée seconde du modèle.
+      - motCle: région de confiance (trust region)
+        phrases:
+          - Depuis 20 h, Gauss-Newton propose 2,20 h. Sa tangente y promet S = 0,1 °C². En vrai, S vaut 225,
+            bien pire que les 16,5 du départ. Une tangente n’est fiable que tout près.
+          - "On se fixe donc une région de confiance : une distance autour du point, que le déplacement ne
+            dépasse pas."
+          - "Après chaque essai, compare la baisse obtenue à la baisse promise. Rapport proche de 1 : la
+            région peut grandir. Rapport faible : elle rétrécit. S’il est négatif, S a monté : l’essai est
+            refusé."
+        formule: rapport = baisse obtenue / baisse promise
+        formuleTex: \text{rapport} = \dfrac{\text{baisse obtenue}}{\text{baisse promise}}
+        image:
+          fichier: 16-confiance.webp
+          credit: originale
+          alt: "Somme des carrés selon τ, de 2 à 24 h. En bleu, la vraie courbe S, qui monte très haut à gauche. En
+            tirets violets, la promesse de la tangente depuis le départ à 20 h : « promised », presque nulle
+            vers 2 h. Une bande verte autour de 20 h, « trust region », où les deux courbes sont voisines."
+        enSavoirPlus: >-
+          Le rapport pour le saut de 20 à 2,20 h :
+
+
+          - baisse promise: 16,49 − 0,13 = 16,36
+
+          - baisse obtenue: 16,49 − 224,84 = −208,35
+
+
+          = −208,35 / 16,36 ≈ −12,7
+
+
+          Très négatif : refusé.
+
+
+          ## Un déplacement deux fois plus court
+
+
+          De 20 à 11,1 h, la tangente promet S = 4,2, et l’on obtient 0,56 :
+
+
+          = (16,5 − 0,56) / (16,5 − 4,2)
+
+          ≈ 1,3
+
+
+          C’est même mieux que promis.
+
+
+          ## Des seuils courants
+
+
+          Madsen, Nielsen et Tingleff donnent une règle très utilisée : sous 0,25, on divise la région par
+          deux ; au-dessus de 0,75, on l’agrandit. Les valeurs exactes comptent peu.
+
+
+          ## Ou une recherche linéaire ?
+
+
+          Une recherche linéaire garde la direction et raccourcit. Une région de confiance peut aussi changer
+          la direction : un déplacement court se rapproche de la plus forte pente.
+      - motCle: Levenberg-Marquardt
+        phrases:
+          - "Au lieu de fixer une distance, on ajoute un frein λ (lambda), un nombre positif sans unité (rien
+            à voir avec les valeurs propres, souvent notées λ aussi). D est la diagonale de JᵀJ : chaque
+            inconnue est freinée à sa propre échelle."
+          - "λ proche de 0 : c’est Gauss-Newton, rapide près du but. λ grand : le déplacement devient court et
+            suit la plus forte pente, mesurée à ces échelles."
+          - "Avec une seule inconnue, λ = 1 divise le déplacement par deux : depuis 20 h, on va à 11,1 h au
+            lieu de 2,2 h. λ = 10 le divise par onze."
+        formule: (JᵀJ + λ · D) · d = Jᵀ · r
+        formuleTex: (J^\top J + \lambda D)\,d = J^\top r
+        image:
+          fichier: 17-levenberg.webp
+          credit: originale
+          alt: Un axe de τ, de 0 à 22 h. Depuis le départ à 20 h, trois flèches vers la gauche. « λ = 0 » va jusqu’à 2.2
+            h, bien au-delà du but. « λ = 1 » s’arrête à 11.1 h, près du but. « λ = 10 » ne va qu’à 18.4 h. Un
+            trait vert marque le but, « 10.1 h ».
+        enSavoirPlus: >-
+          Avec une inconnue, D est JᵀJ lui-même. Le frein divise donc le déplacement de Gauss-Newton par 1 + λ
+          :
+
+
+          = 20 − 17,8 / 2 = 11,1 h
+
+          20 − 17,8 / 11 = 18,4 h
+
+
+          ## Frein ou région de confiance ?
+
+
+          C’est la même idée. Pour chaque λ, le déplacement obtenu est le meilleur, selon la tangente, parmi
+          tous ceux qui ne sont pas plus longs que lui, avec des longueurs mesurées par D. Augmenter λ, c’est
+          rétrécir la région.
+
+
+          ## Le calculer par QR
+
+
+          On n’a pas besoin de former JᵀJ. Ajoute sous J une ligne par inconnue, qui contient √λ fois la
+          longueur de sa colonne, et des 0 sous r. Puis résous ces moindres carrés ordinaires. Le programme 03
+          fait cet ajout.
+
+
+          ## Des colonnes dépendantes
+
+
+          Avec λ strictement positif et aucune colonne nulle, la matrice est définie positive : le système a
+          toujours une solution unique. Cela ne rend pas les inconnues mieux connues pour autant.
+      - motCle: règle d’acceptation
+        phrases:
+          - "La règle est simple. S baisse : on garde l’essai et on divise λ par 10. S ne baisse pas : on
+            refuse, on reste sur place et on multiplie λ par 10."
+          - "Depuis 30 h, avec λ = 1, l’essai 4,03 h donne S = 73, plus que les 31,6 du départ : refusé. Avec
+            λ = 10, l’essai 25,28 h donne 25,3 : gardé. Puis 8,38, 9,73, 10,09, 10,10 et 10,10 h."
+          - "En tout, sept essais, dont un refusé. Aux points gardés, S ne remonte jamais. Mais cela reste une
+            descente : elle peut finir dans un creux local. Essaie donc plusieurs départs."
+        image:
+          fichier: 18-accepter.webp
+          credit: originale
+          alt: "Les essais de τ, un par tour, depuis 30 h. L’essai 1, à 4 h, porte une croix rouge : « rejected ».
+            L’essai 2 est à 25.3 h, puis 8.4, 9.7, 10.1 : des points violets reliés, « kept ». Une ligne verte
+            marque 10.1 h."
+        enSavoirPlus: >-
+          ## Pourquoi 10, et pourquoi partir de 1 ?
+
+
+          Ce sont des choix courants, pas des lois. Beaucoup de programmes utilisent aussi le rapport de la
+          carte « région de confiance », plutôt que le seul signe de la baisse.
+
+
+          ## Trouver un bon départ
+
+
+          Le logarithme aide. Si T = 5 + 15 · e^(−t/τ), alors ln((T − 5) / 15) = −t/τ : une droite qui passe
+          par l’origine. Son ajustement, sur nos six relevés, donne 10,12 h. Le logarithme déforme les
+          erreurs, mais c’est un excellent départ.
+
+
+          ## Quand s’arrêter ?
+
+
+          - arrivé: correction gardée et petite, pente petite
+
+          - bloqué: λ grandit sans fin ; c’est la fin aux arrondis près, ou une jacobienne fausse
+
+          - plafond: trop d’essais, et on le dit
+
+
+          ## Pas une garantie
+
+
+          Pour la pièce chauffée de la carte suivante, notre petit programme, lancé depuis G = 20 W/K et C = 5
+          MJ/K, se bloque contre G = 0. Les fonctions de SciPy, plus soignées, arrivent.
+      - motCle: mise à l’échelle du frein
+        phrases:
+          - "Nouvel essai, fabriqué : une pièce vide, à 5 °C comme dehors. À t = 0, on allume 600 W, et on
+            relève la température toutes les demi-heures pendant 20 h. Inconnues : G, vers 40 W/K, et C, vers
+            1 440 000 J/K."
+          - Avec le même frein pour les deux, λ · I, C est bloqué. Parti de 5 MJ/K, il y est encore après 40
+            essais. Bouger d’un joule par degré ne change presque rien, donc son frein est démesuré.
+          - "Avec λ · D, chaque colonne a son frein. Du même départ, 100 W/K et 5 MJ/K, on arrive en 9 essais
+            : G = 39,7 W/K et C = 1,47 MJ/K. Le programme montre un autre départ, avec un essai refusé."
+        code: code/03-levenberg.py
+        image:
+          fichier: 19-echelle.webp
+          credit: originale
+          alt: "Valeur de C, en MJ/K, selon l’essai, de 0 à 9. En rouge, « λ I: C stuck at 5 », une ligne plate à 5. En
+            violet, « λ D », des points qui descendent de 5 à 1.47, avec un palier à chacun des deux essais
+            refusés. Une ligne verte marque la vraie valeur, « true 1.44 »."
+        enSavoirPlus: >-
+          Les longueurs des colonnes de J, près de la réponse :
+
+
+          - pour G: 0,78 °C par W/K
+
+          - pour C: 0,000 02 °C par J/K
+
+
+          Leurs carrés, sur la diagonale de JᵀJ, valent environ 0,62 et 4 · 10⁻¹⁰. Ajouter λ = 1 aux deux
+          multiplie le premier par 2,6 environ. Le second est multiplié par plus d’un milliard.
+
+
+          ## Deux remèdes
+
+
+          - choisir ses unités: C en MJ/K, comme dans le programme
+
+          - freiner par colonne: λ · D, l’idée de Marquardt
+
+
+          Le mieux est de faire les deux.
+
+
+          ## Lire le programme
+
+
+          Chaque ligne donne l’essai, λ, G, C, et True si l’essai est gardé. Le premier propose G = −32 W/K :
+          refusé. « frein » contient les lignes ajoutées sous J.
+
+
+          ## Les relevés
+
+
+          41 températures, calculées avec G = 40 W/K et C = 1,44 MJ/K. On y ajoute une erreur normale d’écart
+          type 0,2 °C, et on arrondit au dixième. Graine : [2026, 2], fixée d’avance.
+    questions:
+      - question: Avec une seule inconnue, Gauss-Newton propose de passer de 12 à 4. Où va Levenberg-Marquardt avec λ
+          = 1 ? Et avec λ = 3 ?
+        reponse: "Le déplacement, −8, est divisé par 1 + λ. Avec λ = 1 : −4, donc 8. Avec λ = 3 : −2, donc 10."
+      - question: La tangente promet une baisse de S de 10. On obtient une hausse de 5. Que vaut le rapport, et que
+          fais-tu ?
+        reponse: −5 / 10 = −0,5. L’essai est refusé. Je reste au même point et j’augmente le frein, donc je rétrécis
+          la région de confiance.
+      - question: Dès le départ, vingt essais de suite sont refusés, et λ devient énorme. La pente calculée n’est
+          pourtant pas petite. Que soupçonnes-tu ?
+        reponse: "La jacobienne : un signe ou une unité faux. Avec une J juste et un très grand frein, le déplacement
+          suit une descente, et un essai assez court ferait baisser S. Je compare J à des différences finies."
+  - titre: Lire l’ajustement
+    introduction: Un programme d’ajustement rend toujours des nombres. Restent trois questions, et le programme
+      n’y répond pas seul. Ces mesures pouvaient-elles fixer ces nombres ? À combien près ? Et le modèle
+      était-il le bon ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: chauffage connu
+        phrases:
+          - "Reprends la pièce chauffée depuis 5 °C, avec P = 600 W. Sa courbe montre deux choses. Au départ,
+            elle monte de P/C : 1,5 °C par heure. À la longue, elle plafonne à 5 + P/G : 20 °C."
+          - La pente du départ donne C, le plafond donne G. La puissance connue a séparé les deux inconnues.
+            Chauffage coupé, on ne voyait que leur rapport.
+          - "Il faut attendre assez longtemps. Après 20 h, on trouve G = 39,7 ± 0,9 W/K, à 95 % (la carte
+            suivante explique cette marge). Avec les cinq premières heures seulement, on n’a que 42 ± 17 W/K
+            environ : le plafond est encore trop loin."
+        formule: T = 5 + (P/G) · (1 − e^(−t/τ)), avec τ = C/G
+        formuleTex: T = 5 + \dfrac{P}{G}\left(1 - e^{-t/\tau}\right), \ \ \tau = \dfrac{C}{G}
+        image:
+          fichier: 20-chauffage.webp
+          credit: originale
+          alt: "41 relevés gris et la courbe ajustée, en bleu, de 5 °C vers 20 °C en 20 h. Une droite violette suit la
+            pente du départ : « slope P/C gives C ». Une ligne verte horizontale en haut, à 20 °C : « level 5
+            + P/G gives G »."
+        enSavoirPlus: >-
+          La pente du départ, avec C = 1,44 MJ/K :
+
+
+          = 600 / 1 440 000 °C par seconde
+
+          × 3 600 = 1,5 °C par heure
+
+
+          ## Ce que voit la jacobienne
+
+
+          Pour le refroidissement, écris le modèle avec G et C. Les deux colonnes de J sont exactement
+          parallèles : augmenter G de 1 % ou baisser C de 1 % déplace la courbe de la même façon. Une infinité
+          de couples se valent.
+
+
+          Un programme peut pourtant répondre. Lancé sur les six relevés, curve_fit de SciPy rend un G
+          différent pour chaque départ, sans avertissement. Seul C/G reste à 10,1 h. La marge de G, de
+          plusieurs millions de W/K, trahit le problème.
+
+
+          ## Plus simple encore
+
+
+          Suppose qu’avant la coupure, 600 W aient tenu la pièce à 20 °C. À l’équilibre :
+
+
+          = G = 600 / (20 − 5) = 40 W/K
+
+
+          Une mesure d’équilibre donne G, puis le refroidissement donne τ, donc C = G · τ.
+      - motCle: covariance des paramètres
+        phrases:
+          - "D’autres relevés, avec d’autres erreurs, donneraient un autre τ. De combien ? La matrice V
+            l’estime : sa diagonale contient les variances des paramètres. s est l’écart type des résidus, en
+            divisant par n − p : n relevés moins p inconnues."
+          - "Pour nos six relevés et τ seul : s = 0,140 °C, et JᵀJ = 0,541 (°C/h)². L’erreur type est 0,140 /
+            √0,541 = 0,19 h. Avec le facteur de Student, 2,57 : τ = 10,1 ± 0,5 h. Dans tout le chapitre, ±
+            donne la marge à 95 %."
+          - "Conditions : modèle juste ; erreurs indépendantes, centrées sur zéro, de même écart type et à peu
+            près normales ; et un modèle presque droit sur la largeur de la marge."
+        formule: V = s² · (JᵀJ)⁻¹, avec s² = S / (n − p)
+        formuleTex: V = s^2\,(J^\top J)^{-1}, \quad s^2 = \dfrac{S}{n - p}
+        image:
+          fichier: 21-covariance.webp
+          credit: originale
+          alt: "Fond de la courbe S autour de 10.1 h, entre 9.2 et 11 h. Une bande violette couvre 9.6 à 10.6 h : « 10.1
+            ± 0.5 h ». Deux petites cuvettes en dessous comparent : « sharp: small margin », creux étroit,
+            petite marge ; « flat: large margin », creux plat, grande marge."
+        enSavoirPlus: >-
+          Pourquoi (JᵀJ)⁻¹ ? 2 · JᵀJ est à peu près la courbure de S au creux. Un creux pointu fixe bien le
+          paramètre, un creux plat le laisse flou. C’est la formule de « Moindres carrés et QR », avec J à la
+          place de A.
+
+
+          ## Les étapes
+
+
+          = s² = 0,0975 / (6 − 1) = 0,0195
+
+          s ≈ 0,140 °C
+
+          marge = 2,57 × 0,19 ≈ 0,49 h
+
+
+          ## Est-ce honnête ?
+
+
+          2 000 séries de six relevés, fabriquées avec τ = 10 h et une erreur de 0,2 °C : l’intervalle
+          contient 10 h dans 94 % des cas. La formule suffit donc ici. Pour 42 ± 17 W/K, le modèle n’est plus
+          presque droit : cette marge n’est qu’un ordre de grandeur. Vérifie alors de cette façon.
+
+
+          ## Quand l’écart type est connu
+
+
+          Si l’on sait que le thermomètre se trompe de 0,2 °C, on met 0,2 à la place de s, et 1,96 à la place
+          du facteur de Student.
+      - motCle: paramètres corrélés
+        phrases:
+          - Prends les cent relevés de « Moindres carrés et QR », de 0 à 9,9 h. Si l’on connaît le dehors et
+            le départ, on trouve τ = 10,0 ± 0,1 h, à 95 %.
+          - "Libère aussi la température du dehors, notée a, et l’écart de départ. On trouve τ = 11,5 ± 1,5 h
+            : une marge environ seize fois plus large, avec les mêmes relevés."
+          - "La cause se lit dans V : la corrélation de a et τ vaut ρ = −0,99. Un dehors plus froid et une
+            pièce plus lente donnent presque la même courbe. Remède : mesurer le dehors, ou relever plus
+            longtemps. Et donner la corrélation avec les marges."
+        formule: ρ = V(a, τ) / (u(a) · u(τ)), avec u l’erreur type
+        formuleTex: "\\begin{gathered} \\rho = \\dfrac{V(a, \\tau)}{u(a)\\,u(\\tau)} \\\\ u : \\text{erreur type}
+          \\end{gathered}"
+        image:
+          fichier: 22-correlation.webp
+          credit: originale
+          alt: "Plan avec la température du dehors a en abscisse, de 0 à 7 °C, et τ en ordonnée, de 8 à 15 h. Une
+            ellipse violette très allongée, à 95 % pour les deux nombres ensemble, donc un peu plus large que
+            chaque marge seule, descend de gauche à droite, avec son centre au point (3.5, 11.5). Le point
+            vert « truth (5, 10) » est dans l’ellipse, près de son bout droit. Étiquette : « ρ = −0.99 »."
+        enSavoirPlus: >-
+          Les trois paramètres, à 95 % :
+
+
+          - dehors a: 3,5 ± 1,4 °C
+
+          - écart de départ: 16,4 ± 1,4 °C
+
+          - τ: 11,5 ± 1,5 h
+
+
+          Les vraies valeurs sont 5 °C, 15 °C et 10 h. Celle de a tombe tout au bord de son intervalle, qui
+          s’arrête à 4,99 °C. À 95 %, cela arrive de temps en temps.
+
+
+          ## Garder le terme croisé
+
+
+          Pour la pièce chauffée, G et C sont corrélés à −0,87. Tu veux τ = C/G ? Dans « Étalonner et exprimer
+          une incertitude », on ajoute un terme de covariance :
+
+
+          - avec ce terme: erreur type 0,23 h
+
+          - sans lui: 0,17 h, trop optimiste
+
+
+          ## Une bonne marge pour la courbe
+
+
+          Même mal séparés, ces paramètres prédisent bien la température entre 0 et 9,9 h. Les erreurs de a et
+          de τ s’y compensent. Hors de cette plage, elles ne se compensent plus.
+      - motCle: petite marge, réponse fausse
+        phrases:
+          - "Garde les cent relevés, mais trompe-toi sur le dehors : 8 °C au lieu de 5. L’ajustement donne τ =
+            7,2 ± 0,1 h. La marge est minuscule, et la réponse fausse : elle suppose le modèle juste."
+          - Ici, les résidus le disent. Ils dessinent une arche, et ne changent de signe que 26 fois sur 99,
+            alors qu’on en attend environ 50.
+          - "Avec 6 °C au lieu de 5, on trouve τ = 9,1 ± 0,1 h, encore faux. Mais les signes changent 50 fois
+            : ce contrôle ne voit rien. Des résidus propres ne prouvent pas que le modèle est juste."
+        image:
+          fichier: 23-residus.webp
+          credit: originale
+          alt: "Deux nuages de résidus selon le temps, de 0 à 10 h, l’un au-dessus de l’autre. En haut, en rouge, «
+            outside set to 8 °C: arch », les points forment une arche, puis plongent. En bas, en violet, « set
+            to 6 °C: hard to see », les points se dispersent autour de zéro, presque sans forme."
+        enSavoirPlus: >-
+          Les trois ajustements, avec le départ fixé à 20 °C :
+
+
+          - dehors 5 °C: τ = 10,0 h, s = 0,205 °C
+
+          - dehors 6 °C: τ = 9,1 h, s = 0,222 °C
+
+          - dehors 8 °C: τ = 7,2 h, s = 0,311 °C
+
+
+          Si l’on sait que le thermomètre se trompe de 0,2 °C environ, s = 0,31 est un second signal. Avec
+          0,22, rien de net.
+
+
+          ## Une erreur tout à fait invisible
+
+
+          Pour la pièce chauffée, suppose que le radiateur donne 660 W et non 600. Si tu crois 600, G et C
+          sortent tous deux environ 9 % trop bas. Pourtant, la courbe et les résidus sont exactement les mêmes
+          : seuls P/G et P/C comptent.
+
+
+          ## Que faire ?
+
+
+          - mesurer: les grandeurs supposées connues
+
+          - comparer: une mesure indépendante, comme l’équilibre
+
+          - essayer: une autre valeur supposée, et voir combien la réponse bouge
+      - motCle: choisir la fonction SciPy
+        phrases:
+          - "Trois fonctions de scipy.optimize. curve_fit : tu donnes le modèle et les relevés, elle rend les
+            paramètres et V. least_squares : tu donnes les résidus, avec des bornes ou des échelles au besoin.
+            minimize : tu donnes un objectif quelconque ; par défaut, sans borne ni contrainte, c’est BFGS."
+          - Donne toujours un départ. Sans lui, curve_fit part de 1 pour chaque inconnue. Avec C en J/K, nous
+            avons alors obtenu G = 70 W/K et C = 1 J/K, avec un avertissement et une covariance infinie.
+          - "Le programme ajuste la pièce chauffée : G = 39,71 ± 0,92 W/K, C = 1,472 ± 0,036 MJ/K, à 95 %, et
+            une corrélation de −0,87. Les deux fonctions sont d’accord."
+        code: code/04-scipy.py
+        image:
+          fichier: 24-scipy.webp
+          credit: originale
+          alt: "Trois lignes, de ce que l’on donne à la fonction. « model + readings » mène à « curve_fit ». « residuals
+            » mène à « least_squares ». « any objective » mène à « minimize ». En bas : « always give a start
+            », donne toujours un départ."
+        enSavoirPlus: >-
+          Dans SciPy 1.16 :
+
+
+          - method lm: Levenberg-Marquardt, sans bornes ; c’est le défaut de curve_fit sans bornes
+
+          - method trf: région de confiance, avec ou sans bornes ; c’est le défaut de least_squares
+
+          - x_scale: les échelles des inconnues ; 1 par défaut avec trf, tirées de J avec lm
+
+          - absolute_sigma: False par défaut ; V utilise alors s, tiré des résidus
+
+
+          Avec un écart type de 0,2 °C connu, donne sigma et absolute_sigma=True. L’erreur type de G passe
+          alors de 0,45 à 0,51 W/K, car nos résidus sont un peu plus petits que prévu.
+
+
+          ## Lire le programme
+
+
+          2,02 est le facteur de Student à 95 % pour 41 − 2 = 39 degrés de liberté. least_squares rend dans
+          cost la moitié de S, d’où « 2 * z.cost ». True dit que least_squares s’est arrêté normalement : ce
+          n’est pas une preuve que le modèle est bon.
+      - motCle: retrouver l’isolation
+        phrases:
+          - "Le refroidissement seul ne donne pas l’isolation. Nos six relevés donnent τ = C/G = 10,1 ± 0,5 h,
+            à 95 %, si le dehors est à 5 °C et le départ à 20 °C, exactement. Un degré d’erreur sur le dehors
+            déplace τ de 0,8 h : plus que la marge."
+          - Pour obtenir la perte G, il faut une information de plus. Avec 600 W connus pendant 20 h, on
+            trouve G = 39,7 ± 0,9 W/K et C = 1,47 ± 0,04 MJ/K, à 95 %. Les vraies valeurs, 40 et 1,44, sont
+            dedans.
+          - "G compte toutes les pertes : le mur, la fenêtre et l’air renouvelé. Et ces marges supposent un
+            modèle juste : dehors constant, puissance exacte, ni soleil, ni porte ouverte."
+        image:
+          fichier: 25-reponse.webp
+          credit: originale
+          alt: "Deux chemins. En haut, « cooling only » mène à « τ = C/G = 10.1 ± 0.5 h », puis à « G unknown » en
+            rouge. En bas, « known heating 600 W » mène à « G = 39.7 ± 0.9 W/K » en vert. Tout en bas : « G =
+            wall + window + air »."
+        enSavoirPlus: >-
+          L’effet d’un dehors mal connu, sur les six relevés :
+
+
+          - dehors 4 °C: τ = 10,9 h
+
+          - dehors 5 °C: τ = 10,1 h
+
+          - dehors 6 °C: τ = 9,3 h
+
+
+          ## La liste à suivre
+
+
+          - demander: ces mesures peuvent-elles fixer ces inconnues ?
+
+          - préparer: des unités qui donnent des nombres voisins, un départ raisonnable
+
+          - ajuster: Levenberg-Marquardt ou une région de confiance
+
+          - recommencer: d’un autre départ
+
+          - regarder: les résidus, dans l’ordre du temps
+
+          - annoncer: valeurs, marges, corrélations, et ce qu’on a supposé connu
+
+
+          ## Quand changer de méthode
+
+
+          - pas une somme de carrés: BFGS
+
+          - énormément d’inconnues: L-BFGS
+
+          - inconnues entre des limites: une méthode qui accepte des bornes
+
+
+          D’autres leçons traitent les contraintes, et les cas où les mesures ne suffisent pas à fixer les
+          inconnues.
+    questions:
+      - question: Un ajustement à une inconnue sur 10 relevés donne S = 0,36 °C² et JᵀJ = 4 (°C/h)². Quelle est
+          l’erreur type du paramètre ? Et sa marge à 95 %, avec un facteur de Student de 2,26 ?
+        reponse: s² = 0,36 / (10 − 1) = 0,04, donc s = 0,2 °C. L’erreur type est 0,2 / √4 = 0,1 h. La marge est 2,26 ×
+          0,1 ≈ 0,23 h, si les conditions sont remplies.
+      - question: Une entreprise promet de mesurer l’isolation d’une maison en coupant le chauffage une nuit. Quelle
+          question lui poses-tu ?
+        reponse: D’où vient C ? Une nuit de refroidissement ne donne que τ = C/G. Il faut aussi une puissance de
+          chauffage connue, ou une réserve C connue, avec son incertitude. Et je demande comment le dehors a
+          été mesuré.
+      - question: Deux paramètres ont chacun une petite marge, et une corrélation de 0,2. Un autre ajustement donne
+          deux grandes marges, et une corrélation de −0,99. Que proposes-tu pour le second ?
+        reponse: "Les mesures ne séparent pas ses deux paramètres. J’en mesure un à part, ou je change l’expérience :
+          plus longue, ou avec une excitation connue. Répéter les mêmes relevés resserre peu à peu les marges,
+          mais laisse la corrélation."
+      - question: curve_fit rend des paramètres sans message, avec des marges minuscules. Que regardes-tu avant de les
+          annoncer ?
+        reponse: Les résidus selon le temps, un autre départ, les corrélations, et les valeurs supposées connues. Une
+          petite marge suppose le modèle juste. Elle ne le vérifie pas.

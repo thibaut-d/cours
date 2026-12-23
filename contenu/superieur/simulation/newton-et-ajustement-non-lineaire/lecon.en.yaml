@@ -1,0 +1,1377 @@
+# Leçon en brouillon (vague 4, leçon T2).
+# Public : supérieur, tronc commun. Frontière : contraintes et KKT, différentiation automatique, maximum de vraisemblance et
+# Bayes, identifiabilité et régularisation sont dans d’autres leçons. Ici, on dit seulement que le refroidissement ne donne que C/G.
+# Cas suivi « la pièce » : G = 40 W/K, C = 1,44 MJ/K, 5 °C dehors, τ = 10 h. Le bac vient de « Descendre une pente ».
+# Fabriqués, et dits comme tels : six relevés (« Construire un modèle »), cent relevés (« Moindres carrés et QR »),
+# 41 relevés avec 600 W (loi normale, écart type 0,2 °C, graine [2026, 2] fixée d’avance, arrondi au dixième).
+# Lettres : S somme des carrés, r résidu, θ inconnues, J jacobienne du modèle, d déplacement, H hessienne, B sa remplaçante,
+# μ ajout sur la diagonale, λ frein (dans T1, λ est une valeur propre), D diagonale de JᵀJ, s écart type des résidus, V covariance.
+# Nombres : scripts/simulation/newton-et-ajustement-non-lineaire.py, code/ et le simulateur.
+titre: Newton, quasi-Newton and nonlinear fitting
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 45
+langue: en
+statut: brouillon
+resume: Find out what a cooling curve reveals about a room. Use curvature to arrive in a few rounds, brake
+  when the start is poor, then say how precisely you know the answer.
+sources:
+  - libelle: "Technical University of Denmark · Madsen, Nielsen and Tingleff, Methods for Non-Linear Least Squares
+      Problems: Newton and positive definite Hessian (2.2), trust region (2.4), Gauss–Newton and the neglected
+      part (3.1), Levenberg–Marquardt (3.2)"
+    url: https://www2.imm.dtu.dk/pubdb/edoc/imm3215.pdf
+  - libelle: "University of Wisconsin · Chen, Quasi-Newton Methods: secant equation, curvature condition and Wolfe
+      rule, faster-than-linear convergence"
+    url: https://pages.cs.wisc.edu/~yudongchen/cs726_sp25/Lecture_21_quasi_Newton.pdf
+  - libelle: "University of Wisconsin · Chen, The BFGS and SR1 Methods: BFGS changes the inverse of B as little as
+      possible, positive definiteness preserved, relation to DFP"
+    url: https://pages.cs.wisc.edu/~yudongchen/cs726_sp23/Lecture_22_BFGS_SR1.pdf
+  - libelle: "Driscoll and Braun · Fundamentals of Numerical Computation, “Nonlinear least squares”: Gauss–Newton,
+      effect of the residual size on speed"
+    url: https://fncbook.com/nlsq/
+  - libelle: "Driscoll and Braun · Fundamentals of Numerical Computation, “Quasi-Newton methods”:
+      finite-difference Jacobian, Levenberg’s damping, step kept or rejected"
+    url: https://fncbook.com/quasinewton/
+  - libelle: "North Carolina State University · Smith, Uncertainty Quantification, chapter 7: parameter
+      covariance, assumptions on the errors, Student interval"
+    url: https://rsmith.math.ncsu.edu/MA573_F20/Chapter7.pdf
+  - libelle: "NIST/SEMATECH · Engineering Statistics Handbook, section 4.1.4.2: nonlinear least squares, starting
+      values, local minimum, outliers"
+    url: https://www.itl.nist.gov/div898/handbook/pmd/section1/pmd142.htm
+  - libelle: "SciPy 1.16 · optimize.least_squares: methods, x_scale, factor ½ in the cost"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.optimize.least_squares.html
+  - libelle: "SciPy 1.16 · optimize.curve_fit: default start, absolute_sigma, infinite covariance"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.optimize.curve_fit.html
+  - libelle: "SciPy 1.16 · optimize.minimize: BFGS by default, L-BFGS-B, trust-region methods"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.optimize.minimize.html
+introduction: >-
+  The heating is off. The room drops from 20 to 14 °C in five hours, and a thermometer has recorded it all.
+  Can you tell from this whether it is well insulated? How do you recover a room’s insulation from its cooling
+  curve?
+
+
+  We know the shape of the curve, but not its numbers. So we must look for the numbers that pass closest to
+  the readings. “Going downhill” can do that, but in small steps. Here we also use curvature, to arrive in a
+  few rounds. Then we ask how precisely the answer is known, and what the curve cannot tell us.
+
+
+  You need the gradient, the Hessian and the line search from “Going downhill”, Newton’s method from “Finding
+  a root”, the residuals and QR factorisation from “Least squares and QR”, and the standard error and
+  Student’s factor from “From randomness to data”. The four programs use NumPy, and the last one SciPy. You
+  can skip them.
+
+
+  By the end, you will be able to fit a nonlinear model, choose a method, and state each parameter with its
+  margin. All the readings in this lesson are invented or made from a known law, which lets us check.
+chapitres:
+  - titre: Using the curvature
+    introduction: “Building a model” tried 151 values, one by one, to fit the room’s curve. Yet at any point the
+      slope tells you which way to go, and the curvature tells you how far. First, let us see what the curve
+      can teach us.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: what cooling reveals
+        phrases:
+          - With the heating off, the room starts at 20 °C and falls towards the 5 °C outside. Its curve
+            depends on just one number, the time constant τ = C/G.
+          - "G is the heat loss, in watts per degree: the better the insulation, the smaller G. C is the heat
+            store, in joules per degree."
+          - "Halve both G and C: τ does not change, and neither does the curve. So cooling alone gives τ,
+            never G. Let us find τ first; the last chapter goes further with known heating."
+        formule: T = 5 + 15 · e^(−t/τ), with τ = C / G
+        formuleTex: T = 5 + 15\,e^{-t/\tau}, \quad \tau = \dfrac{C}{G}
+        image:
+          fichier: 01-tau.webp
+          credit: originale
+          alt: "A single temperature curve, from 20 °C towards 5 °C over 24 hours, carries two labels. “G = 40 W/K, C =
+            1.44 MJ/K”: large losses, large store. “G = 20 W/K, C = 0.72 MJ/K”: half of each. At the bottom:
+            “same τ = 10 h, same curve”."
+        enSavoirPlus: >-
+          Our room’s two numbers come from “Heat, heat transfer and diffusion”: G = 40 W/K and C = 1.44 MJ/K.
+
+
+          = τ = 1,440,000 / 40
+
+          36,000 s = 10 h
+
+
+          ## What if C is already known?
+
+
+          Then τ gives G. With τ = 10.1 h and C = 1.44 MJ/K:
+
+
+          = G = 1,440,000 / (10.1 × 3,600)
+
+          ≈ 39.6 W/K
+
+
+          But a 20% error on C gives a 20% error on G. And C, which includes the furniture and the wall
+          surfaces, is poorly known.
+
+
+          ## G is not just the insulation
+
+
+          In our room, the wall loses 10 W/K, the window 10, and ventilation 20. G adds up all three. Even
+          when well measured, it does not say which one to improve.
+      - motCle: sum of squares S(τ)
+        phrases:
+          - "Six invented readings, one per hour from 0 to 5 h: 20.1, 18.7, 17.3, 15.9, 15.2 and 14.2 °C."
+          - "Pick a value of τ, in hours. The model predicts six temperatures, and each residual is the
+            reading minus the prediction. S(τ) is the sum of their squares, in °C². It is our objective
+            function: the number to reduce."
+          - "Trying 151 values, from 5 to 20 h, finds the bottom: τ = 10.1 h, with S ≈ 0.10 °C². But look to
+            the right as well: S climbs again, then flattens out."
+        formule: S(τ) = Σ (reading − prediction)²
+        formuleTex: S(\tau) = \sum (\text{reading} - \text{prediction})^2
+        image:
+          fichier: 02-somme.webp
+          credit: originale
+          alt: Curve of the sum of squares S, in °C², against τ from 4 to 40 h. It plunges from 75, almost touches zero
+            at a point marked “10.1 h”, then climbs again while flattening towards 42 on the right. The labels
+            “steep” and “flat” mark the steep side and the flat side.
+        enSavoirPlus: >-
+          The calculation for τ = 8 h. The predictions are 20, 18.24, 16.68, 15.31, 14.10 and 13.03 °C. The
+          residuals, in the same order:
+
+
+          = 0.10, 0.46, 0.62,
+
+          0.59, 1.10, 1.17
+
+
+          Their squares add up to S ≈ 3.5 °C².
+
+
+          ## Why S flattens out
+
+
+          With a huge τ, the model no longer cools: it predicts 20 °C everywhere. S then tends to 82.5 °C²,
+          and changing τ makes almost no difference.
+
+
+          ## Why not use the grid?
+
+
+          With one unknown, 151 trials are enough. With two unknowns, 151 values each require 22,801 trials.
+          And the answer would only be known to a tenth of an hour.
+
+
+          ## A nonlinear model
+
+
+          τ sits inside the exponential. So “Least squares and QR” could not fill a column for it, and
+          promised a faster method than the grid. Here it is.
+      - motCle: Newton’s method for minimising
+        phrases:
+          - "At τ = 8 h, S is going down: its slope is S′ = −3.94. The slope itself is changing: the curvature
+            is S″ = 3.00."
+          - "Newton replaces S with the parabola that has the same height, slope and curvature at this point.
+            Then it jumps to the bottom of the parabola: 8 + 3.94 / 3.00 = 9.31 h."
+          - "Repeat from there. First block of the program: 9.31, then 9.97, 10.10 and 10.10 h. It is the
+            method from “Finding a root”, applied to the slope: we look for where S′ = 0."
+        formule: τ ← τ − S′(τ) / S″(τ)
+        formuleTex: \tau \leftarrow \tau - \dfrac{S'(\tau)}{S''(\tau)}
+        code: code/01-newton.py
+        image:
+          fichier: 03-newton.webp
+          credit: originale
+          alt: "The curve S in blue, between 6 and 13 h. At the point τ = 8 h, a dashed purple parabola hugs the curve.
+            An arrow goes from 8 h to the bottom of the parabola, at 9.31 h. The true minimum, in green, is at
+            10.1 h. Labels: “S”, “parabola”, “8”, “9.31”, “10.1”."
+        enSavoirPlus: >-
+          Where does the parabola come from? It is the second-order Taylor expansion, for a displacement d:
+
+
+          = S(τ + d) ≈ S(τ)
+
+          + S′(τ) · d + ½ · S″(τ) · d²
+
+
+          Its slope with respect to d is S′ + S″ · d. It is zero for:
+
+
+          = d = −S′(τ) / S″(τ)
+
+
+          ## The units work out
+
+
+          S′ is in °C² per hour, S″ in °C² per hour². Their quotient is in hours: it really is a displacement
+          of τ. In “Going downhill”, you had to choose a step α. Here, the curvature sets it: α = 1/S″.
+
+
+          ## Reading the program
+
+
+          Each line gives the round, τ, S, S′ and S″. “m1” and “m2” are the first two derivatives of the model
+          with respect to τ. In the code, “pente” means slope, “courbure” curvature and “tour” round. The
+          second block starts from 20 h: the “negative curvature” card explains it.
+      - motCle: quadratic convergence
+        phrases:
+          - "Call Eₙ the error after n rounds: the distance between τ and the minimum. From 8 h, it is 2.1 h,
+            then 0.79, 0.13, 0.0041 and 0.000004 h."
+          - Near the minimum, each error is about 0.24 times the square of the one before. The number of
+            correct digits roughly doubles every round.
+          - "Conditions: at the minimum, the curvature is strictly positive; S has three continuous
+            derivatives; and the start is close enough. Far from the minimum, nothing is promised."
+        formule: Eₙ₊₁ ≈ 0.24 · Eₙ² (in hours, for our readings)
+        formuleTex: \begin{gathered} E_{n+1} \approx 0.24\,E_n^2 \\ \text{(in hours, for our readings)} \end{gathered}
+        image:
+          fichier: 04-quadratique.webp
+          credit: originale
+          alt: "Error in hours against the round, from 0 to 4, on a logarithmic scale. Newton’s purple points plunge
+            faster and faster: 2.1, 0.79, 0.13, 0.0041, 0.000004. A dashed grey straight line shows an error
+            that is only halved each round: “halved each round”."
+        enSavoirPlus: >-
+          The number 0.24 comes from the part of S that the parabola ignores. At the minimum, it is the third
+          derivative divided by twice the second derivative, without its sign:
+
+
+          = |S‴ / (2 · S″)|
+
+          ≈ 0.24 per hour
+
+
+          Check with the numbers:
+
+
+          = 0.24 × 0.13² ≈ 0.0041
+
+          0.24 × 0.0041² ≈ 0.000004
+
+
+          ## Far from the minimum, a different story
+
+
+          In the first round, 0.24 × 2.1² would give 1.1 h, and we find 0.79. The rule only holds very close
+          by.
+
+
+          ## Compared with gradient descent
+
+
+          With an error halved each round, it would take about 19 rounds to go from 2.1 h to 0.000004 h,
+          against 4 here. That is the linear convergence of “Going downhill”.
+
+
+          ## If S″ is zero at the minimum
+
+
+          For x⁴, each Newton round only multiplies x by 2/3. The minimum is not “regular”, and convergence
+          becomes linear again.
+      - motCle: negative curvature
+        phrases:
+          - "Now start from 20 h. S′ = +1.84: S rises to the right, so the minimum is to the left. Yet Newton
+            heads right: 49 h, then 80, then 125."
+          - "The curvature there is negative: S″ = −0.06. The parabola is upside down, and Newton jumps
+            towards its top. S goes from 16 to 48 °C², then keeps rising."
+          - Newton looks for a zero slope. It does not know whether that is a minimum, a maximum or a saddle.
+            So before jumping, check that the curvature is strictly positive.
+        formule: "S″(τ) ≤ 0: do not jump"
+        formuleTex: S''(\tau) \le 0 :\ \text{do not jump}
+        image:
+          fichier: 05-bosse.webp
+          credit: originale
+          alt: "The curve S from 5 to 60 h, with its green minimum on the left, at 10.1 h. At the point τ = 20 h, the
+            dashed parabola is upside down, with its top at 49 h. A red arrow goes from 20 to 49 h, away from
+            the minimum. Labels: “minimum”, “start 20 h”, “49 h”, “upside-down parabola”."
+        enSavoirPlus: >-
+          The first jump, with one more digit:
+
+
+          = 20 − 1.839 / (−0.0625)
+
+          ≈ 20 + 29.4 = 49.4 h
+
+
+          For our readings, the curvature of S changes sign at about 16.3 h. Beyond that, pure Newton moves
+          away.
+
+
+          ## An even clearer case
+
+
+          Take f(x) = −x², which has a maximum at 0. Its slope is −2x, its curvature −2:
+
+
+          = x − (−2x) / (−2) = 0
+
+
+          In a single round, from anywhere, Newton reaches the top. As far as it can tell, all is well: the
+          slope is zero.
+
+
+          ## Positive curvature is not enough
+
+
+          From 14 h, S″ is +0.13: positive, but small. The parabola is very wide, and Newton jumps to 0.18 h,
+          much too far. So you must also check that S goes down. That is the job of the line search, or of the
+          brake in chapter 4.
+      - motCle: Newton with the Hessian
+        phrases:
+          - With several variables, the slope becomes the gradient ∇f and the curvature becomes the Hessian H.
+            You find the displacement d by solving a linear system.
+          - "Take the tank from “Going downhill”: width x, length y, cost f in euros, minimum at (1, 2) m.
+            From (1.2, 2.4), Newton gives (0.966, 1.931), then (0.999, 1.998), then (1.000, 2.000)."
+          - Three rounds, to within 1 mm. And if y is counted in centimetres? Still three rounds, with the
+            same tanks. Fixed-step descent, by contrast, went from 19 to 194,585 rounds.
+        formule: H · d = −∇f, then (x, y) ← (x, y) + d
+        formuleTex: \begin{gathered} H\,d = -\nabla f \\ (x, y) \leftarrow (x, y) + d \end{gathered}
+        image:
+          fichier: 06-systeme.webp
+          credit: originale
+          alt: Map of the tank’s cost, x for the width and y for the length, with grey level curves. From the start
+            (1.2, 2.4), the purple arrow “Newton” heads almost straight for the green minimum (1, 2). The red
+            arrow “steepest descent” sets off sideways, at right angles to the level curve.
+        enSavoirPlus: >-
+          The first round by hand. At (1.2, 2.4), the gradient is (101.1, 50.6) in €/m, and:
+
+
+          = H = [231.5 100 ; 100 57.9]
+
+
+          The solution is d = (−0.234, −0.469). Check of the first row:
+
+
+          = −231.5 × 0.234 − 100 × 0.469
+
+          ≈ −101.1
+
+
+          ## A perfect bowl, a single round
+
+
+          If f is quadratic with H positive definite, the second-order Taylor expansion is exact. Newton
+          arrives in one round, whatever the shape of the valley.
+
+
+          ## Why units no longer matter
+
+
+          Changing units changes the gradient and H in a compatible way: the system returns the same real
+          displacement. The conditioning of H still affects rounding, not the path.
+
+
+          ## Solve, do not invert
+
+
+          np.linalg.solve(H, -g) is enough. If H is positive definite, Cholesky, seen in “Solving a linear
+          system”, costs half as much as LU.
+      - motCle: modified Hessian
+        phrases:
+          - "From (2, 2), Newton proposes a (3, 0) tank: zero length! The eigenvalues of H there are −28 and
+            178 €/m². One is negative: the surface curves like a saddle there."
+          - "We need a positive definite Hessian: all its eigenvalues strictly positive. Then d goes downhill,
+            at least at first. Otherwise, add a number μ (mu) to its diagonal: I is the identity matrix."
+          - Here, μ = 40 €/m² is enough. A line search then shortens d if the cost does not fall enough. The
+            minimum is reached in 4 rounds, with a tolerance of 0.1 €/m on the gradient.
+        formule: (H + μ · I) · d = −∇f
+        formuleTex: (H + \mu I)\,d = -\nabla f
+        image:
+          fichier: 07-modifiee.webp
+          credit: originale
+          alt: Map of the tank’s cost. From the start (2, 2), a red arrow “pure Newton” goes down to (3, 0), on the
+            forbidden edge “y = 0”. A purple path “modified” goes from the start to the green minimum (1, 2)
+            in a few segments.
+        enSavoirPlus: >-
+          At (2, 2), the gradient is (150, 100) €/m and:
+
+
+          = H = [50 100 ; 100 100]
+
+
+          Check d = (1, −2):
+
+
+          = 50 × 1 − 100 × 2 = −150
+
+          100 × 1 − 100 × 2 = −100
+
+
+          ## Why “positive definite” means downhill
+
+
+          The slope along d is ∇f · d. With H · d = −∇f:
+
+
+          = ∇f · d = −d · (H · d) < 0
+
+
+          because d · (H · d) is strictly positive for every nonzero d.
+
+
+          ## The test, almost free
+
+
+          Try Cholesky: it fails exactly when the matrix is not positive definite, up to rounding. We try μ =
+          0, then 10, 20, 40… Adding μ raises every eigenvalue by μ: −28 + 40 = 12.
+
+
+          ## Near the minimum
+
+
+          There H is positive definite, μ goes back to 0, and Newton’s speed returns.
+    questions:
+      - question: f(x) = x² − ln x, for x > 0. Do one Newton round from x = 1. The minimum is at 0.707.
+        reponse: f′ = 2x − 1/x = 1 and f″ = 2 + 1/x² = 3. So x = 1 − 1/3 = 0.667. The error goes from 0.293 to 0.040.
+      - question: "Newton stops: the gradient is zero, and H has eigenvalues 3 and −1. What do you conclude?"
+        reponse: It is a saddle, not a minimum. Newton only looks for a zero gradient. I start again from a slightly
+          shifted point, with a modified Hessian and a line search.
+      - question: Two rooms have exactly the same cooling curve. Are they equally well insulated?
+        reponse: We cannot tell. They have the same τ = C/G. One may lose half as much heat and store half as much.
+  - titre: Learning it along the way
+    introduction: Newton needs every second derivative. With a thousand unknowns, that means 500,500 different
+      numbers, to be recomputed every round. Yet we already compute the slope at each point. By comparing it
+      from one point to the next, we can guess the curvature.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: secant equation
+        phrases:
+          - "The slope of S is −3.94 at 8 h and −1.57 at 9 h. It has changed by 2.37 in one hour: so the
+            average curvature between the two is 2.37 °C²/h². No second derivative was computed."
+          - With several variables, d is the displacement just made, and Δg the change in the gradient. We
+            look for a matrix B, a stand-in for H, that explains this change.
+          - This is the secant equation. A method that learns curvature this way is called quasi-Newton.
+        formule: B · d = Δg
+        formuleTex: B\,d = \Delta g
+        image:
+          fichier: 08-secante.webp
+          credit: originale
+          alt: "The slope S′ against τ, from 7 to 11 h: a blue curve that rises and crosses zero at 10.1 h. Two points,
+            at 8 h (−3.94) and at 9 h (−1.57), are joined by a purple straight line. A stair step shows “1 h”
+            horizontally and “2.37” vertically."
+        enSavoirPlus: >-
+          The true curvatures are 3.00 at 8 h and 1.84 at 9 h. The value 2.37 lies between them: it is the
+          average of the curvature over the whole way, from 8 to 9 h.
+
+
+          “Finding a root” did the same with the secant method: a straight line between two trials replaced
+          the tangent.
+
+
+          ## With the tank
+
+
+          From (1.2, 2.4) to (0.966, 1.931), the tank moved by d and its gradient by Δg:
+
+
+          = d = (−0.234, −0.469) m
+
+          Δg = (−122.5, −61.2) €/m
+
+
+          ## One equation is not enough
+
+
+          B is symmetric, like H. For two variables, it has three different numbers, and the secant equation
+          only fixes two. For a thousand variables: a thousand equations for 500,500 numbers. Many matrices
+          fit. We need a rule to pick one.
+      - motCle: BFGS
+        phrases:
+          - "BFGS starts from a very simple matrix B, a multiple of the identity. After each round, it
+            corrects it: B must satisfy the latest secant equation and stay symmetric. Among all the possible
+            matrices, it takes the one whose inverse has changed least, in a well-chosen sense."
+          - "The rest looks like Newton: solve B · d = −∇f, then let a line search set the length."
+          - "For the tank, from (2, 2), with B = 100 · I, in €/m², at the start: 7 rounds and 8 gradients,
+            without a single second derivative. The path straightens as B learns."
+        formule: B · d = −∇f, then correct B
+        formuleTex: B\,d = -\nabla f, \ \text{ then correct } B
+        image:
+          fichier: 09-bfgs.webp
+          credit: originale
+          alt: "A loop of four boxes joined by arrows. “solve B d = −∇f”; “line search”; “compare gradients”; “correct
+            B”. Then back to the first. In the centre: “no second derivative”."
+        enSavoirPlus: >-
+          The name comes from four authors: Broyden, Fletcher, Goldfarb and Shanno. BFGS changes the inverse
+          of B as little as possible. A closely related method, DFP, changes B itself as little as possible.
+
+
+          ## In practice, the inverse
+
+
+          Most programs keep an approximation of the inverse of H. The direction is then a simple product,
+          with no system to solve. For n unknowns, a round costs on the order of n² operations, on top of the
+          gradient, against n³ to solve Newton’s system.
+
+
+          ## How fast?
+
+
+          Near a minimum where H is positive definite, and under conditions we accept here without proof,
+          convergence is faster than linear (superlinear): the factor multiplying the error tends to 0. It is
+          slower than Newton per round, but each round costs less.
+
+
+          ## With a huge number of unknowns
+
+
+          A matrix of n² numbers no longer fits in memory. L-BFGS does not store it: it only keeps the latest
+          pairs (d, Δg).
+      - motCle: curvature condition
+        phrases:
+          - "Go from 30 to 25 h: S falls from 31.6 to 24.8 °C². Armijo’s rule, which asks for a large enough
+            drop, is satisfied. Yet the slope goes from 1.21 to 1.50: the measured curvature is (1.50 − 1.21)
+            / (−5) = −0.06. BFGS would learn an upside-down parabola."
+          - "So we need d · Δg > 0: then B stays positive definite, and the next direction goes downhill. We
+            get it by adding the second Wolfe condition to Armijo’s: on arrival, the slope along d must be
+            clearly weaker."
+          - "At 11 h, the slope is only 0.79: less than 0.9 × 1.21. That displacement is accepted. c₂, between
+            0 and 1, is often 0.9."
+        formule: ∇f(arrival) · d ≥ c₂ · ∇f(start) · d
+        formuleTex: \begin{gathered} \nabla f(\text{arrival}) \cdot d \\ \ge c_2\,\nabla f(\text{start}) \cdot d
+          \end{gathered}
+        image:
+          fichier: 10-wolfe.webp
+          credit: originale
+          alt: "The curve S from 5 to 35 h, with three tangents. At the start, at 30 h, “slope 1.21”. At 25 h, in red,
+            “steeper: 1.50”: rejected, with a cross. At 11 h, in green, “gentler: 0.79”: accepted, with a
+            tick."
+        enSavoirPlus: >-
+          Why is this condition enough? The slope at the start, ∇f(start) · d, is strictly negative, because d
+          goes downhill. Then:
+
+
+          = Δg · d
+
+          ≥ (c₂ − 1) · ∇f(start) · d
+
+          > 0
+
+
+          It is a product of two negative numbers.
+
+
+          ## The sign, in the example
+
+
+          Moving to the left, d = −19 h from 30 to 11 h:
+
+
+          = Δg · d = (0.79 − 1.21) × (−19)
+
+          ≈ +8
+
+
+          From 30 to 25 h, by contrast:
+
+
+          = (1.50 − 1.21) × (−5) ≈ −1.5
+
+
+          ## Armijo and Wolfe complement each other
+
+
+          - Armijo: rejects displacements that are too long
+
+          - second condition: rejects those that are too short
+
+
+          ## If you only have Armijo
+
+
+          You can skip the correction of B when d · Δg is not strictly positive. For a strictly convex
+          function, the problem does not arise: d · Δg is always strictly positive.
+      - motCle: counting the real work
+        phrases:
+          - "Same tank, same start (2, 2), same stopping rule: a gradient below 0.1 €/m. Descent takes 10
+            rounds, BFGS 7, modified Newton 4."
+          - But a round does not cost the same everywhere. Descent computes 30 costs and 11 gradients, BFGS 9
+            and 8. Newton computes 6 costs, 5 gradients and 4 Hessians.
+          - "Here, a Hessian costs nothing. If each cost takes a one-hour simulation, it is very expensive.
+            Rule of thumb: Newton if H is easy to get, BFGS if you only have the gradient. If the objective is
+            a sum of squares, the next chapter does better."
+        image:
+          fichier: 11-compter.webp
+          credit: originale
+          alt: "Three groups of bars count the calculations until stopping. “descent”: 30 costs, 11 gradients. “BFGS”: 9
+            and 8. “Newton”: 6 costs, 5 gradients and 4 Hessians. Legend: “costs” in blue, “gradients” in
+            purple, “Hessians” in red."
+        enSavoirPlus: >-
+          Other starts, with the same stopping rule, in rounds (descent, BFGS, Newton):
+
+
+          - start (3, 3): 8, 6 and 7
+
+          - start (0.5, 3): 16, 8 and 5
+
+
+          With a stopping rule a hundred times stricter, 0.001 €/m:
+
+
+          - start (2, 2): 16, 8 and 4
+
+          - start (3, 3): 14, 8 and 8
+
+          - start (0.5, 3): 24, 10 and 6
+
+
+          The ranking shifts a little with the start. The gap with descent grows when you ask for more
+          precision. These are only six runs, on a single tank.
+
+
+          ## Conditions of the test
+
+
+          All three methods use Armijo’s rule with c = 0.1. BFGS and Newton first try the full displacement;
+          descent tries a step of 0.02 m²/€. The starting cost is counted; a tank with a negative length is
+          rejected without any calculation. The second Wolfe condition is not imposed here: in these six runs,
+          d · Δg always stayed positive.
+    questions:
+      - question: A function of one variable has slope −6 at x = 1 and −2 at x = 3. What curvature do you measure?
+          Where do you go next?
+        reponse: "B = (−2 + 6) / (3 − 1) = 2. From x = 3: d = 2 / 2 = 1, so x = 4."
+      - question: With 200 unknowns, how many different second derivatives does H contain? How many equalities does
+          the secant equation give each round?
+        reponse: "H is symmetric: 200 × 201 / 2 = 20,100 numbers. The secant equation gives 200. The rest comes from
+          symmetry and from the rule “change the inverse of B as little as possible”."
+      - question: During BFGS, you find d · Δg = −3. What happened, and what do you do?
+        reponse: "Along d, the slope became steeper: the measured curvature is negative. I look for a longer
+          displacement that satisfies the second Wolfe condition, or I skip the correction of B this round."
+  - titre: Fitting a curve
+    introduction: "BFGS suits many objectives. Ours has an advantage: it is a sum of squares, which gives a good
+      curvature almost for free. Along the way, let us free a second unknown: the starting gap b with the
+      outside, which we assumed to be 15 °C. The model becomes T = 5 + b · e^(−t/τ)."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: Jacobian of the model
+        phrases:
+          - "If τ goes up by one hour, how much does each prediction move? And if b goes up by one degree? Put
+            the answers in a table J: one row per reading, one column per unknown."
+          - "With b = 15 °C and τ = 10 h, the effect of τ is zero at 0 h: all the curves start from the same
+            point. It is 0.14 °C at 1 h, 0.45 °C at 5 h, and it is strongest at t = τ: 0.55 °C."
+          - "The effect of b does the opposite: 1 °C at the start, then less and less. So readings at varied
+            times separate the two unknowns well."
+        formule: "column of b: e^(−t/τ); column of τ: (b · t / τ²) · e^(−t/τ)"
+        formuleTex: \begin{gathered} \text{column of } b:\ e^{-t/\tau} \\ \text{column of } \tau:\
+          \dfrac{b\,t}{\tau^2}\,e^{-t/\tau} \end{gathered}
+        image:
+          fichier: 12-jacobienne.webp
+          credit: originale
+          alt: Two curves against time, from 0 to 24 h. In blue, “+1 °C on b” starts at 1 °C and falls. In purple, “+1 h
+            on τ” starts at 0, rises to 0.55 °C at 10 h, then falls. Six points on each curve mark the times
+            of the readings, from 0 to 5 h.
+        enSavoirPlus: >-
+          One row of J, for 5 h, with b = 15 and τ = 10:
+
+
+          = e^(−0.5) = 0.607
+
+          15 × 5 / 100 × 0.607 = 0.455
+
+
+          The first entry has no unit: °C per °C. The second is in °C per hour.
+
+
+          ## Link with least squares
+
+
+          In “Least squares and QR”, the matrix A had fixed columns. J plays the same role, but its columns
+          change with the unknowns: it must be recomputed every round. If the model is linear, J is A.
+
+
+          ## Without a formula
+
+
+          Add a small change to one unknown, rerun the model, and divide. This costs one more model call per
+          unknown, every round. Count these calls when you compare methods.
+
+
+          ## A sign trap
+
+
+          Some libraries, such as SciPy with least_squares, expect the Jacobian of the residuals. With a
+          residual “reading − prediction”, that is −J.
+      - motCle: Gauss–Newton
+        phrases:
+          - "Replace the model with its tangent: if the unknowns move by d, the predictions move by about J ·
+            d. What remains is r − J · d, where r holds the current residuals."
+          - "Making this remainder as small as possible is an ordinary least-squares problem: J replaces A,
+            and r replaces y. We solve it with QR, without forming JᵀJ, which would square the condition
+            number."
+          - Add d, recompute r and J, repeat. From b = 15 °C and τ = 5 h, the program gives τ = 8.08, then
+            9.69, 9.95 and 9.95 h, with b = 15.075 °C.
+        formule: "minimise ‖r − J · d‖²: J = Q · R, then R · d = Qᵀ · r"
+        formuleTex: "\\begin{gathered} \\text{minimise } \\lVert r - J d \\rVert^2: \\\\ J = QR, \\quad R\\,d =
+          Q^\\top r \\end{gathered}"
+        code: code/02-gauss-newton.py
+        image:
+          fichier: 13-gauss-newton.webp
+          credit: originale
+          alt: "Six black readings, from 20 to 14 °C, and three curves. In red, “start τ = 5 h” passes too low. In
+            purple, “round 1: 8.08 h” gets closer. In green, “round 3: 9.95 h” goes through the points."
+        enSavoirPlus: >-
+          As normal equations, the same displacement satisfies:
+
+
+          = (Jᵀ · J) · d = Jᵀ · r
+
+
+          This is useful for reasoning. For computing, QR is safer. Here the condition number κ(J) is about 4:
+          both would work. With unknowns in very different units, the difference becomes real.
+
+
+          ## 9.95 or 10.10 h?
+
+
+          With b fixed at 15 °C, the best τ is 10.10 h. With b free, it is 9.95 h. The two answer different
+          questions. The gap is small compared with the margin, which chapter 5 calculates.
+
+
+          ## A single round if the model is linear
+
+
+          Then J · d is exact, and the first displacement leads to the minimum.
+
+
+          ## Reading the program
+
+
+          Each line gives the round, b, τ and the sum of squares S. “db” and “dtau” form the displacement d.
+          “tour” means round, and “depart” start.
+      - motCle: the neglected part
+        phrases:
+          - The true curvature of S has two parts. The first, 2 · JᵀJ, only needs first derivatives. The
+            second adds, for each reading, its residual times the curvature of the model. Gauss–Newton leaves
+            out this second part.
+          - "That is allowed in two cases: the residuals are small, or the model is almost straight in the
+            region being searched. At the minimum, for τ alone, leaving it out changes the curvature by only
+            0.1%."
+          - "At 20 h, the residuals are large, and everything changes: the true curvature is −0.06, and
+            Gauss–Newton’s is +0.10. The latter is never negative, so the direction goes downhill, as long as
+            the slope is not zero and the columns of J are independent."
+        formule: "H = 2 · JᵀJ − 2 · Σ rᵢ · Mᵢ (Mᵢ: Hessian of prediction i)"
+        formuleTex: "\\begin{gathered} H = 2J^\\top J - 2\\sum r_i\\,M_i \\\\ (M_i: \\text{Hessian of prediction } i)
+          \\end{gathered}"
+        image:
+          fichier: 14-negligee.webp
+          credit: originale
+          alt: "Two curvatures of S against τ, from 8 to 24 h. The true one, in blue, “true curvature”, falls and drops
+            below zero at 16.3 h. Gauss–Newton’s, in purple, “Gauss–Newton”, stays above zero. They cross at
+            the minimum, at 10.1 h, marked in green: “equal here”, or nearly so."
+        enSavoirPlus: >-
+          The two curvatures, in °C²/h²:
+
+
+          - at 10.1 h, the minimum: 1.080 and 1.081
+
+          - at 8 h: 3.00 and 2.25
+
+          - at 20 h: −0.06 and +0.10
+
+
+          ## The effect on speed
+
+
+          Near the minimum, with one unknown, each Gauss–Newton round multiplies the error by:
+
+
+          = 1 − S″ / (2 · JᵀJ)
+
+          ≈ 0.001 here
+
+
+          This is linear convergence, but very fast. With zero residuals, it becomes quadratic. With large
+          residuals, it can be slow.
+
+
+          ## A case where it fails
+
+
+          An example from Madsen, Nielsen and Tingleff: two residuals, x + 1 and −2x² + x − 1. S has a minimum
+          at 0, but the residuals there are 1 and −1. From 0.1, Gauss–Newton gives −0.30, then 0.14, then
+          −0.47. Near 0, the error doubles every round and changes sign: it never settles.
+
+
+          So look at your residuals at the end. If they are large, try BFGS as well.
+    questions:
+      - question: You fit y = a · t² + c, with unknowns a and c, using Gauss–Newton. How many rounds does it take?
+        reponse: "Just one, up to rounding. The model is linear in a and c: its columns, t² and 1, do not change, and
+          the tangent is exact. It is an ordinary fit."
+      - question: The model is y = a · e^(−k·t). Write the row of J for a reading at t = 2, with a = 3 and k = 0.5.
+        reponse: "For a: e^(−1) = 0.37. For k: −a · t · e^(−k·t) = −3 × 2 × 0.37 = −2.2. The row is (0.37, −2.2)."
+      - question: Gauss–Newton moves very slowly near the end, and the final residuals are huge. Give one possible
+          explanation and two actions.
+        reponse: "The neglected part, residual times model curvature, may no longer be small. I try BFGS or Newton.
+          Above all, I question the model: large residuals say that it describes the measurements badly."
+  - titre: Braking when needed
+    introduction: From 5 h, Gauss–Newton found the answer in a few rounds. But in real life, you do not know in
+      advance whether your start is good. What happens when you start far away? To see it clearly, go back to
+      a single unknown, τ, with b = 15 °C.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: starting far away
+        phrases:
+          - "Here are our six readings, and four starts: 2, 5, 20 and 30 h. The right τ is 10.10 h."
+          - "Choose the method too: Newton, Gauss–Newton, or Levenberg–Marquardt, which is Gauss–Newton with a
+            brake, explained just after."
+          - In each round, the simulator draws the curve tried and gives S, the sum of squares. Make your
+            prediction first, then count the rounds.
+        simulation: depart-et-methode
+        image:
+          fichier: 15-loin.webp
+          credit: originale
+          alt: "Six black readings, from 20 to 14 °C. Two dashed starting curves lie on either side: “start 2 h” plunges
+            well below, “start 30 h” stays well above. A large question mark asks which curve the method will
+            find."
+        enSavoirPlus: >-
+          The drawing shows three things:
+
+
+          - points: the six readings
+
+          - dashes: the curve for the chosen start
+
+          - solid line: the curve tried in this round
+
+
+          ## When it stops
+
+
+          - arrived: the correction has fallen below 0.01 h
+
+          - halted: the calculation cannot go on; the summary says why
+
+          - too long: 12 rounds have passed
+
+
+          ## What to watch
+
+
+          First compare the methods from 5 h: they all arrive. Then change the start. With
+          Levenberg–Marquardt, some trials are rejected: the curve is drawn, but we stay at the previous τ.
+
+
+          Do not just count rounds. A rejected trial also costs one run of the model. Newton needs the model’s
+          second derivative as well.
+      - motCle: trust region
+        phrases:
+          - From 20 h, Gauss–Newton proposes 2.20 h. Its tangent promises S = 0.1 °C² there. In reality, S is
+            225, far worse than the 16.5 at the start. A tangent can only be trusted close by.
+          - "So we set a trust region: a distance around the point that the displacement may not exceed."
+          - "After each trial, compare the drop obtained with the drop promised. Ratio close to 1: the region
+            may grow. Low ratio: it shrinks. If it is negative, S went up: the trial is rejected."
+        formule: ratio = drop obtained / drop promised
+        formuleTex: \text{ratio} = \dfrac{\text{drop obtained}}{\text{drop promised}}
+        image:
+          fichier: 16-confiance.webp
+          credit: originale
+          alt: "Sum of squares against τ, from 2 to 24 h. In blue, the true curve S, which climbs very high on the left.
+            In dashed purple, the promise of the tangent from the start at 20 h: “promised”, almost zero near
+            2 h. A green band around 20 h, “trust region”, where the two curves are close."
+        enSavoirPlus: >-
+          The ratio for the jump from 20 to 2.20 h:
+
+
+          - drop promised: 16.49 − 0.13 = 16.36
+
+          - drop obtained: 16.49 − 224.84 = −208.35
+
+
+          = −208.35 / 16.36 ≈ −12.7
+
+
+          Very negative: rejected.
+
+
+          ## A displacement half as long
+
+
+          From 20 to 11.1 h, the tangent promises S = 4.2, and we get 0.56:
+
+
+          = (16.5 − 0.56) / (16.5 − 4.2)
+
+          ≈ 1.3
+
+
+          That is even better than promised.
+
+
+          ## Common thresholds
+
+
+          Madsen, Nielsen and Tingleff give a widely used rule: below 0.25, halve the region; above 0.75,
+          enlarge it. The exact values matter little.
+
+
+          ## Or a line search?
+
+
+          A line search keeps the direction and shortens. A trust region can also change the direction: a
+          short displacement moves closer to the steepest slope.
+      - motCle: Levenberg–Marquardt
+        phrases:
+          - "Instead of setting a distance, we add a brake λ (lambda), a positive number with no unit (nothing
+            to do with eigenvalues, often written λ too). D is the diagonal of JᵀJ: each unknown is braked on
+            its own scale."
+          - "λ close to 0: this is Gauss–Newton, fast near the target. Large λ: the displacement becomes short
+            and follows the steepest slope, measured on these scales."
+          - "With a single unknown, λ = 1 halves the displacement: from 20 h, we go to 11.1 h instead of 2.2
+            h. λ = 10 divides it by eleven."
+        formule: (JᵀJ + λ · D) · d = Jᵀ · r
+        formuleTex: (J^\top J + \lambda D)\,d = J^\top r
+        image:
+          fichier: 17-levenberg.webp
+          credit: originale
+          alt: A τ axis, from 0 to 22 h. From the start at 20 h, three arrows to the left. “λ = 0” goes to 2.2 h, well
+            beyond the target. “λ = 1” stops at 11.1 h, near the target. “λ = 10” only goes to 18.4 h. A green
+            line marks the target, “10.1 h”.
+        enSavoirPlus: >-
+          With one unknown, D is JᵀJ itself. So the brake divides the Gauss–Newton displacement by 1 + λ:
+
+
+          = 20 − 17.8 / 2 = 11.1 h
+
+          20 − 17.8 / 11 = 18.4 h
+
+
+          ## Brake or trust region?
+
+
+          It is the same idea. For each λ, the displacement obtained is the best one, according to the
+          tangent, among all those no longer than itself, with lengths measured by D. Raising λ means
+          shrinking the region.
+
+
+          ## Computing it with QR
+
+
+          There is no need to form JᵀJ. Below J, add one row per unknown, containing √λ times the length of
+          its column, and zeros below r. Then solve this ordinary least-squares problem. Program 03 adds these
+          rows.
+
+
+          ## Dependent columns
+
+
+          With λ strictly positive and no zero column, the matrix is positive definite: the system always has
+          a unique solution. That does not make the unknowns any better known.
+      - motCle: acceptance rule
+        phrases:
+          - "The rule is simple. S falls: keep the trial and divide λ by 10. S does not fall: reject it, stay
+            put and multiply λ by 10."
+          - "From 30 h, with λ = 1, the trial at 4.03 h gives S = 73, more than the 31.6 at the start:
+            rejected. With λ = 10, the trial at 25.28 h gives 25.3: kept. Then 8.38, 9.73, 10.09, 10.10 and
+            10.10 h."
+          - "Seven trials in all, one of them rejected. At the points kept, S never goes back up. But it is
+            still a descent: it can end in a local minimum. So try several starts."
+        image:
+          fichier: 18-accepter.webp
+          credit: originale
+          alt: "The trials of τ, one per round, from 30 h. Trial 1, at 4 h, has a red cross: “rejected”. Trial 2 is at
+            25.3 h, then 8.4, 9.7, 10.1: linked purple points, “kept”. A green line marks 10.1 h."
+        enSavoirPlus: >-
+          ## Why 10, and why start from 1?
+
+
+          These are common choices, not laws. Many programs also use the ratio from the “trust region” card,
+          rather than just the sign of the drop.
+
+
+          ## Finding a good start
+
+
+          The logarithm helps. If T = 5 + 15 · e^(−t/τ), then ln((T − 5) / 15) = −t/τ: a straight line through
+          the origin. Fitting it to our six readings gives 10.12 h. The logarithm distorts the errors, but
+          this is an excellent start.
+
+
+          ## When to stop?
+
+
+          - arrived: a small correction was kept, and the slope is small
+
+          - stuck: λ grows without end; this is the end up to rounding, or a wrong Jacobian
+
+          - limit: too many trials, and we say so
+
+
+          ## Not a guarantee
+
+
+          For the heated room of the next card, our small program, started from G = 20 W/K and C = 5 MJ/K,
+          gets stuck against G = 0. SciPy’s functions, which are more careful, get there.
+      - motCle: scaling the brake
+        phrases:
+          - "A new experiment, made up: an empty room, at 5 °C like the outside. At t = 0, we switch on 600 W,
+            and read the temperature every half hour for 20 h. Unknowns: G, about 40 W/K, and C, about
+            1,440,000 J/K."
+          - With the same brake for both, λ · I, C is stuck. Starting from 5 MJ/K, it is still there after 40
+            trials. Moving by one joule per degree changes almost nothing, so its brake is out of all
+            proportion.
+          - "With λ · D, each column has its own brake. From the same start, 100 W/K and 5 MJ/K, we arrive in
+            9 trials: G = 39.7 W/K and C = 1.47 MJ/K. The program shows another start, with one rejected
+            trial."
+        code: code/03-levenberg.py
+        image:
+          fichier: 19-echelle.webp
+          credit: originale
+          alt: "Value of C, in MJ/K, against the trial, from 0 to 9. In red, “λ I: C stuck at 5”, a flat line at 5. In
+            purple, “λ D”, points going down from 5 to 1.47, with a level step at each of the two rejected
+            trials. A green line marks the true value, “true 1.44”."
+        enSavoirPlus: >-
+          The lengths of the columns of J, near the answer:
+
+
+          - for G: 0.78 °C per W/K
+
+          - for C: 0.00002 °C per J/K
+
+
+          Their squares, on the diagonal of JᵀJ, are about 0.62 and 4 · 10⁻¹⁰. Adding λ = 1 to both multiplies
+          the first by about 2.6. The second is multiplied by more than a billion.
+
+
+          ## Two remedies
+
+
+          - choose your units: C in MJ/K, as in the program
+
+          - brake each column: λ · D, Marquardt’s idea
+
+
+          Best of all, do both.
+
+
+          ## Reading the program
+
+
+          Each line gives the trial, λ, G, C, and True if the trial is kept. The first proposes G = −32 W/K:
+          rejected. “frein” (brake) holds the rows added below J, “essai” means trial and “oui” yes.
+
+
+          ## The readings
+
+
+          41 temperatures, calculated with G = 40 W/K and C = 1.44 MJ/K. We add a normal error with standard
+          deviation 0.2 °C, and round to one decimal place. Seed: [2026, 2], fixed in advance.
+    questions:
+      - question: With a single unknown, Gauss–Newton proposes going from 12 to 4. Where does Levenberg–Marquardt go
+          with λ = 1? And with λ = 3?
+        reponse: "The displacement, −8, is divided by 1 + λ. With λ = 1: −4, so 8. With λ = 3: −2, so 10."
+      - question: The tangent promises a drop of 10 in S. You get a rise of 5. What is the ratio, and what do you do?
+        reponse: −5 / 10 = −0.5. The trial is rejected. I stay at the same point and raise the brake, which shrinks
+          the trust region.
+      - question: From the very start, twenty trials in a row are rejected, and λ becomes huge. Yet the computed slope
+          is not small. What do you suspect?
+        reponse: "The Jacobian: a wrong sign or unit. With a correct J and a very strong brake, the displacement goes
+          downhill, and a short enough trial would make S fall. I compare J with finite differences."
+  - titre: Reading the fit
+    introduction: A fitting program always returns numbers. Three questions remain, and the program does not
+      answer them on its own. Could these measurements pin down these numbers? How precisely? And was the
+      model the right one?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: known heating
+        phrases:
+          - "Go back to the room heated from 5 °C, with P = 600 W. Its curve shows two things. At the start,
+            it rises at P/C: 1.5 °C per hour. In the long run, it levels off at 5 + P/G: 20 °C."
+          - The starting slope gives C, the final level gives G. The known power has separated the two
+            unknowns. With the heating off, we only saw their ratio.
+          - "You must wait long enough. After 20 h, we find G = 39.7 ± 0.9 W/K, at 95% (the next card explains
+            this margin). With only the first five hours, we get no better than about 42 ± 17 W/K: the final
+            level is still too far off."
+        formule: T = 5 + (P/G) · (1 − e^(−t/τ)), with τ = C/G
+        formuleTex: T = 5 + \dfrac{P}{G}\left(1 - e^{-t/\tau}\right), \ \ \tau = \dfrac{C}{G}
+        image:
+          fichier: 20-chauffage.webp
+          credit: originale
+          alt: "41 grey readings and the fitted curve, in blue, from 5 °C towards 20 °C over 20 h. A purple line follows
+            the starting slope: “slope P/C gives C”. A horizontal green line at the top, at 20 °C: “level 5 +
+            P/G gives G”."
+        enSavoirPlus: >-
+          The starting slope, with C = 1.44 MJ/K:
+
+
+          = 600 / 1,440,000 °C per second
+
+          × 3,600 = 1.5 °C per hour
+
+
+          ## What the Jacobian sees
+
+
+          For cooling, write the model with G and C. The two columns of J are exactly parallel: raising G by
+          1% or lowering C by 1% moves the curve in the same way. Infinitely many pairs are equally good.
+
+
+          A program may answer all the same. Run on the six readings, SciPy’s curve_fit returns a different G
+          for each start, without a warning. Only C/G stays at 10.1 h. The margin on G, several million W/K,
+          gives the problem away.
+
+
+          ## Simpler still
+
+
+          Suppose that, before the switch-off, 600 W kept the room at 20 °C. In the steady state:
+
+
+          = G = 600 / (20 − 5) = 40 W/K
+
+
+          A steady-state measurement gives G, then cooling gives τ, hence C = G · τ.
+      - motCle: parameter covariance
+        phrases:
+          - "Other readings, with other errors, would give another τ. By how much? The matrix V estimates it:
+            its diagonal holds the variances of the parameters. s is the standard deviation of the residuals,
+            dividing by n − p: n readings minus p unknowns."
+          - "For our six readings and τ alone: s = 0.140 °C, and JᵀJ = 0.541 (°C/h)². The standard error is
+            0.140 / √0.541 = 0.19 h. With Student’s factor, 2.57: τ = 10.1 ± 0.5 h. Throughout this chapter, ±
+            gives the 95% margin."
+          - "Conditions: the model is right; the errors are independent, centred on zero, with the same
+            standard deviation and roughly normal; and the model is almost straight across the width of the
+            margin."
+        formule: V = s² · (JᵀJ)⁻¹, with s² = S / (n − p)
+        formuleTex: V = s^2\,(J^\top J)^{-1}, \quad s^2 = \dfrac{S}{n - p}
+        image:
+          fichier: 21-covariance.webp
+          credit: originale
+          alt: "Bottom of the curve S around 10.1 h, between 9.2 and 11 h. A purple band covers 9.6 to 10.6 h: “10.1 ±
+            0.5 h”. Two small bowls below compare: “sharp: small margin”, a narrow minimum; “flat: large
+            margin”, a flat minimum."
+        enSavoirPlus: >-
+          Why (JᵀJ)⁻¹? 2 · JᵀJ is roughly the curvature of S at the minimum. A sharp minimum pins the
+          parameter down, a flat one leaves it vague. It is the formula from “Least squares and QR”, with J in
+          place of A.
+
+
+          ## The steps
+
+
+          = s² = 0.0975 / (6 − 1) = 0.0195
+
+          s ≈ 0.140 °C
+
+          margin = 2.57 × 0.19 ≈ 0.49 h
+
+
+          ## Is it honest?
+
+
+          2,000 series of six readings, made with τ = 10 h and an error of 0.2 °C: the interval contains 10 h
+          in 94% of cases. So the formula is good enough here. For 42 ± 17 W/K, the model is no longer almost
+          straight: that margin is only an order of magnitude. In such a case, check it this way.
+
+
+          ## When the standard deviation is known
+
+
+          If you know that the thermometer’s error is 0.2 °C, put 0.2 in place of s, and 1.96 in place of
+          Student’s factor.
+      - motCle: correlated parameters
+        phrases:
+          - Take the hundred readings from “Least squares and QR”, from 0 to 9.9 h. If the outside and the
+            start are known, we find τ = 10.0 ± 0.1 h, at 95%.
+          - "Now free the outside temperature, written a, and the starting gap as well. We find τ = 11.5 ± 1.5
+            h: a margin about sixteen times wider, with the same readings."
+          - "The cause can be read in V: the correlation of a and τ is ρ = −0.99. A colder outside and a
+            slower room give almost the same curve. Remedy: measure the outside, or record for longer. And
+            state the correlation along with the margins."
+        formule: ρ = V(a, τ) / (u(a) · u(τ)), with u the standard error
+        formuleTex: "\\begin{gathered} \\rho = \\dfrac{V(a, \\tau)}{u(a)\\,u(\\tau)} \\\\ u: \\text{standard error}
+          \\end{gathered}"
+        image:
+          fichier: 22-correlation.webp
+          credit: originale
+          alt: "Plane with the outside temperature a on the horizontal axis, from 0 to 7 °C, and τ on the vertical axis,
+            from 8 to 15 h. A very elongated purple ellipse, at 95% for both numbers together, so a little
+            wider than each margin alone, slopes down from left to right, centred at (3.5, 11.5). The green
+            point “truth (5, 10)” lies inside the ellipse, near its right end. Label: “ρ = −0.99”."
+        enSavoirPlus: >-
+          The three parameters, at 95%:
+
+
+          - outside a: 3.5 ± 1.4 °C
+
+          - starting gap: 16.4 ± 1.4 °C
+
+          - τ: 11.5 ± 1.5 h
+
+
+          The true values are 5 °C, 15 °C and 10 h. The one for a falls right at the edge of its interval,
+          which stops at 4.99 °C. At 95%, that happens now and then.
+
+
+          ## Keep the cross term
+
+
+          For the heated room, G and C have a correlation of −0.87. Do you want τ = C/G? In “Calibrating and
+          stating an uncertainty”, a covariance term is added:
+
+
+          - with this term: standard error 0.23 h
+
+          - without it: 0.17 h, too optimistic
+
+
+          ## A good margin for the curve
+
+
+          Even poorly separated, these parameters predict the temperature well between 0 and 9.9 h. There the
+          errors in a and τ cancel out. Outside this range, they no longer do.
+      - motCle: small margin, wrong answer
+        phrases:
+          - "Keep the hundred readings, but get the outside wrong: 8 °C instead of 5. The fit gives τ = 7.2 ±
+            0.1 h. The margin is tiny, and the answer wrong: the margin assumes that the model is right."
+          - Here, the residuals tell us so. They form an arch, and change sign only 26 times out of 99, when
+            we expect about 50.
+          - "With 6 °C instead of 5, we find τ = 9.1 ± 0.1 h, still wrong. But the signs change 50 times: this
+            check sees nothing. Clean residuals do not prove that the model is right."
+        image:
+          fichier: 23-residus.webp
+          credit: originale
+          alt: "Two clouds of residuals against time, from 0 to 10 h, one above the other. At the top, in red, “outside
+            set to 8 °C: arch”, the points form an arch, then plunge. At the bottom, in purple, “set to 6 °C:
+            hard to see”, the points scatter around zero, almost shapeless."
+        enSavoirPlus: >-
+          The three fits, with the start fixed at 20 °C:
+
+
+          - outside 5 °C: τ = 10.0 h, s = 0.205 °C
+
+          - outside 6 °C: τ = 9.1 h, s = 0.222 °C
+
+          - outside 8 °C: τ = 7.2 h, s = 0.311 °C
+
+
+          If you know that the thermometer’s error is about 0.2 °C, s = 0.31 is a second warning. With 0.22,
+          nothing is clear.
+
+
+          ## A completely invisible error
+
+
+          For the heated room, suppose the radiator gives 660 W and not 600. If you believe 600, both G and C
+          come out about 9% too low. Yet the curve and the residuals are exactly the same: only P/G and P/C
+          matter.
+
+
+          ## What to do?
+
+
+          - measure: the quantities assumed to be known
+
+          - compare: an independent measurement, such as the steady state
+
+          - try: another assumed value, and see how far the answer moves
+      - motCle: choosing the SciPy function
+        phrases:
+          - "Three functions from scipy.optimize. curve_fit: you give the model and the readings, it returns
+            the parameters and V. least_squares: you give the residuals, with bounds or scales if needed.
+            minimize: you give any objective; by default, with no bounds or constraints, it uses BFGS."
+          - Always give a start. Without one, curve_fit starts from 1 for each unknown. With C in J/K, we then
+            got G = 70 W/K and C = 1 J/K, with a warning and an infinite covariance.
+          - "The program fits the heated room: G = 39.71 ± 0.92 W/K, C = 1.472 ± 0.036 MJ/K, at 95%, and a
+            correlation of −0.87. The two functions agree."
+        code: code/04-scipy.py
+        image:
+          fichier: 24-scipy.webp
+          credit: originale
+          alt: "Three lines, from what you provide to the function. “model + readings” leads to “curve_fit”. “residuals”
+            leads to “least_squares”. “any objective” leads to “minimize”. At the bottom: “always give a
+            start”."
+        enSavoirPlus: >-
+          In SciPy 1.16:
+
+
+          - method lm: Levenberg–Marquardt, no bounds; the default in curve_fit without bounds
+
+          - method trf: trust region, with or without bounds; the default in least_squares
+
+          - x_scale: the scales of the unknowns; 1 by default with trf, taken from J with lm
+
+          - absolute_sigma: False by default; V then uses s, taken from the residuals
+
+
+          With a known standard deviation of 0.2 °C, give sigma and absolute_sigma=True. The standard error of
+          G then goes from 0.45 to 0.51 W/K, because our residuals are a little smaller than expected.
+
+
+          ## Reading the program
+
+
+          “modele” is the model. 2.02 is Student’s 95% factor for 41 − 2 = 39 degrees of freedom.
+          least_squares returns half of S in cost, hence “2 * z.cost”. True says that least_squares stopped
+          normally: it is not proof that the model is right.
+      - motCle: recovering the insulation
+        phrases:
+          - "Cooling alone does not give the insulation. Our six readings give τ = C/G = 10.1 ± 0.5 h, at 95%,
+            if the outside is at 5 °C and the start at 20 °C, exactly. An error of one degree on the outside
+            shifts τ by 0.8 h: more than the margin."
+          - To get the loss G, you need one more piece of information. With a known 600 W for 20 h, we find G
+            = 39.7 ± 0.9 W/K and C = 1.47 ± 0.04 MJ/K, at 95%. The true values, 40 and 1.44, lie inside.
+          - "G counts all the losses: the wall, the window and ventilation. And these margins assume the model
+            is right: constant outside temperature, exact power, no sun, no open door."
+        image:
+          fichier: 25-reponse.webp
+          credit: originale
+          alt: "Two paths. At the top, “cooling only” leads to “τ = C/G = 10.1 ± 0.5 h”, then to “G unknown” in red.
+            Below, “known heating 600 W” leads to “G = 39.7 ± 0.9 W/K” in green. At the very bottom: “G = wall
+            + window + air”."
+        enSavoirPlus: >-
+          The effect of a poorly known outside temperature, on the six readings:
+
+
+          - outside 4 °C: τ = 10.9 h
+
+          - outside 5 °C: τ = 10.1 h
+
+          - outside 6 °C: τ = 9.3 h
+
+
+          ## The checklist
+
+
+          - ask: can these measurements pin down these unknowns?
+
+          - prepare: units that give similar-sized numbers, a sensible start
+
+          - fit: Levenberg–Marquardt or a trust region
+
+          - repeat: from another start
+
+          - look: at the residuals, in time order
+
+          - report: values, margins, correlations, and what was assumed to be known
+
+
+          ## When to change method
+
+
+          - not a sum of squares: BFGS
+
+          - a huge number of unknowns: L-BFGS
+
+          - unknowns between limits: a method that accepts bounds
+
+
+          Other lessons deal with constraints, and with cases where the measurements are not enough to pin
+          down the unknowns.
+    questions:
+      - question: A fit with one unknown on 10 readings gives S = 0.36 °C² and JᵀJ = 4 (°C/h)². What is the
+          parameter’s standard error? And its 95% margin, with a Student factor of 2.26?
+        reponse: s² = 0.36 / (10 − 1) = 0.04, so s = 0.2 °C. The standard error is 0.2 / √4 = 0.1 h. The margin is
+          2.26 × 0.1 ≈ 0.23 h, if the conditions hold.
+      - question: A company promises to measure a house’s insulation by turning the heating off for one night. What do
+          you ask?
+        reponse: Where does C come from? A night of cooling only gives τ = C/G. You also need a known heating power,
+          or a known store C, with its uncertainty. And I ask how the outside temperature was measured.
+      - question: Two parameters each have a small margin, and a correlation of 0.2. Another fit gives two large
+          margins, and a correlation of −0.99. What do you suggest for the second?
+        reponse: "The measurements do not separate its two parameters. I measure one of them on its own, or I change
+          the experiment: longer, or with a known input. Repeating the same readings slowly tightens the
+          margins, but leaves the correlation."
+      - question: curve_fit returns parameters without any message, with tiny margins. What do you check before
+          reporting them?
+        reponse: The residuals against time, another start, the correlations, and the values assumed to be known. A
+          small margin assumes the model is right. It does not check it.

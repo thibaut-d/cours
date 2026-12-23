@@ -1,0 +1,1304 @@
+# Leçon en brouillon (vague 4, leçon T4).
+# Public : supérieur, tronc commun. Frontière : simulation différentiable et apprentissage, réseaux informés par la physique,
+# commande optimale et assimilation de données sont dans d’autres leçons.
+# La pièce est celle du parcours (40 W/K, 1,44 MJ/K, 5 °C dehors, 20 °C au départ), avec un pas d’Euler d’une heure.
+# La pompe, les prix, la note d’inconfort et la fuite de la fenêtre sont inventés.
+# Convention de signe : ℒ = f − Σ μ · (contrainte), comme dans « Optimiser sous contraintes ».
+# Nombres : scripts/simulation/differentiation-automatique-et-adjoint.py.
+titre: Automatic differentiation and the adjoint method
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 47
+langue: en
+statut: brouillon
+resume: Your program has a million settings. Which one should you turn, and which way? Make the program
+  compute its own derivatives, forwards or back from the end, then check them.
+sources:
+  - libelle: "Baydin et al. · Automatic Differentiation in Machine Learning, a Survey (JMLR): neither symbolic nor
+      numerical, dual numbers, cost of both modes, memory"
+    url: https://arxiv.org/abs/1502.05767
+  - libelle: "MIT 18.336 · Johnson, Adjoint methods for recurrence relations: adjoint recurrence, origin of the
+      word, cost of about two evaluations, storing the states"
+    url: https://math.mit.edu/~stevenj/18.336/recurrence2.pdf
+  - libelle: "Kia · From Inverse Problems to Adjoint Gradients: adjoint of the program or of the equation,
+      V-shaped curve, dot-product test"
+    url: https://arxiv.org/abs/2610.04789
+  - libelle: "Hückelheim et al. · Understanding Automatic Differentiation Pitfalls: branches, stopping criteria,
+      limits of the dot-product test"
+    url: https://arxiv.org/abs/2305.07546
+  - libelle: "JAX · Autodiff cookbook: one column or one row per pass, cost of about three evaluations, memory of
+      reverse mode"
+    url: https://docs.jax.dev/en/latest/notebooks/autodiff_cookbook.html
+  - libelle: "JAX · Gradient checkpointing: keeping fewer values and recomputing them"
+    url: https://docs.jax.dev/en/latest/gradient-checkpointing.html
+  - libelle: "JAX · Custom derivative rules: supplying your own rule, differentiating the equation solved rather
+      than the loop"
+    url: https://docs.jax.dev/en/latest/notebooks/Custom_derivative_rules_for_Python_code.html
+  - libelle: "PyTorch · Autograd mechanics: graph rebuilt at every run, rules at non-differentiable points"
+    url: https://docs.pytorch.org/docs/2.16/notes/autograd.html
+  - libelle: "PyTorch · Zeroing out gradients: gradients add up from one return trip to the next"
+    url: https://docs.pytorch.org/tutorials/recipes/recipes/zeroing_out_gradients.html
+introduction: >-
+  A program simulates a heated room for 24 hours. You choose 24 powers, one per hour. It returns a single
+  score, in cents: the electricity, plus the discomfort. To improve that score, you need to know what each
+  power changes. So you need 24 derivatives.
+
+
+  Trying the powers one after the other takes 25 simulations. That is still fine. But with one power every 30
+  seconds for a year, there are more than a million settings. How do you differentiate a program with respect
+  to a million parameters?
+
+
+  You need the chain rule and the Jacobian from “Differentiation with several variables”, the finite
+  differences from “Error, order and convergence”, and Euler’s method from “Simulating a differential
+  equation”. The link with multipliers comes from “Optimising under constraints”. The four programs use
+  nothing but Python; you can skip them.
+
+
+  By the end, you will be able to choose a differentiation mode, write the adjoint of a small simulation and
+  check a gradient. The heat pump, the prices and the discomfort score are invented, to give simple numbers.
+chapitres:
+  - titre: Three ways to differentiate
+    introduction: "A program takes numbers and returns a number: it is a function. So it has derivatives. But
+      nobody gives you a formula for them. Let us look at the three ways to get them, and at what each one
+      costs."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: a program is a function
+        phrases:
+          - You set 24 heating powers, one per hour. The program simulates the room, then returns a single
+            score f, in cents. The lower, the better.
+          - With 0.4 kW all day, f is 1,227 cents. Should you heat more? And at what time most of all?
+          - "The gradient of f answers: it holds 24 derivatives, one per power. Each one says how much f
+            changes, in cents per kilowatt, if you nudge that power alone."
+        image:
+          fichier: 01-score.webp
+          credit: originale
+          alt: "Title: 24 settings, one score. On the left, 24 equal bars: 24 powers, 0.4 kW each. An arrow leads to a
+            box, simulate 24 h. Another leads to the score, f = 1,227 cents. At the bottom: which setting
+            matters most?"
+        enSavoirPlus: >-
+          The score combines two things, for every hour:
+
+
+          - electricity: 5 · P² cents at night, 20 · P² afterwards, with P in kW
+
+          - discomfort: 4 cents per squared degree of gap, around 20 °C
+
+
+          The tariff comes from “Optimising under constraints”: 10 cents per kilowatt-hour for 7 night hours,
+          40 afterwards, and a pump that uses P²/2. The day starts at 10 pm.
+
+
+          ## Why a single score?
+
+
+          Gradient descent needs one number to reduce. The 24 temperatures are computed along the way, but
+          they are not the output. That detail will matter later.
+      - motCle: by hand, or symbolic differentiation
+        phrases:
+          - Take a single hour, at the morning price. The room starts at T₀ = 20 °C, and you heat with P = 0.4
+            kW. One hour later, it is at T₁ = 0.9 · T₀ + 0.5 + 2.5 · P = 19.5 °C.
+          - "The score is f = 20 · P² + 4 · (T₁ − 20)² = 4.2 cents. By hand, keeping T₀ fixed: ∂f/∂P = 40 · P
+            + 20 · (T₁ − 20) = 16 − 10 = 6 cents per kW."
+          - A computer algebra system can do this work on formulas. But it needs a formula. A long program,
+            with loops and tests, does not give you a small one.
+        formule: ∂f/∂P = 40P + 20 · (T₁ − 20)
+        formuleTex: \dfrac{\partial f}{\partial P} = 40\,P + 20\,(T_1 - 20)
+        image:
+          fichier: 02-formule.webp
+          credit: originale
+          alt: "Title: a formula, then its derivative. First box: f = 20 P² + 4 (T₁ − 20)². An arrow, differentiate by
+            hand. Second box: 40 P + 20 (T₁ − 20). At P = 0.4 kW: 16 − 10 = 6 cents per kW. At the bottom:
+            exact, but you need a formula."
+        enSavoirPlus: >-
+          Where do 0.9, 0.5 and 2.5 come from? From one Euler step of one hour on the room used throughout
+          this course. In an hour, it loses one tenth of its gap with the 5 °C outside:
+
+
+          = T₁ = T₀ + 0.1(5 − T₀) + 2.5P
+
+          = 0.9 · T₀ + 0.5 + 2.5P
+
+
+          One kilowatt for one hour brings 3.6 MJ, and the room needs 1.44 MJ per degree:
+
+
+          = 3.6 / 1.44 = 2.5 °C
+
+
+          ## Where does the 20 come from?
+
+
+          T₁ depends on P with slope 2.5. By the chain rule, 4 · (T₁ − 20)² gives:
+
+
+          = 4 × 2 × (T₁ − 20) × 2.5
+
+          = 20 · (T₁ − 20)
+
+
+          ## The flaw of formulas
+
+
+          Differentiated naively, a long formula swells quickly: every product gives two. Software simplifies,
+          but not always enough.
+      - motCle: "finite differences: n + 1 runs"
+        phrases:
+          - "Second way: differentiate nothing. Run the program, change one input by a small step h, run it
+            again, then divide the difference by h. This is the forward difference from “Error, order and
+            convergence”."
+          - "For P, with h = 0.01 kW, you get 6.45 instead of 6 cents per kW. With h = 0.001: 6.045. A step
+            that is too small would end up wiping out the digits."
+          - "Above all, you need one more simulation per input. For n inputs, that makes n + 1 simulations: 25
+            for our 24 powers."
+        formule: ∂f/∂P ≈ [f(P + h) − f(P)] / h
+        formuleTex: \dfrac{\partial f}{\partial P} \approx \dfrac{f(P+h) - f(P)}{h}
+        image:
+          fichier: 03-differences.webp
+          credit: originale
+          alt: "Title: change one input, run again. The curve of the score f against P, from 0 to 0.8 kW. Two points, at
+            P and at P + h, and the line joining them. On the right: h = 0.01, 6.45; h = 0.001, 6.045; true
+            slope, 6. At the bottom: 24 inputs, 25 runs."
+        enSavoirPlus: >-
+          The calculation, with h = 0.01 kW:
+
+
+          = f(0.41) = 4.2645
+
+          (4.2645 − 4.2) / 0.01 = 6.45
+
+
+          The centred formula uses P − h and P + h. Here it is exact, because f has degree 2 in P. In general,
+          it keeps an error in h². It takes 2n simulations instead of n + 1.
+
+
+          ## When to use them
+
+
+          - few inputs: two or three, and a fast program
+
+          - black box: you cannot read or change the program
+
+          - checking: verify a derivative obtained another way; that is their best role, in chapter 5
+
+
+          ## The cost, for real
+
+
+          If one simulation takes an hour, 24 inputs take a day. A thousand inputs take six weeks.
+      - motCle: automatic differentiation
+        phrases:
+          - "Third way: a program is only a sequence of simple operations, + and ×, sometimes a square root or
+            a sine. We know the derivative of each one. The chain rule assembles them while the program runs."
+          - "This is automatic differentiation. It does not build one big formula: it computes numbers. Nor
+            does it have a step h, so it has no truncation error."
+          - Its result is the derivative of what the program computes, up to rounding, wherever that
+            derivative exists.
+        image:
+          fichier: 04-automatique.webp
+          credit: originale
+          alt: "Title: three ways to get a slope. Three columns. Formula: exact; needs a formula. Finite differences: n
+            + 1 runs; error depends on h. Automatic: exact up to rounding; follows the program."
+        enSavoirPlus: >-
+          The three families, on our small score:
+
+
+          - by hand: 40P + 20 · (T₁ − 20), then 6
+
+          - finite differences: 6.45 with h = 0.01
+
+          - automatic: 6, without ever writing the formula
+
+
+          ## “Exact”, but of what?
+
+
+          Of the program, not of reality. Our one-hour steps approximate the real room. Automatic
+          differentiation differentiates those steps, error included. A wrong model gives an exact derivative
+          of a wrong model.
+
+
+          ## And rounding?
+
+
+          It stays. If the program subtracts two nearly equal numbers, its derivative may suffer as well.
+
+
+          ## You may have met it already
+
+
+          Backpropagation, in “The maths of neural networks”, is a special case: a single output, the
+          network’s loss, and many weights.
+    questions:
+      - question: A simulation takes 2 minutes and has 12 inputs. How long does the gradient take with forward
+          differences? And with centred ones?
+        reponse: "Forward differences: 13 simulations, or 26 minutes. Centred differences: 2 × 12 = 24 simulations, or
+          48 minutes."
+      - question: On the small score, work out ∂f/∂T₀ by hand, with P fixed.
+        reponse: Only the discomfort depends on T₀, and T₁ depends on it with slope 0.9. So 4 × 2 × (T₁ − 20) × 0.9 =
+          8 × (−0.5) × 0.9 = −3.6 cents per °C.
+      - question: "A colleague says: “Automatic differentiation is just finite differences with a tiny h.” What do you
+          answer?"
+        reponse: "No: there is no h at all. Each operation applies its own differentiation rule, and the chain rule
+          assembles them. So there is no truncation error, and no step to choose."
+  - titre: A program is a graph
+    introduction: "To let the chain rule work on its own, we must see the program the way it does: values, and
+      links between them. Let us draw them."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: computational graph
+        phrases:
+          - Cut the small score into simple steps. T₁ = 0.9 · T₀ + 0.5 + 2.5 · P is the temperature, e = T₁ −
+            20 the gap from 20 °C. c₁ = 20 · P² is the cost of electricity, c₂ = 4 · e² that of discomfort.
+            Finally, f = c₁ + c₂.
+          - Each value is a vertex of the graph. An arrow goes from a value to the one that uses it.
+          - "P has two outgoing arrows: it heats, and it has to be paid for. Arrows never loop back, because a
+            step only uses values already computed."
+        image:
+          fichier: 05-graphe.webp
+          credit: originale
+          alt: "Title: values, and who uses them. Seven boxes joined by arrows. T₀ = 20 and P = 0.4 lead to T₁ = 19.5,
+            then e = −0.5, then c₂ = 1. P also leads to c₁ = 3.2. c₁ and c₂ lead to f = 4.2. At the bottom:
+            c₁, electricity; c₂, discomfort."
+        enSavoirPlus: >-
+          The values, in the order they are computed:
+
+
+          - T₁: 18 + 0.5 + 1 = 19.5 °C
+
+          - e: 19.5 − 20 = −0.5 °C
+
+          - c₁: 20 × 0.16 = 3.2 cents
+
+          - c₂: 4 × 0.25 = 1 cent
+
+          - f: 4.2 cents
+
+
+          ## A graph, as with the doors
+
+
+          “Algorithms, data structures and cost” joined rooms by doors. Here the vertices are numbers, and the
+          edges have a direction. This is called a directed acyclic graph.
+
+
+          ## Finer, or coarser
+
+
+          A computer cuts finer: 20 · P · P makes two multiplications, so two vertices. The result is the
+          same. The other way round, you can merge several operations into one step, if you know its
+          derivative.
+      - motCle: local derivative
+        phrases:
+          - "On each arrow, write a local slope: how much does the value at the tip move when only the value
+            at the tail moves a little?"
+          - T₁ = 0.9 · T₀ + 0.5 + 2.5 · P gives 0.9 and 2.5. e = T₁ − 20 gives 1. c₂ = 4 · e² gives 8 · e,
+            which is −4 here. c₁ = 20 · P² gives 40 · P, which is 16.
+          - "Some slopes are fixed. Others, such as 8 · e, depend on the current value: you must have computed
+            e to know the slope."
+        image:
+          fichier: 06-locale.webp
+          credit: originale
+          alt: "Title: one slope per arrow. The same graph, with a slope on each arrow: T₀ to T₁, × 0.9; P to T₁, × 2.5;
+            T₁ to e, × 1; e to c₂, × −4; P to c₁, × 16; c₁ and c₂ to f, × 1. At the bottom: per unit at the
+            tail, change at the tip."
+        enSavoirPlus: >-
+          A small table of rules is enough, for values u and v:
+
+
+          - u + v: slopes 1 and 1
+
+          - u − v: slopes 1 and −1
+
+          - u · v: slopes v and u
+
+          - u / v: slopes 1/v and −u/v²
+
+          - √u: slope 1 / (2√u)
+
+          - sin u: slope cos u
+
+
+          With these few lines, you can differentiate any program built on these operations, wherever they are
+          differentiable.
+
+
+          ## Units help
+
+
+          A local slope has the unit of the tip, divided by that of the tail. From P to T₁, it is in °C per
+          kW. From e to c₂, in cents per °C. Along a path, the units in the middle cancel out: cents per kW
+          remain.
+      - motCle: multiply along, add between
+        phrases:
+          - To find the effect of P on f, follow every path from P to f. Along a path, multiply the slopes.
+            Between paths, add.
+          - "Path through the heat: 2.5 × 1 × (−4) × 1 = −10. Heating brings us closer to 20 °C, so the score
+            falls. Path through the bill: 16 × 1 = 16. Total: 6 cents per kW, as by hand."
+          - "This is the chain rule. But listing paths one by one soon becomes impossible: a large graph has
+            far too many. We need a clever order of calculation."
+        formule: ∂f/∂P = 2.5 × 1 × (−4) × 1 + 16 × 1 = 6
+        formuleTex: \begin{gathered} \dfrac{\partial f}{\partial P} = 2.5 \times 1 \times (-4) \times 1 \\ {} + 16
+          \times 1 = 6 \end{gathered}
+        image:
+          fichier: 07-chemins.webp
+          credit: originale
+          alt: "Title: two paths from P to f. The graph, with a blue path through T₁, e and c₂, and a red path through
+            c₁. At the bottom: through heat, 2.5 × 1 × (−4) × 1 = −10; through the bill, 16 × 1 = 16; total,
+            6."
+        enSavoirPlus: >-
+          How many paths can there be? Imagine 25 values in a row, with two arrows between each value and the
+          next. At each of the 24 crossings, you have two choices:
+
+
+          = 2²⁴ = 16,777,216 paths
+
+
+          Yet the graph has only 48 arrows. The trap is not the rule; it is redoing the same products over and
+          over.
+
+
+          ## Two clever orders
+
+
+          - from the start: keep, for each value, its slope with respect to one input; that is chapter 3
+
+          - from the end: keep, for each value, the slope of the output with respect to it; that is chapter 4
+
+
+          Either way, each arrow is used only once. It is the same sum of products, arranged differently.
+      - motCle: unrolled loop
+        phrases:
+          - "What about a loop? On each turn, it replaces T with a new value. In the graph, each turn adds new
+            vertices: T₁, T₂, T₃…"
+          - So our 24-hour simulation is a long chain of 24 copies of the same step. The graph is large, but
+            it stays simple.
+          - An “if” does not appear in this graph. It holds only the operations really performed, in the
+            branch that was taken. If the inputs change, the graph may change.
+        image:
+          fichier: 08-deroule.webp
+          credit: originale
+          alt: "Title: a loop becomes a chain. T₀, T₁, T₂, T₃ joined by arrows, × 0.9 each, then dots up to T₂₄. Below
+            the chain, P₀, P₁, P₂ go up to T₁, T₂, T₃, × 2.5 each. At the bottom: 24 turns, 24 copies of the
+            same step."
+        enSavoirPlus: >-
+          Two families of tools build this graph.
+
+
+          - during the run: each operation is recorded as it is performed; PyTorch rebuilds the graph this way
+          on every pass
+
+          - before the run: the tool reads the program and writes a second one, which computes the derivatives
+
+
+          In the first family, a loop may take 3 turns one day and 300 the next. The graph follows.
+
+
+          ## An order of magnitude
+
+
+          Our simulation performs 11 additions, subtractions and multiplications per hour, score included:
+
+
+          = 11 × 24 = 264 operations
+
+
+          With a 30-second step for a year, there would be 11 × 1,051,200, or nearly 11.6 million.
+
+
+          That is little for a computer. But keeping the whole graph in memory starts to matter: chapter 5
+          returns to this.
+    questions:
+      - question: In the small score, set P to 0.6 kW. What are the local slopes that change, and then ∂f/∂P?
+        reponse: T₁ = 18.5 + 1.5 = 20 °C, so e = 0. The slope from e to c₂ becomes 8 × 0 = 0, and that from P to c₁
+          becomes 40 × 0.6 = 24. So ∂f/∂P = 2.5 × 1 × 0 + 24 = 24 cents per kW.
+      - question: A program computes y = u + v, with u = x · x and v = 3 · x. Find dy/dx at x = 2 using the paths.
+        reponse: "x enters u twice: two arrows, each with slope 2. It enters v once, with slope 3. Add: 2 + 2 + 3 = 7.
+          This is indeed 2x + 3."
+      - question: "A program contains “if P > 1: … else: …”. You differentiate it with P = 0.4. What does the
+          derivative know about the first branch?"
+        reponse: Nothing. Only the operations that were run are in the graph, here those of the “else”. The derivative
+          is right as long as a small change in P does not switch branches.
+  - titre: Going forwards
+    introduction: "First clever order: start from one input and follow the calculation. Each value then carries
+      its derivative along. It is so simple that a tiny program is enough."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: forward mode
+        phrases:
+          - "Choose one input, say P. Next to each value, write its derivative with respect to P. At the
+            start: 1 for P itself, 0 for T₀, which does not move."
+          - "Then move forwards with the local slopes. T₁: 2.5 × 1 = 2.5. e: 2.5. c₁: 16 × 1 = 16. c₂: −4 ×
+            2.5 = −10. Finally f: 16 − 10 = 6 cents per kW."
+          - The value and the derivative move together, in the order of the program. Nothing has to be kept
+            for later.
+        image:
+          fichier: 09-direct.webp
+          credit: originale
+          alt: "Title: each value carries its slope. The graph; under each value, in blue, its derivative with respect
+            to P: T₀, 0; P, 1; T₁, 2.5; e, 2.5; c₂, −10; c₁, 16; f, 6. At the bottom: in blue, change per kW
+            of P."
+        enSavoirPlus: >-
+          For the other input, T₀, you have to start again. The start is 1 for T₀ and 0 for P:
+
+
+          - T₁: 0.9
+
+          - e: 0.9
+
+          - c₁: 0, because the bill does not depend on T₀
+
+          - c₂: −4 × 0.9 = −3.6
+
+          - f: −3.6 cents per °C
+
+
+          So a warmer room at the start lowers the score.
+
+
+          ## The vocabulary
+
+
+          Books often write the carried derivative with a dot: v̇, “v dot”. It is also called the tangent
+          value.
+
+
+          ## Nothing to keep
+
+
+          To compute c₂ and its derivative, you only need e and its own derivative. As soon as a value is no
+          longer used, you can forget it, derivative included.
+      - motCle: dual number
+        phrases:
+          - "Put the value v and the derivative d into a single object, v + d · δ. The symbol δ (delta)
+            follows just one new rule: δ² = 0. This is a dual number."
+          - "Multiply two of them: (u + a · δ) · (v + b · δ) = u · v + (a · v + u · b) · δ. The δ² term has
+            vanished, and what remains is the product rule."
+          - "The program teaches + and × to these objects. The function “score” is unchanged: it receives dual
+            numbers, and returns f = 4.20 with its derivative, d = −3.60 for T₀, then 6.00 for P."
+        formule: (u + aδ)(v + bδ) = uv + (av + ub)δ, with δ² = 0
+        formuleTex: \begin{gathered} (u + a\,\delta)(v + b\,\delta) \\ = uv + (av + ub)\,\delta \\ \text{with }
+          \delta^2 = 0 \end{gathered}
+        code: code/01-duaux.py
+        image:
+          fichier: 10-duaux.webp
+          credit: originale
+          alt: "Title: the product rule, as a picture. A rectangle with sides u and v, of area u · v. Two thin strips
+            enlarge it: a · v and u · b. The small corner, a · b · δ², is crossed out. At the bottom: δ² = 0,
+            the corner does not count."
+        enSavoirPlus: >-
+          δ is not a very small number: it is a label. It keeps value and derivative from mixing. Many books
+          write it ε. In this course, ε is already the machine epsilon.
+
+
+          ## A trial by hand
+
+
+          20 · P² with P = 0.4 + 1δ:
+
+
+          = P · P = 0.16 + 0.8δ
+
+          20 · P² = 3.2 + 16δ
+
+
+          We recover the value 3.2 and the slope 16.
+
+
+          ## Reading the program
+
+
+          - s.v and s.d: the value and the derivative
+
+          - the first line of + and of ×: turns 20 into 20 + 0δ
+
+          - (1 ; 0) then (0 ; 1): the input being followed, T₀ then P
+
+
+          In the comments, “valeur, dérivée” means “value, derivative” and “pour” means “for”; “c” stands for
+          cents. For other functions, add one rule each. For the square root: √(v + dδ) = √v + d/(2√v) · δ, if
+          v > 0.
+      - motCle: one direction per pass
+        phrases:
+          - One pass follows a single starting direction. With (1, 0), only T₀ moves. With (0, 1), only P
+            moves. So the two derivatives of f take two passes.
+          - "You can also start from (1, 1): T₀ rises by 1 °C for each kW added to P. You get −3.6 + 6 = 2.4
+            in a single pass, but without knowing which part comes from which input."
+          - "For n inputs, the full gradient takes n passes. For 24 powers: 24. It is exact, but it is no less
+            work than finite differences."
+        formule: "one pass: Jacobian J × direction d"
+        formuleTex: \text{one pass} \;\rightarrow\; J \cdot d
+        image:
+          fichier: 11-direction.webp
+          credit: originale
+          alt: "Title: one pass, one direction. Three rows: direction (1, 0), T₀ only, −3.6; direction (0, 1), P only,
+            6; direction (1, 1), both, 2.4. At the bottom: 24 inputs, 24 passes for the gradient."
+        enSavoirPlus: >-
+          J is the Jacobian from “Differentiation with several variables”: one row per output, one column per
+          input. d is the list of starting derivatives. Here:
+
+
+          = J = [−3.6 6]
+
+          J · d = −3.6 + 6 = 2.4
+
+
+          Forward mode computes J · d without ever writing J.
+
+
+          ## When a single pass is enough
+
+
+          You want the slope of f in one given direction, not the whole gradient? One pass is enough, whatever
+          the number of inputs. This will help us check a gradient.
+
+
+          ## The real cost
+
+
+          Each pass runs the program again and carries one more derivative. The JAX documentation puts it at
+          about three times the cost of the program. You can also carry several directions at once, so as to
+          compute the values only once.
+      - motCle: a kink, a branch
+        phrases:
+          - "Automatic differentiation does not look at the function: it follows the operations performed. At
+            a point with no derivative, it still returns a number, without warning."
+          - "|x| has a kink at 0: the slope there jumps from −1 to 1. Our trial, written with an “if x > 0”,
+            returns −1. Another way of writing it would return 1."
+          - "Worse, a shortcut: “if P = 0, skip the heating and return 0.9 · T₀ + 0.5”. The value is right.
+            But at P = 0, the computed derivative is 0 instead of 2.5: the program concludes that heating is
+            useless."
+        image:
+          fichier: 12-pas-lisse.webp
+          credit: originale
+          alt: "Title: right value, wrong slope. On the left, the curve of |x|, a kink at 0: slope −1 or 1? On the
+            right, T₁ against P, a line of slope 2.5. At the point P = 0, a short horizontal red line:
+            computed slope, 0. Text: shortcut if P = 0; true slope, 2.5. At the bottom: the tool gives no
+            warning."
+        enSavoirPlus: >-
+          Libraries choose a rule. At a convex kink like that of |x|, the PyTorch documentation says it takes
+          the slope of smallest size among those that fit: 0 for |x|.
+
+
+          ## The thermostat
+
+
+          A thermostat heats at 1 kW if T is below a threshold, otherwise it stops. In our room, after 24 h:
+
+
+          - threshold 17 °C: 18.06 °C
+
+          - threshold 19 °C: 19.18 °C
+
+
+          So the threshold matters. Yet the computed derivative with respect to it is 0: it enters only the
+          test, never an operation. The result changes in jumps, and between two jumps it does not move.
+
+
+          ## What to do
+
+
+          - spot: the “if”s, abs, max, rounding
+
+          - shift: compute the derivative right next to the point as well
+
+          - smooth: replace a jump with a steep slope, if the model allows it
+      - motCle: a loop that stops too early
+        phrases:
+          - Many loops run “until it is accurate enough”. That criterion watches the value, not the derivative.
+          - "Example: √a by Newton’s method, replacing x with (x + a/x) / 2 as long as x² is more than 10⁻⁶
+            away from a. Take a = 4 and start from x = 2. The answer is already right: the loop makes no turn
+            at all."
+          - So the result, 2, never used a. The computed derivative is 0, whereas the true one is 1 / (2√a) =
+            0.25. One more turn, and the derivative becomes 0.25.
+        image:
+          fichier: 13-critere.webp
+          credit: originale
+          alt: "Title: right answer, zero turns. The curve of √a, from a = 0 to 8. At the point a = 4, √a = 2, two
+            lines: in green, the true slope, 0.25; in red, flat, the computed slope, 0. At the bottom: one
+            more turn fixes the slope."
+        enSavoirPlus: >-
+          Why is one turn enough here? Differentiate (x + a/x)/2 with respect to a, with x = 2 and a zero
+          derivative of x at the start:
+
+
+          = (0 + 1/x − 0) / 2 = 1 / (2x)
+
+          1 / (2 × 2) = 0.25
+
+
+          On each turn, the old derivative of x is multiplied by (1 − a/x²)/2, almost zero near √a: the
+          forgotten start fades quickly. With a slow method, the derivative may lag behind for much longer.
+
+
+          ## Starting from 3
+
+
+          The loop makes 4 turns, and the derivative reads 0.2500. From 2.001, it makes only one: the value is
+          right to within 10⁻⁶, but the derivative is 0.2499. It lags behind, without being zero.
+
+
+          ## The best remedy
+
+
+          Differentiate the equation being solved rather than the loop. x · x = a gives, with x′ the
+          derivative we want:
+
+
+          = 2x · x′ = 1
+
+          x′ = 1 / (2x) = 0.25
+
+
+          Libraries accept such a rule, written by you.
+    questions:
+      - question: Compute x² + 2x with the dual number x = 3 + 1δ. What do you read?
+        reponse: "x² = 9 + 6δ and 2x = 6 + 2δ. The sum is 15 + 8δ: the value is 15 and the derivative 8. This is
+          indeed 2x + 2 at x = 3."
+      - question: A program has 5 inputs. How many forward passes for its gradient? And for its slope in one given
+          direction?
+        reponse: "5 passes for the gradient, one per input. Only one for the slope in a direction: you put that
+          direction into the starting derivatives."
+      - question: A tool reports a zero derivative with respect to an input that, you are sure, changes the result.
+          Name two possible causes.
+        reponse: "The input is used only in a test, like the thermostat’s threshold. Or the operations that use it
+          were skipped: an “if P = 0” shortcut, or a loop that stopped before its first turn. The slope may
+          also really be zero at that point, as at the bottom of a bowl."
+  - titre: Going back from the end
+    introduction: "Following 24 powers forwards takes 24 passes. Yet all these paths end at the same place: the
+      score f. What if we started from there?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: reverse mode, adjoint
+        phrases:
+          - First do the normal calculation, and keep the values. Then start from f and go back up the arrows.
+            For each value v, work out how much f changes when v moves a little. This number is the adjoint of
+            v, written μ with the name of the value as a subscript.
+          - "For f, it is 1. For c₁ and c₂, 1 as well. For e: −4 × 1 = −4. For T₁: 1 × (−4) = −4 cents per °C."
+          - "Then the inputs. T₀: 0.9 × (−4) = −3.6 cents per °C. P: 16 × 1 + 2.5 × (−4) = 6 cents per kW.
+            Both derivatives come out of the same return trip."
+        formule: μ of a value = sum of (slope × μ at the tip)
+        formuleTex: \mu_v = \sum_{v \to w} \dfrac{\partial w}{\partial v}\,\mu_w
+        image:
+          fichier: 14-inverse.webp
+          credit: originale
+          alt: "Title: start from f, walk back. The graph, with arrows reversed; under each value, in purple, its
+            adjoint: f, 1; c₁, 1; c₂, 1; e, −4; T₁, −4; T₀, −3.6; P, 6. At the bottom: in purple, change of f
+            per unit."
+        enSavoirPlus: >-
+          In the formula, w runs over all the values that use v directly, and ∂w/∂v is the local slope of the
+          arrow. Many books write v̄ instead of μ. In this course, the bar already stands for a mean.
+
+
+          ## Why μ?
+
+
+          “Optimising under constraints” used μ for the price of a constraint. The adjoint is a price too: −4
+          cents per °C says what one more degree is worth at that moment. Chapter 5 shows that it really is
+          the same object.
+
+
+          ## Forward or reverse, the same sum
+
+
+          The heating path is worth 2.5 × 1 × (−4) × 1. Forward mode multiplies it starting from 2.5. Reverse
+          mode starts from the 1 at the end. The product is the same, but reverse mode shares the “−4” piece
+          between T₀ and P: it computes it only once.
+      - motCle: accumulation
+        phrases:
+          - "P is used twice: to heat and to pay. So on the way back, it receives two contributions, −10 and
+            16. They must be added: 6."
+          - The classic mistake is to overwrite the first with the second. You would then report 16 or −10,
+            depending on the order. The first says “lower P”, the second “raise P”.
+          - "In a program, it all comes down to two characters: “+=” adds, “=” overwrites. All adjoints must
+            start at 0, except that of f, which starts at 1."
+        image:
+          fichier: 15-accumuler.webp
+          credit: originale
+          alt: "Title: used twice, paid twice. Two arrows reach P: −10, coming from T₁, and 16, coming from c₁. On the
+            right: “+=” gives 6, right; “=” gives 16 or −10, wrong. At the bottom: add, never overwrite."
+        enSavoirPlus: >-
+          A real trial: in the program of the “tape” card, replace “+=” with “=”. It then prints −1.80 for T₀
+          and −5.00 for P, instead of −3.60 and 6.00.
+
+
+          ## Why not −10?
+
+
+          The program writes e · e, where e is also used twice. Its adjoint should be −2 + (−2) = −4. With
+          overwriting, −2 is left, so:
+
+
+          = T₀: 0.9 × (−2) = −1.8
+
+          P: 2.5 × (−2) = −5
+
+
+          The mistake builds up from one vertex to the next.
+
+
+          ## The other oversight
+
+
+          If you run the return trip twice without resetting the adjoints to zero, everything adds up, and the
+          gradient is wrong. PyTorch, for instance, also accumulates from one call to the next: you reset the
+          gradients to zero between two descent steps.
+      - motCle: tape
+        phrases:
+          - "To go back, you must remember the way. On the way out, each operation is written into a list: its
+            value, its parents, and the local slopes. This list is called a tape."
+          - On the way back, the tape is read in reverse. Each cell sends its parents its own adjoint
+            multiplied by the slope. When a cell’s turn comes, everything that used it has already been
+            handled.
+          - The program fits in twenty lines, not counting the blank one. It prints −3.60 for T₀ and 6.00 for
+            P, in a single return trip, with a tape of 18 cells.
+        code: code/02-ruban.py
+        image:
+          fichier: 16-ruban.webp
+          credit: originale
+          alt: "Title: record forwards, read backwards. A tape of five cells: T₁, 19.5; e, −0.5; c₂, 1; c₁, 3.2; f, 4.2.
+            Above, a blue arrow to the right: out, keep the values. Below, a purple arrow to the left: back,
+            add the adjoints."
+        enSavoirPlus: >-
+          Why 18 cells, and not 7 as in the drawing? The program cuts finer:
+
+
+          - 2 inputs: T₀ and P
+
+          - 6 fixed numbers: 0.9, 2.5, 0.5, −20, 20 and 4
+
+          - 10 operations: 4 additions and 6 multiplications
+
+
+          A fixed number also receives an adjoint. We ignore it.
+
+
+          ## Reading the program
+
+
+          - Noeud (node): one cell; s.v is the value, s.mu the adjoint
+
+          - parents: the pairs (cell used, local slope)
+
+          - ruban (tape): the cells, in the order of the calculation; “cases” means cells
+
+
+          ## The price of the tape
+
+
+          Its length follows the number of operations, not the number of inputs. So a long simulation makes a
+          long tape. Forward mode has nothing to keep.
+      - motCle: which mode to choose?
+        phrases:
+          - "Put all the derivatives of a program into its Jacobian: one row per output, one column per input."
+          - "So far, there was a single output, the score f. Change the question: you set 3 powers, one per
+            8-hour block, and you want to know how each one acts on the 24 temperatures. The Jacobian has 24
+            rows and 3 columns, so 72 derivatives."
+          - Which mode fills it in fewer passes? Predict, then try.
+        simulation: passages-et-jacobienne
+        image:
+          fichier: 17-choisir.webp
+          credit: originale
+          alt: "Title: 72 cells to fill. An empty grid of 24 rows and 3 columns. At the top: 3 powers in. On the left:
+            24 temperatures out. On the right: forward or reverse mode?"
+        enSavoirPlus: >-
+          Two settings:
+
+
+          - inputs: 1, 3, 12 or 24 powers, each held for an equal share of the day
+
+          - outputs: 1, 3, 12 or 24 temperatures, read at equal intervals
+
+
+          ## Reading the drawing
+
+
+          The frame is the whole Jacobian. On each round, both modes make one more pass. The coloured area
+          shows the cells filled by forward mode, the dots those filled by reverse mode. The first mode to
+          cover the whole frame wins.
+
+
+          ## What the model assumes
+
+
+          A forward pass and a reverse pass cost the same. In reality, they are of the same order, but not
+          equal. And only passes are counted here, not memory.
+    questions:
+      - question: A program computes u = x + 2, then y = u · x. At x = 3, do the return trip by hand.
+        reponse: "Out: u = 5 and y = 15. Back: the adjoint of y is 1. That of u is x = 3. x receives u = 5 directly,
+          and 3 × 1 through u: 5 + 3 = 8. Check: y = x² + 2x, so 2x + 2 = 8."
+      - question: You run the tape’s return trip twice in a row, without resetting anything but setting f.mu = 1
+          again. Does the gradient exactly double?
+        reponse: No, it is worse. The adjoints in the middle also keep their old value and send it a second time. You
+          must reset every adjoint to zero before each return trip.
+      - question: Why can’t the return trip be done at the same time as the way out?
+        reponse: The return trip begins with the last operation. And its slopes, such as 8 · e, need values computed
+          on the way out. So you must finish the way out, and have kept those values or recompute them.
+  - titre: The adjoint of a simulation
+    introduction: "Both modes are ready. Now we use them on the real simulation: 24 hours, 24 powers, one score.
+      We will go back in time, by hand first. Then we must distrust the result, and check it."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: cost of the two modes
+        phrases:
+          - "A forward pass fills one column of the Jacobian: one input, every output. A reverse pass fills
+            one row: one output, every input."
+          - For n inputs and m outputs, forward mode therefore costs n × c times the program, and reverse mode
+            m × c times. In number of operations, c is known to stay below 6, and is usually 2 to 3.
+          - "Few inputs: forward mode. Few outputs: reverse mode. But reverse mode needs memory, at worst in
+            proportion to the number of operations."
+        formule: "forward: n × c; reverse: m × c; c < 6"
+        formuleTex: "\\begin{gathered} \\text{forward} : n \\times c \\\\ \\text{reverse} : m \\times c \\\\ c < 6
+          \\end{gathered}"
+        image:
+          fichier: 18-cout.webp
+          credit: originale
+          alt: "Title: count the inputs and the outputs. Two columns. Forward: one pass per input, n × c, almost no
+            memory. Reverse: one pass per output, m × c, keeps the values. At the bottom: c, a small factor,
+            usually 2 to 3."
+        enSavoirPlus: >-
+          The ceiling of 6 comes from the book by Griewank and Walther, quoted in the article by Baydin and
+          colleagues listed in the sources. It counts operations. Real time also depends on memory and on the
+          tool. The JAX documentation gives about 3 for one pass, in both modes.
+
+
+          ## Our room, counted
+
+
+          Per hour, the way out performs 11 operations, and the hand-written return trip 7, if eₖ was kept:
+
+
+          = out: 11 × 24 = 264
+
+          in all: 18 × 24 = 432
+
+          432 / 264 ≈ 1.6
+
+
+          So a gradient of 24 derivatives costs about 1.6 simulations, instead of 25 with finite differences.
+
+
+          ## When they are level
+
+
+          If n and m are close, forward mode often has the edge: it has nothing to keep. Mixtures of the two
+          modes also exist.
+      - motCle: the simulation to differentiate
+        phrases:
+          - Here is the full program. Tₖ is the temperature after k hours, in °C, and Pₖ the power of the hour
+            that starts then, in kW. We start from T₀ = 20 °C.
+          - Hour after hour, the score adds the electricity aₖ · Pₖ² and the discomfort 4 · eₖ², where eₖ = Tₖ
+            − 20. The tariff aₖ is 5 cents per kW² for the 7 night hours, then 20.
+          - With 0.4 kW throughout, the room falls to 15.4 °C in 24 h, and f is 1,227 cents. A power given
+            early acts on every hour that follows.
+        formule: Tₖ₊₁ = 0.9 · Tₖ + 0.5 + 2.5 · Pₖ; f = Σ aₖPₖ² + Σ 4eₖ²
+        formuleTex: \begin{gathered} T_{k+1} = 0.9\,T_k + 0.5 + 2.5\,P_k \\ f = \sum_{k=0}^{23} a_k P_k^2 +
+          \sum_{k=1}^{24} 4\,e_k^2 \end{gathered}
+        image:
+          fichier: 19-piece.webp
+          credit: originale
+          alt: "Title: 0.4 kW all day long. Temperature against hours, from 0 to 24: a row of points falling from 20 to
+            15.4 °C. A dashed line at 20 °C, the target. Vertical lines show the gaps. At the bottom: score,
+            1,227 cents."
+        enSavoirPlus: >-
+          This is the explicit Euler method, with a one-hour step, on the model of the room:
+
+
+          = dT/dt = (5 − T)/10 + 2.5P
+
+
+          t is in hours, and 10 h is the time constant. A one-hour step is coarse, but stable: the limit is 20
+          h.
+
+
+          ## Where is it heading?
+
+
+          With 0.4 kW, the equilibrium would be:
+
+
+          = 5 + 25 × 0.4 = 15 °C
+
+
+          After 24 h, we are very close to it. To hold 20 °C, you would need 0.6 kW.
+
+
+          ## The size of the problem
+
+
+          - inputs: 24 powers
+
+          - values in the middle: 24 temperatures
+
+          - output: 1 score
+
+
+          A single output: this is reverse-mode territory.
+      - motCle: going back in time
+        phrases:
+          - "Start with a simpler question, over just 3 hours: how does each power change the final
+            temperature T₃?"
+          - Begin at the end. One extra degree at the end counts for 1. One extra degree an hour earlier
+            leaves only 0.9. Two hours earlier, 0.9 × 0.9 = 0.81. These are the adjoints μ₃, μ₂ and μ₁.
+          - Each kW adds 2.5 °C at the end of its hour. So ∂T₃/∂P₂ = 2.5, ∂T₃/∂P₁ = 2.25 and ∂T₃/∂P₀ = 2.025
+            °C per kW. Heat given early has time to leak away.
+        formule: μ₃ = 1; μₖ = 0.9 · μₖ₊₁; ∂T₃/∂Pₖ = 2.5 · μₖ₊₁
+        formuleTex: \begin{gathered} \mu_3 = 1, \quad \mu_k = 0.9\,\mu_{k+1} \\ \dfrac{\partial T_3}{\partial P_k} =
+          2.5\,\mu_{k+1} \end{gathered}
+        image:
+          fichier: 20-remonter.webp
+          credit: originale
+          alt: "Title: from T₃, back to the start. Three boxes, T₁, T₂, T₃, and purple arrows to the left, × 0.9. Their
+            adjoints: 0.81, 0.9 and 1. Below them, × 2.5 arrows to P₀, 2.025, P₁, 2.25, and P₂, 2.5. At the
+            bottom: °C at the end, per kW of each hour."
+        enSavoirPlus: >-
+          Let us check ∂T₃/∂P₀ by going forwards. Add 1 kW during the first hour only:
+
+
+          = after 1 h: +2.5 °C
+
+          after 2 h: +2.25 °C
+
+          after 3 h: +2.025 °C
+
+
+          It is the same number. But this way out gave only the effect of P₀. The return trip gave all three
+          effects at once.
+
+
+          ## Over 24 hours
+
+
+          The same rule gives:
+
+
+          = ∂T₂₄/∂Pₖ = 2.5 × 0.9²³⁻ᵏ
+
+
+          - last hour, k = 23: 2.5 °C per kW
+
+          - twelve hours earlier, k = 11: 0.706
+
+          - first hour, k = 0: 0.222
+
+
+          ## The word “adjoint”
+
+
+          For a state made of several numbers, 0.9 becomes a matrix, and the return trip uses its transpose.
+          In linear algebra, the adjoint of a real matrix is its transpose. Hence the name.
+      - motCle: adjoint method
+        phrases:
+          - "Back to the score f. The temperature Tₖ acts on f in two ways: at once, through discomfort, with
+            slope 8 · eₖ; and later, through Tₖ₊₁, with 0.9 · μₖ₊₁. We add the two. At the end, there is no
+            “later” left: μ₂₄ = 8 · e₂₄."
+          - "The power Pₖ also acts in two ways: through the bill, 2 · aₖ · Pₖ, and through heat, 2.5 · μₖ₊₁."
+          - "The program goes back through the 24 hours in this way and gives the 24 derivatives. They are all
+            strictly negative: heating a little more improves the score, most of all during hour k = 9, which
+            starts at 7 am: −602 cents per kW. The 25 simulations give the same thing, to within 0.01 cents
+            per kW."
+        formule: μₖ = 8eₖ + 0.9 · μₖ₊₁; ∂f/∂Pₖ = 2aₖPₖ + 2.5 · μₖ₊₁
+        formuleTex: \begin{gathered} \mu_k = 8\,e_k + 0.9\,\mu_{k+1} \\ \dfrac{\partial f}{\partial P_k} = 2\,a_k P_k
+          + 2.5\,\mu_{k+1} \end{gathered}
+        code: code/03-adjoint.py
+        image:
+          fichier: 21-recurrence.webp
+          credit: originale
+          alt: "Title: one return trip, 24 slopes. 24 downward bars, one per hour, from 10 pm to 10 pm: the derivative
+            of f, in cents per kW. The first is −446, the longest, at 7 am, −602, the last −76. At the bottom:
+            more heat helps at every hour, most at 7 am."
+        enSavoirPlus: >-
+          Why is the recurrence right? It is the rule “slope × μ at the tip”, applied to Tₖ. Only two arrows
+          leave it: to the discomfort of hour k, and to Tₖ₊₁.
+
+
+          ## The last steps, by hand
+
+
+          e₂₄ = 15.40 − 20 = −4.60 and e₂₃ = −4.56:
+
+
+          = μ₂₄ = 8 × (−4.60) = −36.8
+
+          8 × (−4.56) ≈ −36.5
+
+          0.9 × (−36.8) ≈ −33.1
+
+          μ₂₃ ≈ −36.5 − 33.1 = −69.6
+
+
+          Then bill, heat and total, with P₂₃ = 0.4 and a₂₃ = 20:
+
+
+          = 2 × 20 × 0.4 = 16
+
+          2.5 × (−36.8) = −92
+
+          16 − 92 = −76
+
+
+          ## What it is for
+
+
+          One descent step, with a step size of 0.0005 kW² per cent, takes the score from 1,227 to 278 cents.
+
+
+          ## Reading the program
+
+
+          It prints the derivatives for hours 0, 6, 9 and 23 (“heures”). “mu” holds μₖ₊₁ when g[k] is
+          computed. D holds the forward differences, with h = 10⁻⁶ kW; “écart” is the gap between the two.
+      - motCle: the adjoint is a multiplier
+        phrases:
+          - "See each step of the simulation as an equality constraint: Tₖ₊₁ − (0.9 · Tₖ + 0.5 + 2.5 · Pₖ) =
+            0. In “Optimising under constraints”, each constraint has a price, its Lagrange multiplier."
+          - Write the Lagrangian with the same sign, f − Σ μₖ₊₁ × constraint, then set its slope with respect
+            to each Tₖ to zero. You recover exactly the adjoint recurrence.
+          - "So μ₇ = −241.5 cents per °C is the price of a degree at 5 am. Push the room by 0.01 °C at that
+            moment: the score changes by −2.41 cents. It is a local price: for a whole 1 °C, you find −221."
+        formule: ℒ = f − Σ μₖ₊₁ · [Tₖ₊₁ − (0.9 · Tₖ + 0.5 + 2.5 · Pₖ)]
+        formuleTex: \begin{gathered} \mathcal{L} = f - \sum_k \mu_{k+1}\,\bigl[\,T_{k+1} \\ {} - (0.9\,T_k + 0.5 +
+          2.5\,P_k)\,\bigr] \end{gathered}
+        image:
+          fichier: 22-prix.webp
+          credit: originale
+          alt: "Title: how much is one degree worth? The adjoint μ, in cents per °C, against the hour: a purple curve
+            that starts at −180, falls to −247, then climbs to −37 at the end. A point at 5 am: −241.5. At the
+            bottom: +0.01 °C at 5 am, score −2.41 cents."
+        enSavoirPlus: >-
+          The calculation, for an hour k between 1 and 23. Tₖ appears in the discomfort, in the constraint
+          that sets it, and in the next one:
+
+
+          = 8eₖ − μₖ + 0.9 · μₖ₊₁ = 0
+
+
+          We recover μₖ = 8eₖ + 0.9 · μₖ₊₁. The slopes of ℒ with respect to Pₖ then give 2aₖPₖ + 2.5 · μₖ₊₁:
+          the gradient of f.
+
+
+          ## One difference
+
+
+          In the lesson on constraints, we were looking for the best setting. Here the powers are fixed, and
+          the price exists all the same. At the best setting, the gradient would be zero as well.
+
+
+          ## Two adjoints
+
+
+          We differentiated the program, step by step: this is the adjoint of the program, called discrete.
+          You can also differentiate the differential equation first, then simulate the result: this is the
+          adjoint of the equation, called continuous. For a given step, the two generally do not give exactly
+          the same number.
+      - motCle: checkpointing
+        phrases:
+          - The return trip needs T₂₄, then T₂₃, then T₂₂… The way out computes them in the other direction.
+            The simplest is to keep everything.
+          - "If memory runs short, keep only a few states, the checkpoints. Here: T₀, T₆, T₁₂ and T₁₈. To go
+            back over the last 6 hours, restart from T₁₈ and recompute that piece. Then restart from T₁₂, and
+            so on."
+          - "You then keep about ten states instead of 25. The price: you simulate roughly twice instead of
+            once. You trade memory for calculation."
+        image:
+          fichier: 23-memoire.webp
+          credit: originale
+          alt: "Title: keep a few states, redo the rest. A timeline from 0 to 24 h. Four solid dots, the states kept: 0,
+            6, 12, 18. A blue arrow, 1, redoes the part from 18 h; a purple arrow, 2, then goes back. At the
+            bottom: 10 states in memory instead of 25."
+        enSavoirPlus: >-
+          The count: 4 checkpoints, plus the 6 states of the current piece, so 10.
+
+
+          ## For a million steps
+
+
+          With 1,051,200 steps, cut into 1,025 pieces of about 1,026 steps. You keep:
+
+
+          = 1,025 + 1,026 ≈ 2,050 states
+
+
+          instead of a million, still for about one extra simulation. By placing checkpoints on several
+          levels, you can go lower still, at the cost of more calculation.
+
+
+          ## Is it useful here?
+
+
+          No. A million temperatures at 8 bytes each take 8.4 MB. But a three-dimensional simulation may track
+          millions of numbers at every step, for thousands of steps: keeping everything may then exceed the
+          memory.
+
+
+          ## Must you always keep the states?
+
+
+          No. For the final temperature alone, our return trip multiplies only by 0.9 and 2.5: it needs no Tₖ
+          at all. As soon as a slope depends on the state, like 8 · eₖ, you need it.
+      - motCle: gradient check
+        phrases:
+          - "A wrong gradient does not crash. Always check it. Draw a random direction d, and compare two
+            slopes of f in that direction: the dot product ∇f · d, and a centred difference. Their gap is E."
+          - "Vary h. Here we leave the window ajar: the leak grows faster than the gap with the outside. Right
+            gradient: from h = 0.1 to 0.01, E is divided by 100, then by 100 again. If h is too small, E
+            climbs back: this is the V-shaped curve."
+          - "Wrong gradient, where the return trip forgot the window: E stays near 131 cents per kW, from h =
+            0.1 to 10⁻¹². A plateau gives the mistake away."
+        formule: E(h) = |[f(P + h·d) − f(P − h·d)] / (2h) − ∇f · d|
+        formuleTex: \begin{gathered} E(h) = \Bigl|\,\dfrac{f(P + h\,d) - f(P - h\,d)}{2h} \\ {} - \nabla f \cdot
+          d\,\Bigr| \end{gathered}
+        code: code/04-verifier.py
+        image:
+          fichier: 24-courbe-v.webp
+          credit: originale
+          alt: "Title: a V, or a plateau. The gap E against the step h, both axes logarithmic, h from 10⁻¹² to 1. In
+            green, right gradient: points shaped like a V, lowest just below 10⁻⁴. In red, wrong gradient:
+            flat points, near 131. Vertical axis: 10⁻⁸, 10⁻⁴, 1."
+        enSavoirPlus: >-
+          Each hour, the window removes 0.01 · (T − 5)^1.5 °C, an invented model. The return trip must then
+          use 0.9 − 0.015 · √(Tₖ − 5) instead of 0.9.
+
+
+          ## Why change the room?
+
+
+          Without the window, f has degree 2: the centred difference has no truncation error. The right branch
+          of the V disappears, and E shows nothing but rounding.
+
+
+          ## Why at random?
+
+
+          With d = (1, 0, …, 0), you check only the first derivative. A random direction mixes them all. Two
+          or three draws are better than one: a mistake perpendicular to d would go unnoticed.
+
+
+          ## Reading the program
+
+
+          It prints E, in cents per kW, for the two gradients, “juste” (right) and “faux” (wrong). “fuite” is
+          the leak used on the return trip. With h = 10⁻¹², even the right gradient looks worse. To the left
+          of the lowest point, the gap comes from rounding: its uneven points, and the exact place of the
+          minimum, change from one machine to another.
+      - motCle: dot-product test
+        phrases:
+          - A second check, with no step h at all. Take J, the Jacobian of the 24 temperatures with respect to
+            the 24 powers. Forward mode computes J · d; reverse mode computes Jᵀ · w. d and w are two random
+            lists, one entry per input and one per output.
+          - "Both must give the same number: (J · d) · w = d · (Jᵀ · w). With the window: −2.789 on both
+            sides. If the return trip forgets the window: −2.789 against −3.126. The mistake is caught."
+          - "Beware: if both modes share the same wrong slope, they agree, and the test passes. So it does not
+            replace the V-shaped curve."
+        formule: (J · d) · w = d · (Jᵀ · w)
+        formuleTex: (J\,d) \cdot w = d \cdot (J^{\mathsf T} w)
+        image:
+          fichier: 25-produit-scalaire.webp
+          credit: originale
+          alt: "Title: two routes, one number. A table with three rows, for forward and reverse mode. Both right: −2.789
+            and −2.789, green tick. Return trip forgets the window: −2.789 and −3.126, red cross. Same mistake
+            in both: −2.905 and −2.905, question mark. At the bottom: equal, yet wrong; the last one is not
+            seen."
+        enSavoirPlus: >-
+          Why this equality? The dot product u · w can be written uᵀ · w. So:
+
+
+          = (J · d) · w = (J · d)ᵀ · w
+
+          (J · d)ᵀ · w = dᵀ · Jᵀ · w
+
+          dᵀ · Jᵀ · w = d · (Jᵀ · w)
+
+
+          It holds for any matrix J, up to rounding.
+
+
+          ## The shared mistake, tried out
+
+
+          The true leak grows like the power 1.5. Put 1 instead of 1.5 in the slope, on the way out and on the
+          way back. Both sides give −2.905: the test passes. But on the score f, the V-shaped curve levels off
+          near 47 cents per kW: that one does see the mistake.
+
+
+          ## In what order
+
+
+          - dot product: quick, no step to choose; it says whether the return trip really mirrors the way out
+
+          - V-shaped curve: more expensive; it compares the gradient with the real program
+
+
+          Do both. And do them again whenever the program changes.
+      - motCle: a million parameters
+        phrases:
+          - "Answer: with reverse mode. One power every 30 seconds for a year makes 1,051,200 settings. Finite
+            differences take 1,051,201 simulations. For one gradient, the adjoint takes one trip out and one
+            trip back: the work of a few simulations, whatever the number of settings. A descent does it again
+            at every step."
+          - "Conditions: a single output, or very few; a program that is differentiable where you stand;
+            enough memory, or checkpoints. With a million outputs as well, neither mode gives the whole
+            Jacobian cheaply."
+          - "Libraries such as JAX and PyTorch make this return trip for you. Check their gradient all the
+            same: your program may contain a kink, a shortcut or a loop that stopped too early."
+        image:
+          fichier: 26-million.webp
+          credit: originale
+          alt: "Title: 1,051,200 settings, one score. Two boxes. Finite differences: 1,051,201 runs. Reverse mode: one
+            trip out, one trip back. At the bottom: if one output, if differentiable, if enough memory."
+        enSavoirPlus: >-
+          If one simulation takes a second, a million simulations take 12 days. The adjoint, a few seconds.
+
+
+          ## Counting the settings
+
+
+          = 365 × 24 × 120 = 1,051,200
+
+
+          because there are 120 half-minutes in an hour.
+
+
+          ## Choosing, in four questions
+
+
+          - inputs and outputs: few inputs, forward mode; few outputs, reverse mode
+
+          - black box: finite differences, if there are few inputs
+
+          - memory: keep everything, or use checkpoints
+
+          - checking: V-shaped curve, and dot product if you have both modes
+
+
+          ## What the gradient does not say
+
+
+          It is local: it describes a small change around the current settings. It does not say whether the
+          minimum you find will be global. And if the model of the room is wrong, the gradient gives the right
+          answer to the wrong question.
+    questions:
+      - question: A program has 10 inputs and 4 outputs. Which mode do you choose for the whole Jacobian? And if you
+          only want the effect of the first input?
+        reponse: "The whole Jacobian: 4 reverse passes against 10 forward ones, so reverse mode, if memory allows. For
+          the first input alone: one forward pass gives its column, with all 4 outputs."
+      - question: For the room without the window, what is ∂T₂₄/∂P₂₂? Why is it less than ∂T₂₄/∂P₂₃?
+        reponse: 2.5 × 0.9 = 2.25 °C per kW, against 2.5 for P₂₃. The heat of hour 22 has one more hour to escape, and
+          90% of it remains.
+      - question: You vary h from 0.1 to 0.0001. The gap E stays at 40, while the slope is 300. What do you conclude?
+        reponse: "The gradient is probably wrong: a truncation gap would have been divided by 100 each time h was
+          divided by 10. Look for a term forgotten on the return trip. Also check that you are not sitting on
+          a kink of the program."
+      - question: A simulation takes 8 million steps, with 3 numbers of 8 bytes per state. How much memory to keep all
+          the states? What if that is too much?
+        reponse: 8,000,000 × 3 × 8 = 192 million bytes, or 192 MB. If that is too much, place checkpoints, and
+          recompute the pieces on the way back.

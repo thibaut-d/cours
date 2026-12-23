@@ -201,6 +201,13 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
 - Un compte (opérations, défauts de cache) n’explique pas seul un temps mesuré.
 - Une formule de volet sur plusieurs lignes ne contient aucune ligne affichée fausse : pas de suite « = + … ».
 - Dans le JSON de référence, une valeur sous 10⁻⁶ garde trois chiffres au plus : les suivants changent d’un processeur à l’autre.
+- Chaque « ± » dit son niveau (écart type ou 95 %), et garde le même sens dans toute la leçon. Sinon, écrire « écart type » en toutes lettres.
+- Une limite inventée pour le cahier des charges se lit dès le début de la leçon, avec le cas où elle s’applique. Si elle est dépassée ailleurs,
+  la carte de réponse le dit.
+- Une décision dit de quoi elle dépend : durée observée, matériau, place, et ce qui la renverse.
+- Deux calculs qui partagent le même code ne se confirment pas l’un l’autre.
+- Le script de référence tient en moins de 20 secondes : il est relancé à chaque publication.
+- En anglais, « announce » ne traduit pas « annoncer un résultat » : écrire « report » ou « give ».
 - En anglais, « admit » ne traduit pas « admettre » : écrire « we accept this without proof ».
 
 ## Contrôles de l’auteur

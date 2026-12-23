@@ -58,8 +58,8 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 3, lot 3 : L4, S2, A3, E3, Q1
 - [x] Vague 3, lot 4 : Q2
 - [x] Vague 4, lot 1 : T1, V1, V2, H1 (lots refaits selon l’ordre d’arrivée)
-- [ ] Vague 4, lot 2 : T2, T3, J1, J5
-- [ ] Vague 4, lot 3 : T4, K1, J2, J3
+- [x] Vague 4, lot 2 : T2, T3, T4, K1, J5
+- [ ] Vague 4, lot 3 : J1, J2, J3
 - [ ] Vague 4, lot 4 : R1
 - [ ] Vagues 5 à 10 : spécialisations
 

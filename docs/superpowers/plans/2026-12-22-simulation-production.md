@@ -180,10 +180,20 @@ carte, une donnée inventée non signalée, et une règle du simulateur qui lais
 | 1 | V1, vérifier et valider | 27 | 4 | 1 | 11 |
 | 1 | V2, propager des incertitudes | 28 | 4 | 2 | 11 |
 | 1 | H1, mesurer la performance | 27 | 4 | 2 | 11 |
+| 2 | T2, Newton et ajustement non linéaire | 25 | 4 | 1 | 15 |
+| 2 | T3, optimiser sous contraintes | 28 | 4 | 1 | 16 |
+| 2 | T4, différentiation automatique et adjoint | 26 | 4 | 1 | 10 |
+| 2 | K1, estimer des paramètres | 27 | 4 | 1 | 13 |
+| 2 | J5, projet d’onde acoustique | 29 | 4 | 2 | 12 |
 
 Lot 1 : une réponse du simulateur que le dessin contredisait (T1), une validation sur des mesures fabriquées avec le modèle jugé (V1),
 deux formules affichées fausses (V1), un schéma dessiné avec un autre tirage que ses nombres (V2), un risque annuel sans son hypothèse
 (V2), un nombre de défauts de cache donné pour cause unique d’un temps (H1).
+
+Lot 2 : un « ± » qui voulait dire deux choses dans la même leçon (K1), un contrôle conseillé qui ne voit rien avec peu de mesures (K1),
+une décision qui dépend de la durée d’écoute et du matériau sans le dire sur la carte (J5). Le script de référence de J5 prenait
+1 min 40 s ; réécrit, il donne les mêmes nombres en 12 s. Les lettres ℒ et 𝔼 des formules s’affichaient « L » et « E » dans Chrome :
+corrigé pour tout le site (`src/lib/lettres-math.ts`).
 
 La publication du 23 décembre a échoué une fois : une valeur de référence proche de l’arrondi (S2) changeait d’un processeur à l’autre.
 
