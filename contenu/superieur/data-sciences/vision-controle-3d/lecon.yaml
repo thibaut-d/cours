@@ -1,0 +1,309 @@
+titre: Contrôler une pièce en 3D
+public: superieur
+matiere: data-sciences
+matiereLibelle: Science des données
+sujets:
+- computer-vision
+ordre: 57
+langue: fr
+statut: brouillon
+resume: "Du nuage de points d’un scanner à la décision : nettoyer, ajuster un plan, poser la pièce sur son modèle, lire la carte des écarts et tenir compte du doute."
+introduction: |-
+  Un support en métal sort de la presse. Le client accepte 0,25 mm d’écart avec le dessin, pas plus. Un scanner 3D le mesure en deux secondes et donne deux millions de points.
+
+  Ce support a une grande face plate de 200 mm sur 100. On l’appelle la plaque. Un bord plié forme une marche.
+
+  La pièce est-elle bonne ? La réponse dépend beaucoup de la façon de traiter ces points. Mal placée, une mauvaise pièce peut paraître parfaite.
+
+  « Mesurer un creux avec deux caméras » explique comment obtenir des points en 3D. Ici, on part des points. L’atelier, la pièce et ses mesures sont inventés.
+sources:
+- libelle: "Open3D · Point cloud outlier removal"
+  url: https://www.open3d.org/docs/release/tutorial/geometry/pointcloud_outlier_removal.html
+- libelle: "Open3D · ICP registration"
+  url: https://www.open3d.org/docs/release/tutorial/pipelines/icp_registration.html
+- libelle: "Point Cloud Library · Plane model segmentation (RANSAC)"
+  url: https://pointclouds.org/documentation/tutorials/planar_segmentation.html
+- libelle: "Wikipedia · Iterative closest point"
+  url: https://en.wikipedia.org/wiki/Iterative_closest_point
+- libelle: "Wikipedia · Datum reference"
+  url: https://en.wikipedia.org/wiki/Datum_reference
+- libelle: "Wikipedia · 3D scanner"
+  url: https://en.wikipedia.org/wiki/3D_scanner
+- libelle: "NIST · Technical Note 1297, combined standard uncertainty"
+  url: https://www.nist.gov/pml/nist-technical-note-1297/nist-tn-1297-5-combined-standard-uncertainty
+- libelle: "NIST · Technical Note 1297, expanded uncertainty (k = 2)"
+  url: https://www.nist.gov/pml/nist-technical-note-1297/nist-tn-1297-6-expanded-uncertainty
+chapitres:
+- titre: "Préparer les points"
+  introduction: "Un scanner donne des millions de points, dont certains sont faux. On trie d’abord, on mesure ensuite."
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: "résolution en hauteur (height resolution)"
+    phrases:
+    - "Le scanner trace une ligne laser sur la plaque. Une caméra, placée au-dessus, regarde cette ligne."
+    - "Quand la surface monte, la ligne se décale sur le côté. Avec un laser penché de 45 degrés, 0,05 mm de hauteur décale la ligne de 0,05 mm."
+    - "Un laser plus penché montre des hauteurs plus fines. Mais il laisse plus d’ombres derrière les bords."
+    formule: "hauteur = décalage ÷ tan(angle)"
+    image:
+      fichier: 01-hauteur.webp
+      alt: "« height becomes a sideways shift ». Une caméra regarde vers le bas. Un rayon laser penché de « 45° » touche une marche plus à gauche que le sol. « height » et « shift » sont égaux. « more tilt: finer, but more shadow »."
+      credit: originale
+    enSavoirPlus: |-
+      L’angle se mesure entre le laser et la direction de la caméra.
+
+      Un pixel voit ici 0,05 mm de plaque. Pour un décalage d’un pixel :
+
+      - à 30°: 0,087 mm de hauteur
+      - à 45°: 0,050 mm
+      - à 60°: 0,029 mm
+
+      Le programme place le centre de la ligne à une fraction de pixel. Le gain dépend de la surface. On ne le suppose pas : on le vérifie sur une marche de hauteur connue.
+
+      ## Les surfaces difficiles
+
+      - métal poli: la ligne se reflète ailleurs, et de faux points apparaissent
+      - noir brillant: trop peu de lumière revient
+      - bord net: la ligne est coupée en deux, et la hauteur calculée est fausse
+
+      « Mesurer un creux avec deux caméras » compare cette méthode aux autres.
+  - motCle: "points isolés (outliers)"
+    phrases:
+    - "Quelques points flottent au-dessus de la plaque. Ce sont des reflets, pas du métal."
+    - "Pour chaque point, on regarde la distance de ses voisins. Un vrai point en a beaucoup, tout près. Un reflet est souvent seul."
+    - "On retire les points trop seuls. On garde leur nombre : s’il grandit d’un jour à l’autre, le scanner a un problème."
+    image:
+      fichier: 02-isoles.webp
+      alt: "« lonely points are suspect ». Une bande serrée de points verts, « plate ». Au-dessus, cinq points rouges isolés, « reflections ». « many close neighbours: keep ». « almost none: remove »."
+      credit: originale
+    enSavoirPlus: |-
+      ## Deux règles courantes
+
+      - compter: garder un point s’il a au moins 10 voisins à moins de 1 mm
+      - comparer: calculer la distance moyenne aux voisins, puis retirer les points bien au-dessus de l’habitude
+
+      La seconde s’adapte toute seule au nuage. Mais elle retire toujours un peu de monde, même dans un nuage propre.
+
+      ## Le danger
+
+      Un petit éclat de métal, un fil ou une bavure donnent aussi peu de points. Un filtre trop sévère efface donc le défaut cherché.
+
+      On règle le filtre sur des pièces au défaut connu, et on regarde ce qu’il retire. Un trou dans le nuage n’est pas une surface lisse : on le signale comme « pas mesuré ».
+
+      Des reflets peuvent aussi former un groupe serré. Ce filtre ne les voit pas.
+  - motCle: "réduire le nuage (voxel grid)"
+    phrases:
+    - "Le nuage compte 2 millions de points. C’est trop pour aller vite."
+    - "On range les points dans de petites cases de 0,5 mm. Chaque case garde un seul point : la moyenne des siens."
+    - "Il reste environ 80 000 points, avec moins de bruit. Mais un défaut plus petit qu’une case peut disparaître dans la moyenne."
+    image:
+      fichier: 03-cases.webp
+      alt: "« one point per cell ». À gauche, une grille remplie de petits points, « 2,000,000 ». Une flèche. À droite, la même grille avec un gros point par case, « 80,000 ». « cell: 0.5 mm ». « smaller defects can vanish »."
+      credit: originale
+    enSavoirPlus: |-
+      La plaque fait 200 mm sur 100, avec un point tous les 0,1 mm :
+
+      = 2 000 × 1 000
+        = 2 000 000 points
+
+      Avec des cases de 0,5 mm, si la plaque est bien à plat :
+
+      = 400 × 200
+        = 80 000 cases
+
+      Chaque case réunit donc 25 points. Si leurs erreurs sont indépendantes, le bruit est divisé par √25 = 5. Il passe de 0,05 à 0,01 mm.
+
+      En vrai, les erreurs de points voisins se ressemblent souvent. Le gain est alors plus faible.
+
+      ## Choisir la case
+
+      Prends-la nettement plus petite que le plus petit défaut utile. Pour un défaut de 5 mm de large, 0,5 mm convient. Pour une rayure de 0,3 mm, non.
+
+      Une bonne habitude : se servir du nuage réduit pour placer la pièce, puis du nuage complet pour mesurer. On fait alors la moyenne de points voisins dans la zone du défaut.
+  questions:
+  - question: "Le filtre a retiré 3 % des points, tous au même endroit. Est-ce rassurant ?"
+    reponse: "Non. Des points faux au hasard seraient dispersés. Un paquet au même endroit montre un reflet, une ombre ou un vrai défaut. On regarde cette zone, et on la note « pas mesurée » si rien ne la couvre."
+- titre: "Placer la pièce"
+  introduction: "La plaque n’est jamais posée parfaitement droite. Avant de chercher un creux de 0,3 mm, il faut savoir où est la surface normale."
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: "ajuster un plan (plane fitting)"
+    phrases:
+    - "La plaque penche de 0,2 degré. C’est invisible à l’œil. Pourtant, un bout est 0,7 mm plus haut que l’autre."
+    - "Le creux cherché ne fait que 0,3 mm. Comparer les hauteurs brutes ne marche donc pas."
+    - "On cherche le plan qui passe au plus près de tous les points. Puis on mesure chaque point à partir de ce plan."
+    image:
+      fichier: 04-plan.webp
+      alt: "« measure from the plane, not from the table ». En haut, une plaque penchée avec un petit creux, « raw: 0.7 mm of slope ». En bas, la même remise à plat, « after the fit: 0.3 mm dent ». « heights drawn larger »."
+      credit: originale
+    enSavoirPlus: |-
+      = 200 × tan(0,2°) ≈ 0,7 mm
+
+      ## Le creux tire le plan vers lui
+
+      L’ajustement utilise tous les points, y compris ceux du creux. Le plan descend donc un peu. Notre essai simulé ajuste une droite sur une seule coupe de 200 mm. Le creux y est large d’environ 30 mm. Ses 0,30 mm n’en mesurent plus que 0,27.
+
+      On corrige en deux temps :
+
+      - ajuster un premier plan
+      - retirer les points à plus de 0,1 mm
+      - ajuster un second plan avec les autres
+
+      Le creux remonte alors à 0,29 mm.
+
+      Sur la plaque entière, l’effet est bien plus petit, car le creux occupe peu de surface.
+
+      Si beaucoup de points sont faux, on préfère RANSAC : il essaie des plans sur quelques points tirés au hasard, et garde celui qui a le plus d’accords. « De la caméra à la carte » l’explique.
+
+      Le mieux reste de choisir une zone dont on sait qu’elle est bonne, et d’ajuster le plan sur elle seule.
+  - motCle: "recaler sur le modèle (ICP)"
+    phrases:
+    - "Vu de côté, le support a une marche : la plaque, puis le bord plié. On veut le poser sur son modèle 3D, dessiné par le bureau d’études."
+    - "Pour chaque point mesuré, on prend le point le plus proche du modèle. On bouge le nuage pour les rapprocher, puis on recommence."
+    - "L’écart moyen passe de 16 mm à 11 mm, puis à 0,2 mm après une vingtaine de tours."
+    image:
+      fichier: 05-icp.webp
+      alt: "« nearest point, move, repeat ». Trois vignettes d’un profil en marche, vert pour le modèle, rouge pour la mesure. « start: 16 mm », « 1 round: 11 mm », « 20 rounds: 0.2 mm ». La mesure finit posée sur le modèle. « green: model · red: measurement »."
+      credit: originale
+    enSavoirPlus: |-
+      Cette méthode s’appelle ICP, pour « point le plus proche, encore et encore ». L’écart donné est la racine de la moyenne des carrés.
+
+      Dans notre essai simulé, le nuage part tourné de 25 degrés et décalé.
+
+      À la fin, ces 0,2 mm ne sont pas l’erreur de placement. Ils viennent surtout de l’espace entre les points du modèle. Pour mesurer, on prend la distance à la surface, pas au point le plus proche.
+
+      ## Il faut un bon départ
+
+      - départ à 25°: il finit à 0,2 mm
+      - départ à 90°: il y arrive, mais lentement
+      - départ à 150°: il reste bloqué à 17 mm
+
+      Dans le dernier cas, chaque point a trouvé un voisin, mais le mauvais. L’ordinateur s’arrête, sans dire qu’il s’est trompé. On vérifie donc toujours l’écart final et la part de points bien posés.
+
+      Le départ vient du montage : la pièce arrive toujours à peu près dans le même sens.
+
+      ## Un piège
+
+      Un disque peut tourner sur lui-même sans changer l’écart. Une surface plate vue sans ses bords peut glisser. Il faut un détail qui bloque ce mouvement : un trou décentré, un coin.
+
+      « Mesurer un creux avec deux caméras » donne plus de détails sur cette méthode.
+  - motCle: "surfaces d’appui (datum)"
+    phrases:
+    - "La plaque a deux zones d’appui, A et B, une à chaque bout. Sur le dessin, elles sont à la même hauteur. Sur la pièce, B est 0,4 mm trop haut."
+    - "Si l’ordinateur place la pièce « au mieux », il la tourne un peu et partage l’erreur. Le plus grand écart affiché n’est plus que de 0,14 mm : le défaut est caché."
+    - "En usine, la pièce se pose sur A. On recale donc sur A seul, et B montre ses 0,4 mm."
+    image:
+      fichier: 06-appui.webp
+      alt: "« same part, two answers ». « dashed: the model ». En haut, « best fit » : deux zones un peu penchées autour de la ligne du modèle, « max 0.14 mm ». En bas, « rest on A » : « A » est sur la ligne, « B » au-dessus, « 0.40 mm ». « heights drawn larger »."
+      credit: originale
+    enSavoirPlus: |-
+      Les nombres viennent d’un calcul en coupe. A va de 0 à 80 mm, B de 120 à 200 mm.
+
+      - au mieux, avec rotation: 0,14 mm au plus
+      - appui sur A: 0,40 mm sur B
+
+      Avec une tolérance de ± 0,25 mm, la même pièce est acceptée d’un côté et refusée de l’autre.
+
+      ## Qui choisit l’appui ?
+
+      Le dessin de la pièce. Il nomme des surfaces de référence, souvent avec des lettres dans un cadre. Ce sont celles sur lesquelles la pièce sera vraiment posée ou vissée.
+
+      A bloque la hauteur et l’inclinaison. Pour empêcher la pièce de glisser à plat, le dessin ajoute d’autres références, un bord ou un trou par exemple.
+
+      Le recalage « au mieux » reste utile pour voir une déformation générale, ou pour une pièce sans référence. On écrit toujours dans le rapport quel recalage a servi.
+
+      Un poste qui change de recalage change de résultats, même si le scanner reste le même.
+  questions:
+  - question: "Deux ateliers mesurent la même pièce avec le même scanner. L’un trouve 0,14 mm, l’autre 0,40. Que compares-tu en premier ?"
+    reponse: "La façon de placer la pièce sur le modèle. Le premier a sans doute recalé « au mieux », le second sur la surface d’appui. C’est le dessin de la pièce qui dit lequel a raison."
+  - question: "Le recalage finit avec un écart moyen de 17 mm. Faut-il refuser la pièce ?"
+    reponse: "Non, pas encore. Un écart si grand montre presque toujours un recalage raté : mauvais départ, ou modèle d’une autre pièce. On ne juge jamais une pièce avant d’avoir vérifié son placement."
+- titre: "Décider"
+  introduction: "La pièce est bien placée. Il reste à montrer les écarts, à les comparer à la tolérance, et à prouver que le scanner dit vrai."
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: "carte des écarts (deviation map)"
+    phrases:
+    - "Chaque point reçoit un nombre : sa distance au modèle. Le signe dit de quel côté : plus pour trop de matière, moins pour un creux."
+    - "On colorie la pièce. Vert : dans la tolérance de ± 0,25 mm. Rouge : au-dessus. Bleu : en dessous. Gris : pas mesuré."
+    - "Ici, une tache bleue marque le creux de 0,30 mm. On voit d’un coup où il est et quelle taille il a."
+    image:
+      fichier: 07-carte.webp
+      alt: "« where is the part wrong? ». Une plaque verte vue de dessus, avec une tache bleue, « −0.30 mm », et une bande grise, « not measured ». Légende : « blue: too low », « green: within ± 0.25 mm », « red: too high »."
+      credit: originale
+    enSavoirPlus: |-
+      Vert veut dire « mesuré dans la tolérance », pas encore « accepté ». La carte suivante ajoute le doute.
+
+      ## Un seul point suffit-il pour refuser ?
+
+      Non. Un point isolé peut être du bruit. On demande un groupe, par exemple 10 points voisins hors tolérance. Cette règle s’écrit avant l’essai, avec le client.
+
+      ## Trois erreurs de lecture
+
+      - échelle de couleurs automatique: une bonne pièce paraît rouge, car les couleurs s’étirent jusqu’au plus grand écart ; on fixe l’échelle sur la tolérance
+      - moyenne des écarts: un creux et une bosse s’annulent ; on regarde les extrêmes et la surface touchée
+      - zones grises oubliées: « rien vu » n’est pas « rien à voir »
+
+      La couleur ne suffit pas à tous les lecteurs. On ajoute les nombres sur les zones hors tolérance.
+
+      L’écart se mesure le long de la perpendiculaire à la surface du modèle. Près d’un bord ou d’un trou, il devient moins fiable.
+  - motCle: "doute de la mesure (measurement uncertainty)"
+    phrases:
+    - "Le scanner se trompe un peu : ici, de 0,06 mm au plus dans environ 95 % des cas. Un écart lu de 0,22 mm peut donc valoir 0,28."
+    - "Pour livrer sans risque, on accepte seulement jusqu’à 0,19 mm. Au-delà de 0,31 mm, on refuse."
+    - "Entre les deux, on ne sait pas. On mesure de nouveau, avec un moyen plus précis."
+    formule: "limite d’accord = tolérance − doute"
+    image:
+      fichier: 08-doute.webp
+      alt: "« three answers, not two ». Une règle graduée. « accept » en vert jusqu’à « 0.19 », « not sure » en gris jusqu’à « 0.31 », « reject » en rouge. Un trait à « tolerance 0.25 ». Un trait bleu dans la zone grise : « dent: 0.30, not proved ». « depth of the dent, in mm »."
+      credit: originale
+    enSavoirPlus: |-
+      ## D’où vient 0,06 ?
+
+      Trois causes, chacune avec sa taille habituelle :
+
+      - bruit restant après moyenne: 0,01 mm
+      - placement de la pièce: 0,02 mm
+      - réglage du scanner: 0,02 mm
+
+      = √(0,01² + 0,02² + 0,02²)
+        = 0,03 mm
+
+      On double pour couvrir environ 95 % des cas : 0,06 mm.
+
+      ## Et notre creux de 0,30 mm ?
+
+      Il tombe dans la zone « pas sûr ». Avec notre marge de 0,06 mm, il ne dépasse pas assez la tolérance pour le prouver. On le mesure avec un palpeur, par exemple.
+
+      Une autre règle de marge peut changer la réponse. C’est le contrat qui la fixe : qui doit prouver, le vendeur ou l’acheteur ? « Mesurer avec une caméra » détaille ce choix et le calcul du doute.
+  - motCle: "prouver le scanner (verification)"
+    phrases:
+    - "Avant de croire la carte des écarts, on scanne une pièce dont on connaît déjà les hauteurs : une marche de 1,000 mm, vérifiée par un laboratoire."
+    - "On la scanne dix fois, en la reposant à chaque fois. La moyenne dit si le scanner vise juste. La dispersion dit s’il se répète."
+    - "On refait l’essai avec la vraie matière : un métal brillant peut donner bien pire qu’un étalon mat."
+    image:
+      fichier: 09-preuve.webp
+      alt: "« scan what you already know ». À gauche, une marche, « 1.000 mm ». À droite, dix points groupés un peu au-dessus d’une ligne, « true ». « offset: correct it ». « spread: reduce it ». « then test the real metal »."
+      credit: originale
+    enSavoirPlus: |-
+      ## Un essai complet
+
+      - plusieurs hauteurs: une petite marche et une grande
+      - plusieurs places dans le champ: au centre et dans les coins
+      - plusieurs jours, et plusieurs personnes
+      - de vraies pièces bonnes et mauvaises, mesurées aussi par un autre moyen
+
+      Poudrer un métal brillant le rend mat et facile à scanner. Mais la poudre a une épaisseur, et la chaîne n’en mettra pas. L’essai doit ressembler à la production.
+
+      ## Tous les jours
+
+      On scanne l’étalon au début de l’équipe. On note la valeur sur un graphique. Une dérive lente se voit bien avant la première pièce mal jugée.
+
+      Le repos compte aussi : une pièce chaude est plus grande. Pour l’acier, 200 mm s’allongent d’environ 0,024 mm quand la température monte de 10 degrés.
+  questions:
+  - question: "La carte des écarts est toute verte, avec une bande grise au bord. Peux-tu livrer la pièce ?"
+    reponse: "Pas si le bord doit être contrôlé. Gris veut dire « pas mesuré ». On tourne la pièce ou le scanner pour voir cette zone, ou on la contrôle autrement. Regarde aussi les plus grands écarts de la zone verte : entre 0,19 et 0,25 mm, on n’est pas sûr."
+  - question: "Un scanner annonce « précision 0,01 mm ». Cela suffit-il pour une tolérance de 0,25 mm ?"
+    reponse: "On ne peut pas le dire. Ce nombre est souvent obtenu sur un étalon mat, dans un labo. Il ne compte ni le placement de la pièce, ni ta matière. Demande la méthode d’essai, puis refais-la chez toi."
