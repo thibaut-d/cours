@@ -160,7 +160,7 @@ parcours a son schéma. Deux leçons bilingues ajoutées en brouillon, relues pa
 « Lire un code, retrouver une image » (Data Matrix, OCR, similarité, recherche dans un catalogue) et
 « Points clés, pose et trajet de la caméra » (cartes de chaleur, posture, pose d’un objet, SLAM visuel).
 
-- [ ] Faire valider ces deux leçons par l’auteur avant de changer leur statut.
+- [x] Faire valider ces deux leçons par l’auteur : publiées le 23 décembre.
 - [ ] Priorité 2, en cartes dans les leçons existantes : assemblage d’images, mise au point empilée et déconvolution,
   segmentation et détection apprises sur un nuage de points, capteurs multispectraux et à événements.
 
