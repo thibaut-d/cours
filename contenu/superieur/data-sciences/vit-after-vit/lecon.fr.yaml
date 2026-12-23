@@ -201,40 +201,24 @@ chapitres:
       - picto: sablier
         motCle: coût quadratique (quadratic cost)
         phrases:
-          - "L’attention globale compare chaque jeton à chaque jeton : N² scores. Avec des patchs de 4 × 4 au lieu de 16 × 16, une image de 224 × 224 donne 16 fois plus de jetons et 256 fois plus de scores."
-          - "Trois remèdes : calculer l’attention exactement mais tuile par tuile (FlashAttention), fusionner les jetons semblables (ToMe), ou ne regarder que dans des fenêtres (Swin)."
+          - "Dans un ViT, chaque patch devient un jeton. L’attention globale compare chaque jeton à tous les jetons : N² scores. Avec des patchs de 4 × 4 au lieu de 16 × 16, une image de 224 × 224 donne 16 fois plus de jetons et 256 fois plus de scores."
+          - "Il existe trois remèdes. FlashAttention calcule la même attention, mais tuile par tuile. ToMe fusionne les jetons semblables. Swin ne regarde que dans des fenêtres."
         points:
           - "FlashAttention : le même résultat, sans jamais stocker la matrice N × N"
           - "ToMe : environ deux fois plus d’images par seconde pour ViT-L, 0,2 à 0,3 point de précision perdu, sans réentraîner"
           - "fenêtres : un coût linéaire, mais une vue locale"
         enSavoirPlus: |-
-          Le schéma dessine les deux tableaux de scores à l’échelle. Avec 16 fois plus de jetons, le côté est 16 fois
-          plus long, donc l’aire est 256 fois plus grande.
+          Le schéma dessine les deux tableaux de scores à l’échelle. Le petit compte 196² = 38 416 scores, le grand 3 136² = 9 834 496. Avec 16 fois plus de jetons, le côté est 16 fois plus long et l’aire 256 fois plus grande.
 
-          ## Les chiffres
-
-          = N = 196 → 38 416 scores
-          N = 3 136 → 9 834 496
-
-          En flottants de 16 bits, une matrice 3 136 × 3 136 occupe environ 19,7 Mo, par tête, par image et
-          par couche.
+          En flottants de 16 bits, chaque score occupe 2 octets. Le grand tableau prend donc environ 19,7 Mo, par tête, par image et par couche.
 
           ## FlashAttention (Dao et al., 2022)
 
-          Sur un GPU, la limite est souvent le trafic mémoire, pas le calcul. FlashAttention charge des blocs
-          de Q, K et V dans la mémoire rapide de la puce et met à jour le softmax bloc par bloc. Le résultat
-          est exact, la mémoire croît linéairement avec N, et le gain vient de moins de lectures et
-          d'écritures : la méthode tient compte des entrées-sorties (IO-aware).
+          Sur un GPU, lire et écrire en mémoire prend souvent plus de temps que calculer. FlashAttention charge donc les données par blocs dans la petite mémoire rapide de la puce. Elle y met à jour le softmax sans jamais stocker le tableau entier. Le résultat est exact et la mémoire croît linéairement avec N. Le nombre de calculs reste en N².
 
-          ## Fusion de jetons, ToMe (Bolya et al., 2022)
+          ## ToMe (Bolya et al., 2022)
 
-          Dans chaque bloc, ToMe partage les jetons en deux ensembles, associe chaque jeton à son partenaire le
-          plus semblable, et fait la moyenne des r paires les plus semblables. Sur une photo de cônes, les
-          patchs de route fusionnent d'abord.
-
-          ## Fenêtres
-
-          Swin (cartes suivantes) : un coût linéaire en N, avec des fenêtres décalées pour relier les voisins.
+          Dans chaque bloc, ToMe partage les jetons en deux groupes. Il associe chaque jeton du premier au plus semblable du second, puis fait la moyenne des r meilleures paires.
         enSavoirPlusImage:
           fichier: 56-cout-quadratique-detail.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
@@ -292,33 +276,32 @@ chapitres:
           - Si on double le nombre de patchs en gardant la taille des fenêtres, on double le nombre de scores.
             Swin utilise couramment des fenêtres de 7 × 7.
         enSavoirPlus: |-
-          Swin part de petits patchs de 4 × 4 pixels : une image de 224 × 224 donne une grille de 56 × 56 = 3
-          136 patchs. Une attention globale sur 3 136 jetons (tokens), comme dans ViT, coûterait trop cher. Swin coupe
-          la grille en fenêtres de M × M patchs, M = 7 : 8 × 8 = 64 fenêtres de 49 patchs chacune.
+          Swin part de petits patchs de 4 × 4 pixels. Une image de 224 × 224 donne une grille de 56 × 56 = 3 136 patchs. Swin la coupe en fenêtres de 7 × 7, soit 8 × 8 = 64 fenêtres de 49 patchs.
 
-          Pour une grille de h × w patchs de largeur C, le coût d'une couche d'attention est (équations 1 et
-          2) :
+          - attention globale : 3 136² = 9 834 496 scores par tête
+          - par fenêtres : 3 136 × 49 = 153 664 scores, soit 64 fois moins
+
+          Si le côté de l’image double, il y a 4 fois plus de patchs. Les scores sont multipliés par 16 en attention globale, et seulement par 4 avec les fenêtres. C’est l’écart entre les deux courbes du schéma.
+
+          !image
+
+          ## Le coût complet d’une couche
+
+          Pour h × w patchs de largeur C et des fenêtres de M × M :
 
           = globale : 4·hw·C²
             + 2·(hw)²·C
           fenêtres : 4·hw·C²
             + 2·M²·hw·C
 
-          - 4·hw·C² : les quatre projections Q, K, V et de sortie, les mêmes dans les deux cas
-          - 2·(hw)²·C : chaque patch contre chaque patch, quadratique
-          - 2·M²·hw·C : chaque patch contre les 49 patchs de sa fenêtre, linéaire en hw
-
-          ## Exemple : premier étage de Swin-T
-
-          Avec h = w = 56, chaque tête calcule 3 136² = 9 834 496 scores en attention globale, et 3 136 × 49 =
-          153 664 avec les fenêtres : 64 fois moins, le nombre de fenêtres. Si le côté de l’image double, il y a 4 fois plus de scores par fenêtres et 16 fois plus de scores en attention globale. Les projections linéaires, elles, coûtent 4 fois plus dans les deux cas.
-        enSavoirPlusImage:
-          fichier: 01-window-attention-detail.webp
-          credit: generee
-          alt: >-
-            Courbes du coût de l'attention, « attention cost », en fonction du nombre de patchs, « number of
-            patches hw » : la courbe rouge « global: (hw)² » monte de plus en plus vite, la droite bleue
-            « windows: M² · hw » monte lentement.
+          Le premier terme compte les projections Q, K, V et de sortie. Il est le même dans les deux cas. Le second compte les comparaisons entre patchs. Lui seul devient linéaire en hw avec les fenêtres.
+        enSavoirPlusImages:
+          - fichier: 01-window-attention-detail.webp
+            credit: generee
+            alt: >-
+              Courbes du coût de l'attention, « attention cost », en fonction du nombre de patchs, « number of
+              patches hw » : la courbe rouge « global: (hw)² » monte de plus en plus vite, la droite bleue
+              « windows: M² · hw » monte lentement.
         image:
           fichier: 01-window-attention.webp
           credit: { auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours" }
@@ -336,37 +319,23 @@ chapitres:
           - La nouvelle fenêtre réunit des patchs de quatre anciennes fenêtres. Leurs informations peuvent
             maintenant circuler.
         enSavoirPlus: |-
-          Deux blocs Swin consécutifs sont les blocs à pré-normalisation (pre-norm) de la leçon « Le bloc
-          transformer », avec l'attention par fenêtres (W-MSA) dans le premier et l'attention par fenêtres
-          décalées (SW-MSA) dans le second (équation 3 ; zˡ, en minuscule, est la matrice des jetons, selon
-          la notation de l'article Swin) :
+          Le schéma montre deux blocs Swin à la suite. Ce sont ceux de la leçon « Le bloc transformer », où LN désigne la LayerNorm. Seule l’attention change : par fenêtres dans le premier (W-MSA), par fenêtres décalées dans le second (SW-MSA).
 
-          = ẑˡ = W-MSA(LN(zˡ⁻¹)) + zˡ⁻¹
-          zˡ = MLP(LN(ẑˡ)) + ẑˡ
-          ẑˡ⁺¹ = SW-MSA(LN(zˡ)) + zˡ
-          zˡ⁺¹ = MLP(LN(ẑˡ⁺¹)) + ẑˡ⁺¹
+          ## Garder des fenêtres pleines
 
-          Les fenêtres décalées sont déplacées de ⌊M/2⌋ patchs dans les deux directions : 3 patchs pour M = 7,
-          2 dans l'exemple 8 × 8 de l'image, où 4 fenêtres deviennent 9, certaines plus petites. Swin fait
-          rouler la grille d'autant (un décalage cyclique, cyclic shift) et masque l'attention entre les
-          morceaux qui n'étaient pas voisins : il calcule ainsi toujours 4 fenêtres pleines.
+          Les frontières se déplacent de ⌊M/2⌋ patchs : 2 sur l’image de la carte, 3 pour M = 7. Les 4 fenêtres deviennent alors 9, certaines plus petites. Swin fait donc rouler la grille (décalage cyclique, cyclic shift) pour recoller les morceaux en 4 fenêtres pleines. Un masque interdit l’attention entre des morceaux qui n’étaient pas voisins.
 
           ## Les positions dans une fenêtre
 
-          Swin n'ajoute aucun plongement de position à l'entrée. Chaque tête ajoute à ses scores un biais de
-          position relative (relative position bias) appris, B (équation 4) :
+          Swin n’ajoute pas de plongement de position à l’entrée. Chaque tête ajoute à ses scores un biais appris, B, qui dépend de l’écart entre deux patchs :
 
           = softmax(QKᵀ / √d_k + B) V
 
-          B mesure 49 × 49 ; il est lu dans 13 × 13 = 169 valeurs apprises, une par écart entre deux patchs
-          d'une fenêtre.
+          Pour M = 7, il y a 13 × 13 = 169 écarts possibles.
 
           ## Le décalage compte-t-il ?
 
-          Swin-T sans décalage : 80,2 % sur ImageNet, 47,7 de box AP sur COCO, 43,3 de mIoU sur ADE20K ; avec
-          les fenêtres décalées : 81,3 %, 50,5 et 46,1 (table 4).
-
-          La box AP est la précision moyenne des boîtes, qui résume la courbe précision-rappel à plusieurs seuils de recouvrement. La mIoU est l’intersection sur union moyenne des régions, calculée sur les classes.
+          Swin-T atteint 80,2 % sur ImageNet sans décalage, et 81,3 % avec.
         enSavoirPlusImage:
           fichier: 02-shifted-windows-detail.webp
           credit: generee
@@ -382,46 +351,41 @@ chapitres:
       - picto: pyramide
         motCle: fusion de patchs
         phrases:
-          - Entre deux étages, Swin fusionne chaque groupe de 2 × 2 patchs voisins en un seul ; avec cette fusion de patchs (patch merging), la grille devient plus grossière et les vecteurs plus larges, comme dans la pyramide d'un CNN.
+          - "Swin enchaîne quatre étages (stages). Entre deux étages, il fusionne chaque groupe de 2 × 2 patchs voisins en un seul. C’est la fusion de patchs (patch merging)."
+          - "La grille devient plus grossière et les vecteurs plus larges, comme dans la pyramide d’un CNN."
         points:
           - "À gauche, chaque couleur regroupe quatre voisins. Leurs quatre vecteurs sont mis bout à bout puis projetés en un seul. Les 16 jetons du dessin deviennent ainsi 4 jetons."
-          - des vecteurs deux fois plus larges
-          - quatre étages (stages), des détails fins aux grandes formes
+          - "chaque nouveau vecteur est deux fois plus large"
+          - "les premiers étages gardent les détails fins, les derniers voient les grandes formes"
         enSavoirPlus: |-
-          La fusion de patchs met bout à bout les vecteurs de chaque groupe de 2 × 2 patchs, soit 4C nombres,
-          puis, après une LayerNorm, une couche linéaire les ramène à 2C :
+          Quatre patchs voisins donnent quatre vecteurs de C nombres. Mis bout à bout, ils forment un vecteur de 4C nombres. Après une LayerNorm, une couche linéaire le ramène à 2C :
 
           = LN([x₁; x₂; x₃; x₄]) · W
           avec W : 4C × 2C
 
-          - x₁ à x₄ : les vecteurs de 4 patchs voisins, de C nombres chacun
-          - le côté de la grille est divisé par deux, la largeur doublée
+          Le côté de la grille est divisé par deux et la largeur des vecteurs double.
 
           ## Swin-T sur une image de 224 × 224
 
-          C = 96, blocs par étage {2, 2, 6, 2}, têtes de 32 dimensions :
+          Suis les quatre blocs du schéma, de gauche à droite. La face avant rétrécit et la profondeur grandit.
 
-          - étage 1 : 56 × 56 patchs × 96, 3 têtes
-          - étage 2 : 28 × 28 × 192, 6 têtes
-          - étage 3 : 14 × 14 × 384, 12 têtes
-          - étage 4 : 7 × 7 × 768, 24 têtes
+          !image
 
-          Les quatre cartes sont au 1/4, 1/8, 1/16 et 1/32 du côté de l'image, les mêmes pas que les étages
-          d'un ResNet. Pour la classification, les 49 vecteurs de l'étage 4 sont normalisés et moyennés, et
-          une couche linéaire donne les classes.
+          - étage 1 : 56 × 56 patchs de largeur 96, au 1/4 du côté de l’image
+          - étage 2 : 28 × 28 × 192, au 1/8
+          - étage 3 : 14 × 14 × 384, au 1/16
+          - étage 4 : 7 × 7 × 768, au 1/32
 
-          ## Taille et exactitude (accuracy) sur ImageNet-1K
+          Ce sont les mêmes résolutions que dans un ResNet. Pour classer l’image, on fait la moyenne des 49 vecteurs de l’étage 4, puis une couche linéaire donne les scores.
 
-          - Swin-T en 224 × 224 : 29M de poids, 4,5 GFLOPs, 81,3 %
-          - DeiT-S (un petit ViT : 22M de poids, D = 384, 6 têtes) en 224 × 224 : 4,6 GFLOPs, 79,8 %
-          - Swin-L, pré-entraîné sur ImageNet-22K, en 384 × 384 : 87,3 %
-        enSavoirPlusImage:
-          fichier: 03-patch-merging-detail.webp
-          credit: generee
-          alt: >-
-            Schéma : quatre blocs de gauche à droite, chacun avec une face avant plus petite et plus de
-            profondeur que le précédent : « stage 1 », « 56 × 56 × 96 » ; « stage 2 », « 28 × 28 × 192 » ;
-            « stage 3 », « 14 × 14 × 384 » ; « stage 4 », « 7 × 7 × 768 ».
+          Swin-T atteint 81,3 % sur ImageNet-1K pour 4,5 GFLOPs (milliards d’opérations par image). DeiT-S, un ViT de coût voisin (4,6), atteint 79,8 %.
+        enSavoirPlusImages:
+          - fichier: 03-patch-merging-detail.webp
+            credit: generee
+            alt: >-
+              Schéma : quatre blocs de gauche à droite, chacun avec une face avant plus petite et plus de
+              profondeur que le précédent : « stage 1 », « 56 × 56 × 96 » ; « stage 2 », « 28 × 28 × 192 » ;
+              « stage 3 », « 14 × 14 × 384 » ; « stage 4 », « 7 × 7 × 768 ».
         exemple:
           titre: "Quel détail peut survivre à la fusion ?"
           image:
@@ -442,32 +406,23 @@ chapitres:
       - picto: tour
         motCle: réseau de base pour la vision
         phrases:
-          - Avec ses quatre cartes, Swin peut remplacer le CNN dans les détecteurs et les segmenteurs, qui ont besoin de cartes fines pour les petits objets et grossières pour les grands ; il devient un réseau de base (backbone) pour la vision.
+          - "Un détecteur a besoin de cartes fines pour les petits objets et de cartes grossières pour les grands. Swin en fournit quatre, une par étage."
+          - "Il peut donc remplacer le CNN dans les détecteurs et les segmenteurs. Il devient un réseau de base (backbone) pour la vision."
         points:
           - ViT-B/16 donne une seule carte grossière, au 1/16 du côté de l'image
           - Swin donne quatre cartes, du 1/4 au 1/32, comme un ResNet
           - les grandes images restent abordables, grâce aux fenêtres
         enSavoirPlus: |-
-          Un détecteur ou un segmenteur, c'est un réseau de base suivi d'une tête. Les têtes de détection et
-          de segmentation comme Cascade Mask R-CNN ou UperNet ont été conçues pour les CNN : elles prennent
-          des cartes à plusieurs résolutions. ViT-B/16 ne donne qu'une carte de 14 × 14 vecteurs, au 1/16 du
-          côté ; Swin donne des cartes au 1/4, 1/8, 1/16 et 1/32, et se branche donc sur ces têtes sans
-          changement. L'attention par fenêtres garde un coût linéaire pour les grandes entrées de ces tâches,
-          jusqu'à 1333 × 800 pixels sur COCO.
+          Un détecteur réunit un réseau de base et une tête. Les têtes courantes, comme Cascade Mask R-CNN ou UperNet, ont été conçues pour les CNN : elles attendent des cartes à plusieurs résolutions. Compare les deux colonnes du schéma. ViT-B/16 garde la même résolution du bas en haut, au 1/16. Swin passe du 1/4 au 1/32 et se branche donc sur ces têtes sans changement.
 
-          ## Même tête, autre réseau de base (article Swin, tables 2 et 3)
+          ## Même tête, autre réseau de base
 
-          - détection sur COCO, Cascade Mask R-CNN : ResNet-50, 46,3 de box AP (82M de poids) ; Swin-T, 50,5
-            (86M)
-          - segmentation sur ADE20K, UperNet : DeiT-S, 44,0 de mIoU ; Swin-S, 49,3, mesuré en test
-            multi-échelle, comme l'article le rapporte (47,6 en une seule échelle, d'après le dépôt officiel)
+          - détection sur COCO : 46,3 de box AP avec ResNet-50, 50,5 avec Swin-T
+          - segmentation sur ADE20K : 44,0 de mIoU avec DeiT-S, 49,3 avec Swin-S
 
-          ## Meilleurs résultats de l'article
+          Le 49,3 vient d’un test à plusieurs échelles. À une seule échelle, Swin-S obtient 47,6.
 
-          Swin-L pré-entraîné sur ImageNet-22K : 58,7 de box AP et 51,1 de mask AP sur COCO test-dev, 53,5 de
-          mIoU sur ADE20K val, chacun au-dessus du meilleur résultat précédent. L'AP mesure à quel point les
-          boîtes ou les masques correspondent aux vrais objets ; la mIoU, le recouvrement entre régions
-          prédites et vraies, en moyenne sur les classes.
+          L’AP (précision moyenne) note l’accord entre les boîtes prédites et les vrais objets. La mIoU mesure le recouvrement entre régions prédites et vraies, en moyenne sur les classes.
         enSavoirPlusImage:
           fichier: 04-vision-backbone-detail.webp
           credit: generee
@@ -486,30 +441,26 @@ chapitres:
         motCle: ConvNeXt
         phrases:
           - "Le transformer est-il meilleur, ou seulement son entraînement ? ConvNeXt (2022) modernise un ResNet-50 pas à pas, sans attention."
-          - "La recette d’entraînement moderne seule le fait passer de 76,1 % à 78,8 %. Des choix de conception venus de ViT le mènent ensuite à 82,1 %, au-dessus de Swin-T à 81,3 %."
+          - "Avec la seule recette d’entraînement moderne, sa précision sur ImageNet passe de 76,1 % à 78,8 %. Des choix de conception venus des transformers la mènent ensuite à 82,1 %. Swin-T est à 81,3 %."
         points:
           - "la recette compte autant que l’architecture"
-          - "étapes de conception : une entrée en patchs 4 × 4 (patchify stem), de grands noyaux 7 × 7 par canal (depthwise), un goulot inversé, GELU, LayerNorm"
+          - "une entrée qui découpe l’image en patchs de 4 × 4 (patchify stem)"
+          - "de grands filtres 7 × 7, un par canal (depthwise)"
+          - "LayerNorm et GELU, comme dans ViT, à la place de BatchNorm et ReLU"
         enSavoirPlus: |-
-          Le schéma explique la convolution par canal, pour 96 canaux et des noyaux 7 × 7. Chaque canal garde son
-          propre filtre au lieu de lire tous les autres : 96 fois moins de poids. Les couches 1 × 1 mélangent ensuite
-          les canaux.
+          Le schéma explique la convolution par canal (depthwise), pour 96 canaux et des noyaux 7 × 7. À gauche, chaque filtre lit tous les canaux. À droite, chaque canal garde son propre filtre : il faut 96 fois moins de poids. Des couches 1 × 1 mélangent ensuite les canaux.
 
-          ## Les étapes (Liu et al., 2022, ImageNet-1k, environ 4,5 GFLOPs)
+          ## Les étapes (Liu et al., 2022)
 
-          - recette : 300 époques, AdamW, Mixup, CutMix, RandAugment, profondeur stochastique : 76,1 → 78,8 %
-          - macro-conception : étages de 3, 3, 9 et 3 blocs, une entrée « patchify » (convolution 4 × 4, pas 4)
-          - convolution par canal (depthwise), canaux plus larges, goulot inversé (inverted bottleneck)
-          - noyaux 7 × 7, moins d'activations et de normalisations, GELU, LayerNorm au lieu de BatchNorm
-          - résultat : ConvNeXt-T 82,1 %, Swin-T 81,3 %
+          - recette : 300 époques, AdamW et des augmentations plus fortes, de 76,1 à 78,8 %
+          - étages : 3, 3, 9 et 3 blocs, après l’entrée en patchs
+          - bloc : un goulot inversé (inverted bottleneck), qui élargit les canaux avant de les réduire
 
-          ## Biais de forme et robustesse
+          Avec les filtres 7 × 7 et les nouvelles normalisations, ConvNeXt-T atteint 82,1 % pour environ 4,5 GFLOPs, comme Swin-T.
 
-          Geirhos et al. (2019) ont montré que les CNN entraînés sur ImageNet s'appuient plus sur la texture
-          que sur la forme, à l'inverse des humains. Les ViT ont plutôt un biais de forme (shape bias) plus
-          fort, et les plus grands se rapprochent des humains. Pourtant, avec la même recette, les CNN peuvent
-          être aussi robustes que les transformers face aux attaques adverses (Bai et al., 2021). Compare des
-          architectures seulement à recette, données et calcul égaux.
+          ## Texture, forme et robustesse
+
+          Les CNN entraînés sur ImageNet s’appuient plus sur la texture que sur la forme (Geirhos et al., 2019). Les ViT regardent davantage la forme. Mais à recette égale, un CNN peut résister aussi bien qu’un transformer aux images modifiées pour le tromper (Bai et al., 2021). Compare donc deux architectures à recette, données et calcul égaux.
         enSavoirPlusImage:
           fichier: 55-convnext-detail.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
@@ -522,40 +473,33 @@ chapitres:
         motCle: positions modernes (modern position encodings)
         phrases:
           - "Le plongement de position rotatif (RoPE) fait tourner chaque requête et chaque clé d’un angle qui grandit avec sa position. Le score q · k ne dépend alors que de l’écart entre deux jetons."
+          - "Sur le dessin, chaque position ajoute 30°. Entre 1 et 3, l’écart d’angle vaut 60°. Entre 2 et 4 aussi."
           - "En 2-D, la moitié des composantes tourne avec la colonne et l’autre moitié avec la ligne. Un modèle entraîné à une résolution en lit alors plus facilement une autre."
         points:
-          - "des positions absolues apprises doivent être interpolées pour changer de résolution (leçon sur ViT)"
+          - "des positions absolues apprises doivent être interpolées, c’est-à-dire recalculées pour la nouvelle grille (leçon sur ViT)"
           - "FlexiViT (2022) : un seul modèle pour toutes les tailles de patch"
           - "NaViT (2023) : des images à leur résolution et à leur forme d’origine, regroupées dans une seule suite"
         enSavoirPlus: |-
-          Le schéma illustre la dernière méthode de ce volet, NaViT. Trois images de 6, 4 et 2 patchs forment une
-          seule suite de 12. Le masque garde 36 + 16 + 4 = 56 scores sur 144 : chaque image ne regarde qu’elle-même.
-
-          ## RoPE avec deux composantes
-
-          Fais tourner la requête en position m de mθ et la clé en position n de nθ. Les rotations gardent les
-          longueurs, donc, avec α l'angle entre q et k avant rotation :
+          La requête en position m tourne de mθ, et la clé en position n de nθ. Une rotation garde les longueurs. Si α est l’angle entre q et k avant rotation, on obtient :
 
           = q_m · k_n
           = ‖q‖ ‖k‖ cos(α + (m − n)θ)
 
-          Exemple, θ = 30°, q et k égaux : les positions 3 et 1 donnent cos 60° = 0,5 ; les positions 4 et 2
-          donnent aussi cos 60° = 0,5. Seul l'écart compte. Su et al. (2021) ont introduit RoPE pour le texte ;
-          Heo et al. (2024) l'ont adapté aux images en 2-D.
+          Prends θ = 30° et deux vecteurs égaux de longueur 1. Les positions 3 et 1 donnent cos 60° = 0,5. Les positions 4 et 2 aussi. Su et al. (2021) ont créé RoPE pour le texte ; Heo et al. (2024) l’ont adapté aux images.
 
-          ## Changer de résolution
+          ## Les autres façons de changer de résolution
 
-          - interpolation : redimensionner en 2-D la grille des plongements appris, puis affiner (ViT, DeiT)
-          - FlexiViT (Beyer et al., 2022) : entraîner avec une taille de patch tirée au hasard entre 8 et 48
-            pixels, en redimensionnant les poids du plongement de patch ; un seul modèle sert tous les budgets
-            de calcul
-          - NaViT (Dehghani et al., 2023) : « Patch n’ Pack » met les patchs de plusieurs images, chacune à sa
-            taille et à son format, dans une seule suite, avec des masques pour que les images ne se regardent
-            pas entre elles
-        enSavoirPlusImage:
-          fichier: 57-positions-modernes-detail.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "« 3 images » de 6 patchs orange, 4 verts et 2 foncés deviennent « one sequence of 12 » (une seule suite de 12). Dans la grille de 12 × 12 scores, seuls trois blocs de la diagonale sont colorés. En bas : « 56 of 144 scores: each image to itself » (chaque image avec elle-même)."
+          - interpolation : redimensionner la grille des plongements appris, puis affiner
+          - FlexiViT : entraîner avec une taille de patch tirée au hasard, entre 8 et 48 pixels
+          - NaViT : mettre bout à bout les patchs de plusieurs images, chacune à sa taille
+
+          Dans NaViT, un masque empêche les images de se regarder entre elles. Sur le schéma, trois images de 6, 4 et 2 patchs forment une suite de 12. On garde 36 + 16 + 4 = 56 scores sur 144.
+
+          !image
+        enSavoirPlusImages:
+          - fichier: 57-positions-modernes-detail.webp
+            credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+            alt: "« 3 images » de 6 patchs orange, 4 verts et 2 foncés deviennent « one sequence of 12 » (une seule suite de 12). Dans la grille de 12 × 12 scores, seuls trois blocs de la diagonale sont colorés. En bas : « 56 of 144 scores: each image to itself » (chaque image avec elle-même)."
         image:
           fichier: 57-positions-modernes.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
@@ -591,35 +535,22 @@ chapitres:
           - l'erreur se mesure sur les patchs masqués seulement
           - ensuite, le ViT est affiné sur une tâche étiquetée
         enSavoirPlus: |-
-          Pour ViT-B/16 sur une image de 224 × 224 : 196 patchs, 147 masqués au hasard, 49 visibles. Le réseau
-          prédit les 768 valeurs de pixels (16 × 16 × 3) de chaque patch ; la perte est l'erreur quadratique
-          moyenne sur les seuls patchs masqués, moyennée sur leurs pixels :
+          Pour ViT-B/16 et une image de 224 × 224, on cache 147 patchs sur 196. Le réseau prédit les 768 valeurs (16 × 16 × 3) de chaque patch. Seuls les patchs cachés comptent dans la perte. Sur le schéma, ils sont entourés en jaune.
 
           = L = 1 / (768 · |M|)
             · Σᵢ∈M ‖x̂ᵢ − xᵢ‖²
 
           - M : les 147 patchs masqués
-          - xᵢ : les vrais pixels du patch i, dans la meilleure version normalisés par la moyenne et l'écart
-            type de ce patch
+          - xᵢ : les vrais pixels du patch i ; dans la meilleure version, on les normalise par la moyenne et l’écart type du patch
           - x̂ᵢ : les pixels prédits
 
-          ## Pourquoi tant de trous ?
+          ## Pourquoi cacher autant ?
 
-          Dans l'étude du taux de masquage (figure 5), 75 % marche bien pour l'affinage comme pour
-          le sondage linéaire (linear probing) : un classifieur linéaire entraîné sur les caractéristiques
-          figées.
+          Dans une image, deux patchs voisins se ressemblent souvent. Avec peu de trous, le réseau peut imiter les voisins sans comprendre la scène. Le texte est plus dense : BERT ne masque qu’environ 15 % des mots. De plus, l’encodeur ne lit qu’un quart des patchs, ce qui réduit beaucoup le calcul (carte suivante).
 
-          Une image est très redondante dans l’espace. Avec peu de trous, le réseau peut combler chacun en
-          interpolant ses voisins visibles, sans comprendre la scène. Le texte est plus dense : BERT ne masque
-          qu’environ 15 % des mots. MAE tire les patchs cachés uniformément au hasard : les patchs visibles ne
-          sont donc pas concentrés vers le centre. L’encodeur ne lit alors qu’un quart des patchs, ce qui rend
-          le pré-entraînement bien moins coûteux (carte suivante).
+          ## Le gain
 
-          ## Résultats (ImageNet-1K seul, après affinage, table 3)
-
-          - ViT-L/16 entraîné depuis zéro : 82,6 %
-          - ViT-L/16 pré-entraîné avec MAE : 85,9 %
-          - ViT-H/14 avec MAE, affiné en 448 × 448 : 87,8 %
+          Sur ImageNet-1K, un ViT-L/16 entraîné depuis zéro atteint 82,6 %. Pré-entraîné avec MAE puis affiné, il atteint 85,9 %.
         enSavoirPlusImage:
           fichier: 05-masked-autoencoder-mae-detail.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code, photo générée", url: "https://github.com/thibaut-d/cours"}
@@ -652,32 +583,19 @@ chapitres:
           - Seuls les patchs visibles et le jeton de classe traversent l’encodeur pendant l’apprentissage. Une
             fois le décodeur retiré, l’encodeur lit tous les patchs.
         enSavoirPlus: |-
-          Comptons d’abord les patchs seuls. Sur 196 patchs, 49 restent visibles. L’encodeur de ViT-B/16 reçoit ces 49 patchs avec leur position. Il produit 49 vecteurs de 768 nombres.
+          Lis le schéma de haut en bas. Chaque ligne donne le nombre de patchs, puis la largeur de leurs vecteurs.
 
-          Le décodeur attend 512 nombres par position. Une couche linéaire projette chaque vecteur de 768 à 512 nombres. On a toujours 49 vecteurs.
+          - encodeur : 49 patchs visibles, 768 nombres chacun
+          - projection : une couche linéaire ramène chaque vecteur à 512 nombres, la largeur du décodeur
+          - masques : on insère 147 copies d’un même vecteur appris, le jeton de masque (mask token), puis on remet les 196 vecteurs dans l’ordre de l’image et on ajoute leurs positions
+          - décodeur : 8 blocs, sans changer de taille
+          - pixels : 768 valeurs par patch, soit 16 × 16 pixels à 3 canaux
 
-          On insère 147 jetons de masque (mask tokens), copies d’un vecteur appris de 512 nombres. On remet les 196 vecteurs dans l’ordre de l’image, puis on ajoute les plongements de position.
+          Le jeton de classe suit le même chemin. Le décodeur traite donc 197 jetons. On écarte la prédiction du jeton de classe.
 
-          ## Et le jeton de classe ?
+          ## Pourquoi c’est rapide
 
-          Dans le code des auteurs, ce jeton accompagne les 49 patchs dans l’encodeur. Lui aussi passe de 768 à 512 nombres. On le garde à part pendant la remise en ordre des patchs. Il rejoint ensuite les 196 vecteurs avant l’ajout des positions. Les 8 blocs du décodeur traitent donc 197 jetons.
-
-          La dernière couche produit 768 valeurs par jeton. On écarte la prédiction du jeton de classe. Il reste 196 patchs de 16 × 16 pixels à 3 canaux.
-
-          Par jeton, les blocs du décodeur demandent environ 9 % du calcul de l’encodeur ViT-L et 30 % de celui de ViT-B.
-
-          ## Pourquoi c'est rapide
-
-          Avec le jeton de classe, l’encodeur traite 50 jetons au lieu de 197. Ses couches linéaires font environ 4 fois moins de calculs. Le nombre de scores par tête passe de 197² = 38 809 à 50² = 2 500.
-
-          Garder les jetons de masque hors de l'encodeur divise le calcul
-          total d'entraînement par 3,3 pour ViT-L (par 2,8 en temps réel) et améliore aussi l'exactitude (84,9
-          % contre 84,2 %, table 1c).
-
-          ## Après le pré-entraînement
-
-          Le décodeur est jeté. L'encodeur est affiné, ou sondé, sur des images entières : 196 patchs, sans
-          masquage.
+          Avec le jeton de classe, l’encodeur lit 50 jetons au lieu de 197. Le nombre de scores par tête passe de 197² = 38 809 à 50² = 2 500. Pour ViT-L, garder les jetons de masque hors de l’encodeur divise le calcul d’entraînement par 3,3. L’exactitude progresse aussi, de 84,2 à 84,9 %.
         enSavoirPlusImage:
           fichier: 06-asymmetric-encoder-detail.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
@@ -695,56 +613,40 @@ chapitres:
           - "SimCLR (2020) prend ses négatifs dans le lot, il lui faut donc de très grands lots"
           - "MoCo (2019) garde une file de clés passées, produites par un encodeur qui bouge lentement"
         enSavoirPlus: |-
-          Le schéma montre comment la température τ répartit la poussée entre deux négatifs, avec des similarités
-          inventées. À τ = 0,5, le plus proche en reçoit 73 %. À τ = 0,1, il en reçoit 99 %, alors que c’est un autre
-          cône.
-
-          Pour une ancre i, son positif j et les autres images k du lot, zᵢ est le vecteur de la vue i, sim la
-          similarité cosinus et τ une température qui rend le softmax plus tranché quand elle est petite. Note
-          sᵢⱼ = sim(zᵢ, zⱼ). La perte InfoNCE vaut :
+          Pour une ancre i et son positif j, sᵢⱼ est la similarité cosinus de leurs vecteurs. La perte InfoNCE demande de retrouver le positif parmi tous les autres recadrages k du lot :
 
           = Lᵢ = −log Pᵢⱼ
           Pᵢⱼ = exp(sᵢⱼ / τ)
             / Σₖ≠ᵢ exp(sᵢₖ / τ)
 
-          C'est une entropie croisée de softmax : retrouver le positif parmi tous les candidats.
+          C’est un softmax suivi d’une entropie croisée. La température τ règle la netteté du choix.
 
           ## Exemple, τ = 0,5
 
-          Les similarités 0,9 (positif), 0,1 et 0 (négatifs) donnent 1,8, 0,2 et 0 après division par τ.
-          Exponentielles : 6,05, 1,22 et 1,00. Le positif reçoit 6,05 / 8,27 = 0,73, et la perte vaut
-          −ln 0,73 = 0,31.
+          Le positif a une similarité de 0,9. Les deux négatifs ont 0,1 et 0. Après division par τ, on a 1,8, 0,2 et 0. Les exponentielles valent 6,05, 1,22 et 1,00. Le positif reçoit 6,05 / 8,27 = 0,73, et la perte vaut −ln 0,73 = 0,31.
 
-          ## Deux façons d'obtenir des négatifs
+          ## Quels négatifs repousse-t-on ?
 
-          - SimCLR (Chen et al., 2020) : des lots de 4 096 images, donc 2 × 4 096 − 2 = 8 190 négatifs par ancre
-          - MoCo (He et al., 2019) : une file de 65 536 clés venues d'un encodeur de clés mis à jour par moment
-            (momentum), θₖ ← 0,999 θₖ + 0,001 θ_q, où θ_q sont les poids de l'encodeur de requêtes, entraîné
-            par gradient
+          Un petit τ concentre la poussée sur les négatifs les plus proches. Sur le schéma, le plus proche est un autre cône. Il reçoit 73 % de la poussée à τ = 0,5, et 99 % à τ = 0,1. Un τ trop petit sépare donc des images de même nature (Wang et Liu, 2021).
 
-          ## Ce que la perte garantit
+          !image
 
-          Avec N candidats (un positif, N − 1 négatifs), van den Oord et al. (2018) montrent qu’InfoNCE borne
-          l’information mutuelle entre les deux vues, c’est-à-dire l’information qu’elles partagent :
+          ## Pourquoi beaucoup de négatifs ?
+
+          Avec N candidats, un positif et N − 1 négatifs, la perte borne l’information mutuelle I, celle que partagent les deux vues :
 
           = I(vue 1 ; vue 2) ≥ log N − L
 
-          La borne ne peut jamais dépasser log N. Plus de négatifs donnent une borne plus serrée et plus de
-          négatifs difficiles, proches de l’ancre. D’où les très grands lots de SimCLR.
-
-          La température τ fixe les négatifs qui comptent. Un petit τ met l’essentiel du gradient sur les
-          négatifs les plus proches. Trop petit, il repousse aussi des négatifs de même nature, comme deux
-          cônes différents, et casse une structure utile (Wang et Liu, 2021).
+          La borne ne dépasse jamais log N : il faut donc beaucoup de candidats. SimCLR prend des lots de 4 096 images, soit 2 × 4 096 − 2 = 8 190 négatifs par ancre. MoCo garde une file de 65 536 clés. L’encodeur qui les produit garde 99,9 % de ses poids à chaque pas et prend 0,1 % de ceux de l’autre encodeur.
 
           ## Deux constats de SimCLR
 
-          - un petit MLP, la tête de projection, suit l’encodeur pendant l’entraînement puis est jeté ; les
-            caractéristiques d’avant la tête battent celles d’après de plus de 10 points en sonde linéaire
-          - le recadrage aléatoire combiné à la distorsion de couleur compte le plus parmi les augmentations
-        enSavoirPlusImage:
-          fichier: 50-apprentissage-contrastif-detail.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "« who gets pushed away? » (qui est repoussé ?). À « τ = 0.5 » : « other cone, sim 0.6 » (autre cône, similarité 0,6) 73 %, « road, sim 0.1 » (route, similarité 0,1) 27 %. À « τ = 0.1 » : autre cône 99 %, route 1 %."
+          - tête de projection : un petit MLP suit l’encodeur pendant l’entraînement, puis on le jette. Les caractéristiques d’avant ce MLP gagnent plus de 10 points en sonde linéaire, un classifieur linéaire posé sur des caractéristiques figées
+          - augmentations : le recadrage aléatoire combiné au changement de couleurs compte le plus
+        enSavoirPlusImages:
+          - fichier: 50-apprentissage-contrastif-detail.webp
+            credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+            alt: "« who gets pushed away? » (qui est repoussé ?). À « τ = 0.5 » : « other cone, sim 0.6 » (autre cône, similarité 0,6) 73 %, « road, sim 0.1 » (route, similarité 0,1) 27 %. À « τ = 0.1 » : autre cône 99 %, route 1 %."
         exemple:
           titre: "Pourquoi faut-il aussi repousser ?"
           image:
@@ -815,32 +717,28 @@ chapitres:
           - "BYOL (2020) : la branche cible est une moyenne mobile de la branche en ligne, celle qu’entraîne le gradient ; DINO, la carte suivante, reprend cette idée"
           - "SimSiam (2020) : les mêmes poids dans les deux branches ; il faut le prédicteur et l’arrêt du gradient"
         enSavoirPlus: |-
-          Le schéma place les deux vecteurs sur un cercle de rayon 1. L’entraînement tourne p vers z ; z ne bouge pas
-          à cette étape. Avec un cosinus de 0,8, le carré de leur distance vaut 0,4 : c’est la perte.
-
-          Avec p la sortie du prédicteur pour la vue 1 et z le vecteur de la vue 2, tous deux normalisés, la
-          perte vaut :
+          Appelle p la sortie du prédicteur pour la vue 1, et z le vecteur de la vue 2. On les ramène à la longueur 1. La perte est le carré de leur distance :
 
           = L = ‖p/‖p‖ − z/‖z‖‖²
           = 2 − 2 · cos(p, z)
 
-          Seul p reçoit un gradient ; z est traité comme une constante (arrêt du gradient). La perte est
-          rendue symétrique en échangeant les deux vues.
+          Sur le schéma, le cosinus vaut 0,8, donc L = 2 − 1,6 = 0,4. L’entraînement tourne p vers z. Le vecteur z ne bouge pas à cette étape : c’est l’arrêt du gradient. On échange ensuite les rôles des deux vues.
 
-          ## Exemple
+          !image
 
-          cos(p, z) = 0,8 donne L = 2 − 1,6 = 0,4. Un accord parfait donne 0.
+          ## Pourquoi elle ne s’effondre pas
 
-          ## Pourquoi elle ne s'effondre pas
+          Une sortie constante donnerait aussi L = 0. Dans SimSiam, il faut les deux pièces pour l’éviter (Chen et He, 2020) :
 
-          Une sortie constante donnerait aussi L = 0, et pourtant cela n'arrive pas en pratique. Dans SimSiam
-          (Chen et He, 2020), retirer l'arrêt du gradient fait s'effondrer l'entraînement : 0,1 % de
-          précision, le hasard parmi 1 000 classes. Retirer le prédicteur donne aussi 0,1 %. Avec les deux : 67,7 % (ResNet-50, 100 époques, sonde
-          linéaire). BYOL (Grill et al., 2020) atteint 74,3 % avec un ResNet-50, sans aucun négatif.
-        enSavoirPlusImage:
-          fichier: 51-non-contrastif-detail.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "Un cercle et deux flèches parties du centre, « p » en orange et « z » en bleu foncé, « cos 0.8 ». Une flèche courbe, « p moves » (p bouge), va vers z. « z stays: stop-grad » (z reste : arrêt du gradient). En bas : « squared distance = 2 − 2 × 0.8 = 0.4 » (distance au carré)."
+          - avec les deux : 67,7 % en sonde linéaire (ResNet-50, 100 époques)
+          - sans arrêt du gradient : 0,1 %, le hasard parmi 1 000 classes
+          - sans prédicteur : 0,1 % aussi
+
+          BYOL (Grill et al., 2020) atteint 74,3 % avec un ResNet-50, toujours sans négatif.
+        enSavoirPlusImages:
+          - fichier: 51-non-contrastif-detail.webp
+            credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+            alt: "Un cercle et deux flèches parties du centre, « p » en vert et « z » en bleu foncé, « cos 0.8 ». Une flèche courbe, « p moves » (p bouge), va vers z. « z stays: stop-grad » (z reste : arrêt du gradient). En bas : « squared distance = 2 − 2 × 0.8 = 0.4 » (distance au carré)."
         image:
           fichier: 51-non-contrastif.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
@@ -848,43 +746,34 @@ chapitres:
       - picto: personne
         motCle: auto-distillation (DINO)
         phrases:
-          - "Dans DINO, deux copies du ViT regardent des recadrages différents de la même photo. Le professeur (teacher) voit le chien entier. L’élève (student) ne voit ici que sa tête. Il apprend à retrouver la répartition des scores du professeur. On appelle cette méthode auto-distillation (self-distillation)."
+          - "Dans DINO, deux copies du ViT regardent des recadrages différents de la même photo. Le professeur (teacher) voit le chien entier. L’élève (student) ne voit ici que sa tête."
+          - "Chaque copie résume sa vue par une liste de scores, sans nom de classe. L’élève apprend à retrouver ceux du professeur. On appelle cette méthode auto-distillation (self-distillation)."
         points:
           - aucune étiquette, la réponse n'est que la sortie du professeur
           - "La flèche « slow average » porte sur les poids. Après chaque mise à jour de l’élève, le professeur rapproche légèrement ses propres poids de ceux de l’élève."
           - les petits recadrages ne vont qu'à l'élève, qui doit deviner le tout à partir d'une partie
         enSavoirPlus: |-
-          Les deux réseaux, un ViT suivi d'une petite tête MLP, donnent K = 65 536 scores, transformés en
-          probabilités avec une température (temperature) :
+          Le schéma suit deux recadrages, x₁ pour l’élève et x₂ pour le professeur. Chaque réseau est un ViT suivi d’une petite tête MLP. Il donne K = 65 536 scores, qu’un softmax transforme en probabilités :
 
           = Pₛ(x) = softmax(
             g_θs(x) / τₛ)
           Pₜ(x) = softmax(
             (g_θt(x) − c) / τₜ)
 
-          L'élève apprend à imiter le professeur par une entropie croisée (cross-entropy), H(a, b) =
-          −Σₖ aₖ log bₖ, sommée sur les paires de recadrages différents (équation 3) :
+          Le centre c et les températures τ évitent l’effondrement (carte suivante). L’élève réduit l’entropie croisée H(a, b) = −Σₖ aₖ log bₖ, sommée sur les paires de recadrages différents :
 
           = L = Σ H(Pₜ(x), Pₛ(x′))
           sur x′ ≠ x
 
-          ## Recadrages multiples (multi-crop)
+          De chaque photo, on tire 2 grands recadrages de 224 × 224 et plusieurs petits de 96 × 96. L’élève les voit tous. Le professeur ne voit que les grands.
 
-          De chaque image : 2 recadrages globaux de 224 × 224 qui en couvrent plus de la moitié, et plusieurs
-          recadrages locaux de 96 × 96 qui en couvrent moins. Tous vont à l'élève, seuls les globaux vont au
-          professeur : l'élève doit retrouver l'objet entier à partir d'une partie.
+          ## Comment le professeur avance
 
-          ## Le professeur
-
-          Le professeur ne reçoit aucun gradient. Après chaque pas, ses poids se rapprochent un peu de ceux de
-          l'élève :
+          Il ne reçoit aucun gradient. Après chaque pas, ses poids θₜ se rapprochent de ceux de l’élève, θₛ :
 
           = θₜ ← λ θₜ + (1 − λ) θₛ
 
-          avec λ qui va de 0,996 à 1 pendant l'entraînement : une moyenne mobile exponentielle (exponential
-          moving average, EMA). Il est plus stable que l'élève et meilleur que lui tout au long de
-          l'entraînement : il donne donc de bonnes cibles. Ensuite, c'est le réseau de base du professeur
-          qu'on garde : le code officiel évalue et publie le professeur, et la tête MLP est retirée.
+          Le coefficient λ va de 0,996 à 1. Cette moyenne mobile exponentielle (exponential moving average, EMA) rend le professeur plus stable et meilleur que l’élève. À la fin, on garde donc le réseau de base du professeur, sans sa tête MLP.
         enSavoirPlusImage:
           fichier: 07-self-distillation-dino-detail.webp
           credit: generee
@@ -914,62 +803,48 @@ chapitres:
       - picto: thermometre
         motCle: éviter l'effondrement
         phrases:
-          - Sans étiquettes, deux réseaux peuvent s'accorder en donnant la même réponse pour toutes les images ; DINO empêche cet effondrement (collapse) par le centrage (centring) et l'affûtage (sharpening) des réponses du professeur.
+          - "Sans étiquettes, deux réseaux peuvent s’accorder en donnant la même réponse pour toutes les images. C’est l’effondrement (collapse)."
+          - "DINO l’empêche en réglant deux fois les réponses du professeur, par le centrage (centring) et l’affûtage (sharpening)."
         points:
-          - le centrage, pour qu'aucune sortie ne gagne pour toutes les images
-          - l'affûtage, pour que la réponse ne soit pas plate
-          - les deux ensemble gardent des réponses qui changent d'une image à l'autre
+          - "centrage : on retire à chaque sortie sa moyenne, pour qu’aucune ne gagne sur toutes les images"
+          - "affûtage : on accentue les écarts entre les sorties, pour que la réponse ne soit pas plate"
+          - "les deux ensemble gardent des réponses qui changent d’une image à l’autre"
         enSavoirPlus: |-
-          Deux distributions inutiles illustrent l’effondrement : une composante domine sur toutes les images, ou toutes les composantes sont équiprobables. Dans le second cas, l’entropie croisée de deux réponses uniformes vaut ln(K), même si les réseaux s’accordent parfaitement.
+          L’effondrement a deux formes. Une même sortie domine pour toutes les images, ou toutes les sorties sont égales. Le centrage combat la première, mais pousse vers la seconde. L’affûtage fait l’inverse. Il faut donc les deux.
 
-          ## Centrage (centring)
+          ## Centrage
 
-          Les scores du professeur sont décalés d'un centre c, moyenne mobile de leur moyenne sur le lot
-          (équation 4) :
+          On retire aux scores du professeur un centre c, la moyenne mobile de ses scores sur les lots :
 
           = c ← m c + (1 − m)
             · (1/B) Σᵢ g_θt(xᵢ)
 
-          - B : la taille du lot ; m : un taux, par exemple 0,9
-          - il empêche une dimension de dominer, mais pousse vers la sortie uniforme
+          B est la taille du lot et m un taux, par exemple 0,9.
 
-          ## Affûtage (sharpening)
+          ## Affûtage
 
-          La température du professeur est basse, τₜ = 0,04, montée à 0,07 pendant les 30 premières époques,
-          contre τₛ = 0,1 pour l'élève : la distribution du professeur est pointue, ce qui éloigne de la
-          sortie uniforme. L'annexe D teste des températures fixes : τₜ = 0,04 donne 69,6 % en k plus proches
-          voisins et 0,06 encore 68,7 %, mais à 0,08 l'entraînement s'effondre (0,1 %) : au-dessus de 0,06, la
-          perte tend vers ln K. Partir de 0,04 et monter jusqu'à 0,07 évite l'effondrement (69,7 %).
+          Le professeur a une température plus basse que l’élève. Sur le schéma, les mêmes scores donnent une réponse plus pointue à τₜ = 0,04 qu’à τₛ = 0,1. Avec une température fixe de 0,08, la réponse devient plate et l’entraînement s’effondre.
 
-          ## Résultats (ImageNet, caractéristiques figées, table 2)
-
-          - ViT-S/16 : 77,0 % avec un classifieur linéaire, 74,5 % avec les k plus proches voisins (k-NN)
-          - ViT-B/8 : 80,1 % en linéaire, 77,4 % en k-NN
-          - ViT-S supervisé, pour comparer : 79,8 %
+          !image
 
           ## Effondrement dimensionnel
 
-          Un échec plus discret : les images gardent des vecteurs différents, mais ces vecteurs n’occupent que
-          quelques directions de l’espace. Jing et al. (2022) montrent qu’il touche aussi l’apprentissage
-          contrastif.
+          Il existe un échec plus discret. Les images gardent des vecteurs différents, mais ceux-ci n’occupent que quelques directions de l’espace.
 
-          Premier contrôle, celui de SimSiam : normalise chaque plongement (embedding) à la longueur 1 et mesure l’écart type de chaque dimension sur un lot. Une sortie saine reste proche de 1/√d. Proche de 0 partout, toutes les images reçoivent le même vecteur : c’est l’effondrement complet.
+          Premier contrôle : ramène chaque plongement (embedding) à la longueur 1, puis mesure l’écart type de chaque dimension sur un lot. Avec d dimensions bien utilisées, il reste proche de 1/√d. S’il est presque nul partout, l’effondrement est complet.
 
-          Ce contrôle ne suffit pas. Si tous les vecteurs valent (0,71 ; 0,71) ou (−0,71 ; −0,71), chaque dimension varie, avec un écart type de 0,71. Pourtant, tous tiennent sur une seule droite. Regarde donc aussi les valeurs propres de la matrice de covariance : un spectre sain décroît lentement ; un spectre effondré tombe presque à zéro après quelques valeurs.
+          Ce contrôle ne suffit pas. Supposons que tous les vecteurs valent (0,71 ; 0,71) ou (−0,71 ; −0,71). Chaque dimension varie, avec un écart type de 0,71. Pourtant, tous tiennent sur une droite. Regarde donc aussi les valeurs propres de la matrice de covariance. Si elles tombent presque à zéro après quelques valeurs, l’espace est mal utilisé.
 
-          - VICReg (Bardes, Ponce et LeCun, 2022) : un terme de variance garde l’écart type de chaque dimension
-            au-dessus d’un seuil ; un terme de covariance décorrèle les dimensions
-          - Barlow Twins (Zbontar et al., 2021) : pousse la matrice de corrélation croisée des deux vues vers
-            l’identité
-        enSavoirPlusImage:
-          fichier: 08-avoiding-collapse-detail.webp
-          credit: generee
-          alt: >-
-            Schéma, pour illustrer : les mêmes scores, « same scores, two temperatures » (mêmes
-            scores, deux températures), passent par deux softmax. « student: τₛ = 0.1 » : quatre
-            barres vertes de hauteurs 0,3, 1, 0,5, 0,2. « teacher: τₜ = 0.04 » : quatre barres
-            bleues, la même barre la plus haute, puis environ 0,05, 0,18 et 0,02 : les barres de
-            l'élève à la puissance 2,5.
+          VICReg (Bardes, Ponce et LeCun, 2022) agit sur les deux défauts. Un terme de variance garde l’écart type de chaque dimension au-dessus d’un seuil. Un terme de covariance empêche les dimensions de se copier. Barlow Twins (2021) poursuit le même but avec la corrélation entre les deux vues.
+        enSavoirPlusImages:
+          - fichier: 08-avoiding-collapse-detail.webp
+            credit: generee
+            alt: >-
+              Schéma, pour illustrer : les mêmes scores, « same scores, two temperatures » (mêmes
+              scores, deux températures), passent par deux softmax. « student: τₛ = 0.1 » : quatre
+              barres vertes de hauteurs 0,3, 1, 0,5, 0,2. « teacher: τₜ = 0.04 » : quatre barres
+              bleues, la même barre la plus haute, puis environ 0,05, 0,18 et 0,02 : les barres de
+              l'élève à la puissance 2,5.
         image:
           fichier: 08-avoiding-collapse.webp
           credit: generee
@@ -1015,39 +890,29 @@ chapitres:
           - Pour savoir si ces poids dessinent bien le cône, garde les cases qui dépassent un seuil et
             compare-les à un masque tracé à la main.
         enSavoirPlus: |-
-          Les cartes de la figure 1 de l'article viennent d'un ViT-S/8 : des patchs de 8 × 8 pixels, donc 28 ×
-          28 = 784 patchs plus le jeton de classe, 785 jetons pour une image de 224 × 224. Au dernier bloc,
-          chacune des 6 têtes a une ligne d'attention pour le jeton de classe : 784 poids sur les patchs,
-          affichés comme une carte de 28 × 28.
+          Dans une tête, le jeton de classe donne un poids à chaque patch. Affichés à leur place dans l’image, ces poids forment une carte. Avec ViT-S/8 et une image de 224 × 224, elle compte 28 × 28 = 784 cases.
 
-          = carte de la tête h =
-          ligne [CLS] de
-          softmax(QKᵀ / √d_k),
-          colonnes des patchs
-          seulement
+          Le schéma illustre les six têtes du dernier bloc. Compare les zones jaunes : chaque tête éclaire une région différente. Dans l’article, certaines têtes suivent surtout un objet ou une de ses parties. Le résultat dépend de l’image, de la tête et du seuil.
 
-          Dans les exemples de l’article, certaines têtes mettent surtout en évidence un objet ou une partie
-          de celui-ci. Le recouvrement dépend de l’image, de la tête choisie et du seuil.
+          !image
 
-          ## Mesuré sur PASCAL VOC 2012
+          ## Mesurer le recouvrement
 
-          Garder les patchs qui portent 60 % de la masse d'attention donne un masque (figure 4). Son
-          recouvrement avec le vrai masque de l'objet (indice de Jaccard, ViT-S/16) :
+          Sur PASCAL VOC 2012, on garde les patchs qui portent 60 % du poids total. On compare ce masque au vrai avec l’indice de Jaccard : la surface commune divisée par la surface réunie, ici en %.
 
           - poids aléatoires : 22,0
-          - entraîné avec des étiquettes : 27,3
-          - entraîné avec DINO : 45,9
+          - appris avec étiquettes : 27,3
+          - appris avec DINO : 45,9
 
-          Les caractéristiques de DINO sont aussi bonnes pour la classification par k plus proches voisins :
-          78,3 % sur ImageNet avec ViT-S/8, sans aucun affinage.
-        enSavoirPlusImage:
-          fichier: 09-attention-maps-detail.webp
-          credit: generee
-          alt: >-
-            Schéma, pour illustrer : « [CLS] attention, last block » (attention du jeton [CLS], dernier bloc),
-            six copies sombres d'une photo de cycliste, « head 1 » à « head 6 » (têtes 1 à 6), chacune
-            éclairant une région différente : la tête, le corps, la roue avant, la roue arrière, le cycliste
-            entier, la route.
+          Les cartes de DINO suivent donc mieux les objets, sans qu’aucun masque ait servi à l’entraînement.
+        enSavoirPlusImages:
+          - fichier: 09-attention-maps-detail.webp
+            credit: generee
+            alt: >-
+              Schéma, pour illustrer : « [CLS] attention, last block » (attention du jeton [CLS], dernier bloc),
+              six copies sombres d'une photo de cycliste, « head 1 » à « head 6 » (têtes 1 à 6), chacune
+              éclairant une région différente : la tête, le corps, la roue avant, la roue arrière, le cycliste
+              entier, la route.
         image:
           fichier: attention-cones.webp
           credit: {"auteur":"Schéma du cours","licence":"dessiné par code","url":"https://github.com/thibaut-d/cours"}
@@ -1056,37 +921,35 @@ chapitres:
         motCle: DINOv2
         phrases:
           - "DINOv2 (2023) passe DINO à l’échelle. Il commence par trier ses données : sur 1,2 milliard d’images du web, il garde les 142 millions qui ressemblent à des jeux de données soignés. C’est le jeu LVD-142M."
-          - "Il combine DINO sur l’image entière et iBOT sur des patchs masqués. Ses caractéristiques de patch figées sont devenues une référence pour les tâches denses, qui demandent une réponse pour chaque pixel, comme la profondeur et la segmentation."
+          - "Il combine DINO sur l’image entière et iBOT, qui fait deviner des patchs masqués. Même figées, ses caractéristiques de patch sont devenues une référence pour les tâches denses. Ces tâches demandent une réponse pour chaque pixel, comme la profondeur ou la segmentation."
         points:
           - "tri (curation) : retirer les quasi-doublons, puis retrouver les images du web proches d’images soignées"
-          - "KoLeo écarte les caractéristiques d’un lot les unes des autres"
-          - "le plus grand modèle, 1,1 milliard de poids, est distillé dans des modèles plus petits"
+          - "KoLeo, une troisième perte, écarte les caractéristiques d’un lot les unes des autres"
+          - "le plus grand modèle, 1,1 milliard de poids, sert ensuite de professeur à des modèles plus petits (distillation)"
         enSavoirPlus: |-
-          Le schéma montre KoLeo, la moins connue des trois pertes, sur trois caractéristiques. Deux caractéristiques
-          à 0,5 l’une de l’autre coûtent 0,46. Quand chaque plus proche voisine est à distance 1, la pénalité vaut 0.
+          DINOv2 additionne trois pertes :
 
-          ## Les pertes
+          - DINO : sur l’image entière, avec le jeton de classe, comme plus haut
+          - iBOT : sur les patchs masqués. L’élève doit retrouver la sortie du professeur pour eux. C’est l’idée de MAE, avec des caractéristiques au lieu de pixels
+          - KoLeo : sur le lot, pour écarter les caractéristiques trop proches
 
-          - DINO : au niveau de l'image, sur le jeton de classe, comme plus haut
-          - iBOT : au niveau des patchs ; l'élève voit des patchs masqués et doit retrouver la sortie du
-            professeur pour eux, comme MAE mais dans l'espace des caractéristiques
-          - KoLeo : pour n caractéristiques xᵢ d'un lot, avec dₙ,ᵢ la distance à la plus proche autre
-            caractéristique,
+          ## La perte KoLeo
+
+          Pour n caractéristiques, dₙ,ᵢ est la distance entre la i-ième et sa plus proche voisine :
 
           = L_KoLeo = −(1/n) Σᵢ log dₙ,ᵢ
 
-          Des caractéristiques proches donnent une forte pénalité, donc elles s'écartent. Exemple : des
-          distances au plus proche de 0,5, 0,5 et 1,0 donnent −(ln 0,5 + ln 0,5 + ln 1) / 3 = 0,46.
+          En haut du schéma, ces distances valent 0,5, 0,5 et 1,0. La pénalité vaut −(ln 0,5 + ln 0,5 + ln 1) / 3 = 0,46. En bas, elles valent toutes 1, et la pénalité tombe à 0.
 
-          ## Résultats (caractéristiques figées, Oquab et al., 2023)
+          !image
 
-          ViT-g/14 : 86,5 % sur ImageNet avec un classifieur linéaire, 83,5 % en k plus proches voisins. Des
-          têtes linéaires sur les caractéristiques de patch figées donnent de bonnes cartes de profondeur et
-          de segmentation. DINOv3 (2025), au dernier chapitre, prolonge cette lignée.
-        enSavoirPlusImage:
-          fichier: 52-dinov2-detail.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "« two features close together » (deux caractéristiques proches) : trois points sur une ligne, écarts 0,5 et 1,0, « penalty 0.46 » (pénalité). « spread out » (écartées) : écarts 1,0 et 1,0, « penalty 0 ». En bas : « nearest at 1.0: log 1 = 0, no penalty » (plus proche à 1,0 : pas de pénalité)."
+          ## Résultats (Oquab et al., 2023)
+
+          Avec des caractéristiques figées, ViT-g/14 atteint 86,5 % sur ImageNet par un classifieur linéaire. DINOv3 (2025), au dernier chapitre, prolonge cette lignée.
+        enSavoirPlusImages:
+          - fichier: 52-dinov2-detail.webp
+            credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+            alt: "« two features close together » (deux caractéristiques proches) : trois points sur une ligne, écarts 0,5 et 1,0, « penalty 0.46 » (pénalité). « spread out » (écartées) : écarts 1,0 et 1,0, « penalty 0 ». En bas : « nearest at 1.0: log 1 = 0, no penalty » (plus proche à 1,0 : pas de pénalité)."
         image:
           fichier: 52-dinov2.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
@@ -1100,28 +963,15 @@ chapitres:
           - "observé dans DINOv2, OpenCLIP et DeiT-III, supervisé"
           - "ces jetons aberrants stockent une information globale au lieu du détail local"
         enSavoirPlus: |-
-          Le schéma compare les longueurs des vecteurs, avec des hauteurs inventées. Sans registres, deux patchs du
-          fond deviennent très longs. Avec des registres, ce rôle passe aux quatre jetons ajoutés, et les patchs
-          restent réguliers.
+          Le schéma compare les longueurs des vecteurs, avec des hauteurs inventées. Sans registres, deux patchs du fond deviennent très longs. Avec des registres, ce rôle passe aux quatre jetons ajoutés.
 
-          ## Le diagnostic
+          ## D’où viennent ces jetons ?
 
-          Les jetons de forte norme apparaissent dans les grands modèles entraînés longtemps, sur des patchs
-          qui ressemblent à leurs voisins (ciel, route). Le réseau recycle ces patchs redondants comme
-          brouillon pour une information globale. Leur contenu local est perdu, et ils gâchent les cartes
-          d'attention et les prédictions denses.
+          Ils apparaissent dans les grands modèles entraînés longtemps, sur des patchs qui ressemblent à leurs voisins, comme du ciel ou de la route. Ces patchs apportent peu. Le réseau s’en sert comme brouillon pour une information globale. Leur contenu local est perdu, ce qui gâche les cartes d’attention et les prédictions denses.
 
-          ## Le remède
+          ## Le coût du remède
 
-          Ajouter R jetons appris en entrée, comme le jeton de classe, et les jeter en sortie :
-
-          - entrée : [CLS], 196 patchs, R registres
-          - sortie utilisée : [CLS] et les 196 patchs
-
-          Avec ViT-B/16 et R = 4, la suite passe de 197 à 201 jetons : (201 / 197)² ≈ 1,04, environ 4 % de
-          scores d'attention en plus. Les cartes perdent leurs artefacts, et les tâches denses et la
-          découverte d'objets progressent. Les réseaux de base sortent souvent une version à registres, par
-          exemple DINOv2 avec registres.
+          On ajoute R jetons appris à l’entrée, comme le jeton de classe, et on les jette en sortie. Avec ViT-B/16 et R = 4, la suite passe de 197 à 201 jetons. Les scores d’attention sont multipliés par (201 / 197)² ≈ 1,04, soit environ 4 % de plus.
         enSavoirPlusImage:
           fichier: 53-registres-detail.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
@@ -1139,33 +989,24 @@ chapitres:
           - "les caractéristiques de MAE gardent le détail fin utile pour repeindre les pixels ; les classes ne sont pas encore séparables linéairement"
           - "des caractéristiques figées favorisent DINO ou les méthodes contrastives ; un affinage complet favorise MAE"
         enSavoirPlus: |-
-          Le schéma simule deux jeux de caractéristiques ; ces points sont inventés, ils ne viennent pas des modèles.
-          À gauche, une droite sépare les deux classes. À droite, les classes sont tout aussi distinctes, mais aucune
-          droite ne les sépare : une sonde linéaire n’obtient que 73 %.
-
-          ## Les chiffres (top-1 ImageNet, ViT-B)
-
-          - MAE : 68,0 % en sonde linéaire, 83,6 % affiné (He et al., 2022)
-          - MoCo v3 : 76,7 % en sonde linéaire, 83,2 % affiné (Chen et al., 2021)
-          - DINO, ViT-B/16 : 78,2 % en sonde linéaire
+          Une sonde linéaire ne réussit que si les classes se séparent par une droite. Le schéma simule deux jeux de caractéristiques, avec des points inventés. À gauche, une droite suffit. À droite, les classes sont tout aussi distinctes, mais la meilleure droite n’atteint que 73 %.
 
           ## Pourquoi cet écart
 
-          La reconstruction récompense le détail : texture, couleur, bords exacts. Les pertes contrastives et
-          celle de DINO récompensent l'invariance aux recadrages et aux couleurs, plus proche d'une classe.
-          Les caractéristiques de MAE contiennent l'information, mais sous une forme non linéaire : affiner
-          seulement le dernier bloc d'un ViT-L fait passer sa précision de 73,5 % à 81,0 %.
+          Reconstruire des pixels récompense le détail : texture, couleur, bords exacts. Les pertes contrastives et celle de DINO demandent au contraire la même réponse malgré un recadrage ou un changement de couleur. C’est plus proche d’une classe.
+
+          MAE garde donc l’information, mais sous une forme non linéaire. Affiner seulement le dernier bloc d’un ViT-L fait passer sa précision de 73,5 à 81,0 %.
 
           ## En pratique
 
-          Avec un réseau de base figé et une tête légère (recherche d'images, k plus proches voisins, peu
-          d'étiquettes), préfère des caractéristiques de type DINO. Avec un budget d'affinage complet, le
-          pré-entraînement MAE est peu coûteux et efficace. Des méthodes récentes combinent les deux idées
-          (iBOT, DINOv2).
+          - réseau figé, tête légère : préfère des caractéristiques de type DINO, qui atteint 78,2 % en sonde linéaire avec ViT-B/16
+          - affinage complet : MAE est efficace et peu coûteux à pré-entraîner
+
+          iBOT et DINOv2 combinent les deux idées.
         enSavoirPlusImage:
           fichier: 54-mae-ou-contrastif-detail.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "« contrastive-like » (type contrastif) : deux nuages, orange et vert, séparés par une droite, « best line: 100% » (meilleure droite). « MAE-like » (type MAE) : un nuage orange entouré d’un anneau vert, coupé par une droite, « best line: 73% ». En bas : « two classes, simulated features » (deux classes, caractéristiques simulées)."
+          alt: "« contrastive-like » (type contrastif) : deux nuages, l’un de points bleus pleins, l’autre de cercles vides, séparés par une droite, « best line: 100% » (meilleure droite). « MAE-like » (type MAE) : un nuage de points bleus pleins entouré d’un anneau de cercles vides, coupé par une droite, « best line: 73% ». En bas : « two classes, simulated features » (deux classes, caractéristiques simulées)."
         image:
           fichier: 54-mae-ou-contrastif.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
@@ -1234,44 +1075,38 @@ chapitres:
       - picto: puzzle
         motCle: pré-entraînement contrastif (CLIP)
         phrases:
-          - CLIP entraîne ensemble un encodeur d'images et un encodeur de texte, pour qu'une photo et sa propre légende aient des vecteurs proches et les paires mal assorties des vecteurs éloignés ; c'est un pré-entraînement contrastif (contrastive pre-training).
+          - "CLIP entraîne ensemble un encodeur d’images et un encodeur de texte. Une photo et sa propre légende doivent avoir des vecteurs proches. Les paires mal assorties doivent avoir des vecteurs éloignés."
+          - "C’est un pré-entraînement contrastif (contrastive pre-training), comme au chapitre 2, mais entre une image et un texte."
         points:
           - 400 millions de paires image-texte venues du web
           - l'encodeur d'images est un ViT (ou un ResNet)
           - la légende sert de supervision, sans étiquettes de classes
         enSavoirPlus: |-
-          Dans un lot de N paires, l'image i donne un vecteur Iᵢ et le texte j un vecteur Tⱼ, tous deux
-          ramenés à une longueur de 1 dans un espace commun. CLIP note les N × N paires :
+          Dans un lot de N paires, l’image i donne un vecteur Iᵢ et le texte j un vecteur Tⱼ, tous de longueur 1. CLIP remplit la grille du schéma, une ligne par image et une colonne par texte :
 
           = sᵢⱼ = (Iᵢ · Tⱼ) / τ
 
-          Les vraies paires sont sur la diagonale. La perte est une entropie croisée sur chaque ligne (trouver
-          le texte de l'image i) et sur chaque colonne (trouver l'image du texte j), en moyenne :
+          !image
+
+          Les vraies paires sont sur la diagonale, en vert. Sur chaque ligne, une entropie croisée demande de retrouver le bon texte. Sur chaque colonne, une autre demande de retrouver la bonne image. La perte est leur moyenne :
 
           = L = ½ (CE_lignes(s)
             + CE_colonnes(s))
 
-          - Iᵢ · Tⱼ : la similarité cosinus, puisque les deux sont de longueur 1
-          - τ : une température apprise, qui part de 0,07 ; 1/τ est plafonné à 100
+          La température τ est apprise. Elle part de 0,07.
 
-          ## Tailles
+          ## L’échelle
 
-          - lot N = 32 768 : environ 1,07 milliard de scores, dont 32 768 vraies paires
-          - encodeur d'images ViT-B/16 : la sortie du jeton de classe, 768 nombres, est projetée sur 512
-          - encodeur de texte : un transformer de 12 couches, largeur 512, 63M de poids, son jeton [EOS]
-            projeté sur 512
-          - 32 époques ; le plus grand ViT, ViT-L/14, a demandé 12 jours sur 256 GPU V100
-
-          Aucune étiquette d'ImageNet n'est utilisée : ce sont les 400 millions de légendes qui enseignent.
-        enSavoirPlusImage:
-          fichier: 10-contrastive-pre-training-detail.webp
-          credit: generee
-          alt: >-
-            Schéma : 4 photos entrent dans l'encodeur d'images, « image encoder (ViT) », qui
-            alimente les 4 lignes d'une grille 4 × 4 de scores « cos(Iᵢ, Tⱼ) / τ » ; 4 textes
-            entrent dans l'encodeur de texte, « text encoder », qui alimente ses 4 colonnes ; les
-            4 cases de la diagonale, « matching pairs » (paires assorties), sont vertes, les
-            autres grises.
+          Un lot compte N = 32 768 paires, donc environ 1,07 milliard de scores. Seuls 32 768 sont sur la diagonale. Pour ViT-B/16, une projection ramène l’image et le texte à 512 nombres chacun. Le plus grand modèle, ViT-L/14, a demandé 12 jours sur 256 GPU.
+        enSavoirPlusImages:
+          - fichier: 10-contrastive-pre-training-detail.webp
+            credit: generee
+            alt: >-
+              Schéma : 4 photos entrent dans l'encodeur d'images, « image encoder (ViT) », qui
+              alimente les 4 lignes d'une grille 4 × 4 de scores « cos(Iᵢ, Tⱼ) / τ » ; 4 textes
+              entrent dans l'encodeur de texte, « text encoder », qui alimente ses 4 colonnes ; les
+              4 cases de la diagonale, « matching pairs » (paires assorties), sont vertes, les
+              autres grises.
         image:
           fichier: 10-contrastive-pre-training.webp
           credit: generee
@@ -1288,54 +1123,33 @@ chapitres:
           - "Aucun exemple étiqueté du jeu cible n’est nécessaire pour construire le classifieur."
           - sur ImageNet, aussi bon qu'un ResNet-50 entraîné sur ses 1,28 million d'images étiquetées
         enSavoirPlus: |-
-          Pour K classes, l'encodeur de texte transforme les K phrases en K vecteurs, une fois pour toutes.
-          Pour une nouvelle image de vecteur I :
+          Suis les deux colonnes du schéma. À gauche, l’encodeur de texte transforme les K phrases en K vecteurs Tₖ, une fois pour toutes. À droite, l’image devient un vecteur I. On compare ensuite :
 
           = p(k) = softmax sur k
             de I · Tₖ / τ
 
-          La classe prédite est celle qui a le plus grand p(k). C'est un classifieur linéaire dont les poids
-          sont écrits par l'encodeur de texte.
+          La classe prédite a le plus grand p(k). C’est un classifieur linéaire dont les poids sont écrits par l’encodeur de texte.
 
           ## La phrase compte
 
-          Une légende fait rarement un seul mot. Sur ImageNet, le gabarit (template) « A photo of a {label}. »
-          donne 1,3 % de plus que le nom de classe seul ; faire la moyenne des vecteurs de 80 gabarits (« A
-          photo of a big {label}. », « A photo of a small {label}. »…) donne 3,5 % de plus que le gabarit
-          unique.
+          Sur ImageNet, « A photo of a {label}. » gagne 1,3 point sur le nom de classe seul. Faire la moyenne de 80 phrases gagne encore 3,5 points. CLIP ViT-L/14 atteint 76,2 % avec des images de 336 × 336. Attention : ces classes ont pu apparaître dans les légendes du pré-entraînement.
 
-          ## Résultat sur ImageNet
+          ## Ce que CLIP fait mal
 
-          CLIP ViT-L/14 en 336 × 336 atteint 76,2 % de bonnes classes en première position (top-1), proche du ResNet-50 supervisé de référence. Le classifieur se construit à partir des noms de classes. Les concepts correspondants ont pu apparaître dans les paires image–texte du pré-entraînement.
-
-          ## Limites connues
-
-          L’article de CLIP signale lui-même de faibles résultats sans exemple sur les tâches systématiques,
-          comme compter des objets, et sur les classes fines, comme les modèles de voitures ou les espèces de
-          fleurs.
-
-          CLIP se comporte souvent comme un sac de mots : il repère quels mots sont présents, pas comment ils
-          sont agencés. « Un cheval qui mange de l’herbe » et « de l’herbe qui mange un cheval » obtiennent des
-          scores proches. La perte contrastive globale a rarement besoin de l’ordre des mots pour retrouver la
-          bonne légende dans un lot. Le banc d’essai ARO (Yuksekgonul et al., 2023) et Winoground (Thrush et
-          al., 2022) mesurent cette faiblesse.
-
-          Un texte écrit dans l’image peut l’emporter sur l’objet. Dans une attaque typographique, une
-          étiquette manuscrite « iPod » collée sur une pomme fait répondre iPod à CLIP (Goh et al., 2021).
+          - comptage et classes fines : il compte mal les objets et distingue mal les modèles de voitures ou les espèces de fleurs
+          - ordre des mots : « un cheval qui mange de l’herbe » et « de l’herbe qui mange un cheval » obtiennent des scores proches. CLIP agit comme un sac de mots, car l’ordre aide rarement à retrouver la bonne légende dans un lot
+          - texte dans l’image : une étiquette « iPod » collée sur une pomme lui fait répondre iPod (Goh et al., 2021)
 
           ## Affiner sans perdre la robustesse
 
-          Affiner CLIP sur un jeu de données améliore la précision sur ce jeu. Elle peut baisser sur des
-          données décalées, comme des croquis ou de nouvelles caméras. Une tête initialisée au hasard déforme
-          les caractéristiques pré-entraînées dès les premiers pas ; LP-FT entraîne d’abord la tête linéaire,
-          puis tout le réseau (Kumar et al., 2022). WiSE-FT (Wortsman et al., 2022) fait la moyenne des poids
-          du modèle sans exemple θ₀ et du modèle affiné θ₁ :
+          Affiner CLIP améliore la précision sur le jeu cible. Elle peut baisser sur des images décalées, comme des croquis. Deux remèdes existent :
+
+          - LP-FT : entraîner d’abord la tête linéaire, puis tout le réseau. Une tête aléatoire déformerait sinon les caractéristiques
+          - WiSE-FT : faire la moyenne des poids du modèle sans exemple θ₀ et du modèle affiné θ₁
 
           = θ = (1 − α) · θ₀ + α · θ₁
 
-          - α : un coefficient de mélange entre 0 et 1, souvent proche de 0,5
-          - résultat : l’essentiel du gain sur les données cibles, et une meilleure robustesse aux décalages
-            de distribution que chacun des deux modèles seul
+          Avec α proche de 0,5, on garde l’essentiel du gain. La robustesse dépasse celle de chacun des deux modèles.
         enSavoirPlusImage:
           fichier: 11-zero-shot-classification-detail.webp
           credit: generee
@@ -1370,30 +1184,29 @@ chapitres:
           - "pour un lot de B paires : B cases positives et B² − B cases négatives"
           - "les encodeurs SigLIP servent souvent d’œil aux modèles vision-langage ; SigLIP 2 a suivi en 2025"
         enSavoirPlus: |-
-          Le schéma trace la perte d’une case selon son cosinus, avec les valeurs de départ de t et b. Une paire qui
-          va ensemble coûte cher tant que son cosinus n’approche pas 1. Une autre paire ne coûte presque rien tant que
-          son cosinus reste bas.
-
-          Avec xᵢ et yⱼ les vecteurs normalisés de l'image et du texte, zᵢⱼ = 1 pour une paire qui va
-          ensemble et −1 sinon, une échelle apprise t et un biais appris b :
+          Pour une image xᵢ et un texte yⱼ, on pose zᵢⱼ = 1 si la paire va ensemble et −1 sinon. SigLIP apprend une échelle t et un biais b :
 
           = L = −(1/B) Σᵢ Σⱼ log σ(uᵢⱼ)
           uᵢⱼ = zᵢⱼ (t xᵢ · yⱼ + b)
 
-          - σ : la sigmoïde, σ(u) = 1 / (1 + e⁻ᵘ)
-          - t part de 10 et b de −10, pour que les nombreux négatifs commencent avec une petite perte
+          La sigmoïde vaut σ(u) = 1 / (1 + e⁻ᵘ). Au départ, t = 10 et b = −10, pour que les nombreux négatifs coûtent peu.
 
-          ## Exemple, t = 10, b = −10
+          ## Exemple avec ces valeurs de départ
 
-          - paire qui va ensemble, cosinus 0,9 : valeur avant la sigmoïde (logit) 9 − 10 = −1, σ(−1) = 0,27, perte −ln 0,27 = 1,31
-          - autre paire, cosinus 0,1 : score 1 − 10 = −9 ; avec z = −1, σ(9) ≈ 0,9999, perte ≈ 0,0001
+          - bonne paire, cosinus 0,9 : u = 9 − 10 = −1, σ(−1) = 0,27, perte −ln 0,27 = 1,31
+          - autre paire, cosinus 0,1 : u = −(1 − 10) = 9, σ(9) ≈ 0,9999, perte ≈ 0,0001
 
-          Avec B = 4, il y a 4 cases positives et 12 négatives. Chaque case se calcule seule : le lot peut être
-          réparti sur plusieurs machines sans rassembler un softmax complet (Zhai et al., 2023).
-        enSavoirPlusImage:
-          fichier: 58-siglip-detail.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "« loss of one cell » (perte d’une case) selon « cosine image–text » (cosinus image–texte), de 0 à 1. « matching pair » (paire qui va ensemble), en vert, descend depuis 10 ; un point à 1,31. « other pair » (autre paire), en orange, reste près de 0 ; un point à 0,0001. En bas : « t = 10, b = −10 »."
+          Ce sont les deux points du schéma. Suis la courbe verte : une bonne paire coûte cher tant que son cosinus n’approche pas 1.
+
+          !image
+
+          ## Pourquoi c’est plus léger
+
+          Chaque case se calcule seule. On peut donc répartir le lot sur plusieurs machines, sans rassembler un softmax complet (Zhai et al., 2023).
+        enSavoirPlusImages:
+          - fichier: 58-siglip-detail.webp
+            credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+            alt: "« loss of one cell » (perte d’une case) selon « cosine image–text » (cosinus image–texte), de 0 à 1. « matching pair » (paire qui va ensemble), en vert, descend depuis 10 ; un point à 1,31. « other pair » (autre paire), en orange, reste près de 0 ; un point à 0,0001. En bas : « t = 10, b = −10 »."
         image:
           fichier: 58-siglip.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
@@ -1401,44 +1214,40 @@ chapitres:
       - picto: bulle
         motCle: modèle vision-langage
         phrases:
-          - "Dans LLaVA, un modèle vision-langage (vision-language model), un ViT transforme l’image en vecteurs de patchs. Une projection adapte leur largeur au grand modèle de langage (LLM), qui lit ces vecteurs avec la question et génère une réponse."
+          - "LLaVA est un modèle vision-langage (vision-language model). Un ViT transforme l’image en vecteurs de patchs. Une projection les met à la largeur attendue par le grand modèle de langage (LLM)."
+          - "Le LLM lit ces vecteurs avec la question, puis écrit une réponse."
         points:
           - le ViT est souvent l'encodeur d'images de CLIP
           - une petite projection entraînée relie le ViT au LLM
           - le LLM lit les jetons d'image comme des mots
         enSavoirPlus: |-
-          LLaVA (Liu et al., 2023) est la recette la plus simple :
+          LLaVA (Liu et al., 2023) tient en deux lignes :
 
           = Z_v = g(X_v)
           H_v = W · Z_v
 
-          - X_v : l'image ; g : l'encodeur d'images ViT-L/14 de CLIP
-          - Z_v : sa grille de caractéristiques de patchs ; pour une image de 224 × 224, 16 × 16 = 256
-            vecteurs de 1 024 nombres
-          - W : une projection entraînable vers la largeur des plongements de mots (word embeddings) du LLM
-          - H_v : 256 jetons d'image, placés avec les jetons de la question (avant ou après, tiré au hasard
-            pendant l'entraînement de LLaVA)
+          - g : le ViT-L/14 de CLIP, qui lit l’image X_v
+          - Z_v : 16 × 16 = 256 vecteurs de 1 024 nombres, pour une image de 224 × 224
+          - W : une projection vers la largeur des vecteurs de mots du LLM
+          - H_v : 256 jetons d’image, placés avant ou après la question
 
-          Le LLM (Vicuna, un modèle ouvert affiné à partir de LLaMA) écrit alors la réponse jeton par jeton,
-          comme dans la leçon « LLM et agents aujourd'hui » du cours de NLP.
+          ## Deux étapes d’entraînement
 
-          ## Deux étapes d'entraînement
+          Sur le schéma, l’orange marque ce que l’on entraîne et le bleu ce qui reste figé.
 
-          - étape 1 : ViT et LLM figés, seule W est entraînée, sur 595 000 paires image-légende : W apprend à
-            transformer les caractéristiques des patchs en jetons que le LLM comprend
-          - étape 2 : ViT toujours figé, W et le LLM entraînés sur 158 000 exemples de suivi d'instructions
-            (instruction-following) : des questions et des réponses sur des images, écrites par GPT-4 à partir
-            de légendes et de boîtes
+          !image
 
-          Les modèles suivants gardent ce schéma : LLaVA-1.5 remplace W par un MLP à deux couches. Les jetons
-          de patchs de la leçon « L'attention sur des images » deviennent des mots pour un modèle de langage.
-        enSavoirPlusImage:
-          fichier: 12-vision-language-model-detail.webp
-          credit: generee
-          alt: >-
-            Schéma en deux rangées de « ViT », « W », « LLM » : à l'étape 1, « stage 1 », seule « W » est
-            orange, « trained » (entraînée), les autres bleus, « frozen » (figés) ; à l'étape 2, « stage 2 »,
-            « W » et « LLM » sont orange et « ViT » bleu.
+          - étape 1 : seule W apprend, sur 595 000 paires image-légende. Elle donne aux patchs une forme que le LLM comprend
+          - étape 2 : W et le LLM apprennent, sur 158 000 exemples d’instructions. GPT-4 les a écrits à partir de légendes et de boîtes
+
+          LLaVA-1.5 garde ce plan et remplace W par un MLP à deux couches.
+        enSavoirPlusImages:
+          - fichier: 12-vision-language-model-detail.webp
+            credit: generee
+            alt: >-
+              Schéma en deux rangées de « ViT », « W », « LLM » : à l'étape 1, « stage 1 », seule « W » est
+              orange, « trained » (entraînée), les autres bleus, « frozen » (figés) ; à l'étape 2, « stage 2 »,
+              « W » et « LLM » sont orange et « ViT » bleu.
         image:
           fichier: 12-vision-language-model.webp
           credit: generee
@@ -1456,11 +1265,7 @@ chapitres:
           - "le coût dans le modèle de langage ne grandit plus avec la taille de l’image"
           - "le prix : un détail fin, comme un petit texte, peut se perdre dans la compression"
         enSavoirPlus: |-
-          Le schéma compare à l’échelle ce que lisent les latents, avec 256 patchs par image comme exemple. Huit
-          images allongent la liste environ 7 fois. La sortie garde 64 jetons.
-
-          Avec P vecteurs de patch (P grandit avec la résolution, et avec le nombre d'images pour une vidéo)
-          et 64 latents appris, chaque couche du rééchantillonneur calcule :
+          Chaque couche du rééchantillonneur met à jour les 64 latents en deux temps. Ils lisent d’abord les P vecteurs de patch, puis passent dans un petit MLP (FFN) :
 
           = latents ← latents
             + AttCroisée(Q = latents,
@@ -1468,24 +1273,21 @@ chapitres:
           latents ← latents
             + FFN(latents)
 
-          Les clés et les valeurs viennent des patchs et des latents eux-mêmes. La sortie garde la taille des
-          latents : 64 vecteurs, quel que soit P.
+          La sortie garde la taille des latents : 64 vecteurs, quel que soit P.
 
           ## Exemple
 
-          Une vidéo de 8 images, échantillonnée à 1 image par seconde, donne 8 grilles de vecteurs de patch.
-          Le rééchantillonneur sort toujours 64 jetons. Une projection à la manière de LLaVA, avec un CLIP
-          ViT-L/14 à 224 pixels, transmettrait 8 × 256 = 2 048 jetons.
+          Le schéma compare deux entrées à l’échelle, avec 256 patchs par image. Huit images allongent la liste environ 7 fois. La sortie garde 64 jetons. La projection de LLaVA, elle, transmettrait 8 × 256 = 2 048 jetons.
+
+          !image
 
           ## Les parties figées
 
-          L'encodeur d'image de Flamingo est un NFNet-F6 figé, un CNN pré-entraîné de façon contrastive,
-          comme CLIP. Le modèle de langage est Chinchilla 70B, figé. Le plus grand Flamingo compte 80
-          milliards de poids.
-        enSavoirPlusImage:
-          fichier: 70-perceiver-resampler-detail.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "« one image: 256 patches + 64 latents » (une image), une barre courte, donne « 64 tokens » (jetons). « 8 frames: 2,048 patches + 64 latents » (8 images), une très longue barre, donne aussi « 64 tokens ». « widths to scale » (largeurs à l’échelle). En bas : « longer to read, same size out » (plus à lire, même taille en sortie)."
+          L’encodeur d’image est un CNN, NFNet-F6, pré-entraîné de façon contrastive comme CLIP. Le modèle de langage est Chinchilla 70B. Le plus grand Flamingo compte 80 milliards de poids.
+        enSavoirPlusImages:
+          - fichier: 70-perceiver-resampler-detail.webp
+            credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+            alt: "« one image: 256 patches + 64 latents » (une image), une barre courte, donne « 64 tokens » (jetons). « 8 frames: 2,048 patches + 64 latents » (8 images), une très longue barre, donne aussi « 64 tokens ». « widths to scale » (largeurs à l’échelle). En bas : « longer to read, same size out » (plus à lire, même taille en sortie)."
         image:
           fichier: 70-perceiver-resampler.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
@@ -1494,44 +1296,40 @@ chapitres:
         motCle: attention croisée à porte (gated cross-attention, Flamingo)
         phrases:
           - "Flamingo insère de nouvelles couches d’attention croisée entre les couches figées du modèle de langage. Les jetons de texte sont les requêtes. Les 64 jetons visuels donnent les clés et les valeurs."
-          - "Chaque nouvelle couche est multipliée par une porte, tanh(α), avec α = 0 au départ. Le modèle commence exactement comme le modèle de langage d’origine, puis laisse entrer l’image peu à peu."
+          - "Chaque nouvelle couche est multipliée par une porte, tanh(α), qui vaut 0 quand α = 0. L’entraînement part de α = 0. Le modèle commence donc exactement comme le modèle de langage d’origine, puis laisse entrer l’image peu à peu."
         points:
           - "seuls les nouvelles couches et le rééchantillonneur sont entraînés"
           - "images et texte peuvent alterner : chaque jeton de texte voit l’image placée juste avant lui"
           - "quelques exemples placés dans l’invite suffisent pour une nouvelle tâche (few-shot)"
         enSavoirPlus: |-
-          Le schéma ajoute la branche de l’image au vecteur de texte pour trois valeurs de α. À 0, le vecteur de texte
-          est inchangé. Quand α grandit, la porte s’ouvre et le résultat s’écarte du texte seul.
-
-          Dans un bloc à porte, avec x les jetons de texte et v les jetons visuels :
+          Appelle x les jetons de texte et v les jetons visuels. Un bloc à porte calcule :
 
           = x ← x + tanh(α_att)
             · AttCroisée(x, v)
           x ← x + tanh(α_ffn) · FFN(x)
           puis la couche figée du LLM
 
-          - α : un nombre appris par couche, initialisé à 0
-          - tanh(0) = 0, donc au début la nouvelle branche n'ajoute rien
+          Chaque porte a son propre nombre α, appris.
 
-          ## Pourquoi une porte
+          Le schéma ajoute la branche de l’image au vecteur de texte. À α = 0, rien ne change. À 0,5, tanh donne 0,46 : près de la moitié de la branche s’ajoute. À 2, elle s’ajoute presque entière.
 
-          Les nouvelles couches partent de poids aléatoires. Sans porte, leur sortie perturberait le modèle
-          de langage pré-entraîné dès le premier pas, et l'entraînement pourrait devenir instable. Avec
-          α = 0,5, tanh donne 0,46 : la branche de l'image compte alors environ pour moitié.
+          !image
 
-          ## Suites entrelacées
+          ## Pourquoi une porte ?
 
-          Une invite comme image 1, « un cône à gauche », image 2, … permet au modèle d'apprendre à partir
-          d'exemples en contexte. Un masque limite chaque jeton de texte aux jetons visuels de la dernière
-          image qui le précède. Les vidéos sont échantillonnées à 1 image par seconde.
-        enSavoirPlusImage:
-          fichier: 71-attention-croisee-porte-detail.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "Trois cadres. « α = 0 », « gate 0 » (porte à 0) : seule la flèche « text x » (texte x) ; la « image branch » (branche de l’image) reste en pointillé. « α = 0.5 », « gate 0.46 » : près de la moitié de la flèche orange s’ajoute. « α = 2 », « gate 0.96 » : presque toute la flèche. En vert : « result = x + tanh(α) × image branch » (résultat)."
+          Les nouvelles couches partent de poids aléatoires. Sans porte, leur sortie perturberait le modèle de langage dès le premier pas.
+
+          ## Alterner images et texte
+
+          Une invite peut enchaîner image 1, « un cône à gauche », image 2, et ainsi de suite. Un masque limite chaque jeton de texte à la dernière image placée avant lui. Le modèle s’appuie alors sur les exemples de l’invite.
+        enSavoirPlusImages:
+          - fichier: 71-attention-croisee-porte-detail.webp
+            credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+            alt: "Trois cadres. « α = 0 », « gate 0 » (porte à 0) : seule la flèche « text x » (texte x) ; la « image branch » (branche de l’image) reste en pointillé. « α = 0.5 », « gate 0.46 » : près de la moitié de la flèche orange s’ajoute. « α = 2 », « gate 0.96 » : presque toute la flèche. En vert : « result = x + tanh(α) × image branch » (résultat)."
         image:
           fichier: 71-attention-croisee-porte.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "« gated cross-attention » (attention croisée à porte). Une pile alterne des cadres sombres, « frozen LM layer » (couche figée du modèle de langage), et des cadres orange, « tanh(α) · x-attn » (attention croisée multipliée par la porte). Des jetons bleu-vert, « visual tokens » (jetons visuels), alimentent les deux cadres orange. En bas : « α = 0 at start → LM unchanged » (α = 0 au départ → modèle de langage inchangé)."
+          alt: "« gated cross-attention » (attention croisée à porte). Une pile alterne des cadres sombres, « frozen LM layer » (couche figée du modèle de langage), et des cadres orange, « tanh(α) · x-attn » (attention croisée multipliée par la porte). Des jetons bleu-vert, « visual tokens » (jetons visuels), alimentent les deux cadres orange. À droite, une flèche verticale, « text » (texte), traverse la pile de bas en haut. En bas : « α = 0 at start → LM unchanged » (α = 0 au départ → modèle de langage inchangé)."
       - picto: maillon
         motCle: Q-Former (BLIP-2)
         phrases:
@@ -1540,39 +1338,33 @@ chapitres:
         points:
           - "32 vecteurs en sortie, quelle que soit l’image"
           - "188 millions de poids entraînés, initialisés à partir de BERT-base"
-          - "54 fois moins de poids entraînés que Flamingo-80B, et 8,7 points de mieux sur VQAv2 sans exemple"
+          - "54 fois moins de poids entraînés que Flamingo-80B, et 8,7 points de mieux sans exemple sur VQAv2, un test de questions sur des images"
         enSavoirPlus: |-
-          Le schéma montre les trois masques de l’étape 1, avec 3 requêtes et 4 jetons de texte. En ITC, requêtes et
-          texte ne se voient pas. En ITM, tout voit tout. En ITG, chaque mot voit les requêtes et les mots qui le
-          précèdent.
+          Un ViT-L/14 figé donne 257 vecteurs de 1 024 nombres : 256 patchs et le jeton de classe. Les 32 requêtes, de largeur 768, les lisent par attention croisée, un bloc sur deux.
 
-          ## Les tailles
+          ## Étape 1 : apprendre à lire l’image
 
-          Un ViT-L/14 figé donne 257 × 1 024 caractéristiques : 256 patchs plus le jeton de classe. Les 32
-          requêtes, de largeur 768, les lisent par attention croisée, insérée un bloc sur deux. La sortie Z
-          mesure 32 × 768 : environ 8 fois moins de vecteurs que les 257 caractéristiques.
+          Le modèle de langage n’intervient pas encore. Trois objectifs entraînent le Q-Former :
 
-          ## Étape 1 : la représentation, sans le modèle de langage
+          - ITC (contraste) : rapprocher l’image et sa légende, comme CLIP. Requêtes et texte ne se voient pas
+          - ITM (association) : dire si l’image et le texte vont ensemble. Tout voit tout
+          - ITG (génération) : écrire la légende. Chaque mot voit les requêtes et les mots qui le précèdent
 
-          - ITC : opposer vecteurs d'image et de texte, comme CLIP
-          - ITM : classer une paire image–texte comme allant ensemble ou non
-          - ITG : générer la légende à partir des requêtes
+          Le schéma montre ces trois masques, avec 3 requêtes et 4 jetons de texte. Une case verte veut dire « la ligne voit la colonne ».
 
-          Chaque objectif utilise son propre masque d'attention entre les requêtes et le texte.
+          !image
 
-          ## Étape 2 : la génération
+          ## Étape 2 : parler au modèle de langage
 
-          Une couche linéaire projette Z à la largeur du modèle de langage. Les 32 vecteurs sont placés avant
-          le texte, comme des invites visuelles souples (soft visual prompts). Le modèle de langage (OPT ou
-          FlanT5) reste figé. L'encodeur d'image des principaux modèles BLIP-2 est un ViT-g/14 d'EVA-CLIP.
-        enSavoirPlusImage:
-          fichier: 72-q-former-detail.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "Trois grilles 7 × 7 ; le vert signifie « the row may look at the column » (la ligne peut regarder la colonne). « ITC » : deux blocs séparés, « each to itself » (chacun pour soi). « ITM » : tout est vert, « all to all » (tous avec tous). « ITG » : les requêtes entre elles, le texte vers les requêtes et le texte précédent, « no future text » (pas de texte futur). « 3 queries » (requêtes), « 4 text tokens » (jetons de texte). En bas : « three goals, three masks » (trois objectifs, trois masques)."
+          Une couche linéaire met les 32 vecteurs à la largeur du modèle de langage. Placés avant le texte, ils jouent le rôle d’une invite apprise (soft visual prompt). Le modèle, OPT ou FlanT5, reste figé.
+        enSavoirPlusImages:
+          - fichier: 72-q-former-detail.webp
+            credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+            alt: "Trois grilles 7 × 7 ; le vert signifie « the row may look at the column » (la ligne peut regarder la colonne). « ITC » : deux blocs séparés, « each to itself » (chacun pour soi). « ITM » : tout est vert, « all to all » (tous avec tous). « ITG » : les requêtes entre elles, le texte vers les requêtes et le texte précédent, « no future text » (pas de texte futur). « 3 queries » (requêtes), « 4 text tokens » (jetons de texte). En bas : « three goals, three masks » (trois objectifs, trois masques)."
         image:
           fichier: 72-q-former.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "« Q-Former ». Un cadre sombre, « frozen ViT » (ViT figé), avec « 257 × 1024 », alimente un cadre orange de « 32 queries » (32 requêtes), « trained » (entraîné), qui alimente un cadre sombre, « frozen LLM » (LLM figé), avec « 32 × 768 ». En bas : « 257 features → 32 tokens » (257 caractéristiques → 32 jetons)."
+          alt: "« Q-Former ». Un cadre sombre, « frozen ViT » (ViT figé), avec « 257 × 1024 », alimente un cadre orange de « 32 queries » (32 requêtes), « trained » (entraîné), dont la sortie mesure « 32 × 768 ». Elle alimente un cadre sombre, « frozen LLM » (LLM figé). En bas : « 257 features → 32 tokens » (257 caractéristiques → 32 jetons)."
         exercices:
           - type: choisir
             consigne: "Quel connecteur donne au modèle de langage le même nombre de jetons pour chaque image ?"
@@ -1617,37 +1409,31 @@ chapitres:
           - "Qwen2-VL : RoPE en 2-D dans le ViT, puis chaque groupe de 2 × 2 jetons de patch fusionné en un seul jeton"
           - "le détail coûte des jetons : quatre fois plus de pixels donnent environ quatre fois plus de jetons"
         enSavoirPlus: |-
-          Le schéma détaille l’étape de fusion de Qwen2-VL, expliquée plus bas. Quatre patchs voisins de 14 pixels
-          deviennent un seul jeton, qui couvre 28 × 28 pixels.
-
-          ## AnyRes (LLaVA-NeXT)
-
-          Pour une grille de a × b tuiles, avec T jetons par tuile :
+          LLaVA-NeXT appelle sa méthode AnyRes. Pour une grille de a × b tuiles, avec T jetons par tuile, il transmet :
 
           = L = (a × b + 1) × T
 
-          Le +1 est l'image entière réduite, qui garde la disposition d'ensemble. Avec CLIP ViT-L/14 à 336
-          pixels, T = 24 × 24 = 576. La grille choisie suit le format de l'image.
+          Le +1 est l’image entière réduite, qui garde la disposition d’ensemble. Avec CLIP ViT-L/14 à 336 pixels, T = 24 × 24 = 576. La grille choisie suit le format de l’image.
 
-          ## Résolution dynamique naïve (Qwen2-VL)
+          ## Résolution dynamique (Qwen2-VL)
 
-          L'image est redimensionnée à des multiples de 28 pixels. Les patchs de 14 × 14 pixels sont fusionnés
-          par 2 × 2, donc un jeton couvre 28 × 28 pixels :
+          Qwen2-VL lit des patchs de 14 × 14 pixels, puis les fusionne par 2 × 2. Sur le schéma, chaque couleur devient un seul jeton, qui couvre 28 × 28 pixels.
+
+          !image
+
+          L’image est d’abord redimensionnée à des multiples de 28 pixels. On obtient :
 
           = jetons = (H / 28) × (W / 28)
 
-          Une image de 224 × 224 donne 8 × 8 = 64 jetons, plus un jeton de début et un de fin : 66. RoPE
-          (expliqué au chapitre 1) permet au ViT de lire toute taille de grille sans interpoler de plongements de
-          position. Pour la vidéo, Qwen2-VL prend 2 images par seconde et fusionne chaque paire d'images par
-          une convolution 3-D.
-        enSavoirPlusImage:
-          fichier: 73-tuiles-resolution-dynamique-detail.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "« 16 patches of 14 px » (16 patchs de 14 pixels), « 56 × 56 pixels », en quatre groupes de couleur. Une flèche, « merge 2 × 2 » (fusionner), mène à « 4 tokens » (4 jetons), « 28 × 28 px each » (chacun). En bas : « 224 × 224: 8 × 8 = 64 tokens, + 2 = 66 »."
+          Une image de 224 × 224 donne 8 × 8 = 64 jetons, plus un jeton de début et un de fin : 66. RoPE (chapitre 1) permet au ViT de lire toute taille de grille, sans interpoler de positions apprises.
+        enSavoirPlusImages:
+          - fichier: 73-tuiles-resolution-dynamique-detail.webp
+            credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+            alt: "« 16 patches of 14 px » (16 patchs de 14 pixels), « 56 × 56 pixels », en quatre groupes de couleur. Une flèche, « merge 2 × 2 » (fusionner), mène à « 4 tokens » (4 jetons), « 28 × 28 px each » (chacun). En bas : « 224 × 224: 8 × 8 = 64 tokens, + 2 = 66 »."
         image:
           fichier: 73-tuiles-resolution-dynamique.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "« dynamic tiling » (découpage en tuiles). Une photo de route avec deux cônes, « 672 × 672 », coupée en quatre par des pointillés, devient « 4 tiles of 336 » (4 tuiles de 336) en bleu-vert, « + whole » (+ l’image entière), une vue réduite en orange. En bas : « 5 × 576 = 2,880 tokens » (5 × 576 = 2 880 jetons)."
+          alt: "« dynamic tiling » (découpage en tuiles). Une photo de route avec deux cônes, « 672 × 672 », coupée en quatre par des pointillés, devient « 4 tiles of 336 » (4 tuiles de 336), un quart de la photo dans chaque cadre bleu-vert, « + whole » (+ l’image entière), la photo entière réduite dans un cadre orange. En bas : « 5 × 576 = 2,880 tokens » (5 × 576 = 2 880 jetons)."
       - picto: barres
         motCle: budget de jetons visuels (visual token budget)
         phrases:
@@ -1658,11 +1444,7 @@ chapitres:
           - "cinq fois plus de jetons donnent 25 fois plus de scores image–image"
           - "choisis la résolution dont la tâche a besoin : un texte à lire, un petit objet ou la scène entière"
         enSavoirPlus: |-
-          Le schéma montre ce qu’achètent les jetons de plus. Une étiquette mesure 14 pixels de côté dans une photo de
-          672 pixels. Réduite à 336 pixels, elle remplit un quart de patch. Dans une tuile gardée en taille réelle,
-          elle peut remplir un patch entier.
-
-          ## Les comptes
+          Les nombres de la carte se recalculent ainsi :
 
           = LLaVA-1.5, 336 px :
             (336 / 14)² = 576
@@ -1670,30 +1452,24 @@ chapitres:
             (4 + 1) × 576 = 2 880
           Qwen2-VL, 1344 × 896 :
             48 × 32 = 1 536
-          Flamingo : 64
-          BLIP-2 : 32
 
-          ## Vidéo
+          ## Ce qu’achètent les jetons de plus
 
-          Avec Qwen2-VL à 448 × 448, une seconde de vidéo contient deux images, fusionnées en un groupe :
-          (448 / 28)² = 256 jetons. Un extrait de 60 secondes donne 15 360 jetons. L'article plafonne une
-          vidéo à 16 384.
+          Prends une étiquette de 14 pixels de côté dans une photo de 672 pixels. Réduite à 336 pixels, elle remplit un quart de patch. Elle partage ce jeton avec son fond, et son signal se dilue. Dans une tuile en taille réelle, elle peut remplir un patch entier.
 
-          ## Mémoire
+          !image
 
-          Le modèle de langage garde les clés et les valeurs de chaque jeton, le cache KV. Sa taille croît
-          linéairement avec le nombre de jetons : une image de 2 880 jetons prend 5 fois le cache d'une
-          image de 576.
+          Compter de grands cônes ne demande donc qu’une vue d’ensemble. Lire une petite étiquette sur un cône demande des tuiles.
 
-          Pour l'équipe, compter de grands cônes ne demande qu'une vue d'ensemble. Lire une petite étiquette
-          sur un cône demande des tuiles.
+          ## Vidéo et mémoire
 
-          Un objet plus petit qu’un patch partage un seul jeton avec son fond : son signal se dilue dans ce
-          vecteur. Les tuiles agrandissent l’objet par rapport au patch.
-        enSavoirPlusImage:
-          fichier: 74-budget-jetons-visuels-detail.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "Deux patchs de 14 × 14 pixels. « photo shrunk to 336 px » (photo réduite à 336 pixels) : l’étiquette orange remplit un coin, « 7 × 7 px: 25% ». « tile kept at full size » (tuile gardée en taille réelle) : elle remplit tout, « 14 × 14 px: 100% ». En bas : « the same label inside one 14 px patch » (la même étiquette dans un patch de 14 pixels)."
+          Avec Qwen2-VL à 448 × 448, une seconde de vidéo contient deux images, fusionnées en un groupe. Elle donne (448 / 28)² = 256 jetons. Soixante secondes en donnent 15 360.
+
+          Le modèle de langage garde les clés et les valeurs de chaque jeton dans un cache (cache KV). Cinq fois plus de jetons prennent cinq fois plus de place.
+        enSavoirPlusImages:
+          - fichier: 74-budget-jetons-visuels-detail.webp
+            credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+            alt: "Deux patchs de 14 × 14 pixels. « photo shrunk to 336 px » (photo réduite à 336 pixels) : l’étiquette orange remplit un coin, « 7 × 7 px: 25% ». « tile kept at full size » (tuile gardée en taille réelle) : elle remplit tout, « 14 × 14 px: 100% ». En bas : « the same label inside one 14 px patch » (la même étiquette dans un patch de 14 pixels)."
         image:
           fichier: 74-budget-jetons-visuels.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
@@ -1765,45 +1541,31 @@ chapitres:
         phrases:
           - "Dans la leçon « L'attention sur des images », chaque requête provenait d’un patch. DETR apprend un ensemble fixe de vecteurs appelés requêtes d’objet (object queries). Chacune consulte les caractéristiques de l’image et peut proposer un objet avec sa classe et sa boîte, ou répondre « pas d’objet »."
         points:
-          - un CNN (un ResNet) fait la carte de caractéristiques (feature map) ; le transformer travaille dessus
+          - "un CNN (un ResNet) fait la carte de caractéristiques (feature map) ; le transformer travaille dessus"
           - "Sur les six requêtes du dessin, deux proposent un animal et les quatre autres répondent « pas d’objet ». Le DETR d’origine utilise 100 requêtes, donc au plus 100 détections."
-          - ni boîtes d'ancrage, ni suppression des boîtes en double
-          - lent à entraîner et faible sur les petits objets ; Deformable DETR, DINO-DETR et RT-DETR corrigent cela
+          - "ni boîtes d’ancrage (des boîtes de départ fixées à l’avance), ni suppression des boîtes en double"
+          - "lent à entraîner et faible sur les petits objets ; Deformable DETR, DINO-DETR et RT-DETR corrigent cela"
         enSavoirPlus: |-
-          Le réseau de base de DETR n'est pas un ViT mais un CNN : un ResNet-50 transforme une image de H₀ ×
-          W₀ pixels en une carte de caractéristiques de 2048 × H₀/32 × W₀/32. Une convolution 1 × 1 la réduit
-          à d = 256 canaux, et la carte est lue comme une suite de jetons, avec des encodages de position
-          fixes. Pour une image de 800 × 1216 : 25 × 38 = 950 jetons.
+          Suis une image de 800 × 1216 pixels sur le schéma. Un CNN, ResNet-50, divise chaque côté par 32 : il reste 25 × 38 positions. Une convolution 1 × 1 ramène chaque position à 256 nombres. Lue comme une suite, la carte donne 950 jetons.
 
-          - encodeur : 6 couches d'auto-attention sur les 950 jetons
-          - décodeur : 6 couches avec N = 100 requêtes d'objets, 100 vecteurs appris de 256 nombres ajoutés à
-            chaque couche ; les 100 emplacements se regardent entre eux et regardent la sortie de l'encodeur
-          - un petit réseau sur chacune des 100 sorties : une classe, ou « pas d'objet » (∅), et une boîte
-            (centre x, centre y, largeur, hauteur, en fractions de l'image)
+          - encodeur : 6 couches, où les 950 jetons se regardent entre eux
+          - décodeur : 6 couches, où les 100 requêtes se regardent entre elles, puis lisent les jetons de l’encodeur par attention croisée
+          - sortie : pour chaque requête, un petit réseau donne une classe, ou « pas d’objet », et une boîte (centre, largeur, hauteur)
 
-          Le décodeur utilise l'attention croisée (cross-attention) : les requêtes viennent des 100
-          emplacements, les clés et les valeurs des jetons de l'encodeur ; la formule est la même que dans la
-          leçon « L'attention sur des images ».
+          ## Résultat sur COCO
 
-          ## Résultat sur COCO (table 1)
+          Après 500 époques, DETR atteint 42,0 d’AP (précision moyenne des boîtes), autant qu’un Faster R-CNN bien réglé. Il est meilleur sur les grands objets (61,1 contre 53,4) et moins bon sur les petits (20,5 contre 26,6).
 
-          DETR avec ResNet-50, 41M de poids, entraîné 500 époques : 42,0 d'AP, autant qu'un Faster R-CNN avec
-          FPN bien réglé, 42M de poids. Il est meilleur sur les grands objets (61,1 contre 53,4 d'AP) et moins
-          bon sur les petits (20,5 contre 26,6).
+          ## Deux faiblesses
 
-          ## Deux faiblesses, et leurs remèdes
+          - convergence lente : au début, chaque requête étale son attention sur les 950 jetons et met longtemps à se concentrer
+          - petits objets : l’unique carte, au 1/32 de la résolution, est trop grossière pour eux
 
-          - convergence lente : 500 époques, contre environ 109 pour ce Faster R-CNN ; au début, l'attention de
-            chaque requête est étalée sur les 950 jetons et met longtemps à se concentrer
-          - petits objets : une seule carte grossière, au 1/32 de la résolution, car l'attention globale sur
-            une carte plus fine coûterait trop
+          ## Trois successeurs
 
-          Deformable DETR (Zhu et al., 2020) fait regarder à chaque tête seulement 4 points échantillonnés
-          autour d'un point de référence, sur 4 échelles : le coût devient linéaire, les petits objets
-          progressent, et il faut environ 10 fois moins d'époques (50). DINO-DETR (Zhang et al., 2022) ajoute
-          des requêtes de débruitage, des copies bruitées des vraies boîtes à réparer : 49,4 d'AP en 12 époques
-          avec un ResNet-50. RT-DETR (Zhao et al., 2023) le rend temps réel : 53,1 d'AP à 108 images par
-          seconde sur un GPU T4.
+          - Deformable DETR : chaque tête ne lit que 4 points autour d’une référence, sur 4 échelles. Les petits objets progressent et 50 époques suffisent
+          - DINO-DETR : il apprend aussi à réparer des copies bruitées des vraies boîtes. Il atteint 49,4 d’AP en 12 époques
+          - RT-DETR : il atteint 53,1 d’AP en temps réel, à 108 images par seconde sur un GPU T4
         enSavoirPlusImage:
           fichier: 13-object-queries-detr-detail.webp
           credit: generee
@@ -1827,41 +1589,34 @@ chapitres:
           - "Ce second dessin représente une autre image annotée. En plus du chat et du chien, il y a une balle. Suis les trois traits : chacun relie un objet à une prédiction différente. Les trois emplacements restants apprennent « pas d’objet »."
           - "À l’inférence, les cibles sont inconnues. Vérifie les boîtes produites pour repérer les oublis et les doublons."
         enSavoirPlus: |-
-          Les vrais objets yᵢ = (cᵢ, bᵢ), une classe et une boîte, sont complétés par des ∅ jusqu'à N = 100.
-          DETR cherche la permutation σ des 100 prédictions de plus faible coût total (équation 1) :
+          On complète les vrais objets par des « pas d’objet » (∅) jusqu’à 100. DETR cherche alors l’association σ de plus faible coût total :
 
           = σ̂ = argmin sur σ de
             Σᵢ L_match(yᵢ, ŷ_σ(i))
 
-          Pour un vrai objet, le coût est faible quand la prédiction donne une forte probabilité à sa classe
-          et que sa boîte est proche :
+          Pour un vrai objet de classe cᵢ et de boîte bᵢ, le coût est faible si la prédiction donne une forte probabilité p̂ à sa classe et une boîte proche :
 
           = L_match = −p̂_σ(i)(cᵢ)
             + L_box(bᵢ, b̂_σ(i))
           L_box = 2 · L_GIoU
             + 5 · ‖bᵢ − b̂_σ(i)‖₁
 
-          La norme L₁ additionne les écarts absolus entre coordonnées. Le terme GIoU (generalised intersection over union) pénalise aussi les boîtes disjointes à partir du plus petit rectangle qui les englobe. Pour ∅, le coût d’appariement est nul. L'algorithme hongrois trouve σ̂ exactement, en temps polynomial.
+          La norme ‖·‖₁ additionne les écarts entre coordonnées. Le terme GIoU mesure le recouvrement et pénalise aussi les boîtes disjointes.
 
-          ## La perte
+          Sur le schéma, une case pâle est un coût faible. L’algorithme hongrois choisit une case par ligne, dans des colonnes différentes.
 
-          Les paires fixées, la perte hongroise (Hungarian loss, équation 2) somme −log p̂_σ̂(i)(cᵢ) sur les
-          100 paires, plus L_box pour les vrais objets. Le terme « pas d'objet » pèse 10 fois moins, puisque
-          la plupart des paires sont des ∅.
+          !image
 
-          ## Exemple
+          ## Ce qu’apprennent les prédictions
 
-          Une image avec 3 objets : 3 prédictions sont associées et apprennent leur classe et leur boîte ; les
-          97 autres apprennent à dire ∅. Une deuxième boîte sur le même chat n'est pas associée, elle est donc
-          poussée vers ∅. On se passe donc en général de la suppression des non-maxima (non-maximum
-          suppression). Des doublons restent possibles : vérifie-les.
-        enSavoirPlusImage:
-          fichier: 14-hungarian-matching-detail.webp
-          credit: generee
-          alt: >-
-            Schéma : une grille de 3 × 6 coûts, « cost L_match », les lignes pour les vrais objets, « ground
-            truth », les colonnes pour les prédictions, « predictions » ; une case pâle par ligne, chacune
-            dans une colonne différente, est entourée de vert, les paires choisies, « chosen pairs ».
+          Avec 3 objets, 3 prédictions apprennent leur classe et leur boîte. Les 97 autres apprennent ∅, avec un poids 10 fois plus faible car elles sont nombreuses. Une deuxième boîte sur le même chat est donc poussée vers ∅. On se passe en général de la suppression des non-maxima (non-maximum suppression), l’étape qui retire les doublons.
+        enSavoirPlusImages:
+          - fichier: 14-hungarian-matching-detail.webp
+            credit: generee
+            alt: >-
+              Schéma : une grille de 3 × 6 coûts, « cost L_match », les lignes pour les vrais objets, « ground
+              truth », les colonnes pour les prédictions, « predictions » ; une case pâle par ligne, chacune
+              dans une colonne différente, est entourée de vert, les paires choisies, « chosen pairs ».
         exemple:
           titre: "Faut-il donner la boîte 1 au cône A ?"
           image:
@@ -1888,30 +1643,21 @@ chapitres:
           - un décodeur léger répond à chaque invite en environ 50 ms
           - entraîné sur 1,1 milliard de masques et 11 millions d'images
         enSavoirPlus: |-
-          SAM a trois parties :
+          Suis les trois parties du schéma. En haut, l’encodeur d’images. En bas, l’encodeur d’invites, puis le décodeur de masques.
 
-          - encodeur d'images : un ViT-H/16 pré-entraîné par MAE, avec une attention par fenêtres de 14 × 14
-            et 4 blocs globaux ; une image de 1024 × 1024 donne une grille de 64 × 64, réduite à 256 canaux.
-            Il tourne une fois par image.
-          - encodeur d'invites (prompt encoder) : un point ou un coin de boîte devient un encodage de position
-            plus un vecteur appris (point de premier plan ou de fond, coin de boîte) ; une invite masque passe
-            par des convolutions et s'ajoute à la grille de l'image ; le texte a été essayé avec l'encodeur de
-            texte de CLIP.
-          - décodeur de masques (mask decoder) : 2 blocs d'attention croisée (cross-attention : requêtes d'un côté, clés et valeurs de l'autre), des
-            jetons de l'invite vers la grille de l'image et retour ; puis la grille est agrandie et chaque jeton de sortie donne un masque.
+          - encodeur d’images : un ViT-H/16 transforme l’image de 1024 × 1024 en une grille de 64 × 64 vecteurs. Il ne tourne qu’une fois par image
+          - encodeur d’invites : un point ou un coin de boîte devient un encodage de position, plus un vecteur appris qui dit son type
+          - décodeur de masques : 2 blocs d’attention croisée relient l’invite et la grille. La grille est ensuite agrandie pour tracer les masques
 
-          L'encodeur d'invites et le décodeur tournent dans un navigateur web, sur CPU, en environ 50 ms.
+          Les deux derniers tournent dans un navigateur web en environ 50 ms.
 
-          ## L'ambiguïté
+          ## L’ambiguïté
 
-          Un clic sur une chemise peut désigner la chemise ou la personne. SAM donne 3 masques (le tout, une
-          partie, une sous-partie) et, pour chacun, un recouvrement (IoU) prédit avec le vrai masque, pour les
-          classer. À l'entraînement, seul le meilleur des 3 reçoit la perte.
+          Un clic sur une chemise peut désigner la chemise ou la personne. SAM propose 3 masques : le tout, une partie, une sous-partie. Il prédit aussi le recouvrement (IoU) de chacun avec le vrai masque, pour les classer. À l’entraînement, seul le meilleur des 3 reçoit la perte.
 
-          ## SA-1B
+          ## Les données
 
-          11 millions d'images, 1,1 milliard de masques, dont 99,1 % faits automatiquement par SAM lui-même, à
-          la dernière étape de la collecte des données.
+          SAM a produit lui-même 99,1 % des 1,1 milliard de masques de son jeu d’entraînement, SA-1B.
         enSavoirPlusImage:
           fichier: 15-promptable-segmentation-detail.webp
           credit: generee
@@ -1931,46 +1677,36 @@ chapitres:
         motCle: mémoire vidéo (video memory, SAM 2)
         phrases:
           - "SAM 2 (2024) étend SAM à la vidéo. L’utilisateur clique sur le cône A dans une image de la vidéo. Le modèle segmente ensuite le cône A dans les images suivantes."
-          - "Avant de décoder une image, l’attention à la mémoire (memory attention) laisse ses caractéristiques consulter des souvenirs stockés : les masques et caractéristiques des images récentes et des images où l’utilisateur a donné une invite."
+          - "Avant de décoder une image, SAM 2 consulte des souvenirs. C’est l’attention à la mémoire (memory attention). Ces souvenirs contiennent les masques et les caractéristiques des images récentes, et des images où l’utilisateur a donné une invite."
         points:
           - "banque de mémoire (memory bank) : les 6 images les plus récentes, plus les images avec invite"
           - "une tête de plus prédit si l’objet est visible, par exemple quand un camion le cache"
           - "une image seule est une vidéo d’une image : sur les images, SAM 2 est environ 6 fois plus rapide que SAM"
         enSavoirPlus: |-
-          Le schéma montre pourquoi l’image avec invite a sa propre file. Le cône A est caché dans les 6 images
-          récentes : elles ne le montrent plus. L’image du clic est restée en mémoire et permet de retrouver le cône.
+          Pour chaque image de la vidéo, SAM 2 enchaîne quatre étapes :
 
-          ## Pour chaque image de la vidéo
+          - encodeur d’image : Hiera, un ViT à plusieurs étages pré-entraîné par MAE
+          - attention à la mémoire : l’image consulte les souvenirs et les pointeurs d’objet (object pointers), de petits vecteurs qui résument ce qu’est l’objet
+          - décodeur de masques : comme dans SAM ; une tête d’occultation signale en plus un objet caché ou sorti du cadre
+          - encodeur de mémoire : le masque prédit et les caractéristiques de l’image deviennent un nouveau souvenir
 
-          - encodeur d'image : Hiera, un ViT hiérarchique pré-entraîné par MAE, lancé une fois par image
-          - attention à la mémoire : des blocs transformer, auto-attention sur l'image, puis attention croisée
-            vers les souvenirs et vers les pointeurs d'objet
-          - décodeur de masques : comme dans SAM, avec les invites s'il y en a
-          - encodeur de mémoire : le masque prédit, réduit par des convolutions et fusionné avec les
-            caractéristiques de l'image, devient un nouveau souvenir
+          ## Deux files de souvenirs
 
-          Les pointeurs d'objet (object pointers) sont des vecteurs légers tirés des jetons de sortie du
-          décodeur. Ils résument ce qu'est l'objet.
+          La première garde les 6 images les plus récentes. À 30 images par seconde, elle ne couvre que 0,2 s. La seconde garde les images avec invite.
 
-          ## La banque de mémoire
+          Sur le schéma, le cône A est caché dans les 6 images récentes. L’image du clic est restée en mémoire et permet de le retrouver.
 
-          Une file « premier entré, premier sorti » garde N = 6 souvenirs récents. Une file à part garde les
-          images avec invite. À 30 images par seconde, 6 images couvrent 0,2 s. L'image avec invite garde
-          l'identité de l'objet après une longue occultation. Un clic de correction sur une image plus tardive
-          rejoint les souvenirs avec invite.
+          !image
 
           ## Chiffres (Ravi et al., 2024)
 
-          - SA-V : 50,9 milliers de vidéos, 642,6 milliers de « masklets » (masques suivis dans le temps)
-          - Hiera-B+ : 43,8 images par seconde sur un GPU A100 ; Hiera-L : 30,2
-          - images seules : 130,1 images par seconde, contre 21,7 pour SAM
-          - en vidéo, 3 fois moins d'interactions de l'utilisateur que les méthodes antérieures
-
-          SAM 3 (plus loin dans ce chapitre) ajoute à ce suivi des concepts donnés en texte.
-        enSavoirPlusImage:
-          fichier: 75-sam2-memoire-detail.webp
-          credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-          alt: "Une suite d’images. « click » (clic) : le cône A est visible. Puis « 6 recent frames: cone A hidden » (6 images récentes, cône A caché), toutes masquées en gris, « 0.2 s at 30 frames per second » (0,2 s à 30 images par seconde). « frame t » (image t) : le cône est revenu. Une flèche va du clic à l’image t, « prompted memory: never pushed out » (souvenir avec invite, jamais chassé). En bas : « cone A keeps its identity » (le cône A garde son identité)."
+          - données SA-V : 50 900 vidéos et 642 600 « masklets », des masques suivis dans le temps
+          - vitesse en vidéo : 43,8 images par seconde sur un GPU A100, avec Hiera-B+
+          - interactions : 3 fois moins que les méthodes antérieures
+        enSavoirPlusImages:
+          - fichier: 75-sam2-memoire-detail.webp
+            credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
+            alt: "Une suite d’images. « click » (clic) : le cône A est visible. Puis « 6 recent frames: cone A hidden » (6 images récentes, cône A caché), toutes masquées en gris, « 0.2 s at 30 frames per second » (0,2 s à 30 images par seconde). « frame t » (image t) : le cône est revenu. Une flèche va du clic à l’image t, « prompted memory: never pushed out » (souvenir avec invite, jamais chassé). En bas : « cone A keeps its identity » (le cône A garde son identité)."
         image:
           fichier: 75-sam2-memoire.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
@@ -2016,43 +1752,33 @@ chapitres:
           - "On fixe un seuil, ici 0,60. Avec « traffic cone », on garde A à 0,94 et B à 0,62."
           - "Le rectangle de A englobe de la route autour de sa pointe. Pour mesurer la place exacte du cône dans l’image, il faut son contour : c’est la carte suivante."
         enSavoirPlus: |-
-          Pour une région r et un texte c, avec des vecteurs normalisés e_r et t_c, une température apprise τ
-          et un biais b :
+          Pour une région r et un texte c, avec des vecteurs normalisés e_r et t_c, une température apprise τ et un biais b :
 
           = score(r, c)
           = σ(e_r · t_c / τ + b)
 
-          Une région prend le meilleur texte si son score dépasse un seuil.
+          La sigmoïde σ donne un score entre 0 et 1.
 
-          ## Exemple : demander seulement les cônes
+          ## Où placer le seuil ?
 
-          L’équipe retire « road marking » et garde « traffic cone ». Au seuil de 0,60, A et B ont chacun une
-          boîte. C n’en reçoit aucune.
+          Le schéma reprend les scores simulés pour « traffic cone ». Au seuil de 0,60, A et B ont une boîte. C, à 0,21, n’en a pas. À 0,10, la peinture C passerait pour un cône. À 0,80, on manquerait B.
 
           !image
 
+          Un synonyme ou une traduction change aussi les scores. Règle donc le texte et le seuil sur des images annotées.
+
           ## Les grandes familles
 
-          - OWL-ViT (Minderer et al., 2022) : un ViT de type CLIP où chaque jeton de sortie donne une boîte et
-            un vecteur ; puis OWLv2 (2023), auto-entraîné sur plus d'un milliard d'images
-            du web annotées automatiquement
-          - GLIP (Li et al., 2021) : détection et ancrage de phrases (phrase grounding) dans un même
-            pré-entraînement ; chaque groupe de mots d’un texte est relié à une région
-          - Grounding DINO (Liu et al., 2023) : DINO-DETR plus une fusion avec le langage, 52,5 d'AP sur COCO
-            sans données d'entraînement COCO
-          - YOLO-World (Cheng et al., 2024) : le vocabulaire peut être encodé une fois, hors ligne, pour la
-            vitesse ; 35,4 de précision moyenne (AP) sur LVIS, un jeu de 1 203 classes, à 52 images par seconde
-            sur un GPU V100
-          - WeDetect (CVPR 2026) : la détection vue comme une recherche ; on change le concept demandé sans
-            réentraîner. Ses exemples officiels demandent des noms de classes en chinois : les langues
-            utilisables dépendent des poids fournis
-
-          Une traduction, un synonyme ou un mot plus rare peut changer le classement : teste les textes sur des
-          images annotées.
+          - OWL-ViT (2022) : un ViT de type CLIP, où chaque jeton de sortie donne une boîte et un vecteur
+          - OWLv2 (2023) : le même, entraîné en plus sur un milliard d’images du web annotées automatiquement
+          - GLIP (2021) : relie chaque groupe de mots d’un texte à une région (phrase grounding)
+          - Grounding DINO (2023) : ajoute le langage à DINO-DETR
+          - YOLO-World (2024) : encode les textes une fois, à l’avance, pour aller vite
+          - WeDetect (2026) : traite la détection comme une recherche ; ses exemples officiels demandent des noms de classes en chinois
         enSavoirPlusImages:
           - fichier: boites-cones.webp
             credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
-            alt: "« boxes for “traffic cone” ». Au seuil « score ≥ 0.60 », deux boîtes entourent A (0.94) et B (0.62). C reste sans boîte."
+            alt: "« scores for “traffic cone” » (scores pour « cône de signalisation »). Sur un axe de 0 à 1, trois points : « C 0.21 », « B 0.62 », « A 0.94 ». Un trait orange, « threshold 0.60 » (seuil), laisse B et A à droite. Deux autres seuils en pointillés : « 0.10: C gets in » (C passe), « 0.80: B is lost » (B est perdu). En bas : « above the threshold: one box each » (au-dessus du seuil : une boîte chacun)."
         image:
           fichier: 59-detecteurs-vocabulaire-ouvert.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
@@ -2138,32 +1864,20 @@ chapitres:
             objet absent. C’est une hallucination d’objet. L’équipe inscrit deux cônes et conserve les masques
             de A et B.
         enSavoirPlus: |-
-          Le schéma teste un modèle qui répond toujours non, sans regarder l’image. Avec 9 objets absents sur 10, il
-          obtient 90 %. Avec autant de présents que d’absents, il tombe à 50 %.
-
-          Contrôle séparément les objets présents et les objets absents. Un système qui répond toujours
-          non semble fiable si les questions portent surtout sur des objets absents. Teste les mêmes images avec
-          différentes formulations. Conserve la version du modèle, la question exacte et la référence de chaque
-          image pour distinguer une sensibilité aux mots d’un défaut de reconnaissance visuelle.
+          Un modèle qui répond toujours « non » peut sembler fiable. Sur le schéma, il obtient 90 % quand 9 objets sur 10 sont absents. Avec autant de présents que d’absents, il tombe à 50 %. Contrôle donc séparément les deux cas.
 
           ## Pourquoi les modèles hallucinent
 
-          - a priori du langage : le modèle de langage complète avec des objets qui vont souvent ensemble,
-            comme une fourchette à côté d’une assiette
-          - trop peu de détails visuels : des jetons visuels compressés ou une basse résolution perdent les
-            petits objets
-          - données d’instruction : beaucoup de réponses d’entraînement ont été écrites par un modèle de langage
-            et contiennent elles-mêmes des objets inventés
+          - habitude du langage : le modèle complète avec des objets qui vont souvent ensemble, comme une fourchette près d’une assiette
+          - image trop compressée : peu de jetons ou une basse résolution perdent les petits objets
+          - données d’instruction : beaucoup de réponses, écrites par un modèle de langage, contiennent déjà des objets inventés
 
           ## Deux mesures
 
-          - CHAIR (Rohrbach et al., 2018) : dans les légendes générées, la part des objets cités qui sont
-            absents de l’image
-          - POPE (Li et al., 2023) : des questions oui/non « Y a-t-il un … dans l’image ? », moitié sur des
-            objets présents, moitié sur des objets absents. Les objets absents sont tirés au hasard, parmi les
-            plus fréquents (populaires), ou parmi ceux qui accompagnent souvent les objets présents
-            (adversariaux). Indique aussi la part de réponses oui : elle trahit un modèle qui dit toujours oui,
-            ou toujours non.
+          - CHAIR (2018) : dans les légendes générées, la part des objets cités qui sont absents de l’image
+          - POPE (2023) : des questions « Y a-t-il un … dans l’image ? », moitié sur des objets présents, moitié sur des absents
+
+          POPE tire les objets absents de trois façons : au hasard, parmi les plus fréquents (populaires), ou parmi ceux qui accompagnent souvent les objets présents (adversariaux). Indique aussi la part de réponses oui. Elle trahit un modèle qui répond toujours pareil.
         enSavoirPlusImage:
           fichier: reponse-cones-detail.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
@@ -2187,28 +1901,18 @@ chapitres:
           - Pour localiser chaque objet, un détecteur produit des boîtes et un modèle de segmentation peut
             tracer des masques.
         enSavoirPlus: |-
-          Le schéma place chaque famille autour du même bloc, à l’endroit qu’elle change : où regarde l’attention, le
-          signal d’entraînement, le lien avec le texte ou la sortie.
+          Le schéma place chaque famille autour du même bloc, à l’endroit qu’elle change.
 
-          Ce que chaque leçon a apporté :
+          - Swin : où regarde l’attention (les fenêtres) et la forme du réseau (quatre étages)
+          - MAE, DINO : le signal d’entraînement, sans étiquettes
+          - CLIP, LLaVA : le lien avec le texte
+          - DETR, SAM : la sortie, des boîtes et des masques au lieu d’une classe
 
-          - « L'attention sur des images » : les patchs deviennent des vecteurs, softmax(QKᵀ / √d_k) V laisse
-            chacun rassembler les autres, plusieurs têtes en parallèle
-          - « Le bloc transformer » : attention plus MLP, raccourcis et LayerNorm, et plongements de position
-          - « Le Vision Transformer (ViT) » : patchs, jeton de classe, 12 blocs, une tête ; peu de biais
-            inductif, donc beaucoup de données ou la recette DeiT
-          - « Après le ViT » : ce qui change autour du même bloc
+          Le bloc lui-même change à peine : attention, MLP, raccourcis, normalisation.
 
-          ## Ce que change chaque famille
+          ## Un modèle qui réunit ces idées
 
-          - Swin : où regarde l'attention (les fenêtres) et la forme du réseau (quatre étages)
-          - MAE, DINO : le signal d'entraînement, sans étiquettes
-          - CLIP, modèles vision-langage : le lien avec le texte
-          - DETR, SAM : la sortie, des boîtes et des masques au lieu d'une classe
-
-          Le bloc lui-même change à peine : attention, MLP, raccourcis, normalisation. SAM réunit plusieurs
-          idées de cette leçon dans un seul modèle : un ViT pré-entraîné par MAE, l'attention par fenêtres, et
-          un décodeur mené par l'attention, comme celui de DETR.
+          SAM reprend plusieurs idées de la leçon. Son ViT est pré-entraîné par MAE et utilise l’attention par fenêtres. Son décodeur interroge l’image par attention, comme celui de DETR.
         enSavoirPlusImage:
           fichier: 16-the-course-in-one-map-detail.webp
           credit: {auteur: "Schéma du cours", licence: "dessiné par code", url: "https://github.com/thibaut-d/cours"}
