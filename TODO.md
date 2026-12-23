@@ -61,7 +61,9 @@
   du parcours sont toutes écrites.
 - Fait le 22 décembre 2026, en brouillon : « Angles et triangles » et « Proportionnalité et échelles » (6e), relues par un agent
   distinct. Les onze leçons du parcours sont écrites.
-- [ ] Leçon du supérieur sur arcsin, arccos et arctan, facultative. Pas de page de parcours (décision de l’auteur, 22 décembre).
+- Fait le 23 décembre 2026, en brouillon : « Arcsinus, arccosinus, arctangente » (supérieur, français et anglais), relue par un
+  agent distinct. Pas de page de parcours (décision de l’auteur, 22 décembre).
+- [ ] Relecture d’« Arcsinus, arccosinus, arctangente » par l’auteur.
 
 **Les maths du lycée utiles aux cours du supérieur.** Six leçons, le 23 décembre 2026, en brouillon, relues par deux agents distincts :
 
@@ -77,7 +79,8 @@
 - [x] Algèbre, grandeurs, géométrie, données et pensée informatique, le 23 décembre 2026, en brouillon : « Schémas et motifs »,
   « Périmètres, aires et durées », « Cercle, médiatrice et symétrie », « Solides et volumes », « Enquêtes et probabilités » et
   « Suites d’instructions », relues par deux agents distincts. Les douze leçons du plan sont écrites.
-- [ ] « Enquêtes et probabilités » : ajouter peut-être la lecture d’une courbe et d’un diagramme circulaire (automatismes de sixième).
+- [x] « Enquêtes et probabilités » : deux cartes ajoutées le 23 décembre 2026, « diagramme circulaire » et « lire une courbe »,
+  relues par un agent distinct.
 - [ ] Relecture des dix dernières leçons par l’auteur (les deux premières sont dans la liste de trigonométrie).
 
 ## Retours des lecteurs (2026-12-22)

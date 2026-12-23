@@ -412,6 +412,26 @@ don.push(['filtrer', table(60, [['camping', 'distance', 'plage'], ['Les Pins', '
 }
 don.push(['repeter-l-experience', table(50, [['lancers', 'pile', 'fréquence'], ...FREQ.map(([n, p]) => [String(n).replace(/(\d)(?=\d{3}$)/, '$1 '), String(p).replace(/(\d)(?=\d{3}$)/, '$1 '), `${String(r((100 * p) / n)).replace('.', ',')} %`])], [220, 200, 260], { h: 82, taille: 44, fonds: { [FREQ.length]: menthe } }) + texte(400, 540, 'on se rapproche de 50 %', { c: VERT, taille: 44 })]);
 don.push(['pas-de-memoire', [0, 1, 2, 3].map((i) => cercle(110 + 145 * i, 200, 56, encre, 6, '#ffd27a')).join('') + textes([0, 1, 2, 3].map((i) => [110 + 145 * i, 216, 'pile']), { taille: 40 }) + cercle(690, 200, 56, ROUGE, 6, blanc, '12 10') + texte(690, 222, '?', { c: ROUGE, taille: 64 }) + texte(400, 390, 'toujours 1 chance sur 2', { c: VERT, taille: 54 })]);
+{
+  // Ajoutées après les autres pour garder leurs numéros ; citées au premier chapitre.
+  const X = (j) => 130 + (j - 1) * 66, Y = (v) => 470 - v * 38, P = [[1, 2], [4, 3.5], [7, 6.1], [10, 8.4]];
+  let g = '';
+  for (let v = 0; v <= 10; v += 2) g += ligne(X(1), Y(v), 750, Y(v), pale, 3);
+  for (let j = 1; j <= 10; j++) g += ligne(X(j), Y(0), X(j), Y(0) + 10, encre, 4);
+  don.push(['lire-une-courbe', g + ligne(X(1), Y(0), 750, Y(0)) + ligne(X(1), 70, X(1), Y(0)) + `<polyline points="${P.map(([j, v]) => `${r(X(j))},${r(Y(v))}`).join(' ')}" fill="none" stroke="${BLEU}" stroke-width="8" stroke-linejoin="round"/>` + fleche(X(7), Y(0) - 4, X(7), Y(6.1) + 16, ROUGE) + fleche(X(7) - 4, Y(6.1), X(1) + 6, Y(6.1), ROUGE) + P.map(([j, v]) => point(X(j), Y(v), BLEU)).join('') +
+    textes([0, 2, 4, 6, 8, 10].map((v) => [95, Y(v) + 12, v]), { taille: 34 }) + textes([1, 4, 7, 10].map((j) => [X(j), 520, j]), { taille: 34 }) + texte(130, 48, 'hauteur (cm)', { taille: 34 }) + texte(420, 570, 'jour', { taille: 34 }) + texte(400, Y(6.1) - 18, 'environ 6 cm', { c: ROUGE, taille: 40 })]);
+}
+{
+  const S = [['sport', 10, '#9fc3f7'], ['musique', 5, '#8fe0c8'], ['dessin', 5, '#ffc39f']], cx = 270, cy = 300, R = 215, pt = (t, k = R) => [cx + k * Math.sin(2 * Math.PI * t), cy - k * Math.cos(2 * Math.PI * t)];
+  let t = 0, s = '';
+  const noms = [], parts = [];
+  for (const [nom, n, f] of S) {
+    const a = t, b = (t += n / 20), m = pt((a + b) / 2, R * 0.64);
+    s += `<path d="M${cx} ${cy}L${pt(a).map(r).join(' ')}A${R} ${R} 0 ${b - a > 0.5 ? 1 : 0} 1 ${pt(b).map(r).join(' ')}Z" fill="${f}" stroke="${encre}" stroke-width="6" stroke-linejoin="round"/>`;
+    noms.push([m[0], m[1] - 8, nom]); parts.push([m[0], m[1] + 38, `${(100 * n) / 20} %`]);
+  }
+  don.push(['diagramme-circulaire', s + textes(noms, { taille: 38 }) + textes(parts, { taille: 38 }) + textes([[640, 220, 'disque entier :'], [640, 270, '20 élèves']], { taille: 38 }) + textes([[640, 370, 'sport :'], [640, 420, 'la moitié']], { c: BLEU, taille: 38 })]);
+}
 
 // ---------------------------------------------------------------- Suites d'instructions
 const ins = [];
