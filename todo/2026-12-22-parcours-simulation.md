@@ -6,7 +6,7 @@ Premier fichier à lire pour reprendre ce chantier. [Retour à TODO.md](../TODO.
 
 **22 décembre 2026 : architecture validée, pilote de deux leçons en brouillon sur le site, en français et en anglais.
 Pilote validé par l’auteur le même jour. 23 décembre 2026 : vague 1 écrite et relue (16 leçons en brouillon), et validée
-par l’auteur le même jour. Vague 2 en cours, 14 leçons, par lots qui respectent les prérequis.**
+par l’auteur le même jour. Vague 2 écrite et relue (14 leçons en brouillon), à valider par l’auteur.**
 
 - [Une première simulation, de bout en bout](../contenu/superieur/simulation/premiere-simulation/lecon.yaml) (D1)
 - [Différences finies pour la diffusion](../contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml) (E2)
@@ -49,7 +49,7 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 2, lot 1 : M10, M11, I4, N1
 - [x] Vague 2, lot 2 : M12, P5, I5, O1
 - [x] Vague 2, lot 3 : P6, L1, N2, N3, avec O2, prête en même temps
-- [ ] Vague 2, lot 4 : N4
+- [x] Vague 2, lot 4 : N4
 - [ ] **Validation de la vague 2 par l’auteur**
 - [ ] Vagues 3 et 4 : reste du tronc commun
 - [ ] Vagues 5 à 10 : spécialisations
@@ -92,7 +92,7 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 ## À surveiller
 
 - L’audit de vision industrielle du même jour propose six leçons communes. Voir la table de l’audit avant d’en écrire une.
-- Un kit de maths pour la vision et la robotique (TODO.md, 23 décembre) prévoit « Dérivées partielles et jacobiennes » et « Moindres
-  carrés et rang » : à accorder avec M9, L2, L3 et T2 avant la vague 3.
+- « Moindres carrés et rang » est en ligne en brouillon, dans Mathématiques. Avant d’écrire L2, « Moindres carrés et QR », fixer le
+  partage : L2 garde QR, conditionnement et validation. Même lecture avant L3 et T2.
 - La partie A n’a pas de A4 : MCMC a été déplacé en K2.
 - X1 est placée avant R3 dans `programme.yaml`, car R3 utilise un réseau de neurones.

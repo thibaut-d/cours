@@ -116,6 +116,8 @@ qu’elle annonce (M9, une coupe pour reconnaître une cuvette), une source cit�
 | 3 | N2, trouver une racine | 27 | 4 | 1 | 15 |
 | 3 | N3, interpoler et approcher | 27 | 4 | 1 | 12 |
 | 3 | O2, adimensionner et changer d’échelle | 27 | 3 | 1 | 12 |
+| 4 | N4, intégrer numériquement | 27 | 4 | 1 | 7 |
+| | **Total** | **392** | **59** | **19** | **195** |
 
 Lot 1 : aucun résultat de programme faux, mais une règle plus forte que sa définition (I4, le O qui « annonce le gagnant »), des
 « partout » et des « rien ne bouge » démentis par le calcul ou par l’image (M10, I4), une cause affirmée sans preuve (I4, un temps
@@ -131,6 +133,9 @@ Lot 3 : presque tous les nombres étaient justes. Un exemple de critère d’arr
 étaient comparées depuis des départs différents (N2), un contrôle vérifiait le pas double et non le pas utilisé (N3), une règle sur les
 chiffres perdus manquait de sa condition (L1), une conclusion contredisait une leçon en ligne (O2, le modèle à une température n’est bon
 que de 4 à 10 h), et la réponse à la question de la leçon restait cachée ou absente (L1, N3, O2).
+
+Lot 4 : aucun nombre faux. Une division régulière de l’erreur tenait à l’instant choisi pour le saut, et une marge d’erreur venait de la
+valeur exacte, que le lecteur n’a pas (N4).
 
 ## Circuit d’une leçon
 

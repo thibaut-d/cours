@@ -30,7 +30,8 @@
   [Différences finies pour la diffusion](contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml).
   [Suivi](todo/2026-12-22-parcours-simulation.md), [conception](docs/superpowers/specs/2026-12-22-simulation/README.md).
 - Vague 1 faite le 23 décembre : 16 leçons de bases (maths, physique, Python) en brouillon, relues par un agent distinct.
-- [ ] Vague 1 validée par l’auteur le 23 décembre. Vague 2 en cours : 14 leçons, modéliser et calculer.
+- Vague 1 validée par l’auteur le 23 décembre.
+- [ ] Vague 2 faite le 23 décembre : 14 leçons, modéliser et calculer, en brouillon, relues par un agent distinct. À valider par l’auteur.
 
 ## Lumière, optique et image, collège et lycée (2026-12-22)
 
