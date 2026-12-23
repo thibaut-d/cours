@@ -268,8 +268,7 @@ défaut principal : l’étape ou la donnée qui explique un nombre était cach�
 brouillon sont corrigées en français et en anglais, puis vérifiées par des agents qui ne les avaient pas écrites. Le bac de rondelles est
 posé sur la base mobile, dans tout le parcours.
 
-- [ ] Cours 11 (publié) : trois cartes à compléter, en attente de l’accord de l’auteur. Position du poignet : donner la pose voulue. Coude
-  haut et bas : montrer 16,70° ± 42,07°. Axe 5 : montrer le produit scalaire des deux directions, 0,224.
+- [x] Cours 11 (publié) : trois cartes complétées avec l’accord de l’auteur (pose voulue, coude haut et bas, axe 5 pour le coude en haut).
 - [ ] Cours 15, 16 et 26 : la marge de 20 mm, pour un pire cas de 20,3 mm, sans compter les 10 mm d’erreurs du cours 26. L’agrandir ou la garder ?
 - [ ] Cours 23 : la caméra 3D mesure pendant 0,5 s, bras arrêté (cours 18). L’essai à 88 % ne corrige pourtant que l’horodatage. Préciser quelle
   image est en cause, ou chiffrer aussi l’attente de l’arrêt.
