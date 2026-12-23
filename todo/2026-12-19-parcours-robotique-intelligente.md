@@ -288,9 +288,12 @@ Chacun est rédigé en français et en anglais, puis vérifié par un agent dist
 toutes réécrites. En ligne en brouillon. Reste à faire :
 
 - [ ] Relecture de l’auteur, puis passage en `statut: publie`.
-- [ ] Cours 32 : contrôler à la main, sur iso.org, le stade de l’ISO 25785-1 (projet de comité selon deux sites en décembre 2026). Les chiffres sur les
-  humanoïdes viennent surtout des fabricants, sans contrôle indépendant trouvé.
-- [ ] Cours 34 : comparer au PDF officiel de VDA 5050, qui fait foi ; ISO 3691-4 non ouverte ; Kuhn, Coffman et Sharon lus en résumé.
+- [x] Cours 32 : ISO 25785-1 au stade 30.60 (projet de comité, commentaires clos), selon la fiche iso.org lue par un moteur de recherche et celle de
+  l’institut serbe (8 juillet 2026). Le site iso.org bloque la lecture automatique. À revoir avant publication : ce stade peut changer.
+- [x] Cours 34 : VDA 5050 comparé au PDF officiel 3.0.1 le 24 décembre 2026. Périmètre, base et horizon, perte réseau, état toutes les 30 s, FATAL et zones
+  RELEASE : tout concorde.
+- [ ] Cours 34 : ISO 3691-4:2023 est payante, seul son domaine d’application a été lu ; une révision est en enquête. Kuhn, Coffman et Sharon lus en résumé.
+- [ ] Cours 32 : les chiffres sur les humanoïdes viennent surtout des fabricants, sans contrôle indépendant trouvé.
 - [ ] Cours 30 : Ferrari et Canny (1992) lu en partie, Ayral (2026) en résumé.
 - [x] Formules visibles des 35 cours relues : une lettre qui n’est pas expliquée dans la carte ou plus tôt dans le cours est remplacée par des mots (79 cartes
   dans 21 cours, en plus des cours 30, 32 et 34). Les formules dont chaque lettre est expliquée restent en symboles.
