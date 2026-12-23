@@ -210,6 +210,13 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
 - Une probabilité obtenue par tirages dit leur nombre et sa marge ; un essai bien plus long vérifie que la valeur affichée est dans la marge.
 - Une faute donnée en exemple est mise dans le programme : on affiche ce qu’il répond, pas ce qu’on attend.
 - Deux réponses d’accord peuvent être fausses ensemble : la leçon le dit quand elle s’appuie sur un accord.
+- Un gain mesuré par tirages peut être chanceux lui aussi : le refaire avec dix fois plus de tirages, et le dire s’il change.
+- Un seuil tiré de nos calculs est dit nôtre, avec la grandeur et le cas pour lesquels il vaut.
+- Pour un mouvement chaotique, on ne montre que ce qui résiste à un pas plus petit et à une autre méthode.
+- Avant de conseiller une méthode, la comparer aux méthodes connues qui font mieux, ou dire entre lesquelles on choisit.
+- Un contrôle conseillé s’essaie sur les fautes montrées dans la leçon : s’il les laisse passer, le dire.
+- Un repère en pourcentage dit de quel pourcentage il parle.
+- Une courbe de simulateur qui sort du cadre le signale.
 - Le script de référence tient en moins de 20 secondes : il est relancé à chaque publication.
 - En anglais, « announce » ne traduit pas « annoncer un résultat » : écrire « report » ou « give ».
 - En anglais, « admit » ne traduit pas « admettre » : écrire « we accept this without proof ».

@@ -1,0 +1,1559 @@
+# Leçon en brouillon (vague 5, leçon A2).
+# Public : master. Frontière : le multiniveau, les modèles de substitution et l’analyse de sensibilité ont leurs propres leçons.
+# Nombres : code/*.py, scripts/simulation/reduire-la-variance.py et src/lib/simulateurs/lecons/reduire-la-variance.ts. Pièce, prix, météo et lois inventés.
+titre: Réduire la variance
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 57
+langue: fr
+statut: brouillon
+resume: "Dix mille simulations pour une moyenne, c’est long. Peut-on faire aussi bien avec cent ? Tirages
+  opposés, modèle simple, hypercube latin, suite de Sobol : choisis une technique et mesure ce qu’elle gagne
+  vraiment."
+sources:
+  - libelle: "Owen · Monte Carlo theory, methods and examples, chapitre 8 : tirages antithétiques et leur pire
+      cas, stratification, nombres aléatoires communs, variable de contrôle et son coût, efficacité"
+    url: https://artowen.su.domains/mc/Ch-var-basic.pdf
+  - libelle: "Owen · chapitre 9 : poids, loi trop étroite et variance infinie, taille efficace et ses limites"
+    url: https://artowen.su.domains/mc/Ch-var-is.pdf
+  - libelle: "Owen · chapitre 10 : hypercube latin, projections, rôle de la part additive"
+    url: https://artowen.su.domains/mc/Ch-var-adv.pdf
+  - libelle: "Owen · chapitres 15 à 17 : suite de Sobol, puissances de 2, brouillages répétés et marge par la loi
+      de Student"
+    url: https://artowen.su.domains/mc/qmcstuff.pdf
+  - libelle: "SciPy 1.16 · quasi-Monte-Carlo : erreur proche de 1/n, 100 points parfois moins bons que 64,
+      régularité demandée, variance bornée avec un brouillage"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/stats.qmc.html
+  - libelle: "SciPy 1.16 · Sobol : random_base2, brouillage par défaut, équilibre perdu hors des puissances de 2"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/generated/scipy.stats.qmc.Sobol.html
+  - libelle: "SciPy 1.16 · LatinHypercube : un point par tranche, fonctions presque additives, comparaison avec n
+      − 1 tirages simples"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/generated/scipy.stats.qmc.LatinHypercube.html
+introduction: >-
+  Tu simules la facture de chauffage d’une pièce en janvier. Pour connaître la moyenne à 0,24 € près, il t’a
+  fallu 10 000 simulations. Si chacune durait une heure, ce serait plus d’un an de calcul. Comment obtenir la
+  même précision avec cent fois moins de calculs ?
+
+
+  Il ne suffit pas de tirer moins. Il faut tirer mieux : faire se compenser les erreurs, s’appuyer sur un
+  modèle simple, viser les cas qui comptent, bien remplir l’espace. Aucune technique n’aide partout : nous
+  essaierons aussi des cas où elles ne servent à rien, ou font pire.
+
+
+  Il te faut l’erreur en 1/√n de « Tirer au hasard, la méthode de Monte-Carlo », la covariance de « Du hasard
+  aux données » et la facture de janvier de « Propager des incertitudes dans une simulation ». Les quatre
+  programmes, en Python avec NumPy et SciPy, sont facultatifs.
+
+
+  À la fin, tu sauras choisir une technique, donner une marge qui reste juste, et mesurer le gain, coût
+  compris. La pièce, la météo, les prix et les limites sont inventés.
+chapitres:
+  - titre: Compenser les écarts
+    introduction: Notre simulation suit une pièce chauffée, heure par heure, pendant un mois de janvier.
+      L’isolation, le temps dehors et la chaleur gratuite sont tirés au hasard. Il faut beaucoup de tirages
+      pour connaître la facture moyenne. Peut-on les choisir pour que leurs erreurs se compensent ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: gain d’une technique
+        phrases:
+          - "Avec 10 000 simulations au hasard, la facture moyenne est de 62,15 ± 0,24 €, à 95 %. Une facture
+            seule a un écart type σ = 12,25 €. L’erreur type de la moyenne est σ/√n, où n est le nombre de
+            simulations : 12,25/100 = 0,12 €."
+          - Tu veux la même erreur type avec 100 simulations ? Il faut un écart type dix fois plus petit, donc
+            une variance cent fois plus petite.
+          - "Le gain d’une technique est le rapport des variances de la moyenne estimée, à nombre de
+            simulations égal. Un gain de 100 veut dire : 100 simulations en valent 10 000."
+        formule: gain = variance de la moyenne au hasard simple / variance de la moyenne avec la technique, pour le
+          même n
+        formuleTex: \begin{gathered} \text{gain} = \dfrac{\text{variance, hasard simple}}{\text{variance, technique}}
+          \\ \text{(de la moyenne, même } n\text{)} \end{gathered}
+        image:
+          fichier: 01-gain.webp
+          credit: originale
+          alt: "Deux cadres. En gris : 10 000 simulations, hasard simple, 12,25 / √10 000 = 0,12 €. En vert : 100
+            simulations, dispersion divisée par 10, 1,225 / √100 = 0,12 €. Dessous : dispersion divisée par
+            10, donc variance divisée par 100 ; gain voulu : 100. Titre : la même précision, 100 fois moins
+            cher ?"
+        enSavoirPlus: >-
+          « Tirer au hasard, la méthode de Monte-Carlo » montrait deux leviers : le nombre de tirages, et σ.
+          Ici, on agit sur le second.
+
+
+          ## La simulation
+
+
+          Les lois sont celles de « Propager des incertitudes dans une simulation » :
+
+
+          - pertes G: cloche, 40 W/K, écart type 4
+
+          - dehors T_d: cloche, 5 °C, écart type 1,5
+
+          - chaleur gratuite Q: de 100 à 300 W, à égalité
+
+
+          Ce qui change : l’air varie de 4 °C autour de T_d dans la journée, et toute la chaleur gratuite
+          arrive entre 10 h et 16 h. On simule une journée type, qu’on répète 30 fois. À midi, la pièce
+          dépasse souvent 20 °C.
+
+
+          ## Pourquoi pas 57,60 € ?
+
+
+          L’autre leçon trouvait 57,60 € avec une formule. Elle comptait que toute la chaleur du soleil était
+          utile. Heure par heure, une partie est perdue : la moyenne monte à 62,10 €.
+      - motCle: tirages opposés (variables antithétiques)
+        phrases:
+          - "Le hasard donne un mois rude : pertes G = 44 W/K, température dehors T_d = 3,5 °C, chaleur
+            gratuite Q = 150 W. Facture : 83,08 €. Trop haut."
+          - "Simule aussi le mois opposé, à la même distance de la moyenne, de l’autre côté : 36 W/K, 6,5 °C,
+            250 W. Facture : 43,31 €. La moyenne des deux est 63,19 €, tout près des 62,10 € cherchés."
+          - "Dans le programme, chaque entrée vient d’un nombre u tiré entre 0 et 1 : on refait le calcul avec
+            1 − u. Ce nombre suit la même loi, donc la moyenne visée ne change pas."
+        formule: "à la place de u, tiré entre 0 et 1 : 1 − u"
+        formuleTex: u \;\longrightarrow\; 1 - u
+        image:
+          fichier: 02-opposes.webp
+          credit: originale
+          alt: "Deux cadres. Un mois rude : pertes 44 W/K, dehors 3,5 °C, chaleur gratuite 150 W ; 83,08 €. Son opposé :
+            pertes 36 W/K, dehors 6,5 °C, chaleur gratuite 250 W ; 43,31 €. Deux flèches mènent à la moyenne
+            de la paire, 63,19 €. En bas : vraie moyenne, 62,10 €. Titre : un tirage, et son opposé."
+        enSavoirPlus: >-
+          Un générateur donne u, entre 0 et 1. Le nombre 1 − u est tout aussi uniforme. On passe ensuite les
+          deux par la même méthode d’inversion.
+
+
+          Pour une loi symétrique, cela revient à changer de côté :
+
+
+          = G = 40 + 4 = 44 W/K
+
+          opposé : 40 − 4 = 36 W/K
+
+
+          ## Une petite différence
+
+
+          La formule ci-dessus vaut pour toute loi, même une loi penchée, comme une attente au guichet.
+          L’opposé d’une longue attente est alors une courte attente, mais pas à la même distance de la
+          moyenne.
+
+
+          ## Ce que l’exemple ne prouve pas
+
+
+          Cette paire est choisie à la main pour montrer l’idée. Une seule paire heureuse ne dit rien du gain
+          : la carte « gain d’une paire » le mesure sur 100 000 paires.
+      - motCle: gain d’une paire
+        phrases:
+          - "Compare à nombre de simulations égal : une paire en coûte deux. Le gain dépend de ρ, la
+            corrélation entre la facture d’un tirage et celle de son opposé."
+          - "En janvier, ρ = −0,9845 : quand l’une est haute, l’autre est basse. Le gain est 1/(1 − 0,9845),
+            soit environ 64. Lis la première ligne du programme."
+          - "Une garantie existe pour des entrées indépendantes : si la sortie ne change jamais de sens quand
+            une entrée augmente, et cela pour chaque entrée, la technique ne peut pas nuire. La facture de
+            janvier monte avec G, descend avec T_d et avec Q."
+        formule: gain = 1 / (1 + ρ)
+        formuleTex: \text{gain} = \dfrac{1}{1 + \rho}
+        code: code/03-opposes.py
+        image:
+          fichier: 03-paire.webp
+          credit: originale
+          alt: "Nuage de 100 points verts. En largeur : la facture du tirage ; en hauteur : celle de son opposé, en
+            euros, de 20 à 100. Le nuage descend, presque en ligne, un peu courbé. À droite : ρ = −0,9845 ;
+            gain : 1 / (1 + ρ), environ 64. En bas : 100 paires tirées. Titre : haut ici, bas là."
+        enSavoirPlus: >-
+          La moyenne d’une paire a pour variance, d’après « Du hasard aux données » :
+
+
+          = (σ² + σ² + 2ρσ²) / 4
+
+          = σ² (1 + ρ) / 2
+
+
+          Deux tirages indépendants donneraient σ²/2. Le rapport des deux est 1/(1 + ρ).
+
+
+          ## Lire le programme
+
+
+          - janvier: la simulation, heure par heure
+
+          - y1, y2: les sorties des tirages et de leurs opposés
+
+          - s: l’écart type d’une simulation
+
+
+          Chaque ligne donne la moyenne, s, ρ et le gain. Il affiche 65, un calcul plus fin donne 64 : c’est
+          le hasard des 100 000 paires.
+
+
+          ## La marge
+
+
+          Les deux membres d’une paire sont liés. Pour la marge, fais d’abord la moyenne de chaque paire, puis
+          compte les paires, pas les simulations. Avec 100 simulations, n = 50.
+      - motCle: quand l’opposé nuit
+        phrases:
+          - "Autre question : l’énergie que déplace une pompe à chaleur un jour de mi-saison. Elle chauffe
+            s’il fait froid et refroidit s’il fait chaud. Dehors, la moyenne du jour est de 15 °C, avec un
+            écart type de 4 °C."
+          - "Un jour froid demande beaucoup d’énergie. Son opposé, un jour chaud, aussi. Les deux erreurs vont
+            dans le même sens : ρ = +0,95."
+          - "Seconde ligne du programme : gain 0,51. À nombre de calculs égal, c’est presque deux fois moins
+            bon que le hasard simple. Nous avons choisi exprès 15 °C, le creux du U : c’est le pire cas."
+        formule: énergie du jour (kWh) = 0,024 · |G · (20 − T_d) − Q|
+        formuleTex: \begin{gathered} \text{énergie du jour (kWh)} \\ {} = 0{,}024\,\bigl|G\,(20 - T_d) - Q\bigr|
+          \end{gathered}
+        image:
+          fichier: 04-en-u.webp
+          credit: originale
+          alt: "Énergie du jour, en kWh, selon la température dehors, de 3 à 27 °C. Une courbe violette en V : chauffage
+            à gauche, climatisation à droite, zéro à 15 °C. Deux points rouges opposés, à 9 et 21 °C, sont
+            tous deux hauts ; paire : trop haut. En pointillé vert, plus bas : la vraie moyenne. En bas : gain
+            0,51, pire que le hasard simple. Titre : en mi-saison, les deux opposés coûtent cher."
+        enSavoirPlus: >-
+          G et Q suivent les mêmes lois qu’en janvier. 0,024 change des watts en kWh sur un jour : 24 h,
+          divisées par 1 000. Avec G = 40 W/K et Q = 200 W :
+
+
+          = 9 °C : |440 − 200| = 240 W
+
+          21 °C : |−40 − 200| = 240 W
+
+          240 × 0,024 = 5,76 kWh
+
+
+          Les deux jours opposés donnent exactement la même énergie. Le second n’apprend rien.
+
+
+          ## Un cas moins extrême
+
+
+          Si la moyenne dehors est de 14 °C au lieu de 15, le gain est 0,58. C’est encore une perte.
+
+
+          ## La limite
+
+
+          Dans le pire des cas, ρ = 1 : le gain est 1/2, jamais moins. On a payé deux fois la même
+          information.
+
+
+          ## Le contrôle
+
+
+          Vingt paires d’essai suffisent souvent à voir le signe de ρ. S’il est positif, renonce à la
+          technique.
+      - motCle: nombres aléatoires communs
+        phrases:
+          - "Comparons deux solutions pour janvier. A : isoler, et perdre 10 % de moins. B : régler le
+            thermostat à 19 °C. Laquelle donne la plus petite facture ?"
+          - "Avec 100 tirages pour A et 100 autres pour B, l’écart A − B est de −5,5 ± 3,1 € (à 95 %) : isoler
+            rapporte peut-être 2 €, peut-être 8. Avec les mêmes 100 tirages pour les deux : −2,99 ± 0,14 €.
+            L’avantage de A est de 3 €, dans ce modèle."
+          - "Un mois rude alourdit les deux factures : en soustrayant, il s’efface. Il faut une corrélation ρ
+            positive entre les deux sorties, d’écarts types σ_A et σ_B. Et cela sert à comparer, pas à mieux
+            connaître A seule."
+        formule: Var(A − B) = σ_A² + σ_B² − 2ρ · σ_A · σ_B
+        formuleTex: \begin{gathered} \mathrm{Var}(A - B) = \sigma_A^2 + \sigma_B^2 \\ {} - 2\rho\,\sigma_A\,\sigma_B
+          \end{gathered}
+        image:
+          fichier: 05-communs.webp
+          credit: originale
+          alt: "Axe : différence entre les deux factures, en euros, de −9 à 0. En gris, tirages séparés : −5,5 ± 3,1, un
+            long intervalle. En vert, les mêmes tirages : −2,99 ± 0,14, un intervalle très court, près de −3.
+            En bas : 100 tirages, marges à 95 %. Titre : isoler, ou baisser le thermostat ?"
+        enSavoirPlus: >-
+          Un calcul très fin donne A = 53,95 € et B = 57,04 €, soit un écart de −3,09 €. Les deux factures ont
+          pour écarts types σ_A = 11,1 € et σ_B = 11,7 €.
+
+
+          - tirages séparés: l’écart A − B a un écart type de 16,1 €
+
+          - mêmes tirages: 0,79 € seulement
+
+
+          Les deux séries de tirages ont chacune leur graine, 2029 et 2030. Aucune n’a été choisie.
+
+
+          ## Un gain très flatteur
+
+
+          A et B réagissent presque de la même façon au temps : ρ = 0,9988. Deux solutions moins semblables
+          gagneraient bien moins. Si ρ était négative, les mêmes tirages feraient pire que des tirages
+          séparés.
+
+
+          ## Déjà rencontré
+
+
+          « Thermique d’un bâtiment » compare ses deux travaux de cette façon. Ses lettres A et B n’y
+          désignent pas les mêmes solutions.
+
+
+          ## Un piège de programme
+
+
+          Si A tire un nombre de plus que B, la même graine ne suffit plus : tout se décale. Tire d’abord les
+          entrées, puis donne-les aux deux.
+    questions:
+      - question: Une technique divise l’écart type d’une simulation par 3, sans coûter plus. Quel est son gain ?
+          Combien de simulations remplacent 900 tirages simples ?
+        reponse: "Le gain est le rapport des variances : 3² = 9. Il suffit de 900 / 9 = 100 simulations."
+      - question: Sur 20 paires d’essai, la corrélation entre une sortie et son opposée est de −0,5. Quel gain
+          espères-tu ? Et si elle valait +0,5 ?
+        reponse: "1 / (1 − 0,5) = 2 : deux fois moins de simulations. Avec +0,5 : 1 / 1,5 = 0,67, donc une perte. Et
+          20 paires ne donnent ρ qu’à peu près."
+      - question: Tu veux connaître la facture moyenne avec la solution A, seule. Les nombres aléatoires communs
+          t’aident-ils ?
+        reponse: Non. Ils resserrent la différence entre deux solutions, car leurs erreurs se ressemblent. La moyenne
+          de A garde sa propre erreur, σ_A/√n.
+  - titre: S’aider d’un modèle simple
+    introduction: La simulation suit chaque heure. Mais une formule d’une ligne donne déjà une facture approchée,
+      et on connaît sa moyenne exacte sans aucun tirage. Peut-elle nous dire si nos tirages ont eu de la
+      chance ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: variable de contrôle (control variate)
+        phrases:
+          - "Appelle Y la facture simulée, et M celle d’une formule simple, qui oublie les heures : M = 0,144
+            · (G · (20 − T_d) − Q). 0,144 change des watts en euros pour un mois. Sa moyenne est connue
+            exactement : 0,144 × (40 × 15 − 200) = 57,60 €."
+          - "Tire 100 mois. Sur ces tirages, M vaut en moyenne 57,26 € : 0,34 € trop bas. Ces mois étaient
+            donc un peu trop doux. La moyenne de Y, 61,79 €, est sans doute trop basse aussi : on la remonte."
+          - "M se trompe de 4,50 € sur la vraie moyenne. Peu importe : on ne lui demande que de bouger comme
+            Y. M est notre variable de contrôle ; nous l’appellerons aussi le témoin."
+        image:
+          fichier: 06-controle.webp
+          credit: originale
+          alt: "Deux cadres. En violet, la formule : moyenne exacte 57,60 € ; sur nos 100 tirages, 57,26 € ; ces tirages
+            sont 0,34 € trop bas. En bleu, la simulation : mêmes 100 tirages, 61,79 € ; sans doute un peu bas
+            aussi ; corrigé, 62,07 €. En bas : mêmes tirages, même malchance. Titre : une formule simple comme
+            témoin."
+        enSavoirPlus: >-
+          G et T_d sont indépendants. La moyenne de leur produit est donc le produit des moyennes, et la
+          moyenne de M s’écrit sans tirage. Avec des entrées liées, il faudrait ajouter leur covariance.
+
+
+          ## D’où viennent les 4,50 € ?
+
+
+          = 62,10 − 57,60 = 4,50 €
+
+
+          La formule croit que tout le soleil sert. Elle peut même devenir négative, ce qu’aucune facture ne
+          fait. Ce sont des défauts de M, pas de notre résultat : on ne garde de M que son écart à sa propre
+          moyenne.
+
+
+          ## Où trouver un bon témoin ?
+
+
+          - une formule: le bilan moyen, comme ici
+
+          - un modèle linéaire: la formule du premier ordre
+
+          - une entrée: la température dehors, dont on connaît la moyenne
+
+          - une somme: plusieurs témoins à la fois, avec un coefficient chacun
+      - motCle: coefficient de la correction
+        phrases:
+          - "De combien remonter ? Trace Y selon M pour les 100 tirages : les points suivent presque une
+            droite. Sa pente b dit combien d’euros gagne Y quand M en gagne un."
+          - "Ici, b = 0,833. On ajoute donc 0,833 × 0,34 = 0,28 € : 61,79 devient 62,07 €. Dans la formule, Ȳ
+            et M̄ sont les moyennes sur les tirages."
+          - "Le programme donne les marges à 95 % : 61,79 ± 2,58 € sans correction, 62,07 ± 0,53 € avec. Ce
+            sont les mêmes 100 simulations."
+        formule: estimation = Ȳ − b · (M̄ − 57,60), avec b = Cov(Y, M) / Var(M)
+        formuleTex: \begin{gathered} \text{estimation} = \bar{Y} - b\,(\bar{M} - 57{,}60) \\ b =
+          \dfrac{\mathrm{Cov}(Y, M)}{\mathrm{Var}(M)} \end{gathered}
+        code: code/07-controle.py
+        image:
+          fichier: 07-pente.webp
+          credit: originale
+          alt: "Nuage de points bleus : la formule simple M en largeur, la simulation Y en hauteur, de 20 à 100 €. Les
+            points montent et serrent de près une droite verte, de pente b = 0,833. En bas : les 100 tirages
+            du programme. Titre : la pente b dit de combien corriger."
+        enSavoirPlus: >-
+          b est la pente de la droite des moindres carrés, celle de « Moindres carrés et QR ». Pour une même
+          pente, la variance après correction est :
+
+
+          = Var(Y) − 2b · Cov(Y, M)
+            + b² · Var(M)
+
+          C’est une parabole en b. Son point le plus bas est b = Cov(Y, M)/Var(M).
+
+
+          ## Lire le programme
+
+
+          - Y, M: les 100 factures simulées, et celles de la formule
+
+          - reste: les factures corrigées, une par une
+
+          - dernières lignes: moyenne et marge, avant puis après
+
+
+          La marge corrigée se calcule sur « reste », comme d’habitude.
+
+
+          ## Et avec b = 1 ?
+
+
+          La correction reste juste en moyenne, quel que soit b, si b est fixé d’avance. Elle est seulement
+          moins efficace. Ici, b = 1 donnerait 61,79 + 0,34 = 62,13 €.
+      - motCle: gain d’un bon témoin
+        phrases:
+          - "Après correction, il ne reste que la part de Y que M n’explique pas : 1 − ρ² de la variance. ρ
+            est la corrélation entre Y et M."
+          - "En janvier, ρ = 0,981, donc 1 − ρ² = 0,038 : le gain est d’environ 26. Un témoin qui bouge à
+            l’envers, avec ρ = −0,981, aiderait autant."
+          - Le gain monte très tard. Avec ρ = 0,9, il n’est que de 5. Pour 100, il faudrait ρ = 0,995.
+        formule: gain = 1 / (1 − ρ²)
+        formuleTex: \text{gain} = \dfrac{1}{1 - \rho^2}
+        image:
+          fichier: 08-gain-rho.webp
+          credit: originale
+          alt: "Gain selon la corrélation ρ entre M et Y, de 0 à 1. La courbe verte reste presque plate, puis grimpe
+            tout à la fin. Trois points : 1,3 pour ρ = 0,5 ; 5,3 pour ρ = 0,9 ; le nôtre, 26, pour ρ = 0,981.
+            En bas : pour un gain de 100, ρ = 0,995. Titre : une formule proche, un grand gain."
+        enSavoirPlus: >-
+          Remplace b par Cov(Y, M)/Var(M) dans la variance corrigée. Il reste :
+
+
+          = Var(Y) − Cov(Y, M)² / Var(M)
+
+          = Var(Y) · (1 − ρ²)
+
+
+          car Cov(Y, M)² = ρ² · Var(Y) · Var(M).
+
+
+          ## Quelques valeurs
+
+
+          - ρ = 0,5: gain 1,3
+
+          - ρ = 0,9: gain 5,3
+
+          - ρ = 0,99: gain 50
+
+          - ρ = 0,995: gain 100
+
+
+          ## Ce que dit cette formule, et ce qu’elle cache
+
+
+          Elle suppose le meilleur b, connu d’avance. Jamais de perte, donc, sauf si M coûte du temps ou si b
+          est estimé sur peu de tirages. Deux cartes regardent ces points : « petit biais du coefficient »,
+          puis « moyenne connue, ou à payer ».
+
+
+          ## ρ = 0 ne veut pas dire « sans lien »
+
+
+          Un témoin peut dépendre de Y sans lien en ligne droite. ρ peut alors valoir 0, et la correction
+          n’apporte rien : elle ne sait utiliser qu’une droite.
+      - motCle: petit biais du coefficient
+        phrases:
+          - "Nous avons calculé b avec les mêmes tirages que la moyenne. Les deux erreurs sont liées, et
+            l’estimation se décale un peu en moyenne : c’est un biais."
+          - Refais l’essai des milliers de fois. Avec 10 simulations, le décalage moyen est de −0,08 €. Il est
+            petit devant la dispersion, 0,82 €. Avec 100, il n’est plus que de −0,01 €.
+          - Le vrai danger est la marge. Avec 10 simulations, l’intervalle « à 95 % » (1,96 erreur type) ne
+            contient la vraie moyenne que dans 88 % des essais. Avec 100, on retrouve 95 %.
+        image:
+          fichier: 09-biais.webp
+          credit: originale
+          alt: "Tableau à trois colonnes : tirages, décalage moyen, vraie moyenne dedans. 10 tirages : −0,08 €, 88 %. 20
+            tirages : −0,04 €, 92 %. 100 tirages : −0,01 €, 95 %. Dessous : intervalles « à 95 % », essayés
+            des milliers de fois ; petit décalage, mais marges trop étroites avec peu de tirages. Titre : une
+            pente trouvée sur les mêmes tirages."
+        enSavoirPlus: >-
+          Le biais baisse en 1/n, plus vite que l’erreur type, en 1/√n. Il finit donc toujours par devenir
+          négligeable.
+
+
+          ## Deux remèdes
+
+
+          - un petit essai à part: il donne b ; les tirages suivants, avec une autre graine, donnent la
+          moyenne. Plus aucun biais.
+
+          - une valeur raisonnée: b = 1 si les deux modèles ont la même unité et presque la même réponse
+
+
+          Le premier remède dépense des simulations. Avec 100 tirages et un seul témoin, il est rarement
+          utile.
+
+
+          ## Pourquoi 88 % ?
+
+
+          Deux raisons. Une droite ajustée sur peu de points les suit de trop près : le reste paraît trop
+          petit. Et 1,96 convient aux grandes séries. Pour 10 valeurs, « Du hasard aux données » utilise la
+          loi de Student, plus large.
+
+
+          ## Avec plusieurs témoins
+
+
+          Chacun ajoute un coefficient à estimer. Dix témoins et vingt simulations : la correction collerait
+          au hasard.
+      - motCle: moyenne connue, ou à payer
+        phrases:
+          - "Toute la correction repose sur 57,60 €. Tape 60,48 à la place, et le même programme répond 64,47
+            ± 0,53 €, toujours à 95 %. La vraie moyenne, 62,10 €, est loin dehors. La marge, elle, n’a pas
+            bougé : aucune alerte."
+          - Si la moyenne de M n’a pas de formule, on l’estime avec beaucoup de tirages de M seul. C’est du
+            travail, et une erreur de plus.
+          - Et si M n’est pas gratuit, compte-le. Dans la formule, c est le temps d’une simulation, c_M celui
+            d’un calcul de M. Si M coûte un quart de Y, le gain de 26,5 tombe à 26,5/1,25 = 21.
+        formule: gain net = gain / (1 + c_M / c)
+        formuleTex: \text{gain net} = \dfrac{\text{gain}}{1 + c_M / c}
+        image:
+          fichier: 10-moyenne-connue.webp
+          credit: originale
+          alt: "Axe : facture moyenne, de 61 à 65 €, avec un trait en tirets à la vraie valeur, 62,10. En vert, moyenne
+            de la formule 57,60 : un intervalle qui contient la vraie valeur. En rouge, tapée par erreur,
+            60,48 : un intervalle de même largeur, décalé vers 64,5. En bas : la marge n’a pas bougé, aucune
+            alerte. Titre : une fausse moyenne, une fausse réponse."
+        enSavoirPlus: >-
+          Le décalage se calcule :
+
+
+          = 60,48 − 57,60 = 2,88 €
+
+          0,833 × 2,88 = 2,40 €
+
+          62,07 + 2,40 = 64,47 €
+
+
+          Une erreur de 20 W sur la moyenne de Q suffit : 0,144 × 20 = 2,88 €.
+
+
+          ## Le contrôle
+
+
+          Compare la moyenne de M sur tes tirages avec la valeur annoncée. L’écart doit rester petit devant
+          l’erreur type de M, ici 14,8/√100 = 1,5 €. Le nôtre est de 0,34 € : rien à signaler. Avec 60,48,
+          l’écart est de 3,2 €, soit deux erreurs types : louche, sans être une preuve. Avec 10 000 tirages de
+          M seul, le doute disparaît.
+
+
+          ## Quand M se paie
+
+
+          Une corrélation de 0,7 donne un gain de 2 environ. Si M coûte autant que Y, le gain net tombe à 1 :
+          tu as travaillé pour rien.
+    questions:
+      - question: Sur tes tirages, un témoin M vaut 12 en moyenne, alors que sa moyenne exacte est 10. La pente b est
+          0,5 et la moyenne de Y est 30. Quelle est l’estimation corrigée ?
+        reponse: 30 − 0,5 × (12 − 10) = 29. Les tirages étaient trop hauts, on redescend.
+      - question: Un témoin a une corrélation de −0,8 avec la sortie. Est-il utile ? Quel est son gain, s’il est
+          gratuit ?
+        reponse: "Oui, le signe n’importe pas : la pente b sera négative. Gain : 1 / (1 − 0,64) = 2,8."
+      - question: Un collègue prend comme témoin un modèle « faux de 20 % ». Est-ce grave ?
+        reponse: Pas forcément. Le témoin doit bouger comme la sortie, et sa propre moyenne doit être juste. Se
+          tromper sur la sortie ne gêne pas. Se tromper sur la moyenne du témoin décale le résultat sans
+          prévenir.
+  - titre: Tirer où ça compte
+    introduction: "Autre question sur la même pièce : son radiateur suffira-t-il ? Le cas à craindre est très
+      rare. En tirant les mois au hasard, on ne le voit presque jamais. Pourquoi ne pas tirer exprès des mois
+      difficiles, puis corriger ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: événement rare
+        phrases:
+          - Un radiateur fournit au plus 700 W. Quelle est la probabilité p qu’un mois de janvier en demande
+            plus, en moyenne ? Prenons la formule G · (20 − T_d) − Q, avec Q fixé à 200 W.
+          - "Sur 10 000 tirages, 10 seulement dépassent 700 W. On répond : p = 10 ± 6 pour 10 000, à 95 %. Un
+            calcul exact donne 6,8. Les 9 990 autres tirages n’ont presque rien appris."
+          - Seuls comptent les cas vus. Avec n · p cas attendus, l’erreur type relative est d’environ 1/√(n ·
+            p). Pour 10 % d’erreur, il faut 100 cas, donc près de 150 000 tirages.
+        formule: erreur type relative ≈ 1 / √(n · p)
+        formuleTex: \begin{gathered} \text{erreur type relative} \\ {} \approx \dfrac{1}{\sqrt{n\,p}} \end{gathered}
+        image:
+          fichier: 11-rare.webp
+          credit: originale
+          alt: "Plan : les pertes G en largeur, de 24 à 62 W/K ; la température dehors en hauteur, de −4 à 11 °C. Un
+            nuage gris de 300 tirages, centré sur 40 W/K et 5 °C. En bas à droite, une zone orange : plus de
+            700 W. Aucun point n’y tombe. En bas : les 300 premiers tirages, aucun au-delà de la limite. Titre
+            : 10 tirages sur 10 000 y tombent."
+        enSavoirPlus: >-
+          « Tirer au hasard, la méthode de Monte-Carlo » appelait cela une part proche de zéro. Chaque tirage
+          vaut 1 (au-dessus de 700 W) ou 0. Son écart type est √(p · (1 − p)), presque √p quand p est petite :
+
+
+          = √p / √n, divisé par p
+
+          = 1 / √(n · p)
+
+
+          ## Combien de tirages ?
+
+
+          Pour voir 100 cas en moyenne :
+
+
+          = n = 100 / p
+
+          100 / 0,000 676 ≈ 148 000
+
+
+          ## Une question bien posée
+
+
+          - le modèle: ici, la formule mensuelle, pour rester simple
+
+          - la limite: 700 W, inventée
+
+          - la loi: la cloche décide seule de ses bords ; personne ne l’a vérifiée si loin
+
+
+          Le dernier point est le plus fragile. Une probabilité de 7 sur 10 000 dépend surtout de la forme
+          supposée loin du centre. Aucune technique de tirage n’y change rien.
+      - motCle: échantillonnage préférentiel (importance sampling)
+        phrases:
+          - "Cherche d’abord un mois tout juste trop dur : 49 W/K de pertes et 1,6 °C dehors demandent 49 ×
+            18,4 − 200 = 702 W."
+          - "Puis centre les tirages sur ce mois, au lieu de 40 W/K et 5 °C, en gardant les mêmes écarts
+            types. Environ un tirage sur deux dépasse maintenant 700 W : 481 sur 1 000."
+          - "Bien sûr, la réponse n’est pas 48 %. Nous avons triché sur la loi : il faut le corriger. C’est le
+            rôle des poids."
+        image:
+          fichier: 12-importance.webp
+          credit: originale
+          alt: "Même plan : pertes G en largeur, température dehors en hauteur. En gris très clair, l’ancien nuage. En
+            vert, 300 nouveaux tirages, centrés sur un gros point noir à 49 W/K et 1,6 °C, posé sur la limite
+            de la zone orange. En bas : environ la moitié des tirages dépassent 700 W. Titre : vise la zone
+            qui compte."
+        enSavoirPlus: >-
+          Pourquoi ce mois-là, et pas un mois encore plus dur ? Parmi tous les mois qui demandent 700 W, c’est
+          à peu près le plus probable. Il est à 2,25 écarts types du centre pour G, et à 2,27 pour T_d. Quand
+          un événement rare arrive, il arrive le plus souvent près de là.
+
+
+          ## Le trouver sans dessin
+
+
+          On cherche le point de la limite le plus proche du centre, distances comptées en écarts types. C’est
+          une optimisation sous contrainte, vue dans « Optimiser sous contraintes ».
+
+
+          ## Trop loin, trop près
+
+
+          - centre à 40 W/K, 5 °C: la zone n’est presque jamais vue
+
+          - centre très au-delà: on ne voit que des cas incroyables, et on manque ceux du bord
+
+
+          Le gain change peu près du bon centre. Avec 48 W/K et 2 °C, il ne perd qu’un septième environ.
+      - motCle: poids d’un tirage
+        phrases:
+          - "Note f la densité de la vraie loi, et g celle que tu emploies. Chaque tirage reçoit le poids w =
+            f/g. Au centre de la nôtre, w = 0,0061 : un mois pareil sort 164 fois plus souvent ici que dans la
+            vraie loi, il compte donc 164 fois moins."
+          - "Additionne les poids des tirages au-dessus de 700 W, puis divise par n, le nombre total de
+            tirages. Une condition : g doit couvrir tous les cas où l’événement est possible, sans jamais y
+            être nulle."
+          - "Compare les deux premières lignes du programme. Au hasard simple, 10 000 tirages : 10,0 ± 6,2
+            pour 10 000, à 95 %. Avec les poids, 1 000 tirages : 6,5 ± 0,8, au même niveau. Le gain est
+            d’environ 400."
+        formule: p ≈ (somme des w des cas au-dessus de 700 W) / n, avec w = f / g
+        formuleTex: \begin{gathered} w = \dfrac{f}{g} \\ p \approx \dfrac{1}{n} \sum_{\text{cas vus}} w \end{gathered}
+        code: code/13-importance.py
+        image:
+          fichier: 13-poids.webp
+          credit: originale
+          alt: "Deux cloches de même largeur. À gauche, en bleu, la vraie densité f. À droite, en vert, notre densité g.
+            Un trait vertical descend du sommet de g jusqu’à la courbe f, presque nulle à cet endroit. Formule
+            : poids = f / g. En bas : tiré trop souvent ici, donc il compte pour peu. Titre : chaque tirage
+            porte un poids."
+        enSavoirPlus: >-
+          Pourquoi est-ce juste ? Avec la loi g, la moyenne théorique de w sur l’événement est :
+
+
+          = aire de (f/g) · g
+
+          aire de f = p
+
+
+          L’aire est prise sur la zone au-dessus de 700 W. La densité g disparaît. Si elle est nulle quelque
+          part dans cette zone, une partie de l’aire manque.
+
+
+          ## Lire le programme
+
+
+          « essai » reçoit le centre, la largeur de g et n. Chaque ligne donne le nombre de cas vus, p avec sa
+          marge à 95 %, puis n_e, expliqué dans la carte « taille efficace ». La troisième ligne sert à la
+          carte « loi trop étroite ».
+
+
+          ## La loi g idéale
+
+
+          On montre que la meilleure loi g ressemble à la vraie loi, limitée à la zone utile. Mais pour
+          l’écrire exactement, il faudrait déjà connaître p.
+
+
+          ## Les mêmes lettres
+
+
+          f et g jouaient déjà ces rôles dans la méthode du rejet. Là, on jetait des points. Ici, on les garde
+          tous, avec un poids.
+      - motCle: loi trop étroite
+        phrases:
+          - "Resserrons nos tirages autour du bon centre, avec des écarts types multipliés par 0,4. L’idée
+            semble bonne : 514 tirages sur 1 000 dépassent 700 W. Troisième ligne du programme : 5,5 ± 0,8
+            pour 10 000, à 95 %."
+          - La vraie valeur, 6,76, est hors de l’intervalle. Loin du centre, il reste des cas possibles. On ne
+            les tire presque jamais, mais leur poids f/g y est énorme.
+          - "Refais cet essai 2 000 fois : l’intervalle n’est juste que dans 61 % des cas, et tous les ratés
+            sont trop bas. Pour nos cloches, dès que g est moins large que 0,71 fois f, la variance est
+            infinie. Garde des bords au moins aussi larges que ceux de f."
+        image:
+          fichier: 14-trop-etroite.webp
+          credit: originale
+          alt: "Dessin de principe : deux cloches de même centre. La bleue, large : ce qu’il faut couvrir. La rouge,
+            étroite et 2,5 fois plus haute : ce qu’on tire. Sur les deux bords : poids énormes. Dessous : un
+            essai donne 5,5 ± 0,8 (95 %), la vérité est 6,76 ; l’intervalle « à 95 % » est juste dans 61 % des
+            essais. En bas : tous les ratés étaient trop bas. Titre : une loi trop étroite."
+        enSavoirPlus: >-
+          D’où vient 0,71 ? La variance contient l’aire de f²/g. Loin du centre, avec z compté en écarts types
+          de f et une largeur L pour g :
+
+
+          = f² ressemble à e^(−z²)
+
+          g ressemble à e^(−z²/(2L²))
+
+
+          L’aire reste finie si 1/(2L²) est strictement plus petit que 1, donc si L dépasse 1/√2 = 0,71.
+
+
+          ## Les essais, 2 000 fois chacun
+
+
+          - largeur 1: 94 % d’intervalles justes
+
+          - largeur 0,8: 95 %
+
+          - largeur 0,6: 91 %
+
+          - largeur 0,4: 61 %
+
+
+          ## Un remède simple
+
+
+          Dans le doute, élargis g plutôt que de la resserrer. On perd un peu de gain, mais les poids restent
+          bornés. Une autre habitude : mélanger, par exemple, 90 % de tirages selon g et 10 % selon la vraie
+          loi f. Aucun poids ne dépasse alors 10.
+      - motCle: taille efficace
+        phrases:
+          - Si un seul poids écrase les autres, tu n’as presque qu’un tirage. La taille efficace n_e compte
+            combien de tirages égaux vaudraient les tiens. Dans la formule, y est le poids d’un tirage
+            au-dessus de 700 W, et 0 sinon.
+          - "Au hasard simple, n_e = 10 : les 10 cas vus. Avec notre bonne loi, n_e = 208 sur 1 000. Un n_e de
+            quelques unités est une alerte."
+          - "Mais un n_e correct ne prouve rien. La loi trop étroite affichait 143, sans rien laisser
+            paraître, et son intervalle était faux. Les poids énormes n’avaient pas été tirés : n_e ne peut
+            pas les voir."
+        formule: n_e = (somme des y)² / somme des y²
+        formuleTex: n_e = \dfrac{\left(\sum y\right)^2}{\sum y^2}
+        image:
+          fichier: 15-taille-efficace.webp
+          credit: originale
+          alt: "En haut, dessin de principe : à gauche, douze barres vertes presque égales, poids équilibrés ; à droite,
+            une grande barre rouge et onze minuscules, une seule domine. Dessous, tailles efficaces du
+            programme. Hasard simple : 10 sur 10 000. La nôtre, bien choisie : 208 sur 1 000. La nôtre, trop
+            étroite : 143 sur 1 000. En bas : 143 semble bon, et pourtant cet essai était faux. Titre :
+            combien de tirages comptent vraiment ?"
+        enSavoirPlus: >-
+          Deux cas simples, avec quatre valeurs :
+
+
+          = 1, 1, 1, 1 : 4² / 4 = 4
+
+          10, 0, 0, 0 : 10² / 100 = 1
+
+
+          ## Deux tailles efficaces
+
+
+          Beaucoup de livres la calculent avec tous les poids w, sans regarder l’événement. Notre version
+          compte seulement ce qui entre dans la réponse.
+
+
+          ## Sur de nombreux essais
+
+
+          Valeur médiane : 210 avec la bonne loi, 100 environ avec la loi trop étroite.
+
+
+          ## D’autres contrôles, imparfaits aussi
+
+
+          - doubler n plusieurs fois: l’écart type des y ne doit pas grandir ; avec la loi trop étroite, il
+          double entre 1 000 et 16 000 tirages
+
+          - élargir g, beaucoup: dans la carte « région oubliée », trois fois plus large, l’intervalle est
+          juste dans 90 % des essais environ ; deux fois, 30 % ; 1,5 fois, 1 %
+
+          - un cas connu: une limite de 500 W, que le hasard simple atteint assez souvent
+
+
+          Aucun n’est sûr : un essai qui passe ne prouve rien.
+      - motCle: région oubliée
+        phrases:
+          - "Retour à la pompe à chaleur de mi-saison, avec Q = 200 W. À quelle fréquence lui demande-t-on
+            plus de 600 W ? On pense au froid, et on centre g sur un jour glacial : 45 W/K et 2,2 °C."
+          - "Réponse : 2,7 ± 0,3 pour 10 000, à 95 %, avec n_e = 196. Tout semble parfait. La vraie valeur est
+            3,95. Les jours très chauds, où la pompe refroidit, comptent pour 1,21 : aucun n’a été tiré, et
+            rien ne le signale."
+          - "Le remède : la moitié des tirages autour du froid, l’autre autour du chaud, avec g la moyenne des
+            deux densités g₁ et g₂. On trouve 4,0 ± 0,5, à 95 %. Avant de tirer, demande-toi donc : par
+            combien de chemins l’événement peut-il arriver ?"
+        formule: w = f / (½ g₁ + ½ g₂)
+        formuleTex: w = \dfrac{f}{\tfrac12\,g_1 + \tfrac12\,g_2}
+        image:
+          fichier: 16-oubliee.webp
+          credit: originale
+          alt: "Axe : température dehors, repères 0, 15 et 30 °C. Une cloche bleue centrée sur 15 : les vrais jours. Une
+            cloche verte centrée sur 2,2 : ce qu’on tire. Deux zones orange aux extrêmes : sous 0 °C et
+            au-dessus de 30 °C ; celle de droite est marquée « oubliée ». Dessous : trouvé 2,7 ± 0,3 pour 10
+            000 (95 %), vérité 3,95. En bas : taille efficace 196, aucune alerte. Titre : deux façons d’être
+            extrême."
+        enSavoirPlus: >-
+          Les zones orange de l’image sont dessinées pour G = 40 W/K. Alors :
+
+
+          = 0 °C : 40 × 20 − 200 = 600 W
+
+          30 °C : −400 − 200 = −600 W
+
+
+          Chaque essai de cette carte compte 1 000 tirages.
+
+
+          ## La condition était-elle violée ?
+
+
+          Pas en théorie : une cloche n’est nulle nulle part. Un jour à 30 °C pouvait sortir. Mais il est à 7
+          écarts types du centre de g. Avec 1 000 tirages, on ne le verra jamais. Son poids aurait été
+          gigantesque : la variance est énorme, et l’essai ne le sait pas.
+
+
+          ## Le second centre
+
+
+          43 W/K et 29,3 °C : c’est le jour chaud le plus probable parmi ceux qui atteignent la limite.
+
+
+          ## Trouver les chemins
+
+
+          - le dessin: possible avec deux entrées
+
+          - une exploration: quelques centaines de tirages très larges, sans poids, pour voir où l’événement
+          arrive
+
+          - le métier: demander à ceux qui ont déjà vu la panne
+    questions:
+      - question: Une panne a une probabilité d’environ 1 sur 50 000. Combien de tirages simples faut-il pour en voir
+          25, en moyenne ? Quelle erreur type relative obtiens-tu ?
+        reponse: 25 × 50 000 = 1 250 000 tirages. L’erreur type relative est 1/√25 = 20 %.
+      - question: En un point, la vraie densité f vaut 0,02 et la tienne, g, vaut 0,4. Quel poids reçoit un tirage
+          tombé là ? Que veut dire ce nombre ?
+        reponse: "w = 0,02 / 0,4 = 0,05. Ce cas sort 20 fois plus souvent dans tes tirages qu’en vrai : il compte donc
+          20 fois moins."
+      - question: "Un rapport dit : « taille efficace 600 sur 1 000, donc le résultat est sûr ». Que réponds-tu ?"
+        reponse: La taille efficace ne parle que des points tirés. Une région jamais visitée, ou des bords trop
+          rarement tirés, ne la font pas baisser. Je demanderais un essai avec une loi nettement plus large,
+          sans m’en contenter, et la liste des façons dont l’événement peut arriver.
+  - titre: Bien remplir l’espace
+    introduction: "Revenons à la facture moyenne de janvier. Le hasard fait des paquets et laisse des trous :
+      trois mois doux d’affilée, aucun mois rude. Peut-on obliger les tirages à se répartir, sans perdre le
+      bon résultat en moyenne ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: stratification
+        phrases:
+          - Coupe la loi de la température dehors en tranches de même probabilité, les strates. Tire un mois
+            dans chacune. Avec 8 tranches, impossible d’avoir huit mois doux.
+          - La technique efface ce que la température explique à elle seule, soit 39 % de la variance de la
+            facture. Il reste l’isolation, la chaleur gratuite, et un tout petit reste.
+          - Le gain n’est donc que de 1/(1 − 0,39), soit environ 1,6. Avec des tranches égales et autant de
+            tirages dans chacune, on ne fait jamais pire que le hasard simple, à nombre de simulations égal.
+        formule: gain ≈ 1 / (1 − part expliquée par l’entrée découpée), avec des tranches fines
+        formuleTex: \begin{gathered} \text{gain} \approx \dfrac{1}{1 - \text{part expliquée}} \\ \text{(tranches
+          fines)} \end{gathered}
+        image:
+          fichier: 17-strates.webp
+          credit: originale
+          alt: "Cloche de la température dehors, repères 2, 5 et 8 °C, coupée en 8 tranches de couleurs alternées : 12,5
+            % chacune. Un point vert dans chaque tranche. En bas : jamais huit mois doux d’affilée. Titre : un
+            tirage dans chaque tranche."
+        enSavoirPlus: >-
+          Pour la tranche numéro i, de 0 à n − 1, on tire u entre 0 et 1, puis :
+
+
+          = v = (i + u) / n
+
+
+          v est au hasard dans sa tranche. La méthode d’inversion en fait une température.
+
+
+          ## La part de chaque entrée
+
+
+          Mesurée sur la facture de janvier :
+
+
+          - pertes G: 44 %
+
+          - dehors T_d: 39 %
+
+          - chaleur gratuite Q: 16 %
+
+
+          Une autre leçon, sur l’analyse de sensibilité, apprend à calculer ces parts.
+
+
+          ## La marge
+
+
+          Un seul tirage par tranche ne permet pas de calculer la variance dans la tranche. Avec deux par
+          tranche, on peut. Sinon, refais plusieurs séries.
+
+
+          ## Et tout découper ?
+
+
+          Avec 8 tranches pour chacune des trois entrées, il faudrait 8³ = 512 cases. C’est la malédiction de
+          la dimension, déjà vue dans « Intégrer numériquement ».
+      - motCle: hypercube latin (Latin hypercube)
+        phrases:
+          - On veut découper toutes les entrées à la fois, avec n points seulement. Coupe chaque entrée en n
+            tranches de même probabilité. Place les points pour que chaque tranche de chaque entrée serve
+            exactement une fois.
+          - "Avec deux entrées et 8 points : un point par colonne, un point par ligne. Pour cela, on mélange
+            au hasard l’ordre des tranches de chaque entrée, puis on associe. Dans la formule, v est la place
+            du point sur un axe, r le rang de sa tranche (de 0 à n − 1) et u un tirage entre 0 et 1."
+          - "Garantie : chaque entrée, prise seule, est bien couverte. Mais rien n’est promis pour les couples
+            : ici, 56 cases sur 64 sont vides, et le hasard peut mal les choisir."
+        formule: v = (r + u) / n, avec r le rang de la tranche et u entre 0 et 1
+        formuleTex: v = \dfrac{r + u}{n}
+        image:
+          fichier: 18-latin.webp
+          credit: originale
+          alt: "Un carré de 8 colonnes sur 8 lignes, avec 8 points bleus : un seul par colonne, un seul par ligne. Des
+            tirets verts en bas et à gauche montrent les tranches, toutes utilisées. Axes : entrée 1, et
+            entrée 2 en hauteur. À droite : 8 points, 8 colonnes utilisées, 8 lignes utilisées, mais 56 cases
+            sur 64 sont vides. Titre : un point par colonne, un par ligne."
+        enSavoirPlus: >-
+          Fais-le à la main, avec n = 4 et deux entrées. Mélange 0, 1, 2, 3 deux fois :
+
+
+          - entrée 1: 2, 0, 3, 1
+
+          - entrée 2: 1, 3, 0, 2
+
+
+          Le premier point est dans la tranche 2 de l’entrée 1, et dans la tranche 1 de l’entrée 2. Avec u =
+          0,5 partout :
+
+
+          = (2 + 0,5) / 4 = 0,625
+
+          (1 + 0,5) / 4 = 0,375
+
+
+          La méthode d’inversion change ensuite ces nombres en pertes et en température.
+
+
+          ## Le nom
+
+
+          Un carré latin est une grille où chaque symbole apparaît une fois par ligne et par colonne. «
+          Hypercube » dit que cela marche avec autant d’entrées qu’on veut.
+
+
+          ## Avec SciPy
+
+
+          « qmc.LatinHypercube(3, rng=…).random(64) » donne 64 points à trois entrées, entre 0 et 1.
+
+
+          ## Un mauvais tirage
+
+
+          Les 8 points peuvent tomber sur la diagonale. C’est permis, et rare. Les deux entrées semblent alors
+          liées.
+      - motCle: sortie presque additive
+        phrases:
+          - L’hypercube latin efface ce que chaque entrée fait toute seule. Il garde ce qui vient de leur
+            action à plusieurs, l’interaction.
+          - "La facture de janvier est presque une somme d’effets séparés, h₁, h₂ et h₃ : 99,4 % de sa
+            variance. Avec 100 simulations, le gain mesuré est d’environ 120, entre 118 et 122 à 95 % sur 20
+            000 hypercubes. Avec 25, il est de 58 : il faut assez de tranches."
+          - "Prends au contraire (u − ½) · (v − ½), avec u et v entre 0 et 1. Seul le couple compte.
+            L’hypercube n’apporte rien : gain 1. Avec beaucoup de points, il ne nuit pas non plus."
+        formule: facture ≈ moyenne + h₁(G) + h₂(T_d) + h₃(Q)
+        formuleTex: \begin{gathered} \text{facture} \approx \text{moyenne} \\ {} + h_1(G) + h_2(T_d) + h_3(Q)
+          \end{gathered}
+        image:
+          fichier: 19-additive.webp
+          credit: originale
+          alt: "Deux cadres. En vert, les effets s’ajoutent : facture de janvier, 99,4 % ; 100 points, gain 120. En
+            rouge, seul le couple compte : (u − ½) × (v − ½), gain 1. En bas : le gain appartient au problème.
+            Titre : quand l’hypercube brille-t-il ?"
+        enSavoirPlus: >-
+          Les gains mesurés en janvier, avec l’hypercube latin :
+
+
+          - 10 simulations: 23
+
+          - 25 simulations: 58
+
+          - 64 simulations: 103
+
+          - 100 simulations: 120
+
+
+          Avec beaucoup de points, seule compte la part non additive, 0,6 % environ. Le gain cesse alors de
+          grandir.
+
+
+          ## Pourquoi « presque » ?
+
+
+          Les pertes sont un produit, G · (20 − T_d). Mais autour de 40 W/K et de 5 °C, un produit ressemble à
+          une somme :
+
+
+          = 44 × 13,5 = 594
+
+          au lieu de 600 + 60 − 60
+
+
+          L’écart est de 6 W, un centième des pertes.
+
+
+          ## La garantie
+
+
+          Un résultat publié dit que l’hypercube latin avec n points ne fait jamais pire que le hasard simple
+          avec n − 1 points. On l’admet ici.
+
+
+          ## La lettre h
+
+
+          Ici, h₁, h₂ et h₃ sont des fonctions. Ailleurs, h est un pas ou une marge.
+      - motCle: quasi-Monte-Carlo, suite de Sobol
+        phrases:
+          - Et si l’on ne tirait plus au hasard ? Une suite de Sobol calcule des points faits pour laisser peu
+            de trous, en regardant aussi les entrées par couples et par groupes.
+          - "On remplace les tirages par ces points, puis on fait la moyenne : c’est le quasi-Monte-Carlo.
+            Pour des fonctions assez régulières, l’erreur baisse presque comme 1/n, au lieu de 1/√n."
+          - "Prends 64, 128 ou 256 points, une puissance de 2 : l’équilibre est construit ainsi. Sur notre
+            facture, 100 points font moins bien que 64 : 0,115 € d’erreur habituelle, contre 0,094 €. C’est
+            l’erreur typique sur des milliers de versions de la suite, un peu décalées au hasard : la carte «
+            brouillage » dit comment."
+        image:
+          fichier: 20-sobol.webp
+          credit: originale
+          alt: "Deux carrés de 64 points. À gauche, en gris, au hasard : des paquets et des trous. À droite, en vert,
+            Sobol : bien répartis. En bas : 64 = 2 × 2 × 2 × 2 × 2 × 2, garde une puissance de 2. Titre : 64
+            points, au hasard ou Sobol."
+        enSavoirPlus: >-
+          Avec une seule entrée, les premiers points montrent l’idée. Chacun va dans un des plus grands trous
+          :
+
+
+          = 0 ; 1/2 ; 3/4 ; 1/4 ;
+            3/8 ; 7/8 ; 5/8 ; 1/8
+
+          Avec 8 points, chaque huitième en contient un. Avec 6, il reste deux trous. Avec plusieurs entrées,
+          le même équilibre vaut pour de nombreuses cases dont les côtés sont des puissances de 1/2.
+
+
+          ## Erreur habituelle en janvier
+
+
+          - 32 points: 0,199 €
+
+          - 64 points: 0,094 €
+
+          - 100 points: 0,115 €
+
+          - 128 points: 0,044 €
+
+
+          Mesurée sur 4 000 versions pour 64 points, et 2 000 pour les autres : c’est la racine de la moyenne
+          des carrés des erreurs.
+
+
+          ## Avec SciPy
+
+
+          « qmc.Sobol(3).random_base2(6) » donne 2⁶ = 64 points. La documentation déconseille aussi de sauter
+          le premier point, ou d’en garder un sur deux.
+
+
+          ## Un mot trompeur
+
+
+          On dit « quasi aléatoire ». Mais la suite n’imite pas le hasard : elle l’évite.
+      - motCle: brouillage (scrambling)
+        phrases:
+          - "Une suite de Sobol donne toujours la même réponse. Sans hasard, pas de dispersion, donc pas de
+            marge. Et σ/√n ne s’applique plus : avec 64 points, elle annonce 1,53 € alors que l’erreur
+            habituelle est de 0,09 €."
+          - "Le brouillage remet un peu de hasard : il déplace tous les points ensemble, sans casser leur
+            bonne répartition. Chaque brouillage donne une réponse nouvelle, juste en moyenne."
+          - "Fais k séries, avec des brouillages indépendants. La marge vient de s_k, l’écart type des k
+            réponses. Avec 8 séries de 32 points : 62,19 ± 0,19 € à 95 %, pour 256 simulations. Ici t = 2,36,
+            le nombre de Student pour 8 valeurs."
+        formule: marge = t · s_k / √k
+        formuleTex: \text{marge} = t\,\dfrac{s_k}{\sqrt{k}}
+        image:
+          fichier: 21-brouillage.webp
+          credit: originale
+          alt: "Huit lignes, avec un point vert chacune : les huit réponses, entre 61,87 et 62,59 €, autour de 62,1. Axe
+            : facture moyenne, repères 61,8, 62,1 et 62,4. Dessous : 8 × 32 simulations, 62,19 ± 0,19 (95 %).
+            En bas : compte 8 réponses, pas 256 points. Titre : huit brouillages, huit réponses."
+        enSavoirPlus: >-
+          Les huit réponses, en euros :
+
+
+          = 62,38 ; 62,07 ; 61,87 ;
+            62,33 ; 62,11 ; 61,99 ;
+            62,21 ; 62,59
+
+          Leur moyenne est 62,19 et leur écart type 0,23 :
+
+
+          = 2,36 × 0,23 / √8 = 0,19 €
+
+
+          « Du hasard aux données » explique pourquoi on prend 2,36 et non 1,96 : huit valeurs donnent un
+          écart type peu sûr.
+
+
+          ## Le compromis
+
+
+          Pour 256 simulations, on peut faire 8 × 32, ou 4 × 64. De plus longues séries donnent une meilleure
+          estimation. Plus de séries donnent une marge plus sûre. Entre 5 et 10 séries, c’est un bon début.
+
+
+          ## La même règle partout
+
+
+          Un hypercube latin, une série de paires : dès que les points d’une série sont liés, refais des
+          séries indépendantes et compte les séries. Ce sont les tirages liés de « Tirer au hasard, la méthode
+          de Monte-Carlo », mais cette fois le lien nous aide.
+      - motCle: où l’avantage fond
+        phrases:
+          - Le quasi-Monte-Carlo aime les fonctions lisses, avec peu d’entrées. Reprenons la fonction lisse de
+            « Tirer au hasard, la méthode de Monte-Carlo », avec 4 096 points.
+          - "Avec 2 entrées, l’erreur habituelle est de 0,61 % au hasard, et de moins de 0,01 % avec Sobol.
+            Avec 12 entrées : 1,79 contre 0,16 %. Avec 24 : 3,26 contre 1,44 %. L’avantage fond."
+          - Un saut gêne aussi. Pour la surface de l’étang, dedans ou dehors, 4 096 points donnent 62,5 m²
+            d’erreur au hasard et 8,5 m² avec Sobol. C’est encore bien mieux, mais loin du cas lisse à 2
+            entrées.
+        image:
+          fichier: 22-limites.webp
+          credit: originale
+          alt: "Tableau : entrées, hasard, Sobol. 2 entrées : 0,61 % ; moins de 0,01 %. 12 entrées : 1,79 % ; 0,16 %. 24
+            entrées : 3,26 % ; 1,44 %. Légende : fonction lisse, 4 096 points, erreur habituelle. Dessous :
+            l’étang, dedans ou dehors, un saut brusque ; 62,5 m² au hasard, 8,5 m² avec Sobol. En bas : encore
+            meilleur ici, mais de bien moins. Titre : là où l’avantage rétrécit."
+        enSavoirPlus: >-
+          La fonction est e^(−(x₁² + … + x_d²)), chaque variable de 0 à 1. Les erreurs sont mesurées sur 80
+          brouillages pour la fonction, 300 pour l’étang.
+
+
+          ## Ce n’est pas une règle générale
+
+
+          Beaucoup d’entrées ne condamnent pas la méthode. Souvent, quelques-unes font presque tout, ou leurs
+          effets s’ajoutent presque. Alors Sobol reste excellent, même avec cent entrées. À l’inverse, 24
+          entrées qui comptent toutes autant, comme ici, l’affaiblissent.
+
+
+          ## Deux gestes utiles
+
+
+          - l’important d’abord: les premières colonnes d’une suite sont en général les mieux réparties
+
+          - lisser le saut: si une partie du calcul se fait à la main, le saut disparaît parfois
+
+
+          ## Et la peur de faire pire ?
+
+
+          Avec un bon brouillage, la variance ne dépasse pas celle du hasard de plus qu’un facteur fixe. On
+          l’admet ici, d’après la documentation de SciPy.
+    questions:
+      - question: Tu as 50 simulations et 6 entrées. Combien de tranches fait un hypercube latin pour chaque entrée ?
+          Combien de points tombent dans chacune ?
+        reponse: 50 tranches par entrée, et un seul point dans chacune. Le nombre d’entrées ne change rien à ce
+          compte.
+      - question: Un collègue calcule la moyenne avec 1 000 points de Sobol sans brouillage, et annonce la marge 1,96
+          · s/√1 000. Que corriges-tu ?
+        reponse: "Trois choses. 1 000 n’est pas une puissance de 2 : 1 024 convient. La formule suppose des tirages
+          indépendants, elle ne vaut plus. Et il faut brouiller, faire par exemple 8 séries de 128, puis
+          calculer la marge sur les 8 moyennes."
+      - question: Une sortie vaut exactement 3 · x₁ + x₂², avec deux entrées indépendantes. L’hypercube latin
+          sera-t-il efficace ? Et si elle vaut x₁ · x₂, avec deux entrées de moyenne nulle ?
+        reponse: "Pour la première, très : c’est une somme d’effets séparés, la courbe de x₂² n’y change rien. Pour la
+          seconde, non : tout vient du couple, le gain est proche de 1."
+  - titre: Mesurer le gain
+    introduction: En janvier, plusieurs techniques ont brillé. Mais un gain appartient à un problème, pas à une
+      technique. Que se passe-t-il ailleurs ? Comment le mesurer honnêtement ? Et que reste-t-il une fois tout
+      le travail compté ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: changer de problème
+        phrases:
+          - "Chaque point du simulateur est une estimation complète. On la refait 60 fois avec des tirages
+            nouveaux. La bande va de 1,96 écart type au-dessous à 1,96 au-dessus de leur moyenne : plus elle
+            est étroite, meilleure est la technique."
+          - "Commence en janvier : change de technique, puis de budget. Les tirets montrent le hasard simple,
+            avec le même nombre de calculs."
+          - Passe ensuite au jour de mi-saison, où l’énergie forme un U. La variable de contrôle y est la même
+            formule, sans la valeur absolue. Quelle bande sera la plus étroite ? Choisis, puis essaie.
+        simulation: bande-etroite
+        image:
+          fichier: 23-autre-probleme.webp
+          credit: originale
+          alt: "Deux cadres. Janvier, en vert : une droite qui monte. Mi-saison, en violet : un V. Dessous, trois
+            techniques avec un point d’interrogation : tirages opposés, variable de contrôle, hypercube latin.
+            En bas : quelle bande est la plus étroite en mi-saison ? Titre : mêmes techniques, autre
+            problème."
+        enSavoirPlus: >-
+          Le simulateur refait vraiment les calculs : en janvier, 60 essais de 256 simulations font 15 360
+          mois. Les graines sont fixes, une par technique et par budget. Aucune n’a été choisie d’après le
+          résultat.
+
+
+          ## Ce qu’il faut lire
+
+
+          - la largeur: écrite sous le graphique, avec celle du hasard simple
+
+          - le centre: les cinq techniques visent la même moyenne
+
+          - le budget: de 16 à 256 calculs, une bande se resserre plus ou moins vite
+
+
+          ## La variable de contrôle en mi-saison
+
+
+          M garde son signe : positif pour chauffer, négatif pour refroidir. Sa moyenne exacte est 0 :
+
+
+          = 40 × (20 − 15) − 200 = 0 W
+
+
+          ## Avec 60 essais
+
+
+          Une largeur n’est connue qu’à 9 % près environ (écart type). Deux bandes presque égales ne prouvent
+          donc aucune différence.
+
+
+          ## À chercher ensuite
+
+
+          Compare Sobol à l’hypercube, avec 16 puis 256 calculs, dans les deux problèmes.
+      - motCle: répéter pour mesurer
+        phrases:
+          - Un seul essai peut avoir de la chance. Pour mesurer un gain, refais l’estimation beaucoup de fois,
+            chaque technique avec sa propre graine. Puis divise les deux variances.
+          - "Ce gain est lui-même une estimation. Avec 400 essais de 64 simulations de janvier, le programme
+            trouve 101 pour l’hypercube latin, entre 83 et 122 à 95 %. Pour Sobol : 340, entre 279 et 413.
+            Refait avec 4 000 essais, il descend à 270 environ : notre premier essai était chanceux."
+          - Avec 20 essais seulement, le même rapport de 101 irait de 40 à 256. Donne donc toujours le gain
+            avec son intervalle, son budget et son problème. Et garde les essais ratés.
+        formule: de gain / F à gain × F, avec F = 1,22 pour 400 essais
+        formuleTex: \begin{gathered} \text{de } \dfrac{\text{gain}}{F} \text{ à } \text{gain} \times F \\ F = 1{,}22
+          \text{ (400 essais)} \end{gathered}
+        code: code/24-gain.py
+        image:
+          fichier: 24-repeter.webp
+          credit: originale
+          alt: "Axe du gain : 10, 100, 1 000, chaque trait multiplie par 10. En vert, hypercube latin : 101, un court
+            intervalle autour de 100. En bleu, Sobol : 340, un intervalle plus à droite, bien séparé. Dessous,
+            un losange juste à gauche de cet intervalle : 4 000 essais, 270. En bas : 400 essais de 64
+            simulations chacun, marges à 95 %. Titre : un gain a sa propre marge."
+        enSavoirPlus: >-
+          F vient de la loi de Fisher, qui décrit le rapport de deux variances estimées. Elle suppose des
+          estimations à peu près en cloche, et indépendantes. Pour Sobol, les bords sont un peu plus lourds :
+          l’intervalle ne contient le vrai gain que dans 92 % des cas environ.
+
+
+          - 20 essais: F = 2,53
+
+          - 100 essais: F = 1,49
+
+          - 400 essais: F = 1,22
+
+
+          ## Lire le programme
+
+
+          - variance: rend la variance de 400 moyennes
+
+          - tirer: donne les points d’un essai
+
+          - rng: trois générateurs, trois graines
+
+
+          La première ligne donne la dispersion du hasard simple, 1,582 €. Les suivantes donnent celle de la
+          technique, le gain, puis son intervalle.
+
+
+          ## Pourquoi trois graines ?
+
+
+          Avec la même graine, les séries partageraient des nombres, et F ne conviendrait plus. Nous n’avons
+          pas changé la graine après l’essai chanceux : ce serait la choisir.
+
+
+          ## Le contrôle qui manque
+
+
+          Une petite variance autour d’une valeur fausse ne vaut rien. Vérifie que les moyennes des techniques
+          s’accordent.
+      - motCle: coût compris
+        phrases:
+          - "Imagine qu’une simulation dure une heure. 10 000 simulations prennent 417 jours de calcul. Avec
+            un gain de 100, il en faut 100 : quatre jours environ."
+          - "Mais compte tout : le temps de chaque calcul, et la préparation. Mesurer le gain avec 400 essais
+            de 64 simulations en demande 25 600 : plus que le problème de départ ! Mesure-le donc sur un
+            modèle rapide qui ressemble au tien."
+          - Un modèle rapide ne garantit pas le gain du vrai. Sur le vrai problème, quelques séries
+            indépendantes donnent la marge, et c’est elle qui compte.
+        formule: temps total = préparation + n × temps d’un calcul
+        formuleTex: \begin{gathered} \text{temps total} = \text{préparation} \\ {} + n \times \text{temps d’un calcul}
+          \end{gathered}
+        image:
+          fichier: 25-cout.webp
+          credit: originale
+          alt: "Trois cadres, en nombre de simulations. Hasard simple : 10 000. Un hypercube latin : 100, en vert.
+            Mesurer son gain : 400 × 64 = 25 600, en rouge. En bas : mesure donc le gain sur un modèle rapide.
+            Titre : compte tout, en simulations."
+        enSavoirPlus: >-
+          Pour comparer deux techniques à précision égale, compare leurs temps :
+
+
+          = gain net = gain × c / c′
+
+
+          c est le temps d’un calcul au hasard simple, c′ celui avec la technique. Un gain de 3 avec des
+          calculs quatre fois plus longs est une perte : 3/4.
+
+
+          ## Et ton propre temps ?
+
+
+          - un calcul d’une milliseconde: 10 000 calculs prennent 10 s ; ne change rien
+
+          - un calcul d’une heure: une journée de préparation est vite remboursée
+
+          - un calcul refait souvent: la préparation se partage
+
+
+          Le livre d’Owen donne un exemple semblable : un gain de 60 qui change une minute en une seconde ne
+          vaut pas toujours l’effort.
+
+
+          ## Le risque compte aussi
+
+
+          Une technique compliquée ajoute des occasions de se tromper. La stratification échoue rarement.
+          L’échantillonnage préférentiel demande le plus de soin : il peut rendre infinie une variance qui ne
+          l’était pas.
+      - motCle: cent fois moins, vraiment ?
+        phrases:
+          - Pour la facture moyenne de janvier, oui, si l’on parle de l’erreur réelle. Sur 20 000 hypercubes
+            latins de 100 simulations, l’écart type de l’estimation est de 0,11 €, contre 0,12 € pour 10 000
+            simulations au hasard. Un essai donne 62,02 €. Un calcul très fin dit 62,10 €.
+          - "Les conditions : trois entrées, des effets qui s’ajoutent presque, une sortie sans saut. En
+            mi-saison, le gain de l’hypercube n’est plus que de 3 à 4. Et aucune technique ne corrige un
+            modèle faux."
+          - "Mais ici, nous connaissons l’erreur parce que nous avons recommencé 20 000 fois. Un hypercube
+            seul ne donne pas sa marge : la carte « la même précision, avec une marge » compte ce qu’elle
+            coûte."
+        image:
+          fichier: 26-reponse.webp
+          credit: originale
+          alt: "Deux cadres comparent l’erreur réelle, en écart type. En gris : 10 000 simulations au hasard, 0,12 €. En
+            vert : 100 simulations, un hypercube latin, 0,11 €. Dessous, les conditions : 3 entrées, des
+            effets qui s’ajoutent, pas de saut. En bas : mais un hypercube seul ne donne pas de marge. Titre :
+            janvier, oui, avec des conditions."
+        enSavoirPlus: >-
+          Le calcul de la carte :
+
+
+          = 12,25 / √10 000 = 0,12 €
+
+          12,25 / √12 000 = 0,11 €
+
+
+          Le gain mesuré avec 100 simulations est 120 : elles en valent 120 × 100 = 12 000. « Un calcul très
+          fin » : 64 000 points de grille, car notre simulation est minuscule.
+
+
+          ## Ce qui renverserait la réponse
+
+
+          - une interaction: une isolation qui dépend beaucoup du temps, par exemple
+
+          - un seuil: un tarif qui saute
+
+          - une autre question: un quantile, un événement rare
+
+          - une simulation instantanée: le hasard simple suffit
+
+
+          ## Le modèle d’abord
+
+
+          Une moyenne à 0,1 € près suppose nos lois inventées, le prix fixe et 20 °C toute la journée. Ces
+          choix pèsent bien plus que 0,1 €.
+      - motCle: la même précision, avec une marge
+        phrases:
+          - "Avec 10 000 tirages, nous avions 62,15 ± 0,24 €, à 95 %. Pour une marge, il faut plusieurs séries
+            indépendantes. Coupe les 100 simulations en 4 hypercubes de 25 : la marge est en général de ± 0,45
+            €, à 95 %. C’est presque deux fois trop large."
+          - Avec 8 séries de 32 points de Sobol brouillés, on trouve 62,19 ± 0,19 €, à 95 %, pour 256
+            simulations.
+          - "Voilà la réponse complète, pour janvier : cent fois moins de calculs pour la même erreur réelle,
+            mais environ quarante fois moins si tu veux aussi la marge."
+        image:
+          fichier: 27-marge.webp
+          credit: originale
+          alt: "Tableau : technique, nombre de simulations, marge à 95 % en euros. Hasard simple : 10 000 ; ± 0,24.
+            Hypercubes latins, 4 × 25 : 100 ; ± 0,45, en rouge. Sobol, 8 × 32 : 256 ; ± 0,19, en vert. En bas
+            : même marge ou mieux, environ 40 fois moins de simulations. Titre : et avec une marge ?"
+        enSavoirPlus: >-
+          Pourquoi 4 × 25 fait-il moins bien ? Deux raisons.
+
+
+          - des tranches plus larges: avec 25 points au lieu de 100, le gain tombe de 120 à 58
+
+          - quatre valeurs: le nombre de Student passe à 3,18, au lieu de 1,96
+
+
+          L’erreur réelle des quatre hypercubes réunis a un écart type de 0,16 €. La marge typique est la
+          valeur médiane sur 4 000 essais. D’un essai à l’autre, elle change beaucoup : quatre valeurs
+          mesurent mal une dispersion.
+
+
+          ## Le compte de Sobol
+
+
+          = 8 × 32 = 256
+
+          10 000 / 256 ≈ 39
+
+
+          Sa marge, 0,19 €, vient d’un seul essai, comme celle des 10 000 tirages.
+
+
+          ## Que choisir ?
+
+
+          Si personne ne contrôle le résultat, garde la marge. Une bonne estimation sans marge ne dit pas
+          qu’elle est bonne.
+      - motCle: choisir sa technique
+        phrases:
+          - "Deux solutions à comparer, qui réagissent dans le même sens ? Donne-leur les mêmes tirages :
+            c’est presque gratuit. Une formule simple, de moyenne connue, suit ta sortie ? Prends-la comme
+            témoin."
+          - "Une moyenne à estimer, des effets qui s’ajoutent : l’hypercube latin. Peu d’entrées et une sortie
+            lisse : Sobol brouillé. La sortie ne change jamais de sens avec chaque entrée : les tirages
+            opposés, sans risque de perte si les entrées sont indépendantes. Un événement rare :
+            l’échantillonnage préférentiel, avec prudence."
+          - "Puis vérifie, sur le vrai calcul : plusieurs séries indépendantes, une marge calculée sur les
+            séries. Si le hasard simple suffit déjà, garde-le."
+        image:
+          fichier: 28-choisir.webp
+          credit: originale
+          alt: "Six lignes. Comparer deux solutions : les mêmes tirages. Une bonne formule simple : variable de
+            contrôle. Toujours vers le haut, ou toujours vers le bas : tirages opposés. Des effets qui
+            s’ajoutent : hypercube latin. Peu d’entrées, sortie lisse : Sobol brouillé. Un événement rare :
+            échantillonnage préférentiel. En bas : puis vérifie, plusieurs séries, nouvelles graines. Titre :
+            laquelle pour moi ?"
+        enSavoirPlus: >-
+          Ce sont des repères. L’essai décide.
+
+
+          ## On peut les combiner
+
+
+          Les mêmes tirages pour deux solutions peuvent venir d’un hypercube latin. Une variable de contrôle
+          s’ajoute aux tirages opposés. Mais les gains ne se multiplient pas : deux techniques effacent
+          souvent la même part de la variance.
+
+
+          ## Ce que chacune peut faire de pire
+
+
+          - mêmes tirages: une perte, si ρ est négative
+
+          - tirages opposés: deux fois plus de variance
+
+          - témoin: un résultat faux, si sa moyenne est fausse
+
+          - hypercube, Sobol: une marge fausse, si on compte les points
+
+          - préférentiel: une région oubliée, sans alerte
+
+
+          ## Un compte rendu complet
+
+
+          « Facture moyenne de janvier : 62,19 ± 0,19 €, intervalle à 95 %, 8 séries de 32 points de Sobol
+          brouillés, graine 2028. Marge calculée sur les 8 moyennes. »
+
+
+          ## La suite
+
+
+          Bien placer peu de points sert aussi à construire un modèle rapide qui remplace une simulation
+          lente. Une autre leçon, sur les modèles de substitution, part de là.
+    questions:
+      - question: Une technique a un gain de 12, mais chaque calcul dure 3 fois plus longtemps. Quel est le gain net ?
+          Et si elle demande aussi 2 heures de préparation, pour un calcul total d’une heure au hasard simple
+          ?
+        reponse: "12 / 3 = 4. L’heure de calcul tombe à 15 minutes, mais il faut y ajouter 2 heures : pour un seul
+          calcul, c’est une perte. Pour vingt calculs semblables, c’est un gain."
+      - question: "Un article annonce : « notre technique est 50 fois meilleure », d’après un seul essai de chaque
+          méthode. Que demandes-tu ?"
+        reponse: Des essais répétés avec des graines différentes, le rapport des variances avec son intervalle, le
+          budget, le problème, le temps par calcul et la préparation. Un seul essai peut tomber près de la
+          vraie valeur par chance.
+      - question: En janvier, les tirages opposés avaient un gain de 64. Peux-tu l’annoncer pour la simulation de ta
+          propre maison ?
+        reponse: Non. Ce gain vient d’une facture presque en ligne droite selon chaque entrée. Avec un mode
+          refroidissement, il devient une perte. Il faut le mesurer sur mon problème, ou sur un modèle rapide
+          qui lui ressemble.

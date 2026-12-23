@@ -1,0 +1,1522 @@
+# Leçon en brouillon (vague 5, leçon A2).
+# Public : master. Frontière : le multiniveau, les modèles de substitution et l’analyse de sensibilité ont leurs propres leçons.
+# Nombres : code/*.py, scripts/simulation/reduire-la-variance.py et src/lib/simulateurs/lecons/reduire-la-variance.ts. Pièce, prix, météo et lois inventés.
+titre: Reducing the variance
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 57
+langue: en
+statut: brouillon
+resume: "Ten thousand simulations for one mean is a lot. Can a hundred do as well? Opposite draws, a simple
+  model, the Latin hypercube, the Sobol’ sequence: choose a technique and measure what it really gains."
+sources:
+  - libelle: "Owen · Monte Carlo theory, methods and examples, chapter 8: antithetic draws and their worst case,
+      stratification, common random numbers, control variates and their cost, efficiency"
+    url: https://artowen.su.domains/mc/Ch-var-basic.pdf
+  - libelle: "Owen · chapter 9: weights, a proposal that is too narrow and infinite variance, effective sample
+      size and its limits"
+    url: https://artowen.su.domains/mc/Ch-var-is.pdf
+  - libelle: "Owen · chapter 10: Latin hypercube, projections, role of the additive part"
+    url: https://artowen.su.domains/mc/Ch-var-adv.pdf
+  - libelle: "Owen · chapters 15 to 17: Sobol’ sequence, powers of 2, repeated scrambles and the margin from
+      Student’s distribution"
+    url: https://artowen.su.domains/mc/qmcstuff.pdf
+  - libelle: "SciPy 1.16 · quasi-Monte Carlo: error close to 1/n, 100 points sometimes worse than 64, smoothness
+      required, bounded variance with scrambling"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/stats.qmc.html
+  - libelle: "SciPy 1.16 · Sobol: random_base2, scrambling by default, balance lost away from powers of 2"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/generated/scipy.stats.qmc.Sobol.html
+  - libelle: "SciPy 1.16 · LatinHypercube: one point per slice, nearly additive functions, comparison with n − 1
+      plain draws"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/generated/scipy.stats.qmc.LatinHypercube.html
+introduction: >-
+  You simulate the heating bill of a room in January. To know the mean to within €0.24, you needed 10,000
+  simulations. If each took an hour, that would be more than a year of computing. How can we get the same
+  precision with a hundred times fewer calculations?
+
+
+  Drawing less is not enough. We must draw better: make the errors cancel out, lean on a simple model, aim at
+  the cases that matter, fill the space well. No technique helps everywhere: we will also try cases where they
+  are useless, or make things worse.
+
+
+  You need the 1/√n error of “Random sampling: the Monte Carlo method”, the covariance of “From randomness to
+  data” and the January bill of “Propagating uncertainties in a simulation”. The four programs, in Python with
+  NumPy and SciPy, are optional.
+
+
+  By the end, you will be able to choose a technique, give a margin that stays right, and measure the gain,
+  cost included. The room, the weather, the prices and the limits are invented.
+chapitres:
+  - titre: Cancelling the errors
+    introduction: Our simulation follows a heated room, hour by hour, through one January. The insulation, the
+      weather outside and the free heat are drawn at random. It takes many draws to know the mean bill. Can we
+      choose them so that their errors cancel out?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: gain of a technique
+        phrases:
+          - "With 10,000 random simulations, the mean bill is €62.15 ± 0.24, at 95%. A single bill has a
+            standard deviation σ = €12.25. The standard error of the mean is σ/√n, where n is the number of
+            simulations: 12.25/100 = €0.12."
+          - Do you want the same standard error with 100 simulations? You need a standard deviation ten times
+            smaller, so a variance a hundred times smaller.
+          - The gain of a technique is the ratio of the variances of the estimated mean, for the same number
+            of simulations. A gain of 100 means that 100 simulations are worth 10,000.
+        formule: gain = variance of the mean with plain draws / variance of the mean with the technique, for the same
+          n
+        formuleTex: \begin{gathered} \text{gain} = \dfrac{\text{variance, plain draws}}{\text{variance, technique}} \\
+          \text{(of the mean, same } n\text{)} \end{gathered}
+        image:
+          fichier: 01-gain.webp
+          credit: originale
+          alt: "Two frames. In grey: 10,000 simulations, plain draws, 12.25 / √10,000 = €0.12. In green: 100
+            simulations, spread divided by 10, 1.225 / √100 = €0.12. Below: spread divided by 10 means
+            variance divided by 100; gain wanted: 100. Title: the same precision, 100 times cheaper?"
+        enSavoirPlus: >-
+          “Random sampling: the Monte Carlo method” showed two levers: the number of draws, and σ. Here we act
+          on the second.
+
+
+          ## The simulation
+
+
+          The distributions are those of “Propagating uncertainties in a simulation”:
+
+
+          - losses G: bell curve, 40 W/K, standard deviation 4
+
+          - outside T_d: bell curve, 5 °C, standard deviation 1.5
+
+          - free heat Q: from 100 to 300 W, all equally likely
+
+
+          What changes: the air swings by 4 °C around T_d during the day, and all the free heat arrives
+          between 10 a.m. and 4 p.m. We simulate one typical day and repeat it 30 times. At midday, the room
+          often goes above 20 °C.
+
+
+          ## Why not €57.60?
+
+
+          The other lesson found €57.60 with a formula. It counted all the heat from the sun as useful. Hour
+          by hour, part of it is lost: the mean rises to €62.10.
+      - motCle: opposite draws (antithetic variates)
+        phrases:
+          - "Chance gives a harsh month: losses G = 44 W/K, temperature outside T_d = 3.5 °C, free heat Q =
+            150 W. Bill: €83.08. Too high."
+          - "Simulate the opposite month too, at the same distance from the mean, on the other side: 36 W/K,
+            6.5 °C, 250 W. Bill: €43.31. The mean of the two is €63.19, very close to the €62.10 we are
+            after."
+          - "In the program, each input comes from a number u drawn between 0 and 1: we repeat the calculation
+            with 1 − u. That number follows the same distribution, so the mean we aim for does not change."
+        formule: "instead of u, drawn between 0 and 1: 1 − u"
+        formuleTex: u \;\longrightarrow\; 1 - u
+        image:
+          fichier: 02-opposes.webp
+          credit: originale
+          alt: "Two frames. A harsh month: losses 44 W/K, outside 3.5 °C, free heat 150 W; €83.08. Its opposite: losses
+            36 W/K, outside 6.5 °C, free heat 250 W; €43.31. Two arrows lead to the pair mean, €63.19. Below:
+            true mean, €62.10. Title: one draw, and its opposite."
+        enSavoirPlus: >-
+          A generator gives u, between 0 and 1. The number 1 − u is just as uniform. Both then go through the
+          same inverse transform.
+
+
+          For a symmetric distribution, this amounts to switching sides:
+
+
+          = G = 40 + 4 = 44 W/K
+
+          opposite: 40 − 4 = 36 W/K
+
+
+          ## A small difference
+
+
+          The formula above holds for any distribution, even a skewed one, such as a waiting time at a
+          counter. The opposite of a long wait is then a short wait, but not at the same distance from the
+          mean.
+
+
+          ## What the example does not prove
+
+
+          This pair was picked by hand to show the idea. One lucky pair says nothing about the gain: the card
+          “gain of a pair” measures it on 100,000 pairs.
+      - motCle: gain of a pair
+        phrases:
+          - "Compare for the same number of simulations: a pair costs two. The gain depends on ρ, the
+            correlation between the bill of a draw and that of its opposite."
+          - "In January, ρ = −0.9845: when one is high, the other is low. The gain is 1/(1 − 0.9845), about
+            64. Read the first line of the program."
+          - "There is one guarantee for independent inputs: if the output never changes direction as an input
+            increases, and this holds for each input, the technique cannot do harm. The January bill goes up
+            with G, down with T_d and down with Q."
+        formule: gain = 1 / (1 + ρ)
+        formuleTex: \text{gain} = \dfrac{1}{1 + \rho}
+        code: code/03-opposes.py
+        image:
+          fichier: 03-paire.webp
+          credit: originale
+          alt: "Cloud of 100 green points. Across: the bill of the draw; upwards: that of its opposite, in euros, from
+            20 to 100. The cloud goes down, almost in a line, slightly curved. On the right: ρ = −0.9845;
+            gain: 1 / (1 + ρ), about 64. Below: 100 pairs drawn. Title: high here, low there."
+        enSavoirPlus: >-
+          As in “From randomness to data”, the variance of the mean of a pair is:
+
+
+          = (σ² + σ² + 2ρσ²) / 4
+
+          = σ² (1 + ρ) / 2
+
+
+          Two independent draws would give σ²/2. The ratio of the two is 1/(1 + ρ).
+
+
+          ## Reading the program
+
+
+          Its names are in French.
+
+
+          - janvier: “January”, the hour-by-hour simulation
+
+          - mi_saison: “mid-season”, used in the card “when the opposite does harm”
+
+          - y1, y2: the outputs of the draws and of their opposites
+
+          - s: the standard deviation of one simulation
+
+
+          Each line gives the mean, s, ρ and the gain. It shows 65, a finer calculation gives 64: that is the
+          chance of the 100,000 pairs.
+
+
+          ## The margin
+
+
+          The two members of a pair are linked. For the margin, first average each pair, then count the pairs,
+          not the simulations. With 100 simulations, n = 50.
+      - motCle: when the opposite does harm
+        phrases:
+          - "Another question: the energy moved by a heat pump on a mid-season day. It heats when it is cold
+            and cools when it is hot. Outside, the mean of the day is 15 °C, with a standard deviation of 4
+            °C."
+          - "A cold day takes a lot of energy. So does its opposite, a hot day. Both errors go the same way: ρ
+            = +0.95."
+          - "Second line of the program: gain 0.51. For the same number of calculations, this is almost twice
+            as bad as plain draws. We chose 15 °C on purpose, the bottom of the U: it is the worst case."
+        formule: energy of the day (kWh) = 0.024 · |G · (20 − T_d) − Q|
+        formuleTex: \begin{gathered} \text{energy of the day (kWh)} \\ {} = 0.024\,\bigl|G\,(20 - T_d) - Q\bigr|
+          \end{gathered}
+        image:
+          fichier: 04-en-u.webp
+          credit: originale
+          alt: "Energy of the day, in kWh, against the temperature outside, from 3 to 27 °C. A purple V-shaped curve:
+            heating on the left, cooling on the right, zero at 15 °C. Two opposite red points, at 9 and 21 °C,
+            are both high; pair: too high. Lower, a dotted green line: the true mean. Below: gain 0.51, worse
+            than plain draws. Title: mid-season: both opposites are dear."
+        enSavoirPlus: >-
+          G and Q follow the same distributions as in January. 0.024 turns watts into kWh over one day: 24 h,
+          divided by 1,000. With G = 40 W/K and Q = 200 W:
+
+
+          = 9 °C: |440 − 200| = 240 W
+
+          21 °C: |−40 − 200| = 240 W
+
+          240 × 0.024 = 5.76 kWh
+
+
+          The two opposite days give exactly the same energy. The second one teaches nothing.
+
+
+          ## A less extreme case
+
+
+          If the mean outside is 14 °C instead of 15, the gain is 0.58. That is still a loss.
+
+
+          ## The limit
+
+
+          In the worst case, ρ = 1: the gain is 1/2, never less. We paid twice for the same information.
+
+
+          ## The check
+
+
+          Twenty trial pairs are often enough to see the sign of ρ. If it is positive, drop the technique.
+      - motCle: common random numbers
+        phrases:
+          - "Let us compare two options for January. A: insulate, and lose 10% less. B: set the thermostat to
+            19 °C. Which one gives the smaller bill?"
+          - "With 100 draws for A and 100 others for B, the difference A − B is −€5.5 ± 3.1 (at 95%):
+            insulating may save €2, or €8. With the same 100 draws for both: −€2.99 ± 0.14. The advantage of A
+            is €3, in this model."
+          - "A harsh month raises both bills: subtract them, and it fades away. The correlation ρ between the
+            two outputs, of standard deviations σ_A and σ_B, must be positive. And this helps to compare, not
+            to know A alone any better."
+        formule: Var(A − B) = σ_A² + σ_B² − 2ρ · σ_A · σ_B
+        formuleTex: \begin{gathered} \mathrm{Var}(A - B) = \sigma_A^2 + \sigma_B^2 \\ {} - 2\rho\,\sigma_A\,\sigma_B
+          \end{gathered}
+        image:
+          fichier: 05-communs.webp
+          credit: originale
+          alt: "Axis: difference between the two bills, in euros, from −9 to 0. In grey, separate draws: −5.5 ± 3.1, a
+            long interval. In green, the same draws: −2.99 ± 0.14, a very short interval, near −3. Below: 100
+            draws, 95% margins. Title: insulate, or lower the thermostat?"
+        enSavoirPlus: >-
+          A very fine calculation gives A = €53.95 and B = €57.04, a difference of −€3.09. The two bills have
+          standard deviations σ_A = €11.1 and σ_B = €11.7.
+
+
+          - separate draws: the difference A − B has a standard deviation of €16.1
+
+          - same draws: only €0.79
+
+
+          The two series of draws have their own seeds, 2029 and 2030. Neither was picked.
+
+
+          ## A very flattering gain
+
+
+          A and B respond to the weather in almost the same way: ρ = 0.9988. Two less similar options would
+          gain far less. If ρ were negative, the same draws would do worse than separate ones.
+
+
+          ## Seen before
+
+
+          “Heating a building” compares its two jobs in this way. Its letters A and B do not stand for the
+          same options.
+
+
+          ## A programming trap
+
+
+          If A draws one more number than B, the same seed is not enough: everything shifts. Draw the inputs
+          first, keep them, then give them to both.
+    questions:
+      - question: A technique divides the standard deviation of one simulation by 3, at no extra cost. What is its
+          gain? How many simulations replace 900 plain draws?
+        reponse: "The gain is the ratio of variances: 3² = 9. So 900 / 9 = 100 simulations are enough."
+      - question: On 20 trial pairs, the correlation between an output and its opposite is −0.5. What gain do you hope
+          for? And if it were +0.5?
+        reponse: "1 / (1 − 0.5) = 2: half as many simulations. With +0.5: 1 / 1.5 = 0.67, so a loss. And 20 pairs only
+          give ρ roughly."
+      - question: You want to know the mean bill with option A, on its own. Do common random numbers help you?
+        reponse: No. They tighten the difference between two options, because their errors are alike. The mean of A
+          keeps its own error, σ_A/√n.
+  - titre: Getting help from a simple model
+    introduction: The simulation follows every hour. But a one-line formula already gives an approximate bill, and
+      we know its exact mean without a single draw. Can it tell us whether our draws were lucky?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: control variate
+        phrases:
+          - "Call Y the simulated bill, and M the bill from a simple formula that ignores the hours: M = 0.144
+            · (G · (20 − T_d) − Q). 0.144 turns watts into euros for one month. Its mean is known exactly:
+            0.144 × (40 × 15 − 200) = €57.60."
+          - "Draw 100 months. On these draws, M is €57.26 on average: €0.34 too low. So these months were a
+            little too mild. The mean of Y, €61.79, is probably too low as well: we raise it."
+          - "M is wrong by €4.50 about the true mean. That does not matter: we only ask it to move the way Y
+            does. M is our control variate; we will also call it the witness."
+        image:
+          fichier: 06-controle.webp
+          credit: originale
+          alt: "Two frames. In purple, the formula: exact mean €57.60; on our 100 draws, €57.26; these draws are €0.34
+            too low. In blue, the simulation: same 100 draws, €61.79; probably a little low too; corrected,
+            €62.07. Below: same draws, same bad luck. Title: a simple formula as a witness."
+        enSavoirPlus: >-
+          G and T_d are independent. So the mean of their product is the product of the means, and the mean of
+          M can be written without any draw. With linked inputs, we would have to add their covariance.
+
+
+          ## Where do the €4.50 come from?
+
+
+          = 62.10 − 57.60 = €4.50
+
+
+          The formula assumes that all the sun is useful. It can even go negative, which no bill does. These
+          are flaws of M, not of our result: from M we keep only its gap to its own mean.
+
+
+          ## Where can you find a good witness?
+
+
+          - a formula: the average balance, as here
+
+          - a linear model: the first-order formula
+
+          - an input: the temperature outside, whose mean is known
+
+          - a sum: several witnesses at once, with one coefficient each
+      - motCle: coefficient of the correction
+        phrases:
+          - "By how much should we raise it? Plot Y against M for the 100 draws: the points almost follow a
+            line. Its slope b says how many euros Y gains when M gains one."
+          - "Here b = 0.833. So we add 0.833 × 0.34 = €0.28: 61.79 becomes €62.07. In the formula, Ȳ and M̄
+            are the means over the draws."
+          - "The program gives the 95% margins: €61.79 ± 2.58 without the correction, €62.07 ± 0.53 with it.
+            They are the same 100 simulations."
+        formule: estimate = Ȳ − b · (M̄ − 57.60), with b = Cov(Y, M) / Var(M)
+        formuleTex: \begin{gathered} \text{estimate} = \bar{Y} - b\,(\bar{M} - 57.60) \\ b = \dfrac{\mathrm{Cov}(Y,
+          M)}{\mathrm{Var}(M)} \end{gathered}
+        code: code/07-controle.py
+        image:
+          fichier: 07-pente.webp
+          credit: originale
+          alt: "Cloud of blue points: the simple formula M across, the simulation Y upwards, from €20 to €100. The
+            points rise and stay close to a green line of slope b = 0.833. Below: the 100 draws of the
+            program. Title: the slope b says how much to correct."
+        enSavoirPlus: >-
+          b is the slope of the least-squares line, the one from “Least squares and QR”. For a given slope,
+          the variance after correction is:
+
+
+          = Var(Y) − 2b · Cov(Y, M)
+            + b² · Var(M)
+
+          This is a parabola in b. Its lowest point is b = Cov(Y, M)/Var(M).
+
+
+          ## Reading the program
+
+
+          - Y, M: the 100 simulated bills, and those of the formula
+
+          - reste: “remainder”, the corrected bills, one by one
+
+          - last lines: mean and margin, before then after
+
+
+          The corrected margin is computed on “reste”, in the usual way.
+
+
+          ## What about b = 1?
+
+
+          The correction stays right on average, whatever b is, if b is fixed in advance. It is just less
+          effective. Here, b = 1 would give 61.79 + 0.34 = €62.13.
+      - motCle: gain of a good witness
+        phrases:
+          - "After the correction, only the part of Y that M does not explain remains: 1 − ρ² of the variance.
+            ρ is the correlation between Y and M."
+          - "In January, ρ = 0.981, so 1 − ρ² = 0.038: the gain is about 26. A witness that moves the other
+            way, with ρ = −0.981, would help just as much."
+          - The gain rises very late. With ρ = 0.9, it is only 5. For 100, we would need ρ = 0.995.
+        formule: gain = 1 / (1 − ρ²)
+        formuleTex: \text{gain} = \dfrac{1}{1 - \rho^2}
+        image:
+          fichier: 08-gain-rho.webp
+          credit: originale
+          alt: "Gain against the correlation ρ between M and Y, from 0 to 1. The green curve stays almost flat, then
+            climbs at the very end. Three points: 1.3 for ρ = 0.5; 5.3 for ρ = 0.9; ours, 26, for ρ = 0.981.
+            Below: for a gain of 100, ρ = 0.995. Title: a close formula, a large gain."
+        enSavoirPlus: >-
+          Replace b by Cov(Y, M)/Var(M) in the corrected variance. What remains is:
+
+
+          = Var(Y) − Cov(Y, M)² / Var(M)
+
+          = Var(Y) · (1 − ρ²)
+
+
+          because Cov(Y, M)² = ρ² · Var(Y) · Var(M).
+
+
+          ## A few values
+
+
+          - ρ = 0.5: gain 1.3
+
+          - ρ = 0.9: gain 5.3
+
+          - ρ = 0.99: gain 50
+
+          - ρ = 0.995: gain 100
+
+
+          ## What this formula says, and what it hides
+
+
+          It assumes the best b, known in advance. So there is never a loss, unless M takes time or b is
+          estimated on few draws. Two cards look at these points: “small bias of the coefficient”, then “a
+          known mean, or one to pay for”.
+
+
+          ## ρ = 0 does not mean “no link”
+
+
+          A witness can depend on Y without a straight-line link. ρ can then be 0, and the correction brings
+          nothing: it can only use a line.
+      - motCle: small bias of the coefficient
+        phrases:
+          - "We computed b with the same draws as the mean. The two errors are linked, and the estimate shifts
+            a little on average: this is a bias."
+          - Repeat the trial thousands of times. With 10 simulations, the mean shift is −€0.08. That is small
+            next to the spread, €0.82. With 100, it is only −€0.01.
+          - The real danger is the margin. With 10 simulations, the “95%” interval (1.96 standard errors)
+            contains the true mean in only 88% of the trials. With 100, we are back to 95%.
+        image:
+          fichier: 09-biais.webp
+          credit: originale
+          alt: "Table with three columns: draws, mean shift, true mean inside. 10 draws: −€0.08, 88%. 20 draws: −€0.04,
+            92%. 100 draws: −€0.01, 95%. Below: “95%” intervals, tried thousands of times; small shift; with
+            few draws, margins too narrow. Title: slope found on the same draws."
+        enSavoirPlus: >-
+          The bias falls as 1/n, faster than the standard error, as 1/√n. So it always ends up negligible.
+
+
+          ## Two remedies
+
+
+          - a small separate trial: it gives b; the next draws, with another seed, give the mean. No bias
+          left.
+
+          - a reasoned value: b = 1 if the two models share the same unit and almost the same answer
+
+
+          The first remedy uses up simulations. With 100 draws and a single witness, it is rarely needed.
+
+
+          ## Why 88%?
+
+
+          Two reasons. A line fitted to few points follows them too closely: the remainder looks too small.
+          And 1.96 suits large samples. For 10 values, “From randomness to data” uses Student’s distribution,
+          which is wider.
+
+
+          ## With several witnesses
+
+
+          Each one adds a coefficient to estimate. Ten witnesses and twenty simulations: the correction would
+          stick to chance.
+      - motCle: a known mean, or one to pay for
+        phrases:
+          - "The whole correction rests on €57.60. Type 60.48 instead, and the same program answers €64.47 ±
+            0.53, still at 95%. The true mean, €62.10, is far outside. The margin, though, did not move: no
+            warning."
+          - If the mean of M has no formula, we estimate it with many draws of M alone. That is work, and one
+            more error.
+          - And if M is not free, count it. In the formula, c is the time of one simulation, c_M that of one
+            calculation of M. If M costs a quarter of Y, the gain of 26.5 drops to 26.5/1.25 = 21.
+        formule: net gain = gain / (1 + c_M / c)
+        formuleTex: \text{net gain} = \dfrac{\text{gain}}{1 + c_M / c}
+        image:
+          fichier: 10-moyenne-connue.webp
+          credit: originale
+          alt: "Axis: mean bill, from €61 to €65, with a dashed line at the true value, 62.10. In green, mean of the
+            formula 57.60: an interval that contains the true value. In red, typed by mistake, 60.48: an
+            interval of the same width, shifted to about 64.5. Below: the margin did not move, no warning.
+            Title: a wrong mean, a wrong answer."
+        enSavoirPlus: >-
+          The shift can be computed:
+
+
+          = 60.48 − 57.60 = €2.88
+
+          0.833 × 2.88 = €2.40
+
+          62.07 + 2.40 = €64.47
+
+
+          An error of 20 W on the mean of Q is enough: 0.144 × 20 = €2.88.
+
+
+          ## The check
+
+
+          Compare the mean of M over your draws with the stated value. The gap must stay small next to the
+          standard error of M, here 14.8/√100 = €1.5. Ours is €0.34: nothing to report. With 60.48, the gap is
+          €3.2, or two standard errors: suspicious, though not a proof. With 10,000 draws of M alone, the
+          doubt disappears.
+
+
+          ## When M has a price
+
+
+          A correlation of 0.7 gives a gain of about 2. If M costs as much as Y, the net gain drops to 1: you
+          worked for nothing.
+    questions:
+      - question: On your draws, a witness M averages 12, while its exact mean is 10. The slope b is 0.5 and the mean
+          of Y is 30. What is the corrected estimate?
+        reponse: 30 − 0.5 × (12 − 10) = 29. The draws were too high, so we come down.
+      - question: A witness has a correlation of −0.8 with the output. Is it useful? What is its gain, if it is free?
+        reponse: "Yes, the sign does not matter: the slope b will be negative. Gain: 1 / (1 − 0.64) = 2.8."
+      - question: A colleague uses as a witness a model that is “20% wrong”. Is that serious?
+        reponse: Not necessarily. The witness must move the way the output does, and its own mean must be right. Being
+          wrong about the output is harmless. Being wrong about the mean of the witness shifts the result
+          without warning.
+  - titre: Drawing where it matters
+    introduction: "Another question about the same room: will its heater be enough? The case to fear is very rare.
+      When we draw months at random, we almost never see it. Why not draw hard months on purpose, then correct
+      for it?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: rare event
+        phrases:
+          - A heater gives at most 700 W. What is the probability p that a January needs more, on average?
+            Take the formula G · (20 − T_d) − Q, with Q fixed at 200 W.
+          - "Out of 10,000 draws, only 10 go above 700 W. We answer: p = 10 ± 6 per 10,000, at 95%. An exact
+            calculation gives 6.8. The other 9,990 draws taught us almost nothing."
+          - Only the cases seen count. With n · p cases expected, the relative standard error is about 1/√(n ·
+            p). For a 10% error, we need 100 cases, so nearly 150,000 draws.
+        formule: relative standard error ≈ 1 / √(n · p)
+        formuleTex: \begin{gathered} \text{relative standard error} \\ {} \approx \dfrac{1}{\sqrt{n\,p}} \end{gathered}
+        image:
+          fichier: 11-rare.webp
+          credit: originale
+          alt: "Plane: the losses G across, from 24 to 62 W/K; the temperature outside upwards, from −4 to 11 °C. A grey
+            cloud of 300 draws, centred on 40 W/K and 5 °C. At the lower right, an orange zone: over 700 W. No
+            point falls in it. Below: the first 300 draws, none beyond the limit. Title: 10 draws out of
+            10,000 land there."
+        enSavoirPlus: >-
+          “Random sampling: the Monte Carlo method” called this a fraction close to zero. Each draw is worth 1
+          (above 700 W) or 0. Its standard deviation is √(p · (1 − p)), almost √p when p is small:
+
+
+          = √p / √n, divided by p
+
+          = 1 / √(n · p)
+
+
+          ## How many draws?
+
+
+          To see 100 cases on average:
+
+
+          = n = 100 / p
+
+          100 / 0.000676 ≈ 148,000
+
+
+          ## A well-posed question
+
+
+          - the model: here, the monthly formula, to keep it simple
+
+          - the limit: 700 W, invented
+
+          - the distribution: the bell curve alone decides its edges; nobody has checked it that far out
+
+
+          The last point is the weakest. A probability of 7 in 10,000 depends mostly on the shape assumed far
+          from the centre. No sampling technique changes that.
+      - motCle: importance sampling
+        phrases:
+          - "First look for a month that is only just too hard: losses of 49 W/K and 1.6 °C outside need 49 ×
+            18.4 − 200 = 702 W."
+          - "Then centre the draws on that month, instead of 40 W/K and 5 °C, keeping the same standard
+            deviations. About one draw in two now goes above 700 W: 481 out of 1,000."
+          - Of course, the answer is not 48%. We cheated on the distribution, and this must be corrected. That
+            is what the weights are for.
+        image:
+          fichier: 12-importance.webp
+          credit: originale
+          alt: "Same plane: losses G across, temperature outside upwards. In very light grey, the old cloud. In green,
+            300 new draws, centred on a large black dot at 49 W/K and 1.6 °C, sitting on the edge of the
+            orange zone. Below: about half the draws are over 700 W. Title: aim at the zone that matters."
+        enSavoirPlus: >-
+          Why that month, and not an even harder one? Among all the months that need 700 W, it is roughly the
+          most likely. It lies 2.25 standard deviations from the centre for G, and 2.27 for T_d. When a rare
+          event happens, it usually happens near there.
+
+
+          ## Finding it without a drawing
+
+
+          We look for the point of the limit closest to the centre, with distances counted in standard
+          deviations. This is constrained optimisation, seen in “Optimising under constraints”.
+
+
+          ## Too far, too close
+
+
+          - centre at 40 W/K, 5 °C: the zone is almost never seen
+
+          - centre far beyond: we only see incredible cases, and miss those at the edge
+
+
+          The gain changes little near the right centre. With 48 W/K and 2 °C, it loses only about a seventh.
+      - motCle: weight of a draw
+        phrases:
+          - "Let f be the density of the true distribution, and g that of the one you use. Each draw gets the
+            weight w = f/g. At the centre of ours, w = 0.0061: such a month comes up 164 times more often here
+            than in the true distribution, so it counts 164 times less."
+          - "Add up the weights of the draws above 700 W, then divide by n, the total number of draws. One
+            condition: g must cover all the cases where the event is possible, and never be zero there."
+          - "Compare the first two lines of the program. Plain draws, 10,000 of them: 10.0 ± 6.2 per 10,000,
+            at 95%. With weights, 1,000 draws: 6.5 ± 0.8, at the same level. The gain is about 400."
+        formule: p ≈ (sum of w over the cases above 700 W) / n, with w = f / g
+        formuleTex: \begin{gathered} w = \dfrac{f}{g} \\ p \approx \dfrac{1}{n} \sum_{\text{cases seen}} w \end{gathered}
+        code: code/13-importance.py
+        image:
+          fichier: 13-poids.webp
+          credit: originale
+          alt: "Two bell curves of the same width. On the left, in blue, the true density f. On the right, in green, our
+            density g. A vertical line drops from the top of g to the curve f, almost zero there. Formula:
+            weight = f / g. Below: drawn too often here, so it counts for little. Title: each draw carries a
+            weight."
+        enSavoirPlus: >-
+          Why is this right? With the distribution g, the theoretical mean of w over the event is:
+
+
+          = area of (f/g) · g
+
+          area of f = p
+
+
+          The area is taken over the zone above 700 W. The g cancels out. If g is zero somewhere in this zone,
+          part of the area is missing.
+
+
+          ## Reading the program
+
+
+          “essai” means “trial”: it takes the centre (“centre”), the width of g (“largeur”) and n. Each line
+          gives the number of cases seen, p with its 95% margin (“marge”), then n_e, explained in the card
+          “effective sample size”. The third line is for the card “a distribution that is too narrow”.
+
+
+          ## The ideal g
+
+
+          It can be shown that the best g looks like the true distribution, limited to the useful zone. But to
+          write it exactly, we would already have to know p.
+
+
+          ## The same letters
+
+
+          f and g played these roles in rejection sampling, which threw points away. Here, we keep them all,
+          with a weight.
+      - motCle: a distribution that is too narrow
+        phrases:
+          - "Let us tighten our draws around the right centre, with standard deviations multiplied by 0.4. The
+            idea looks good: 514 draws out of 1,000 go above 700 W. Third line of the program: 5.5 ± 0.8 per
+            10,000, at 95%."
+          - The true value, 6.76, is outside the interval. Far from the centre, there are still possible
+            cases. We almost never draw them, but their weight f/g is huge.
+          - "Repeat this trial 2,000 times: the interval is right in only 61% of them, and every miss is too
+            low. For our bell curves, once g is narrower than 0.71 times f, the variance is infinite. Keep the
+            edges at least as wide as those of f."
+        image:
+          fichier: 14-trop-etroite.webp
+          credit: originale
+          alt: "Sketch: two bell curves with the same centre. The blue one, wide: what is needed. The red one, narrow
+            and 2.5 times higher: what is drawn. On both edges: huge weights. Below: one run gives 5.5 ± 0.8
+            (95%), truth 6.76; the “95%” interval is right in 61% of runs. At the bottom: every miss was too
+            low. Title: drawing too narrowly."
+        enSavoirPlus: >-
+          Where does 0.71 come from? The variance contains the area of f²/g. Far from the centre, with z
+          counted in standard deviations of f and a width L for g:
+
+
+          = f² looks like e^(−z²)
+
+          g looks like e^(−z²/(2L²))
+
+
+          The area stays finite if 1/(2L²) is strictly less than 1, so if L is greater than 1/√2 = 0.71.
+
+
+          ## The trials, 2,000 of each
+
+
+          - width 1: 94% of intervals right
+
+          - width 0.8: 95%
+
+          - width 0.6: 91%
+
+          - width 0.4: 61%
+
+
+          ## A simple remedy
+
+
+          When in doubt, widen g rather than tighten it. We lose a little gain, but the weights stay bounded.
+          Another habit: mix, for example, 90% of draws from g and 10% from the true distribution f. No weight
+          can then exceed 10.
+      - motCle: effective sample size
+        phrases:
+          - If one weight crushes the others, you have hardly more than one draw. The effective sample size
+            n_e counts how many equal draws yours are worth. In the formula, y is the weight of a draw above
+            700 W, and 0 otherwise.
+          - "With plain draws, n_e = 10: the 10 cases seen. With our good distribution, n_e = 208 out of
+            1,000. An n_e of just a few units is a warning."
+          - "But a decent n_e proves nothing. The distribution that was too narrow showed 143, gave no sign of
+            trouble, and its interval was wrong. The huge weights had not been drawn: n_e cannot see them."
+        formule: n_e = (sum of y)² / sum of y²
+        formuleTex: n_e = \dfrac{\left(\sum y\right)^2}{\sum y^2}
+        image:
+          fichier: 15-taille-efficace.webp
+          credit: originale
+          alt: "At the top, a sketch: on the left, twelve green bars almost equal, balanced weights; on the right, one
+            tall red bar and eleven tiny ones, one dominates. Below, effective sizes from the program. Plain
+            draws: 10 of 10,000. Ours, well chosen: 208 of 1,000. Ours, too narrow: 143 of 1,000. At the
+            bottom: 143 looks fine, yet that run was wrong. Title: how many draws really count?"
+        enSavoirPlus: >-
+          Two simple cases show the logic, with four values:
+
+
+          = 1, 1, 1, 1: 4² / 4 = 4
+
+          10, 0, 0, 0: 10² / 100 = 1
+
+
+          ## Two effective sizes
+
+
+          Many books compute it with all the weights w, without looking at the event. Our version counts only
+          what goes into the answer.
+
+
+          ## Over many trials
+
+
+          Its median value is 210 with the good distribution, and about 100 with the one that is too narrow.
+
+
+          ## Other checks, also imperfect
+
+
+          - double n several times: the standard deviation of the y must not grow; with the narrow
+          distribution, it doubles between 1,000 and 16,000 draws
+
+          - widen g, a lot: in the card “forgotten region”, three times wider gives a correct interval in
+          about 90% of trials; twice, 30%; one and a half times, 1%
+
+          - a known case: a limit of 500 W, which plain draws reach fairly often
+
+
+          None is certain: a trial that passes proves nothing.
+      - motCle: forgotten region
+        phrases:
+          - "Back to the mid-season heat pump, with Q = 200 W. How often does it have to supply more than 600
+            W? We think of the cold, and centre g on a freezing day: 45 W/K and 2.2 °C."
+          - "Answer: 2.7 ± 0.3 per 10,000, at 95%, with n_e = 196. Everything looks perfect. The true value is
+            3.95. The very hot days, when the pump cools, count for 1.21: none was drawn, and nothing says
+            so."
+          - "The remedy: half the draws around the cold, the other half around the heat, with g the mean of
+            the two densities g₁ and g₂. We find 4.0 ± 0.5, at 95%. So before drawing, ask yourself: in how
+            many ways can the event happen?"
+        formule: w = f / (½ g₁ + ½ g₂)
+        formuleTex: w = \dfrac{f}{\tfrac12\,g_1 + \tfrac12\,g_2}
+        image:
+          fichier: 16-oubliee.webp
+          credit: originale
+          alt: "Axis: temperature outside, marks at 0, 15 and 30 °C. A blue bell curve centred on 15: the real days. A
+            green one centred on 2.2: what is drawn. Two orange zones at the ends: below 0 °C and above 30 °C;
+            the right one is marked “forgotten”. Below: found 2.7 ± 0.3 per 10,000 (95%), truth 3.95. At the
+            bottom: effective size 196, no alarm. Title: two ways to be extreme."
+        enSavoirPlus: >-
+          The orange zones in the picture are drawn for G = 40 W/K. Then:
+
+
+          = 0 °C: 40 × 20 − 200 = 600 W
+
+          30 °C: −400 − 200 = −600 W
+
+
+          Each run on this card has 1,000 draws.
+
+
+          ## Was the condition broken?
+
+
+          Not in theory: a bell curve is zero nowhere. A day at 30 °C could have come up. But it lies 7
+          standard deviations from the centre of g. With 1,000 draws, we will never see it. Its weight would
+          have been gigantic: the variance is enormous, and the trial does not know it.
+
+
+          ## The second centre
+
+
+          43 W/K and 29.3 °C: the most likely hot day among those that reach the limit.
+
+
+          ## Finding the ways
+
+
+          - a drawing: possible with two inputs
+
+          - an exploration: a few hundred very wide draws, without weights, to see where the event happens
+
+          - experience: ask those who have already seen the failure
+    questions:
+      - question: A failure has a probability of about 1 in 50,000. How many plain draws do you need to see 25 of
+          them, on average? What relative standard error do you get?
+        reponse: 25 × 50,000 = 1,250,000 draws. The relative standard error is 1/√25 = 20%.
+      - question: At some point, the true density f is 0.02 and yours, g, is 0.4. What weight does a draw falling
+          there get? What does this number mean?
+        reponse: "w = 0.02 / 0.4 = 0.05. This case comes up 20 times more often in your draws than in reality: so it
+          counts 20 times less."
+      - question: "A report says: “effective size 600 out of 1,000, so the result is safe”. What do you answer?"
+        reponse: The effective size only speaks about the points drawn. A region never visited, or edges drawn too
+          rarely, do not bring it down. I would ask for a trial with a much wider distribution, without
+          stopping there, and the list of ways in which the event can happen.
+  - titre: Filling the space well
+    introduction: "Back to the mean bill for January. Chance makes clumps and leaves holes: three mild months in a
+      row, no harsh one. Can we force the draws to spread out, without losing the right result on average?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: stratification
+        phrases:
+          - Cut the distribution of the temperature outside into slices of equal probability, called strata.
+            Draw one month in each. With 8 slices, eight mild months are impossible.
+          - The technique removes what the temperature explains on its own, which is 39% of the variance of
+            the bill. What remains is the insulation, the free heat, and a tiny remainder.
+          - So the gain is only 1/(1 − 0.39), about 1.6. With equal slices and as many draws in each, we never
+            do worse than plain draws, for the same number of simulations.
+        formule: gain ≈ 1 / (1 − share explained by the sliced input), with thin slices
+        formuleTex: \begin{gathered} \text{gain} \approx \dfrac{1}{1 - \text{share explained}} \\ \text{(thin slices)}
+          \end{gathered}
+        image:
+          fichier: 17-strates.webp
+          credit: originale
+          alt: "Bell curve of the temperature outside, marks at 2, 5 and 8 °C, cut into 8 slices of alternating colours:
+            12.5% each. One green point in each slice. Below: never eight mild months in a row. Title: one
+            draw in every slice."
+        enSavoirPlus: >-
+          For slice number i, from 0 to n − 1, we draw u between 0 and 1, then:
+
+
+          = v = (i + u) / n
+
+
+          v is random within its slice. The inverse transform turns it into a temperature.
+
+
+          ## The share of each input
+
+
+          Measured on the January bill:
+
+
+          - losses G: 44%
+
+          - outside T_d: 39%
+
+          - free heat Q: 16%
+
+
+          Another lesson, on sensitivity analysis, teaches how to compute these shares.
+
+
+          ## The margin
+
+
+          A single draw per slice does not let us compute the variance inside the slice. With two per slice,
+          we can. Otherwise, repeat several series.
+
+
+          ## Why not slice everything?
+
+
+          With 8 slices for each of the three inputs, we would need 8³ = 512 boxes. This is the curse of
+          dimensionality, already seen in “Numerical integration”.
+      - motCle: Latin hypercube
+        phrases:
+          - We want to slice all the inputs at once, with only n points. Cut each input into n slices of equal
+            probability. Place the points so that each slice of each input is used exactly once.
+          - "With two inputs and 8 points: one point per column, one point per row. To do this, we shuffle the
+            order of the slices of each input, then match them up. In the formula, v is the position of the
+            point along one axis, r the rank of its slice (from 0 to n − 1) and u a draw between 0 and 1."
+          - "Guarantee: each input, taken alone, is well covered. But nothing is promised for pairs: here, 56
+            boxes out of 64 are empty, and chance may pick them badly."
+        formule: v = (r + u) / n, with r the rank of the slice and u between 0 and 1
+        formuleTex: v = \dfrac{r + u}{n}
+        image:
+          fichier: 18-latin.webp
+          credit: originale
+          alt: "A square of 8 columns by 8 rows, with 8 blue points: only one per column, only one per row. Green dashes
+            at the bottom and on the left show the slices, all used. Axes: input 1, and input 2 as the height.
+            On the right: 8 points, 8 columns used, 8 rows used, but 56 of 64 boxes are empty. Title: one
+            point per column, one per row."
+        enSavoirPlus: >-
+          Do it by hand, with n = 4 and two inputs. Shuffle 0, 1, 2, 3 twice:
+
+
+          - input 1: 2, 0, 3, 1
+
+          - input 2: 1, 3, 0, 2
+
+
+          The first point is in slice 2 of input 1, and in slice 1 of input 2. With u = 0.5 everywhere:
+
+
+          = (2 + 0.5) / 4 = 0.625
+
+          (1 + 0.5) / 4 = 0.375
+
+
+          The inverse transform then turns these numbers into losses and a temperature.
+
+
+          ## The name
+
+
+          A Latin square is a grid where each symbol appears once per row and per column. “Hypercube” says
+          that this works with as many inputs as you like.
+
+
+          ## With SciPy
+
+
+          “qmc.LatinHypercube(3, rng=…).random(64)” gives 64 points with three inputs, between 0 and 1.
+
+
+          ## A bad draw
+
+
+          The 8 points may fall on the diagonal. This is allowed, and rare. The two inputs then look linked.
+      - motCle: nearly additive output
+        phrases:
+          - The Latin hypercube removes what each input does on its own. It keeps what comes from their joint
+            action, the interaction.
+          - "The January bill is almost a sum of separate effects, h₁, h₂ and h₃: 99.4% of its variance. With
+            100 simulations, the measured gain is about 120, between 118 and 122 at 95% over 20,000
+            hypercubes. With 25, it is 58: it takes enough slices."
+          - "Now take (u − ½) · (v − ½), with u and v between 0 and 1. Only the pair matters. The hypercube
+            brings nothing: gain 1. With many points, it does no harm either."
+        formule: bill ≈ mean + h₁(G) + h₂(T_d) + h₃(Q)
+        formuleTex: \begin{gathered} \text{bill} \approx \text{mean} \\ {} + h_1(G) + h_2(T_d) + h_3(Q) \end{gathered}
+        image:
+          fichier: 19-additive.webp
+          credit: originale
+          alt: "Two frames. In green, the effects add up: January bill, 99.4%; 100 points, gain 120. In red, only the
+            pair matters: (u − ½) × (v − ½), gain 1. Below: the gain belongs to the problem. Title: when does
+            the hypercube shine?"
+        enSavoirPlus: >-
+          The gains measured in January, with the Latin hypercube:
+
+
+          - 10 simulations: 23
+
+          - 25 simulations: 58
+
+          - 64 simulations: 103
+
+          - 100 simulations: 120
+
+
+          With many points, only the non-additive share matters, about 0.6%. The gain then stops growing.
+
+
+          ## Why “nearly”?
+
+
+          The losses are a product, G · (20 − T_d). But around 40 W/K and 5 °C, a product looks like a sum:
+
+
+          = 44 × 13.5 = 594
+
+          instead of 600 + 60 − 60
+
+
+          The gap is 6 W, one hundredth of the losses.
+
+
+          ## The guarantee
+
+
+          A published result says that the Latin hypercube with n points never does worse than plain draws
+          with n − 1 points. We accept this without proof.
+
+
+          ## The letter h
+
+
+          Here h₁, h₂ and h₃ are functions. Elsewhere, h is a step or a margin.
+      - motCle: quasi-Monte Carlo, Sobol’ sequence
+        phrases:
+          - What if we stopped drawing at random? A Sobol’ sequence computes points designed to leave few
+            holes, looking at the inputs in pairs and in groups too.
+          - "We replace the draws by these points, then take the mean: this is quasi-Monte Carlo. For smooth
+            enough functions, the error falls almost as 1/n, instead of 1/√n."
+          - "Take 64, 128 or 256 points, a power of 2: the balance is built that way. On our bill, 100 points
+            do worse than 64: a usual error of €0.115, against €0.094. This is the typical error over
+            thousands of versions of the sequence, each shifted a little at random: the card “scrambling” says
+            how."
+        image:
+          fichier: 20-sobol.webp
+          credit: originale
+          alt: "Two squares of 64 points. On the left, in grey, random: clumps and holes. On the right, in green,
+            Sobol’: evenly spread. Below: 64 = 2 × 2 × 2 × 2 × 2 × 2, keep a power of 2. Title: 64 points:
+            random, or Sobol’."
+        enSavoirPlus: >-
+          With a single input, the first points show the idea. Each one goes into one of the largest holes:
+
+
+          = 0, 1/2, 3/4, 1/4,
+            3/8, 7/8, 5/8, 1/8
+
+          With 8 points, each eighth contains one. With 6, two holes remain. With several inputs, the same
+          balance holds for many boxes whose sides are powers of 1/2.
+
+
+          ## Usual error in January
+
+
+          - 32 points: €0.199
+
+          - 64 points: €0.094
+
+          - 100 points: €0.115
+
+          - 128 points: €0.044
+
+
+          Measured over 4,000 versions for 64 points, and 2,000 for the others: it is the square root of the
+          mean of the squared errors.
+
+
+          ## With SciPy
+
+
+          “qmc.Sobol(3).random_base2(6)” gives 2⁶ = 64 points. The documentation also advises against skipping
+          the first point, or keeping only one in two.
+
+
+          ## A misleading word
+
+
+          We say “quasi-random”. But the sequence does not imitate chance: it avoids it.
+      - motCle: scrambling
+        phrases:
+          - "A Sobol’ sequence always gives the same answer. No chance, no spread, so no margin. And σ/√n no
+            longer applies: with 64 points, it says €1.53 while the usual error is €0.09."
+          - "Scrambling puts a little chance back: it moves all the points together, without breaking their
+            even spread. Each scramble gives a new answer, right on average."
+          - "Run k series, with independent scrambles. The margin comes from s_k, the standard deviation of
+            the k answers. With 8 series of 32 points: €62.19 ± 0.19 at 95%, for 256 simulations. Here t =
+            2.36, Student’s number for 8 values."
+        formule: margin = t · s_k / √k
+        formuleTex: \text{margin} = t\,\dfrac{s_k}{\sqrt{k}}
+        image:
+          fichier: 21-brouillage.webp
+          credit: originale
+          alt: "Eight lines, with one green point each: the eight answers, between €61.87 and €62.59, around 62.1. Axis:
+            mean bill, marks at 61.8, 62.1 and 62.4. Below: 8 × 32 simulations, 62.19 ± 0.19 (95%). At the
+            bottom: count 8 answers, not 256 points. Title: eight scrambles, eight answers."
+        enSavoirPlus: >-
+          The eight answers, in euros:
+
+
+          = 62.38, 62.07, 61.87,
+            62.33, 62.11, 61.99,
+            62.21, 62.59
+
+          Their mean is 62.19 and their standard deviation 0.23:
+
+
+          = 2.36 × 0.23 / √8 = €0.19
+
+
+          “From randomness to data” explains why we take 2.36 and not 1.96: eight values give an uncertain
+          standard deviation.
+
+
+          ## The trade-off
+
+
+          For 256 simulations, we can run 8 × 32, or 4 × 64. Longer series give a better estimate. More series
+          give a safer margin. Between 5 and 10 series is a good start.
+
+
+          ## The same rule everywhere
+
+
+          A Latin hypercube, a series of pairs: as soon as the points of a series are linked, repeat
+          independent series and count the series. These are the linked draws of “Random sampling: the Monte
+          Carlo method”, but this time the link helps us.
+      - motCle: where the advantage melts
+        phrases:
+          - "Quasi-Monte Carlo likes smooth functions with few inputs. Take the smooth function from “Random
+            sampling: the Monte Carlo method” again, with 4,096 points."
+          - "With 2 inputs, the usual error is 0.61% at random, and less than 0.01% with Sobol’. With 12
+            inputs: 1.79 against 0.16%. With 24: 3.26 against 1.44%. The advantage melts away."
+          - A jump gets in the way too. For the area of the pond, in or out, 4,096 points give an error of
+            62.5 m² at random and 8.5 m² with Sobol’. That is still much better, but far from the smooth case
+            with 2 inputs.
+        image:
+          fichier: 22-limites.webp
+          credit: originale
+          alt: "Table: inputs, random, Sobol’. 2 inputs: 0.61%; under 0.01%. 12 inputs: 1.79%; 0.16%. 24 inputs: 3.26%;
+            1.44%. Caption: smooth function, 4,096 points, usual error. Below: the pond, in or out, a sudden
+            jump; 62.5 m² random, 8.5 m² Sobol’. At the bottom: still better here, but by much less. Title:
+            where the advantage shrinks."
+        enSavoirPlus: >-
+          The function is e^(−(x₁² + … + x_d²)), each variable from 0 to 1. The errors are measured on 80
+          scrambles for the function, 300 for the pond.
+
+
+          ## This is not a general rule
+
+
+          Many inputs do not doom the method. Often a few of them do almost everything, or their effects
+          nearly add up. Then Sobol’ stays excellent, even with a hundred inputs. Conversely, 24 inputs that
+          all matter equally, as here, weaken it.
+
+
+          ## Two useful moves
+
+
+          - important inputs first: the first columns of a sequence are usually the best spread
+
+          - smoothing the jump: if part of the calculation can be done by hand, the jump sometimes disappears
+
+
+          ## What about doing worse?
+
+
+          With a good scramble, the variance never exceeds that of plain draws by more than a fixed factor. We
+          accept this without proof, from the SciPy documentation.
+    questions:
+      - question: You have 50 simulations and 6 inputs. How many slices does a Latin hypercube make for each input?
+          How many points fall in each?
+        reponse: 50 slices per input, and a single point in each. The number of inputs does not change this count.
+      - question: A colleague computes the mean with 1,000 Sobol’ points without scrambling, and gives the margin 1.96
+          · s/√1,000. What do you correct?
+        reponse: "Three things. 1,000 is not a power of 2: 1,024 is fine. The formula assumes independent draws, so it
+          no longer holds. And the points must be scrambled, for example in 8 series of 128, with the margin
+          computed on the 8 means."
+      - question: An output is exactly 3 · x₁ + x₂², with two independent inputs. Will the Latin hypercube work well?
+          And if it is x₁ · x₂, with two inputs of zero mean?
+        reponse: "For the first, very well: it is a sum of separate effects, and the curve of x₂² changes nothing. For
+          the second, no: everything comes from the pair, and the gain is close to 1."
+  - titre: Measuring the gain
+    introduction: In January, several techniques shone. But a gain belongs to a problem, not to a technique. What
+      happens elsewhere? How can we measure it honestly? And what is left once all the work is counted?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: changing the problem
+        phrases:
+          - "Each point of the simulator is a complete estimate. We repeat it 60 times with new draws. The
+            band goes from 1.96 standard deviations below to 1.96 above their mean: the narrower it is, the
+            better the technique."
+          - "Start in January: change the technique, then the budget. The dashes show plain draws, with the
+            same number of calculations."
+          - Then switch to the mid-season day, where the energy forms a U. There the control variate is the
+            same formula, without the absolute value. Which band will be the narrowest? Choose, then try.
+        simulation: bande-etroite
+        image:
+          fichier: 23-autre-probleme.webp
+          credit: originale
+          alt: "Two frames. January, in green: a rising line. Mid-season, in purple: a V. Below, three techniques with a
+            question mark: opposite draws, control variate, Latin hypercube. At the bottom: which band is
+            narrowest in mid-season? Title: same techniques, another problem."
+        enSavoirPlus: >-
+          The simulator really repeats the calculations: in January, 60 runs of 256 simulations make 15,360
+          months. The seeds are fixed, one per technique and per budget. None was chosen from the result.
+
+
+          ## What to read
+
+
+          - the width: written under the graph, with that of plain draws
+
+          - the centre: all five techniques aim at the same mean
+
+          - the budget: from 16 to 256 calculations, a band tightens more or less quickly
+
+
+          ## The control variate in mid-season
+
+
+          M keeps its sign: positive for heating, negative for cooling. Its exact mean is 0:
+
+
+          = 40 × (20 − 15) − 200 = 0 W
+
+
+          ## With 60 runs
+
+
+          A width is only known to within about 9% (standard deviation). So two bands that are almost equal do
+          not prove any difference.
+
+
+          ## What to look for next
+
+
+          Compare Sobol’ with the hypercube, with 16 then 256 calculations, in both problems.
+      - motCle: repeating to measure
+        phrases:
+          - A single run may be lucky. To measure a gain, repeat the estimate many times, each technique with
+            its own seed. Then divide the two variances.
+          - "This gain is itself an estimate. With 400 runs of 64 January simulations, the program finds 101
+            for the Latin hypercube, between 83 and 122 at 95%. For Sobol’: 340, between 279 and 413. Repeated
+            with 4,000 runs, it drops to about 270: our first trial was a lucky one."
+          - With only 20 runs, the same ratio of 101 would go from 40 to 256. So always give the gain with its
+            interval, its budget and its problem. And keep the failed trials.
+        formule: from gain / F to gain × F, with F = 1.22 for 400 runs
+        formuleTex: \begin{gathered} \text{from } \dfrac{\text{gain}}{F} \text{ to } \text{gain} \times F \\ F = 1.22
+          \text{ (400 runs)} \end{gathered}
+        code: code/24-gain.py
+        image:
+          fichier: 24-repeter.webp
+          credit: originale
+          alt: "Axis of the gain: 10, 100, 1,000, each line multiplies by 10. In green, Latin hypercube: 101, a short
+            interval around 100. In blue, Sobol’: 340, an interval further right, well apart. Below it, a
+            diamond just left of that interval: 4,000 runs, 270. Below: 400 runs of 64 simulations each, 95%
+            margins. Title: a gain has its own margin."
+        enSavoirPlus: >-
+          F comes from Fisher’s distribution, which describes the ratio of two estimated variances. It assumes
+          estimates that are roughly bell-shaped, and independent. For Sobol’, the tails are a little heavier:
+          the interval contains the true gain in only about 92% of cases.
+
+
+          - 20 runs: F = 2.53
+
+          - 100 runs: F = 1.49
+
+          - 400 runs: F = 1.22
+
+
+          ## Reading the program
+
+
+          - variance: returns the variance of 400 means (“essais” are the runs)
+
+          - tirer: “draw”, gives the points of one run
+
+          - rng: three generators, three seeds
+
+
+          The first line gives the spread of plain draws (“simple”), €1.582. The next ones give that of the
+          technique, the gain, then its interval.
+
+
+          ## Why three seeds?
+
+
+          With the same seed, the series would share numbers, and F would no longer fit. We did not change the
+          seed after the lucky trial: that would be picking it.
+
+
+          ## The missing check
+
+
+          A small variance around a wrong value is worthless. Check that the means of the techniques agree.
+      - motCle: cost included
+        phrases:
+          - "Imagine that one simulation takes an hour. 10,000 simulations take 417 days of computing. With a
+            gain of 100, you need 100: about four days."
+          - "But count everything: the time of each calculation, and the preparation. Measuring the gain with
+            400 runs of 64 simulations takes 25,600 of them: more than the original problem! So measure it on
+            a fast model that resembles yours."
+          - A fast model does not guarantee the gain of the real one. On the real problem, a few independent
+            series give the margin, and that is what counts.
+        formule: total time = preparation + n × time of one calculation
+        formuleTex: \begin{gathered} \text{total time} = \text{preparation} \\ {} + n \times \text{time of one
+          calculation} \end{gathered}
+        image:
+          fichier: 25-cout.webp
+          credit: originale
+          alt: "Three frames, in numbers of simulations. Plain draws: 10,000. One Latin hypercube: 100, in green.
+            Measuring its gain: 400 × 64 = 25,600, in red. Below: so measure the gain on a cheap model. Title:
+            count everything, in simulations."
+        enSavoirPlus: >-
+          To compare two techniques at equal precision, compare their times:
+
+
+          = net gain = gain × c / c′
+
+
+          c is the time of one calculation with plain draws, c′ that with the technique. A gain of 3 with
+          calculations four times longer is a loss: 3/4.
+
+
+          ## What about your own time?
+
+
+          - a one-millisecond run: 10,000 calculations take 10 s; change nothing
+
+          - a one-hour run: a day of preparation soon pays for itself
+
+          - a calculation run often: the preparation is shared
+
+
+          Owen’s book gives a similar example: a gain of 60 that turns one minute into one second is not
+          always worth the effort.
+
+
+          ## Risk counts too
+
+
+          A complicated technique adds chances to get it wrong. Stratification rarely fails. Importance
+          sampling needs the most care: it can make infinite a variance that was not.
+      - motCle: a hundred times fewer, really?
+        phrases:
+          - For the mean January bill, yes, if we mean the actual error. Over 20,000 Latin hypercubes of 100
+            simulations, the standard deviation of the estimate is €0.11, against €0.12 for 10,000 random
+            simulations. One run gives €62.02. A very fine calculation says €62.10.
+          - "The conditions: three inputs, effects that nearly add up, an output without jumps. In mid-season,
+            the gain of the hypercube is only 3 to 4. And no technique corrects a wrong model."
+          - "But here we know the error because we started again 20,000 times. One hypercube alone does not
+            give its margin: the card “the same precision, with a margin” counts what it costs."
+        image:
+          fichier: 26-reponse.webp
+          credit: originale
+          alt: "Two frames compare the actual error, as a standard deviation. In grey: 10,000 plain draws, €0.12. In
+            green: 100 simulations, one Latin hypercube, €0.11. Below, the conditions: 3 inputs, effects that
+            add up, no jumps. At the bottom: but one hypercube alone gives no margin. Title: January: yes,
+            with conditions."
+        enSavoirPlus: >-
+          The calculation behind the card:
+
+
+          = 12.25 / √10,000 = €0.12
+
+          12.25 / √12,000 = €0.11
+
+
+          The gain measured with 100 simulations is 120: they are worth 120 × 100 = 12,000. “A very fine
+          calculation” means 64,000 grid points here: it is possible because our simulation is tiny.
+
+
+          ## What would overturn the answer
+
+
+          - an interaction: insulation that depends a lot on the weather, for example
+
+          - a threshold: a tariff that jumps
+
+          - another question: a quantile, a rare event
+
+          - an instant simulation: plain draws are enough
+
+
+          ## The model first
+
+
+          A mean to within €0.1 assumes our invented distributions, the fixed price and 20 °C all day long.
+          These choices weigh far more than €0.1.
+      - motCle: the same precision, with a margin
+        phrases:
+          - "With 10,000 draws, we had €62.15 ± 0.24, at 95%. For a margin, we need several independent
+            series. Split the 100 simulations into 4 hypercubes of 25: the margin is typically ± €0.45, at
+            95%. That is almost twice as wide as before."
+          - With 8 series of 32 scrambled Sobol’ points, we find €62.19 ± 0.19, at 95%, for 256 simulations.
+          - "Here is the full answer, for January: a hundred times fewer calculations for the same actual
+            error, but about forty times fewer if you also want the margin."
+        image:
+          fichier: 27-marge.webp
+          credit: originale
+          alt: "Table: technique, number of simulations, 95% margin in euros. Plain draws: 10,000; ± 0.24. Latin
+            hypercubes, 4 × 25: 100; ± 0.45, in red. Sobol’, 8 × 32: 256; ± 0.19, in green. At the bottom:
+            same margin or better, about 40 times fewer simulations. Title: and with a margin?"
+        enSavoirPlus: >-
+          Why does 4 × 25 do less well? Two reasons.
+
+
+          - wider slices: with 25 points instead of 100, the gain drops from 120 to 58
+
+          - four values: Student’s number becomes 3.18, instead of 1.96
+
+
+          The actual error of the four hypercubes together has a standard deviation of €0.16. The typical
+          margin is the median over 4,000 trials. It changes a lot from one trial to the next: four values
+          measure a spread poorly.
+
+
+          ## The count for Sobol’
+
+
+          = 8 × 32 = 256
+
+          10,000 / 256 ≈ 39
+
+
+          Its margin, €0.19, comes from a single trial, like that of the 10,000 draws.
+
+
+          ## Which one to choose?
+
+
+          If nobody checks the result, keep the margin. A good estimate without a margin does not say that it
+          is good.
+      - motCle: choosing a technique
+        phrases:
+          - "Two options to compare, which respond in the same direction? Give them the same draws: it is
+            almost free. A simple formula, with a known mean, follows your output? Use it as a witness."
+          - "A mean to estimate, effects that add up: the Latin hypercube. Few inputs and a smooth output:
+            scrambled Sobol’. An output that never changes direction with each input: opposite draws, with no
+            risk of loss if the inputs are independent. A rare event: importance sampling, with care."
+          - "Then check, on the real calculation: several independent series, a margin computed on the series.
+            If plain draws are already enough, keep them."
+        image:
+          fichier: 28-choisir.webp
+          credit: originale
+          alt: "Six rows. Compare two designs: the same draws. A good simple formula: control variate. Always up, or
+            always down: opposite draws. Effects that add up: Latin hypercube. Few inputs, smooth: Sobol’,
+            scrambled. A rare event: importance sampling. Below: then check, several series, new seeds. Title:
+            which one for me?"
+        enSavoirPlus: >-
+          These are rules of thumb. The trial decides.
+
+
+          ## They can be combined
+
+
+          The same draws for two options can come from a Latin hypercube. A control variate can be added to
+          opposite draws. But the gains do not multiply: two techniques often remove the same part of the
+          variance.
+
+
+          ## The worst each one can do
+
+
+          - same draws: a loss, if ρ is negative
+
+          - opposite draws: twice the variance
+
+          - witness: a wrong result, if its mean is wrong
+
+          - hypercube, Sobol’: a wrong margin, if you count the points
+
+          - importance: a forgotten region, without warning
+
+
+          ## A complete report
+
+
+          “Mean January bill: €62.19 ± 0.19, 95% interval, 8 series of 32 scrambled Sobol’ points, seed 2028.
+          Margin computed on the 8 means.”
+
+
+          ## What comes next
+
+
+          Placing a few points well also helps to build a fast model that replaces a slow simulation. Another
+          lesson, on surrogate models, starts from there.
+    questions:
+      - question: A technique has a gain of 12, but each calculation takes 3 times longer. What is the net gain? And
+          if it also needs 2 hours of preparation, for a total of one hour of plain draws?
+        reponse: "12 / 3 = 4. The hour of computing drops to 15 minutes, but 2 hours must be added: for a single
+          calculation, it is a loss. For twenty similar ones, it is a gain."
+      - question: "A paper says: “our technique is 50 times better”, from a single run of each method. What do you ask
+          for?"
+        reponse: Repeated runs with different seeds, the ratio of variances with its interval, the budget, the
+          problem, the time per calculation and the preparation. A single run can land near the true value by
+          luck.
+      - question: In January, opposite draws had a gain of 64. Can you claim it for the simulation of your own house?
+        reponse: No. This gain comes from a bill that is almost a straight line in each input. With a cooling mode, it
+          becomes a loss. It must be measured on my problem, or on a fast model that resembles it.
