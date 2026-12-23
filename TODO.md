@@ -1,5 +1,19 @@
 # TODO
 
+## Mathématiques du supérieur et applications en vision et robotique (2026-12-23)
+
+- [ ] Intégrer le kit `Seedwy_Maths_repartition.zip` préparé sur `8028d02`. Le plan `PLAN_ET_INTEGRATION.md` dans
+  l’archive indique les passages à reprendre. Vérifier les correctifs sur le `main` courant avant de les appliquer.
+- [ ] Ajouter en brouillon les quatre cours bilingues sous `contenu/superieur/mathematiques/` : « Géométrie affine
+  et repères », « Géométrie projective », « Dérivées partielles et jacobiennes » et « Moindres carrés et rang ».
+  Rattacher les cinq leçons de simulation prévues à Mathématiques via `matieresAssociees`, avec leurs URL actuelles.
+- [ ] En vision, compléter « De la caméra à la carte » et « Projeter et calibrer une caméra » à partir de leurs
+  exemples. Expliquer l’intersection rayon–plan, les triangles du sténopé, l’ambiguïté focale–distance et le bilan d’erreur.
+- [ ] En robotique, compléter « Repères et poses » et « Matrices de transformation homogènes » avec les exemples de
+  la cellule. Rendre visibles la lecture des axes, le rôle de la translation et le calcul de l’inverse d’une pose.
+- [ ] Garder l’ordre et les fils rouges des deux parcours. Vérifier les versions française et anglaise, les schémas
+  et les exercices corrigés, puis lancer `pnpm valider` avant la relecture.
+
 ## Parcours « Modélisation, simulation et calcul scientifique » (2026-12-22)
 
 - Fait : audit, conception validée (118 leçons, tronc commun de 59) et pilote de deux leçons en brouillon,
