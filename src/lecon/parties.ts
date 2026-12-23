@@ -30,10 +30,18 @@ export const PARTIES: Partial<Record<SujetId, readonly Partie[]>> = {
     {
       titre: { fr: 'Déplacer le bras', en: 'Move the arm' },
       but: {
-        fr: 'Des angles à la position de la pince, puis l’inverse, jusqu’à entrer dans la machine sans la toucher.',
-        en: 'From joint angles to the gripper position, then the other way round, until the arm enters the machine without touching it.',
+        fr: 'Des angles à la position de la pince, puis l’inverse : c’est la cinématique inverse. Le cours au-delà de six axes sert pour un bras à sept axes ou un bras sur une base mobile.',
+        en: 'From joint angles to the gripper position, then the other way round: this is inverse kinematics. The course beyond six axes is for a seven-axis arm or an arm on a mobile base.',
       },
-      cours: ['modele-geometrique-direct', 'degres-de-liberte', 'pilotage-articulaire-ou-cartesien', 'limites-articulaires', 'planification-evitement-obstacles'],
+      cours: ['modele-geometrique-direct', 'degres-de-liberte', 'pilotage-articulaire-ou-cartesien', 'cinematique-inverse-six-axes', 'cinematique-inverse-redondante', 'limites-articulaires'],
+    },
+    {
+      titre: { fr: 'Passer sans toucher', en: 'Get through without touching' },
+      but: {
+        fr: 'Décrire le robot et son décor au calculateur, puis chercher un chemin jusque dans la machine. Le dernier cours va plus loin, pour les endroits étroits.',
+        en: 'Describe the robot and its surroundings to the computer, then search for a path into the machine. The last course goes further, for tight spaces.',
+      },
+      cours: ['modeliser-un-robot', 'planification-evitement-obstacles', 'collisions-milieu-contraint'],
     },
     {
       titre: { fr: 'Protéger, voir et se repérer', en: 'Protect people, see and navigate' },
@@ -52,12 +60,20 @@ export const PARTIES: Partial<Record<SujetId, readonly Partie[]>> = {
       cours: ['ros-2', 'gazebo-et-alternatives', 'isaac-sim', 'jumeau-numerique'],
     },
     {
-      titre: { fr: 'Apprendre un geste et doser la force', en: 'Learn a motion and control force' },
+      titre: { fr: 'Apprendre et prévoir', en: 'Learn and predict' },
       but: {
-        fr: 'Quand la règle écrite ne suffit plus, et quand il faut toucher sans casser. Le cours sur les objets souples est une variante : la suite n’en dépend pas.',
-        en: 'When written rules are not enough, and when the robot must touch without breaking. The course on soft objects is a variant: the rest does not depend on it.',
+        fr: 'Quand la règle écrite ne suffit plus. Lis le premier cours. Les quatre suivants sont la partie avancée : tu peux les choisir selon ton projet.',
+        en: 'When written rules are not enough. Read the first course. The next four are the advanced part: pick the ones your project needs.',
       },
-      cours: ['robots-qui-apprennent', 'dynamique-et-commande-en-effort', 'objets-souples-et-collants'],
+      cours: ['robots-qui-apprennent', 'apprentissage-par-renforcement', 'simuler-avant-d-agir', 'modeles-du-monde', 'llm-aux-commandes'],
+    },
+    {
+      titre: { fr: 'Doser la force', en: 'Control force' },
+      but: {
+        fr: 'Toucher sans casser. Le cours sur les objets souples est une variante : la suite n’en dépend pas.',
+        en: 'Touch without breaking. The course on soft objects is a variant: the rest does not depend on it.',
+      },
+      cours: ['dynamique-et-commande-en-effort', 'objets-souples-et-collants'],
     },
     {
       titre: { fr: 'Produire chaque jour', en: 'Run every day' },

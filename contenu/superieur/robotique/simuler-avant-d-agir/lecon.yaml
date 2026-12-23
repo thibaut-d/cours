@@ -1,0 +1,1026 @@
+# Leçon en brouillon. Cours 26 du parcours « Robotique intelligente ».
+# Public : bac+2 à master ; a lu les cours précédents, dont la planification (15), les simulateurs (21, 22) et le renforcement (25).
+# Faits vérifiés les 22 et 23 décembre 2026 sur les pages citées dans sources (arXiv, documentations Nav2, MuJoCo Warp, MoveIt).
+# Nav2 MPPI : 1 000 trajectoires, 56 pas de 0,05 s par défaut ; plus de 50 Hz annoncés sur un i5 de quatrième génération.
+# STORM : moins de 8 ms, environ 500 particules, 30 pas. DIAL-MPC : 2 048 tirages, 20 pas, 0,4 s, 50 Hz, RTX 4090.
+# Frontières : la recherche de trajet (RRT, optimisation) est dans « Planifier et éviter les obstacles », l’évitement local
+# dans « Localisation et navigation », les fonctions de sécurité dans « Sécurité des personnes », le modèle appris dans
+# « Modèles du monde et JEPA », la commande des couples dans « Dynamique et commande en effort ».
+# Chiffres simulés propres à cette leçon : base à 0,6 m et pas de 0,2 m ; coûts 20, 7, 2 ; tirages 2 à 30 mm ; coûts 2, 3, 5 ;
+# temps de calcul 2 ms et 100 ms ; erreurs 3, 2 et 5 mm ; α = 2 par seconde ; capteur faux de 30 mm ; 50 ms par mouvement.
+# Calculs refaits par script Node : neuf plans, CEM, poids MPPI, chances de tirage, horizon, appuis sur trois fonds, filtre
+# simulé avec et sans biais, énumération des suites d’étapes avec leurs conditions, bonus de l’arbre.
+# Schémas : SVG dans schemas/, convertis par node scripts/svg-en-webp.mjs <dossier>.
+# Leçon précédente / suivante : Apprentissage par renforcement (apprentissage-par-renforcement) / Modèles du monde et JEPA (modeles-du-monde).
+titre: Simuler avant d’agir
+public: superieur
+matiere: robotique
+matiereLibelle: Robotique
+sujets:
+  - robotique
+ordre: 26
+langue: fr
+statut: brouillon
+resume: Le geste appris ne convient plus à la scène du jour. Comment essayer plusieurs gestes dans un
+  simulateur, choisir à temps, se méfier du modèle, et trouver l’étape qui manque ?
+sources:
+  - libelle: Rawlings, Mayne et Diehl · Model Predictive Control, Theory, Computation, and Design, 2e édition
+    url: https://sites.engineering.ucsb.edu/~jbraw/mpc/
+  - libelle: Williams et al. · Information Theoretic Model Predictive Control, MPPI (2017)
+    url: https://arxiv.org/abs/1707.02342
+  - libelle: Nav2 · contrôleur MPPI (documentation du dépôt)
+    url: https://github.com/ros-navigation/navigation2/tree/main/nav2_mppi_controller
+  - libelle: Howell et al. · Predictive Sampling, Real-time Behaviour Synthesis with MuJoCo (prépublication, 2022)
+    url: https://arxiv.org/abs/2212.00541
+  - libelle: Bhardwaj et al. · STORM, An Integrated Framework for Fast Joint-Space Model-Predictive Control for
+      Reactive Manipulation (CoRL 2021)
+    url: https://arxiv.org/abs/2104.13542
+  - libelle: Xue et al. · Full-Order Sampling-Based MPC for Torque-Level Locomotion Control via Diffusion-Style
+      Annealing, DIAL-MPC (prépublication, 2024)
+    url: https://arxiv.org/abs/2409.15610
+  - libelle: MuJoCo Warp (documentation)
+    url: https://mujoco.readthedocs.io/en/latest/mjwarp/
+  - libelle: Rajeswaran et al. · EPOpt, Learning Robust Neural Network Policies Using Model Ensembles (2016)
+    url: https://arxiv.org/abs/1610.01283
+  - libelle: Ames et al. · Control Barrier Functions, Theory and Applications (ECC 2019)
+    url: https://arxiv.org/abs/1903.11199
+  - libelle: Garrett et al. · Integrated Task and Motion Planning (Annual Review, 2021)
+    url: https://arxiv.org/abs/2010.01083
+  - libelle: Shen et al. · Differentiable GPU-Parallelized Task and Motion Planning, cuTAMP (2024)
+    url: https://arxiv.org/abs/2411.11833
+  - libelle: MoveIt Task Constructor (documentation)
+    url: https://moveit.picknik.ai/main/doc/concepts/moveit_task_constructor/moveit_task_constructor.html
+  - libelle: Świechowski et al. · Monte Carlo Tree Search, A Review of Recent Modifications and Applications (2021)
+    url: https://arxiv.org/abs/2103.04931
+introduction: |-
+  Une politique apprise répond vite, mais elle ne réfléchit pas devant une scène nouvelle. Ce cours prend l’autre chemin : utiliser un simulateur juste avant chaque geste.
+
+  Tu vas noter des gestes à la main, tirer des essais au hasard, tenir un budget de 50 ms, puis te méfier du modèle. Tu verras aussi un cas où aucun mouvement ne marche, parce qu’il manque une étape.
+
+  Les chiffres de la cellule sont simulés. Les méthodes de ce cours aident le robot à bien agir ; elles ne protègent pas les personnes.
+chapitres:
+  - titre: Répéter dans sa tête
+    introduction: |-
+      La politique du cours précédent a appris à dégager une rondelle en la tirant tout droit. Ce matin, une deuxième rondelle est posée juste devant. La politique tire quand même, et les deux se coincent.
+
+      Un simulateur de la scène, lui, sait ce qui va se passer. Ce chapitre l’utilise juste avant d’agir : essayer plusieurs gestes, les noter, faire le début du meilleur, puis recommencer.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: une situation que la politique ne connaît pas
+        phrases:
+          - La politique répond en un instant, avec ce qu’elle a appris. Une rondelle posée au mauvais endroit
+            suffit à la tromper.
+          - "Toi, tu ferais autrement : tu imaginerais deux ou trois gestes, et tu écarterais ceux qui
+            cognent."
+          - Un robot peut faire de même, s’il a un modèle de la scène et le temps de calculer.
+        image:
+          fichier: 01-voisine.webp
+          alt: Vue de dessus. Une rondelle contre la paroi ; une flèche droite la pousse contre une autre rondelle,
+            marquée d’une croix. Quatre trajets courbes en pointillé passent autour. Texte du schéma · today,
+            another washer is in the way · learned gesture · hits it · other ways out · seen from above.
+          credit: originale
+        enSavoirPlus: |-
+          ## Deux façons de préparer un geste
+
+          - avant: on s’entraîne longtemps, puis on répond vite ; c’est la politique apprise
+          - pendant: on s’entraîne peu ou pas, et on calcule au moment d’agir ; c’est ce cours
+
+          La seconde façon s’adapte à une scène nouvelle, à une condition : que le modèle la représente bien. Si la voisine n’est pas dans le modèle, le calcul ne la verra pas non plus.
+
+          ## Et le planificateur classique ?
+
+          Il cherche un trajet sans collision, et le reste ne bouge pas. Ici, on pousse la rondelle : elle glisse, elle peut en toucher une autre. Il faut prévoir l’effet du geste, pas seulement éviter des obstacles.
+      - motCle: un modèle, des candidats, un coût
+        phrases:
+          - "Le modèle prédit l’effet d’un geste. Les candidats sont les gestes qu’on essaie dans ce modèle.
+            Le coût note le résultat : plus il est bas, mieux c’est."
+          - Ici, le coût compte les millimètres qui manquent, plus 20 en cas de choc.
+          - "Tout droit : 20. Trop court : 7. En contournant : 2. On choisit le troisième."
+        image:
+          fichier: 02-trois-essais.webp
+          alt: "Trois cases avec les deux mêmes rondelles. Dans la première, la flèche droite touche la voisine. Dans la
+            deuxième, elle s’arrête avant. Dans la troisième, elle passe autour. Texte du schéma · three
+            rehearsals, three scores · A: straight · 20 · B: short · 7 · C: around · 2 · missing distance in
+            mm, + 20 if it hits · lowest score wins."
+          credit: originale
+        formule: coût = distance manquante + 20 × choc
+        formuleTex: J = d_{\text{manquante}} + 20 \times \text{choc}
+        enSavoirPlus: |-
+          ## Les trois notes
+
+          Il faut 15 mm. Le geste A les fait, mais il touche. B s’arrête à 8 mm. C arrive à 13 mm :
+
+          = 0 + 20 = 20
+
+          = 15 − 8 = 7
+
+          = 15 − 13 = 2
+
+          ## Le coût est une décision
+
+          Avec une pénalité de 5 au lieu de 20, le geste A aurait 5 et battrait B. Le calcul ferait alors ce qu’on lui demande : accepter un choc pour gagner 7 mm.
+
+          C’est le même piège que la récompense du cours précédent. Le coût est une récompense changée de signe : on le diminue au lieu de l’augmenter.
+      - motCle: faire le début, puis recommencer (MPC)
+        phrases:
+          - On prévoit loin, mais on n’exécute que le premier petit morceau. Ensuite, on regarde la scène et
+            on refait le calcul.
+          - La suite du plan n’est donc jamais une promesse. Elle sert à choisir un bon début.
+          - Cette façon de faire s’appelle la commande prédictive (model predictive control, MPC).
+        image:
+          fichier: 03-recommencer.webp
+          alt: En haut, la base mobile fait le premier pas d’un plan tout droit, le reste est en pointillé. En bas, un
+            pas plus tard, une caisse est apparue et le nouveau plan la contourne. Texte du schéma · plan far,
+            do little, look again · now · done · only planned · one step later · new plan · the crate was not
+            there before.
+          credit: originale
+        enSavoirPlus: |-
+          ## La boucle
+
+          - mesurer: où en est la scène ?
+          - prévoir: essayer des suites de gestes dans le modèle
+          - noter: garder la moins coûteuse
+          - agir: envoyer seulement le premier geste
+          - recommencer: au pas suivant, tout reprendre
+
+          ## Deux familles de calcul
+
+          Quand le modèle s’écrit avec des équations simples, un solveur trouve directement la meilleure suite, en respectant des limites de vitesse ou de force. C’est la forme la plus ancienne, que décrit le livre de Rawlings, Mayne et Diehl.
+
+          Quand le modèle contient des contacts et des chocs, on tire plutôt des suites au hasard. C’est l’objet du chapitre suivant.
+      - motCle: une commande prédictive à la main
+        phrases:
+          - "La base est à 0,6 m de sa place. À chaque pas de 0,5 s, elle peut avancer de 0, 0,2 ou 0,4 m. Le
+            meilleur plan : 0,4 m, puis 0,2 m."
+          - "Mais le sol est gras au premier pas : elle n’avance que de 0,2 m."
+          - "Suivre l’ancien plan la laisserait 0,2 m trop court. Un nouveau calcul demande 0,4 m : elle
+            arrive."
+        image:
+          fichier: 04-a-la-main.webp
+          alt: "Trois lignes avec la base et le but. En haut, le plan. Au milieu, la base n’a avancé que de moitié. En
+            bas, le nouveau plan atteint le but. Texte du schéma · the floor is slippery · goal · plan: 0.4 m,
+            then 0.2 m · real: 0.2 m only · new plan: 0.4 m, arrives · following the old plan stops 0.2 m
+            short."
+          credit: originale
+        enSavoirPlus: |-
+          ## Les neuf plans
+
+          Deux pas, trois choix par pas : 3 × 3 = 9 plans. Le coût additionne la distance restante après chaque pas. Dépasser la place ajoute 10. Les principaux :
+
+          - 0,4 puis 0,2: reste 0,2, puis 0 ; coût 0,2
+          - 0,2 puis 0,4: reste 0,4, puis 0 ; coût 0,4
+          - 0,4 puis 0: reste 0,2, puis 0,2 ; coût 0,4
+          - 0,4 puis 0,4: dépasse de 0,2 ; coût 10,4
+
+          ## Après la glissade
+
+          Il reste 0,4 m. On refait les neuf calculs. Le plan « 0,4 puis 0 » a un coût nul : il gagne.
+
+          ## Ce que le modèle ignore
+
+          Il ignore le freinage et le sol gras. Recalculer a suffi à rattraper une glissade. Si le sol glisse à chaque pas, le modèle se trompera chaque fois : le chapitre 3 y revient.
+        exercices:
+          - type: ecrire
+            consigne: "La base est à 0,6 m. Plan essayé : avancer de 0,2 m, puis encore de 0,2 m. Le coût additionne la
+              distance restante après chaque pas."
+            phrase: Le coût de ce plan vaut ___.
+            reponse:
+              - 0,6
+              - "0.6"
+            indice: Il reste d’abord 0,4 m. Combien reste-t-il ensuite ?
+            explication: "0,4 + 0,2 = 0,6. Le plan 0,4 puis 0,2 ne coûte que 0,2 : il approche plus vite."
+    questions:
+      - question: Pourquoi prévoir plusieurs pas si on n’en exécute qu’un ?
+        reponse: Pour choisir un premier geste qui prépare la suite. En ne regardant qu’un pas, on peut foncer vers
+          une impasse.
+      - question: Le modèle ne contient pas la deuxième rondelle. Recalculer plus souvent suffit-il ?
+        reponse: Non, si la caméra ne la voit jamais. Recalculer corrige une scène qui a changé et qu’on mesure, pas
+          une chose absente du modèle.
+      - question: Quelle est la différence entre un coût et une récompense ?
+        reponse: "Le signe : on diminue un coût, on augmente une récompense. Les pièges sont les mêmes."
+  - titre: Tirer des essais au hasard
+    introduction: |-
+      Avec trois gestes et deux pas, on a tout essayé : neuf plans. Avec une vraie rondelle, la direction, la longueur et la courbe du geste prennent une infinité de valeurs. Tout essayer devient impossible.
+
+      On tire donc des candidats au hasard. Ce chapitre montre trois façons de le faire, de la plus simple à la plus utilisée, puis ce qui limite le calcul : jusqu’où regarder, et en combien de temps.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: tir aléatoire (random shooting)
+        phrases:
+          - On tire des gestes au hasard, on les simule tous, et on garde le meilleur. C’est tout.
+          - "La méthode accepte n’importe quel simulateur, même avec des chocs : elle ne demande que des
+            notes."
+          - "Son défaut : beaucoup d’essais perdus. Si la chance p qu’un geste soit bon est de 2 %, N = 50
+            tirages en trouvent un dans 64 % des cas, et 200 tirages dans 98 %."
+        image:
+          fichier: 05-au-hasard.webp
+          alt: "Vue de dessus. Quarante trajets partent de la rondelle collée à la paroi. Beaucoup touchent la
+            voisine ou une paroi. Un trajet épais passe autour et finit près de la cible. Texte du schéma · 40 random
+            paths, keep the best · target · red: they hit · grey: they miss · green: the best."
+          credit: originale
+        formule: chance d’en trouver un = 1 − (1 − p)^N
+        formuleTex: P = 1 - (1-p)^N
+        enSavoirPlus: |-
+          ## Le calcul
+
+          La chance de rater avec un tirage est 0,98. Avec 50 tirages, tous ratent avec la chance 0,98 multiplié 50 fois par lui-même :
+
+          = 1 − 0,98^50 ≈ 0,64
+
+          Sur le schéma, le trait est fin mais la rondelle est large : un trait qui passe trop près de la voisine compte comme un choc. Les trajets sont tirés pour l’exemple.
+
+          ## Quand le geste s’allonge
+
+          Suppose trois choix à faire à la suite, chacun bon une fois sur cinq. Les trois sont bons ensemble :
+
+          = 0,2 × 0,2 × 0,2
+            = 0,008
+
+          Moins d’une fois sur cent. Chaque pas ajouté rend le bon tirage plus rare.
+
+          ## Une amélioration simple
+
+          On garde le plan du calcul précédent et on tire autour de lui. Howell et al. (prépublication, 2022) font ainsi avec 10 candidats dans le simulateur MuJoCo : le plan en cours et des variantes. Leurs essais sont en simulation, pas sur un robot réel.
+      - motCle: garder l’élite et resserrer (CEM)
+        phrases:
+          - Les bons gestes se ressemblent souvent. Autant tirer la fois suivante près d’eux.
+          - On tire 40 gestes, on garde les 8 meilleurs, on calcule leur moyenne et leur dispersion, puis on
+            tire autour.
+          - En trois tours, le nuage se resserre sur un bon geste. C’est la méthode de l’entropie croisée
+            (cross-entropy method, CEM).
+        image:
+          fichier: 06-cem.webp
+          alt: "Trois cadres avec des nuages de points. Le nuage est large au premier tour, plus serré au deuxième,
+            petit et proche de la croix au troisième. Texte du schéma · draw, keep the best, draw closer ·
+            round 1 · round 2 · round 3 · green: the 8 best of 40 · ochre cross: the ideal drag."
+          credit: originale
+        enSavoirPlus: |-
+          ## Un tour à la main
+
+          On cherche la longueur du geste ; l’idéal est 15 mm. Six tirages : 2, 6, 9, 13, 18 et 30 mm. Leur moyenne est 13 et leur dispersion 9.
+
+          Le coût est l’écart à 15 : 13, 9, 6, 2, 3 et 15. On garde les deux meilleurs, 13 et 18 :
+
+          = (13 + 18) ÷ 2 = 15,5
+
+          = (18 − 13) ÷ 2 = 2,5
+
+          Le tour suivant tire autour de 15,5, à 2,5 près.
+
+          !image
+
+          ## Le piège
+
+          Si l’élite est petite et qu’un mauvais geste a eu de la chance, le nuage se resserre au mauvais endroit et n’en sort plus. On garde donc une dispersion minimale.
+        enSavoirPlusImages:
+          - fichier: 21-cem-main.webp
+            alt: "Six points sur une règle ; les deux plus proches de 15 sont colorés. En dessous, une bande étroite
+              montre où tirer ensuite. Texte du schéma · six drags, then a tighter draw · 2 · 13 · 18 · 30 mm
+              · ideal: 15 · 15.5 ± 2.5 · next draw · before: 13 ± 9."
+            credit: originale
+      - motCle: moyenne pondérée des essais (MPPI)
+        phrases:
+          - Au lieu de choisir un seul geste, on fait une moyenne où chacun pèse selon son coût. C’est la
+            méthode MPPI (model predictive path integral).
+          - "Exemple simulé : des gestes de 10, 14 et 2 mm ont pour coûts 2, 3 et 5. Ils pèsent environ 71, 26
+            et 4 %. La moyenne donne 10,8 mm."
+          - Dans la formule, λ est un réglage. Petit, seul le meilleur geste compte. Grand, tous comptent
+            presque autant.
+        image:
+          fichier: 07-mppi.webp
+          alt: "Trois flèches de longueurs différentes, d’autant plus épaisses que leur coût est bas, et trois barres de
+            poids. En dessous, la flèche moyenne. Texte du schéma · everyone votes, the best counts more ·
+            cost 2 · 71% · cost 3 · 26% · cost 5 · 4% · weighted mean: 10.8 mm · drags of 10, 14 and 2 mm."
+          credit: originale
+        formule: poids = e^(−(coût − meilleur coût) / λ)
+        formuleTex: w_i = \frac{e^{-(S_i - S_{\min})/\lambda}}{\sum_j e^{-(S_j - S_{\min})/\lambda}}
+        enSavoirPlus: |-
+          ## Les poids
+
+          On retire le meilleur coût, 2, puis on prend l’exponentielle de l’opposé. Avec λ = 1 :
+
+          = e^0 = 1
+
+          = e^(−1) ≈ 0,368
+
+          = e^(−3) ≈ 0,050
+
+          Leur somme vaut 1,418. On divise chaque poids par cette somme : 0,705, 0,259 et 0,035. Puis :
+
+          = 0,705 × 10
+            + 0,259 × 14
+            + 0,035 × 2 ≈ 10,8 mm
+
+          Avec λ = 10, tout se mélange : on obtient 9,1 mm.
+
+          La moyenne change moins d’un calcul à l’autre que le choix d’un seul gagnant. Les ordres envoyés sont donc plus réguliers.
+
+          ## Quand la moyenne se trompe
+
+          Passer à gauche est bon, passer à droite aussi. La moyenne des deux va dans la caisse.
+
+          !image
+
+          En pratique, on tire autour du plan précédent, donc surtout d’un côté. Il faut quand même noter à nouveau le geste moyen avant de l’envoyer.
+
+          Williams et al. (2017) l’ont appliqué à une voiture à l’échelle 1/5 sur piste de terre, avec 40 calculs par seconde sur carte graphique.
+        enSavoirPlusImages:
+          - fichier: 22-moyenne-choc.webp
+            alt: "Vue de dessus. La base peut passer à gauche ou à droite d’une caisse. Une flèche droite, la moyenne des
+              deux, finit dans la caisse. Texte du schéma · two good ways, one bad average · left: good ·
+              right: good · average: crash · seen from above."
+            credit: originale
+        exercices:
+          - type: choisir
+            consigne: Deux gestes ont exactement le même coût. L’un passe à gauche de la caisse, l’autre à droite.
+            phrase: Que donne la moyenne pondérée ?
+            choix:
+              - Le meilleur des deux
+              - Un geste au milieu, dans la caisse
+              - Aucun geste
+            reponse: Un geste au milieu, dans la caisse
+            indice: À coût égal, quel est le poids de chacun ?
+            explication: Chacun pèse 50 %, la moyenne passe au milieu. On vérifie donc le geste moyen dans le modèle, ou
+              on choisit un côté.
+      - motCle: "jusqu’où regarder : l’horizon"
+        phrases:
+          - L’horizon est la durée simulée à chaque essai. Trop court, le robot fonce vers une impasse qu’il
+            ne voit pas.
+          - À 1,2 m/s, la base met 1,3 s à s’arrêter, réaction comprise. Un horizon plus court découvrirait un
+            obstacle trop tard.
+          - Trop long, il coûte du calcul, et les erreurs du modèle s’accumulent.
+        image:
+          fichier: 08-horizon.webp
+          alt: "Deux scènes vues de dessus, avec une impasse en forme de U entre la base et le but. En haut, la base
+            entre dans l’impasse. En bas, son trajet passe autour. Texte du schéma · looking far enough ·
+            short sight: · stuck · long sight: · goes around · goal · seen from above."
+          credit: originale
+        enSavoirPlus: |-
+          ## Le minimum : pouvoir s’arrêter
+
+          Réaction 0,1 s, freinage à 1,0 m/s² :
+
+          = 0,1 + 1,2 ÷ 1,0 = 1,3 s
+
+          = 0,12 + 0,72 = 0,84 m
+
+          Le contrôleur MPPI de Nav2 simule par défaut 56 pas de 0,05 s :
+
+          = 56 × 0,05 = 2,8 s
+
+          = 2,8 × 1,2 = 3,36 m
+
+          !image
+
+          La carte autour du robot doit couvrir cette distance. Sinon, les essais traversent une zone inconnue.
+
+          ## Regarder loin sans tout simuler
+
+          On ajoute au dernier pas une note de ce qui reste à faire : la distance au but en contournant les murs, ou la valeur apprise du cours précédent. Un horizon court suffit alors plus souvent.
+        enSavoirPlusImages:
+          - fichier: 23-freiner.webp
+            alt: "La base sur une ligne graduée. Sous la ligne, la courte distance de freinage. Au-dessus, une longue
+              flèche pour l’horizon. Texte du schéma · see beyond the braking distance · 0.84 m to stop ·
+              2.8 s of sight = 3.36 m · at 1.2 m/s, braking at 1.0 m/s² · ochre: 0.1 s of reaction."
+            credit: originale
+        exercices:
+          - type: choisir
+            consigne: La base roule à 1,2 m/s. Un collègue réduit l’horizon à 1 s pour calculer plus vite.
+            phrase: Est-ce acceptable ?
+            choix:
+              - Oui, on recalcule souvent
+              - Non, il faut 1,3 s pour s’arrêter
+            reponse: Non, il faut 1,3 s pour s’arrêter
+            indice: Compare l’horizon à la durée d’un arrêt complet.
+            explication: Un obstacle pourrait entrer dans l’horizon alors qu’il est trop tard pour freiner. Il faut
+              rallonger l’horizon, ou rouler moins vite.
+      - motCle: calculer à temps
+        phrases:
+          - "À 20 calculs par seconde, tout doit tenir en 50 ms : lire les capteurs, simuler, envoyer l’ordre."
+          - Mille essais de 56 pas font 56 000 pas de simulation à chaque fois.
+          - "Un ordre en retard est un ordre faux : la scène a bougé pendant le calcul. Mieux vaut moins
+            d’essais, rendus à l’heure."
+        image:
+          fichier: 09-budget.webp
+          alt: "Une barre de temps partagée : lire, simuler, envoyer, et une réserve. En dessous, une barre rouge qui
+            dépasse le cadre. Texte du schéma · 50 ms to look, think and send · look · 1,000 paths · send ·
+            spare · 1,000 × 56 = 56,000 steps · in 30 ms · too long: the order arrives late · simulated share
+            of time."
+          credit: originale
+        enSavoirPlus: |-
+          ## Le débit nécessaire
+
+          Exemple simulé : 30 ms restent pour simuler.
+
+          = 1 000 × 56 = 56 000
+
+          = 56 000 ÷ 0,030 s
+            ≈ 1,9 million
+            de pas par seconde
+
+          Pour une base qui roule, un pas est une petite addition : un processeur ordinaire y arrive. La documentation de Nav2 annonce plus de 50 calculs par seconde sur un processeur i5 ancien. Pour des rondelles qui se touchent, un pas coûte bien plus cher.
+
+          ## Réduire sans perdre
+
+          - partir du plan précédent: moins d’essais inutiles
+          - allonger le pas de temps: tant que la physique reste stable
+          - simplifier le modèle: formes simples, objets proches seulement
+          - laisser un régulateur rapide suivre le plan: le bras garde sa boucle de position à haute fréquence
+
+          Prévois aussi le cas où le calcul n’arrive pas : le robot ralentit et s’arrête, il ne répète pas le dernier ordre.
+      - motCle: un simulateur sur carte graphique
+        phrases:
+          - Une carte graphique avance mille simulations ensemble. Mais elle ne rend pas une simulation seule
+            plus rapide.
+          - "Exemple simulé, pour 100 pas. Un essai : 2 ms sur le processeur, 100 ms sur la carte. Mille
+            essais : 2 s contre 100 ms."
+          - La carte gagne quand les essais sont nombreux. Elle ne répare pas un horizon trop long.
+        image:
+          fichier: 10-carte-graphique.webp
+          alt: "Deux groupes de barres. Pour un essai, la barre du processeur est minuscule. Pour mille essais, elle est
+            vingt fois plus longue que celle de la carte. Texte du schéma · one path or a thousand? · 1 path ·
+            2 ms · 100 ms · 1,000 paths · 2 s · 100 ms · blue: processor · teal: graphics card · simulated
+            times."
+          credit: originale
+        enSavoirPlus: |-
+          ## Pourquoi l’horizon coûte autant
+
+          Les essais sont indépendants : on les calcule côte à côte. Les pas d’un même essai se suivent : le pas 10 attend le pas 9. Doubler les essais change peu le temps, tant que la carte n’est pas pleine. Doubler l’horizon le double.
+
+          La documentation de MuJoCo Warp le dit : ce simulateur vise le débit total, pas la rapidité d’une simulation seule.
+
+          ## Des exemples publiés
+
+          - STORM (2021): un bras Franka réel, environ 500 essais de 30 pas, moins de 8 ms par calcul selon ses auteurs ; scènes immobiles
+          - DIAL-MPC (prépublication, 2024): un quadrupède réel, 2 048 essais de 20 pas, soit 0,4 s d’horizon, 50 calculs par seconde sur une RTX 4090
+
+          Dans le second cas, les auteurs citent la vitesse de simulation comme limite pour des horizons plus longs.
+        exercices:
+          - type: choisir
+            consigne: "Exemple précédent : sur le processeur, un essai prend 2 ms. Sur la carte, 100 ms, quel que soit le
+              nombre d’essais. Tu veux tester 20 gestes."
+            phrase: Que choisir ?
+            choix:
+              - La carte graphique, elle est toujours plus rapide
+              - "Le processeur : 40 ms contre 100 ms"
+            reponse: "Le processeur : 40 ms contre 100 ms"
+            indice: Calcule le temps des deux côtés pour 20 essais.
+            explication: 20 × 2 = 40 ms. La carte devient intéressante au-delà de 50 essais, dans cet exemple.
+    questions:
+      - question: Le tir aléatoire trouve un bon geste, mais le robot tremble d’un calcul à l’autre. Pourquoi ?
+        reponse: Chaque calcul choisit un gagnant différent. Repartir du plan précédent, ou faire une moyenne
+          pondérée, donne des ordres plus réguliers.
+      - question: Le calcul prend 70 ms au lieu de 50. Quelles sont les options ?
+        reponse: Moins d’essais, un horizon plus court tout en gardant de quoi s’arrêter, un modèle plus simple, ou
+          moins de calculs par seconde avec une vitesse réduite.
+      - question: Pourquoi ces méthodes acceptent-elles des chocs dans le simulateur ?
+        reponse: Elles ne demandent que la note finale de chaque essai. Aucune pente à calculer, donc un choc brutal
+          ne les gêne pas.
+  - titre: Quand le modèle se trompe
+    introduction: |-
+      Le simulateur annonce une rondelle dégagée. Sur la cellule, elle n’a pas bougé : le fond était plus sec que prévu.
+
+      Tout ce qui précède dépend du modèle. Ce chapitre montre ce que le recalcul rattrape et ce qu’il ne rattrape pas, puis ajoute deux protections : prévoir plusieurs mondes, et corriger l’ordre juste avant de l’envoyer.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: recalculer ne corrige pas tout
+        phrases:
+          - Les roues de la base tirent un peu d’un côté, et le modèle l’ignore. Suivi sans regarder, le plan
+            dérive de plus en plus.
+          - "En recalculant à chaque pas, l’écart reste petit. Mais il ne disparaît pas : la même erreur
+            revient chaque fois."
+          - Une erreur qui revient toujours du même côté se corrige dans le modèle, pas dans le calcul.
+        image:
+          fichier: 11-derive.webp
+          alt: Vue de dessus. Le trajet prévu est droit. Un trajet s’en éloigne de plus en plus. Un autre s’écarte un
+            peu puis reste parallèle. Texte du schéma · the wheels pull to one side · planned path · plan
+            followed blindly · replanned · replanning reduces the drift, it does not erase it · seen from
+            above.
+          credit: originale
+        enSavoirPlus: |-
+          ## En chiffres
+
+          La base roule 5 % plus vite que le modèle ne le croit. Sur un horizon de 2,8 s à 1,2 m/s :
+
+          = 0,05 × 3,36 ≈ 0,17 m
+
+          Entre deux calculs, à 20 par seconde :
+
+          = 0,05 × 1,2 × 0,05
+            = 0,003 m
+
+          Le prochain pas est juste à 3 mm près. La fin du plan est fausse de 17 cm. C’est une raison de plus de n’exécuter que le début.
+
+          ## Trois sortes d’erreurs
+
+          - petite et variable: le recalcul suffit
+          - constante: mesurer l’écart moyen et corriger le modèle, comme on cale un jumeau numérique
+          - un contact mal prévu: la rondelle bouge ou ne bouge pas ; une petite erreur change tout le résultat
+
+          La troisième est la plus dangereuse. La carte suivante lui répond.
+      - motCle: essayer dans plusieurs mondes
+        phrases:
+          - "On ne connaît pas le frottement du fond. On simule donc chaque geste sur trois fonds : huileux,
+            habituel, sec."
+          - Appuyer à 0,3 N échoue sur le fond sec. À 0,6 N, cela passe de justesse. À 1 N, cela passe
+            partout, avec de la réserve.
+          - On garde un geste qui marche dans tous les mondes plausibles, pas le meilleur dans un seul.
+        image:
+          fichier: 12-plusieurs-mondes.webp
+          alt: "Un tableau : trois forces d’appui et trois fonds. Une seule croix, à 0,3 N sur le fond sec. Une coche
+            entourée de pointillés à 0,6 N sur le même fond. Texte du schéma · the same press in three worlds
+            · oily · usual · dry · 0.3 N · 0.6 N · 1.0 N · 0.3 N fails on the dry floor · 0.6 N passes by a
+            hair · 1.0 N passes with room."
+          credit: originale
+        enSavoirPlus: |-
+          ## Le calcul sur le fond sec
+
+          Mêmes valeurs simulées qu’au cours précédent : doigt 0,6, fond sec 0,5, rondelle 0,108 N. À 0,6 N, le doigt tire et le fond retient :
+
+          = 0,6 × 0,6 = 0,36 N
+
+          = 0,5 × (0,6 + 0,108)
+            ≈ 0,354 N
+
+          L’écart est de 2 %. La moindre erreur de mesure le mange. À 1 N, on a 0,60 contre 0,554 N, soit 8 %.
+
+          ## Note moyenne ou pire note ?
+
+          - pire cas: prudent ; un seul monde absurde suffit à tout bloquer
+          - moyenne: accepte un échec rare s’il est peu grave
+          - compromis: la moyenne des plus mauvais mondes
+
+          EPOpt (Rajeswaran et al., 2016) entraîne de cette façon une politique sur plusieurs mondes simulés, en insistant sur les pires. Ici, on applique l’idée au moment d’agir. Trois mondes triplent le calcul.
+        exercices:
+          - type: choisir
+            consigne: Un geste réussit sur les trois fonds simulés. Sur la cellule, il échoue.
+            phrase: Quelle conclusion est juste ?
+            choix:
+              - Il faut simuler les mêmes fonds plus longtemps
+              - La réalité est peut-être hors des trois mondes choisis
+            reponse: La réalité est peut-être hors des trois mondes choisis
+            indice: Que se passe-t-il si une bavure retient la rondelle ?
+            explication: Plusieurs mondes ne protègent que contre ce qu’on a pensé à varier. On regarde l’essai raté, on
+              mesure, et on ajoute ce qui manque.
+      - motCle: garder une marge
+        phrases:
+          - "La caméra se trompe de 3 mm, le bras de 2 mm, le modèle de 5 mm. Au pire, tout s’ajoute : 10 mm."
+          - On grossit donc les obstacles avant de simuler. Dans la cellule, la marge est de 20 mm.
+          - Le meilleur trajet frôle toujours quelque chose. Sans marge, il frôle l’obstacle réel.
+        image:
+          fichier: 13-marges.webp
+          alt: Une caisse entourée d’une zone en pointillé aux coins arrondis. Un trajet droit coupe la zone ; un
+            trajet courbe passe au-dessus. Texte du schéma · grow the obstacle, not the hope · 20 mm · kept · refused
+            · 3 + 2 + 5 = 10 mm of errors · camera, arm, model.
+          credit: originale
+        enSavoirPlus: |-
+          ## Pourquoi le meilleur trajet frôle
+
+          Le coût récompense la distance courte. Le calcul coupe donc au plus près de tout ce qui n’est pas interdit. S’il existe un défaut dans le modèle, il l’utilisera, comme une politique détourne sa récompense.
+
+          ## Additionner les erreurs
+
+          Au pire cas :
+
+          = 3 + 2 + 5 = 10 mm
+
+          Si les erreurs sont indépendantes, elles se compensent souvent. On combine alors leurs carrés :
+
+          = √(3² + 2² + 5²)
+            ≈ 6,2 mm
+
+          Le premier calcul convient près du carter. Le second décrit l’erreur habituelle.
+
+          ## Trop de marge bloque
+
+          L’ouverture de la machine fait 250 mm de haut. Une marge de 100 mm de chaque côté ne laisserait que 50 mm : aucun trajet. On réduit la marge en mesurant mieux, pas en l’effaçant.
+      - motCle: corriger l’ordre au dernier moment (safety filter)
+        phrases:
+          - Une marge agit dans le calcul. On peut ajouter un petit programme après lui, qui regarde chaque
+            ordre avant l’envoi.
+          - Si l’ordre va trop vite vers le carter, il retire juste ce qu’il faut. Sinon, il ne touche à rien.
+          - "Il fonctionne quel que soit l’auteur de l’ordre : un calcul, une politique apprise ou un
+            opérateur."
+        image:
+          fichier: 14-filtre.webp
+          alt: Vue de dessus. L’ordre voulu, en pointillé, traverse la paroi. L’ordre envoyé garde la partie parallèle à
+            la paroi et réduit celle qui s’en approche. Texte du schéma · change the order as little as
+            possible · sent · wanted · housing · margin · the part that goes too fast to the wall is cut ·
+            seen from above.
+          credit: originale
+        enSavoirPlus: |-
+          ## Au plus près de l’ordre voulu
+
+          On découpe la vitesse en deux : la partie vers la paroi et la partie le long de la paroi. Seule la première est limitée. Le robot continue donc à avancer au lieu de s’arrêter net.
+
+          Avec plusieurs obstacles et plusieurs articulations, un petit solveur cherche l’ordre le plus proche de l’ordre voulu, parmi ceux qui respectent toutes les limites. Ames et al. (2019) présentent ce filtre.
+
+          ## Ce que ce filtre ne fait pas
+
+          - il ne cherche pas de chemin: il peut arrêter le robot devant un mur qu’il fallait contourner
+          - il ne connaît que ce qu’on lui montre: distance fausse, correction fausse
+          - il peut n’avoir aucune solution: deux obstacles qui se referment
+
+          La carte suivante montre comment il fixe la limite.
+      - motCle: la limite qui se resserre (control barrier function)
+        phrases:
+          - Plus la pince est proche du carter, moins elle a le droit d’aller vite vers lui.
+          - "La règle : vitesse d’approche ≤ α × h. Ici, h est la distance restante avant la marge, et α un
+            réglage, 2 par seconde. À 100 mm du carter, avec 20 mm de marge, h = 80 mm : 0,16 m/s au plus."
+          - À la marge, la limite vaut zéro. Dans le calcul, la pince ne la franchit jamais.
+        image:
+          fichier: 15-barriere.webp
+          alt: Vitesse permise selon la distance au carter. La limite monte en ligne droite depuis 20 mm. La vitesse
+            réelle suit la limite, puis reste à 0,25 m/s à partir de 145 mm. Texte du schéma · the closer, the
+            slower · speed · limit · 0.25 m/s · slowed · 20 · 145 · 300 mm · distance to the housing.
+          credit: originale
+        formule: vitesse d’approche ≤ α × h
+        formuleTex: \dot h \ge -\alpha\, h
+        enSavoirPlus: |-
+          ## Le calcul
+
+          La pince veut avancer à 0,25 m/s. À 300 mm du carter :
+
+          = 2 × (0,30 − 0,02)
+            = 0,56 m/s
+
+          L’ordre passe sans changement. À 100 mm :
+
+          = 2 × (0,10 − 0,02)
+            = 0,16 m/s
+
+          L’ordre est réduit à 0,16. La correction commence à 145 mm, là où la limite vaut 0,25.
+
+          ## Choisir le nombre 2
+
+          Ce nombre α dit à quelle vitesse la limite se resserre. Suivre la limite demande un freinage de α fois la vitesse :
+
+          = 2 × 0,25 = 0,5 m/s²
+
+          Avec α = 10, il faudrait 2,5 m/s². Si le bras ne sait pas freiner autant, la limite sera franchie. Il faut aussi compter le retard de la mesure et de la commande.
+
+          La fonction h s’appelle une fonction barrière. Ames et al. (2019) montrent la version générale et traitent aussi le cas de moteurs limités.
+        exercices:
+          - type: ecrire
+            consigne: La pince est à 70 mm du carter. Marge 20 mm, α = 2 par seconde.
+            phrase: La vitesse d’approche permise est de ___ m/s au plus.
+            reponse:
+              - 0,1
+              - "0.1"
+              - 0,10
+              - "0.10"
+            indice: Retire d’abord la marge, en mètres.
+            explication: 0,07 − 0,02 = 0,05 m, puis 2 × 0,05 = 0,10 m/s.
+      - motCle: ce filtre n’est pas une fonction de sécurité
+        phrases:
+          - Son nom anglais, « safety filter », trompe. C’est un programme ordinaire, sur un ordinateur
+            ordinaire, qui croit ses capteurs.
+          - Si la distance mesurée est fausse de 30 mm, il laisse la pince toucher, sans erreur de calcul.
+          - Il protège le matériel et évite des arrêts. Les personnes sont protégées par des fonctions de
+            sécurité certifiées, séparées.
+        image:
+          fichier: 16-pas-securite.webp
+          alt: Deux scènes séparées. En haut, le robot et une zone en pointillé devant une personne grisée. En bas, le
+            robot et le champ d’un scrutateur devant une personne. Texte du schéma · two separate chains ·
+            software filter · camera, computer, code · can freeze or be wrong · safety function · safety
+            scanner · cuts the motion · the filter never replaces the second one.
+          credit: originale
+        enSavoirPlus: |-
+          ## La panne, calculée
+
+          La marge est de 20 mm. Le capteur annonce 30 mm de trop. Le filtre arrête la pince quand il croit être à 20 mm du carter :
+
+          = 20 − 30 = −10 mm
+
+          Elle touche donc le carter avant que le filtre ne l’arrête. Pour garder la marge, il aurait dû l’arrêter 30 mm plus tôt. Pourtant, toutes ses additions sont justes.
+
+          !image
+
+          ## Ce qui fait une fonction de sécurité
+
+          Le cours « Sécurité des personnes » l’a montré : une analyse des risques, un niveau de performance exigé, des composants prévus pour détecter leurs propres pannes, une validation. Un théorème sur un modèle n’en fait pas partie.
+
+          ## Comment les associer
+
+          Le scrutateur garde ses distances et son arrêt, même si le filtre fonctionne. Le filtre ne permet jamais de les réduire.
+        enSavoirPlusImages:
+          - fichier: 24-capteur-faux.webp
+            alt: Deux dessins de la pince et du carter. À gauche, un espace entre les deux. À droite, la pince touche,
+              marquée d’une croix. Texte du schéma · a sensor wrong by 30 mm · what it believes · 20 mm · what
+              is real · contact · the filter did its sums correctly · on a false distance.
+            credit: originale
+        exercices:
+          - type: choisir
+            consigne: Le filtre a tourné six mois sans contact. Un responsable propose de réduire la distance du
+              scrutateur pour gagner du temps.
+            phrase: Que réponds-tu ?
+            choix:
+              - D’accord, six mois suffisent
+              - Non, la distance dépend de la fonction de sécurité, pas du filtre
+            reponse: Non, la distance dépend de la fonction de sécurité, pas du filtre
+            indice: Que se passe-t-il le jour où l’ordinateur du filtre se bloque ?
+            explication: Le filtre peut tomber en panne sans le signaler. La distance du scrutateur se calcule avec le
+              temps d’arrêt mesuré, comme s’il n’y avait pas de filtre.
+    questions:
+      - question: Un geste a la meilleure note sur le monde habituel, et échoue sur le fond sec. Le gardes-tu ?
+        reponse: Pas si le fond sec est plausible et si un autre geste réussit partout. Une note un peu moins bonne et
+          régulière vaut mieux.
+      - question: Le filtre bloque le robot devant une caisse. Est-ce une panne ?
+        reponse: Non, il fait son travail. C’est au calcul de trajectoire de contourner la caisse. Si le filtre agit
+          souvent, le calcul ou ses marges sont à revoir.
+      - question: Pourquoi ne pas choisir α très grand, pour rester rapide jusqu’au bout ?
+        reponse: Le freinage demandé grandit avec α. Au-delà de ce que le bras sait faire, la limite est franchie.
+  - titre: Dans quel ordre agir ?
+    introduction: |-
+      Jusqu’ici, on cherchait comment bouger. Mais la pince prend la rondelle, puis doit la mettre dans la machine, et ce simple enchaînement échoue.
+
+      Le problème n’est pas le mouvement. Il manque une étape. Ce chapitre montre comment un robot peut chercher à la fois quelles étapes faire, dans quel ordre, et par quels mouvements.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: l’ordre naïf échoue
+        phrases:
+          - "Plan évident : prendre la rondelle dans le bac, puis la poser dans la machine."
+          - Dans le bac, la pince descend verticalement. Dans la machine, elle doit entrer à plat, par une
+            ouverture basse. Aucun trajet ne fait passer la pince verticale.
+          - "Il faut une étape de plus : poser la rondelle sur la table de reprise, puis la reprendre par le
+            bord."
+        image:
+          fichier: 17-ordre-naif.webp
+          alt: En haut, la pince verticale tient une rondelle et bute sur l’ouverture de la machine. En bas, elle pose
+            la rondelle sur un plot, la reprend à l’horizontale et entre. Texte du schéma · bin, then straight
+            into the machine? · picked from above · too tall · with the regrasp post · set down, grasp by the
+            edge · fits.
+          credit: originale
+        enSavoirPlus: |-
+          ## Pourquoi chercher mieux ne sert à rien
+
+          On pourrait laisser le planificateur chercher une heure. Il ne trouvera pas : avec cette prise, le trajet n’existe pas. L’erreur a été faite plus tôt, au moment de choisir l’étape suivante.
+
+          Et il ne sait pas le dire. Un planificateur par tirage, vu au cours « Planifier et éviter les obstacles », peut manquer un trajet qui existe. Quand il échoue, on ignore si c’est impossible ou si c’est long.
+
+          ## La leçon
+
+          Le choix des étapes et le choix des mouvements dépendent l’un de l’autre. Une prise faite au début décide de ce qui sera possible à la fin.
+
+          Dans notre cellule, un humain a trouvé l’étape de reprise et l’a écrite dans le programme. Pour une tâche fixe, c’est la bonne solution. La question se pose quand la situation change.
+      - motCle: étapes et mouvements ensemble (TAMP)
+        phrases:
+          - "La planification de tâches et de mouvements cherche deux choses : une suite d’étapes, et un
+            mouvement possible pour chacune."
+          - Chaque étape a des conditions. « Poser sur le plot » exige une pince pleine et un plot libre.
+          - "Si un mouvement est impossible, on revient aux étapes et on en cherche d’autres. En anglais :
+            task and motion planning, TAMP."
+        image:
+          fichier: 18-deux-niveaux.webp
+          alt: "En haut, quatre étapes reliées par des flèches. En dessous, un mouvement pour chacune. Le deuxième est
+            barré, et une flèche remonte vers les étapes. Texte du schéma · a plan of steps, a path for each ·
+            pick · set down · regrasp · load · post not free · ask for other steps · top: which steps ·
+            bottom: which motions."
+          credit: originale
+        enSavoirPlus: |-
+          ## Les étapes de la cellule
+
+          - prendre au bac: pince vide → rondelle tenue par le dessus
+          - poser sur le plot: tenue par le dessus, plot libre → plot occupé
+          - reprendre par le bord: pince vide, bonne rondelle sur le plot → tenue par le bord
+          - charger: tenue par le bord → rondelle dans la machine
+
+          ## Un matin, le plot est occupé
+
+          Une rondelle voilée y est restée. L’ordre habituel échoue. Il faut d’abord la jeter, avant même de prendre la suivante : une fois la pince pleine, il est trop tard.
+
+          !image
+
+          ## Trois façons de chercher
+
+          La synthèse de Garrett et al. (2021) les distingue : choisir les étapes d’abord, trouver des poses et des prises d’abord, ou alterner. MoveIt Task Constructor aide à écrire une suite d’étapes et à chercher leurs mouvements ; c’est toi qui donnes la suite.
+        enSavoirPlusImages:
+          - fichier: 19-rebut.webp
+            alt: Une rondelle marquée d’une croix occupe le plot ; une flèche la mène au bac à rebuts. En dessous, six
+              étapes à la suite, les deux premières d’une autre couleur. Texte du schéma · a bad washer sits
+              on the post · next one · reject bin · clear · drop · pick · set · regrasp · load · two more
+              steps, before the usual four.
+            credit: originale
+        exercices:
+          - type: choisir
+            consigne: Une rondelle voilée occupe le plot. La pince est vide.
+            phrase: Quelle est la première étape ?
+            choix:
+              - Prendre une rondelle dans le bac
+              - Prendre la rondelle voilée sur le plot
+              - Charger la machine
+            reponse: Prendre la rondelle voilée sur le plot
+            indice: Après chaque choix, demande-toi si l’étape suivante est encore possible.
+            explication: Si la pince prend d’abord au bac, elle est pleine et ne peut plus libérer le plot. Elle devrait
+              reposer la rondelle pour s’en sortir.
+      - motCle: éliminer tôt les mauvais ordres
+        phrases:
+          - Avec six actions possibles et six étapes, il y a 46 656 suites. Tester les mouvements de toutes
+            prendrait des heures.
+          - "Mais presque toutes sont absurdes : on ne charge pas la machine avec une pince vide."
+          - En vérifiant d’abord les conditions, qui ne coûtent rien, il reste huit étapes à examiner. On ne
+            calcule les mouvements qu’ensuite.
+        image:
+          fichier: 25-arbre-coupe.webp
+          alt: "Un arbre sur quatre niveaux. À chaque niveau, six branches, presque toutes barrées. Une seule suite va
+            jusqu’au bout. Texte du schéma · most orders are impossible at once · 1,296 sequences of 4, only 5
+            moves checked · ochre: allowed too, but leads nowhere."
+          credit: originale
+        enSavoirPlus: |-
+          ## Le compte
+
+          Six actions : prendre au bac, poser, reprendre, charger, prendre la rondelle voilée, la jeter. Plot libre, quatre étapes :
+
+          = 6 × 6 × 6 × 6 = 1 296
+
+          Les conditions n’en laissent examiner que 5 étapes en tout, et une seule suite réussit. C’est le schéma.
+
+          Plot occupé, six étapes :
+
+          = 6^6 = 46 656
+
+          À 50 ms par mouvement (supposé), et six mouvements par suite :
+
+          = 46 656 × 6 × 0,05
+            ≈ 14 000 s ≈ 3,9 h
+
+          Les conditions ramènent ce compte à 8 étapes examinées, et une seule suite réussit.
+
+          ## Où est la difficulté, alors ?
+
+          Dans les mouvements. Une étape permise sur le papier peut être impossible en vrai : trop loin, trop étroit. On teste donc vite les causes d’échec les plus fréquentes, avant le trajet complet.
+
+          cuTAMP (Shen et al., 2024) essaie des milliers de poses et de prises ensemble sur carte graphique. Ses auteurs annoncent des solutions en quelques secondes.
+      - motCle: chercher dans un arbre (tree search)
+        phrases:
+          - Quand les conditions laissent trop de suites possibles, on ne peut pas toutes les simuler jusqu’au
+            bout.
+          - On fait donc quelques essais dans chaque branche, on note les résultats, et on retourne surtout
+            vers celles qui réussissent.
+          - Une branche peu essayée reçoit un bonus, car deux essais ne prouvent rien. Dans la formule, N compte
+            tous les essais, n ceux de la branche.
+        image:
+          fichier: 20-arbre-essais.webp
+          alt: "Un arbre à deux branches. La première, épaisse, a été essayée dix fois ; la seconde, fine, deux fois.
+            Une flèche désigne la seconde. Texte du schéma · try more where it looks good · 10 tries · 60% · 2
+            tries · 50% · next try here · 2 tries say little: check that branch again · simulated counts."
+          credit: originale
+        formule: note = taux de réussite + √(ln N ÷ n)
+        formuleTex: \bar{x} + C\sqrt{\frac{\ln N}{n}}
+        enSavoirPlus: |-
+          ## Quelle branche essayer ?
+
+          On ajoute au taux de réussite un bonus, d’autant plus grand que la branche a été peu essayée. Un réglage C fixe son poids ; ici, C = 1. Avec 12 essais en tout, dont 10 sur A (60 %) et 2 sur B (50 %) :
+
+          = 0,6 + √(ln 12 ÷ 10)
+            ≈ 1,10
+
+          = 0,5 + √(ln 12 ÷ 2)
+            ≈ 1,61
+
+          On essaie B. C’est l’équilibre entre explorer et exploiter du cours précédent, appliqué à un calcul.
+
+          ## Le nom
+
+          Cette méthode s’appelle la recherche arborescente de Monte-Carlo (Monte Carlo tree search, MCTS). Elle est connue pour les jeux. La synthèse de Świechowski et al. (2021) décrit aussi des usages hors des jeux, comme le transport ou l’ordonnancement.
+
+          ## Pour un robot
+
+          Un essai demande une simulation avec des contacts, bien plus lente qu’un coup de jeu. Et le résultat réel varie. On réserve l’arbre aux grandes décisions, comme l’ordre dans lequel vider un tas, et on laisse les mouvements aux méthodes des chapitres 2 et 3.
+    questions:
+      - question: Le planificateur de mouvements échoue pendant dix minutes. Que faut-il envisager avant d’attendre
+          plus ?
+        reponse: Que le trajet n’existe pas avec cette prise ou cet ordre. On remet en cause l’étape précédente.
+      - question: La cellule fait toujours la même suite de quatre étapes. Faut-il un planificateur de tâches ?
+        reponse: Non. Une suite écrite à la main, avec quelques cas prévus comme le plot occupé, est plus simple à
+          vérifier.
+      - question: Pourquoi vérifier les conditions avant les mouvements ?
+        reponse: Elles coûtent presque rien et éliminent la plupart des suites. Un mouvement demande un calcul long.
+  - titre: Choisir une méthode
+    introduction: |-
+      Tu as maintenant trois façons de décider : planifier un trajet, simuler plusieurs gestes juste avant d’agir, ou répondre avec une politique apprise.
+
+      Elles ne s’opposent pas. Ce chapitre les compare, montre comment les faire travailler ensemble, et les place dans la cellule.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: trois méthodes, trois efforts
+        phrases:
+          - Le planificateur calcule un trajet sans collision. Il convient quand le monde bouge peu et que
+            l’on ne pousse rien.
+          - Simuler avant d’agir s’adapte à la scène du moment, mais demande un modèle juste et du calcul à
+            chaque décision.
+          - La politique répond vite, après un long entraînement. Une scène trop nouvelle la trompe.
+        image:
+          fichier: 26-avant-pendant.webp
+          alt: Trois lignes de barres, avant et pendant l’action. Le planificateur a de petites barres. La simulation a
+            une grande barre à chaque décision. La politique a une grande barre avant. Texte du schéma · when
+            does the computing happen? · planner · simulate before acting · learned policy · before · at each
+            decision · relative lengths, not measured.
+          credit: originale
+        enSavoirPlus: |-
+          ## Dans la cellule
+
+          - du bac à la machine: planificateur ; trajet précis, vérifiable, scène presque fixe
+          - base mobile dans l’allée: simulation avant d’agir ; des personnes et des caisses apparaissent, le modèle est simple
+          - rondelle coincée contre la paroi: geste écrit d’abord ; sinon politique, ou simulation si les contacts sont bien calés
+          - ordre des étapes: suite écrite à la main ; recherche seulement si les cas se multiplient
+
+          ## Les questions qui tranchent
+
+          - le geste pousse-t-il des objets ?: si non, planificateur
+          - as-tu un modèle juste et rapide ?: si non, pas de simulation avant d’agir
+          - la scène change-t-elle sans cesse ?: si oui, la simulation s’adapte mieux
+          - combien de temps par décision ?: quelques millisecondes favorisent la politique
+
+          ## Des limites communes
+
+          Aucune des trois ne sait ce que les capteurs n’ont pas vu. Aucune n’est une fonction de sécurité.
+        exercices:
+          - type: choisir
+            consigne: La base mobile traverse l’allée. Des personnes et des caisses apparaissent. Le modèle de la base est
+              simple et rapide.
+            phrase: Quelle méthode essayer en premier ?
+            choix:
+              - Un trajet planifié une fois le matin
+              - La simulation avant d’agir, recalculée sans cesse
+              - Une politique entraînée sur l’allée vide
+            reponse: La simulation avant d’agir, recalculée sans cesse
+            indice: Qu’est-ce qui change ici, et le modèle est-il disponible ?
+            explication: "La scène change et le modèle est bon marché : c’est le cas favorable. Le scrutateur de sécurité
+              reste actif à côté."
+      - motCle: les faire travailler ensemble
+        phrases:
+          - La politique propose un geste. On simule des variantes autour, et on garde la meilleure. Le filtre
+            limite enfin l’ordre envoyé.
+          - "Chacun couvre un défaut de l’autre : la politique évite de chercher au hasard, la simulation
+            repère le choc avec la voisine."
+          - Mais chaque étage ajoute du temps et des pannes possibles. On n’ajoute que ce qui apporte un gain
+            mesuré.
+        image:
+          fichier: 27-ensemble.webp
+          alt: "Un trajet en pointillé proposé par la politique passe trop près d’une autre rondelle, avec des
+            variantes grises autour, et le meilleur en trait plein. À droite, une limite. Texte du schéma · one
+            proposes, one checks, one limits · best rehearsal · policy idea · limit · grey: rehearsals around the
+            idea."
+          credit: originale
+        enSavoirPlus: |-
+          ## Ce que chacun apporte
+
+          - politique: un bon point de départ, donc moins d’essais
+          - simulation: une vérification dans la scène d’aujourd’hui
+          - valeur apprise: une note pour ce qui se passe après l’horizon
+          - filtre: une limite, même si tout le reste se trompe
+
+          ## Vérifier que cela sert
+
+          On compare sur les mêmes scènes : politique seule, simulation seule, les deux. On note le taux de réussite avec son intervalle, le temps de calcul le plus long, et le nombre d’interventions du filtre.
+
+          Le temps moyen ne suffit pas. Un calcul de 20 ms qui prend parfois 200 ms rate un ordre au mauvais moment.
+
+          ## Prévoir le repli
+
+          Si la simulation n’a pas fini à temps, ou si tous les essais échouent, le robot s’arrête proprement et signale la situation. Un plan « le moins mauvais » qui touche le carter n’est pas un plan.
+      - motCle: ce que tu sais décider
+        phrases:
+          - Tu sais noter des gestes simulés, régler un horizon, tenir un budget de temps, prévoir plusieurs
+            mondes et repérer une étape manquante.
+          - "Tout reposait sur un modèle écrit par quelqu’un : masses, frottements, formes. Pour un tas de
+            rondelles huilées, l’écrire est très difficile."
+          - Et si le robot apprenait lui-même à prédire ce qui va se passer ? C’est « Modèles du monde et
+            JEPA ».
+        image:
+          fichier: 28-suite.webp
+          alt: "À gauche, une image de la rondelle contre la paroi. Une flèche mène à une image imaginée, où la rondelle
+            est floue. Texte du schéma · next: a model that learns to predict · image now · press and drag ·
+            imagined image · right? · nobody wrote the equations."
+          credit: originale
+        enSavoirPlus: |-
+          ## La fiche avant d’essayer
+
+          - modèle: que prédit-il, et que sait-on de son erreur ?
+          - coût: quel raccourci permettrait-il ?
+          - horizon: laisse-t-il le temps de s’arrêter ?
+          - budget: quel est le calcul le plus long mesuré ?
+          - mondes: quelles valeurs fait-on varier, et d’où viennent-elles ?
+          - repli: que fait le robot sans réponse ?
+          - comparaison: quel geste simple sert de référence ?
+
+          ## Ce que ce cours ne garantit pas
+
+          Un bon résultat dans le modèle n’est pas un bon résultat sur la cellule. Les valeurs de la cellule sont simulées ; les temps et les taux des articles sont ceux de leurs auteurs, sur leurs machines.
+
+          La protection des personnes ne dépend d’aucune de ces méthodes.
+    questions:
+      - question: La politique réussit 95 % des cas ordinaires et échoue quand une voisine gêne. Que faire ?
+        reponse: Garder la politique et simuler son geste avant de l’envoyer. Si un choc est prévu, essayer des
+          variantes. On mesure ensuite le gain et le temps ajouté.
+      - question: Le modèle est faux de façon imprévisible, et le geste s’écrit bien. Quelle méthode ?
+        reponse: Le geste écrit à la main, avec un capteur de force pour vérifier. Simuler avec un modèle faux
+          n’apporterait qu’une fausse confiance.
+      - question: Tous les essais simulés échouent. Que doit faire le robot ?
+        reponse: S’arrêter et le signaler. Le moins mauvais des échecs reste un échec.

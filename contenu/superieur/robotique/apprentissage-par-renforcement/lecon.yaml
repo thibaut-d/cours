@@ -1,0 +1,1063 @@
+# Leçon en brouillon. Cours 25 du parcours « Robotique intelligente ».
+# Public : bac+2 à master ; a lu les cours précédents, sans apprentissage par renforcement au-delà de l’idée du cours 24.
+# Faits vérifiés le 23 décembre 2026 sur les pages citées dans sources (arXiv, documentation Spinning Up, page OpenAI).
+# PPO : note moyenne 0,82 avec ε = 0,2 et −0,39 sans borne, tableau 1 de l’article (7 tâches, 3 graines, note normalisée).
+# Frontières : le débit d’un simulateur est dans « Isaac Sim et Isaac Lab », les démonstrations et les modèles VLA dans
+# « Robots qui apprennent », la planification avec un modèle dans « Simuler avant d’agir », les modèles appris dans
+# « Modèles du monde et JEPA », l’impédance dans « Dynamique et commande en effort ».
+# Chiffres simulés propres à cette leçon : quatre positions espacées de 5 mm, geste doux sûr, geste fort une fois sur deux,
+# −0,1 par poussée, +1 à la fin, γ = 0,9 ; prime détournée de 1 ; troisième geste à 80 % ; frottements 0,3 à 0,5 ; doigt 0,6 ; graines 91, 88, 34, 90, 86.
+# Calculs refaits par script Node : retours, valeurs, avantages, mise à jour, expérience PPO (2 000 répétitions, lots de 8,
+# 20 passes), exploration (4 000 répétitions), entropie, frottements, écarts entre groupes de cinq.
+# Schémas : SVG dans schemas/, convertis par node scripts/svg-en-webp.mjs <dossier>.
+# Leçon précédente / suivante : Robots qui apprennent (robots-qui-apprennent) / Simuler avant d’agir (simuler-avant-d-agir).
+titre: Apprentissage par renforcement
+public: superieur
+matiere: robotique
+matiereLibelle: Robotique
+sujets:
+  - robotique
+ordre: 25
+langue: fr
+statut: brouillon
+resume: Une rondelle est collée contre la paroi du bac, et personne ne sait écrire le geste qui la dégage.
+  Comment l’apprendre par essais, noter sans se faire détourner, et savoir quand s’en passer ?
+sources:
+  - libelle: Sutton et Barto · Reinforcement Learning, An Introduction, 2e édition (MIT Press, 2018)
+    url: http://incompleteideas.net/book/the-book-2nd.html
+  - libelle: Schulman et al. · Proximal Policy Optimization Algorithms, PPO (prépublication, 2017)
+    url: https://arxiv.org/abs/1707.06347
+  - libelle: OpenAI Spinning Up · Proximal Policy Optimization (documentation)
+    url: https://spinningup.openai.com/en/latest/algorithms/ppo.html
+  - libelle: Haarnoja et al. · Soft Actor-Critic, SAC (ICML 2018)
+    url: https://arxiv.org/abs/1801.01290
+  - libelle: OpenAI Spinning Up · Soft Actor-Critic (documentation)
+    url: https://spinningup.openai.com/en/latest/algorithms/sac.html
+  - libelle: OpenAI · Faulty Reward Functions in the Wild (21 décembre 2016)
+    url: https://openai.com/index/faulty-reward-functions/
+  - libelle: Parr · Reward shaping (diapositives de cours), Brown University, CSCI 2951-F
+    url: https://cs.brown.edu/courses/cs2951f/shaping.pdf
+  - libelle: Martín-Martín et al. · Variable Impedance Control in End-Effector Space (IROS 2019)
+    url: https://arxiv.org/abs/1906.08880
+  - libelle: Rudin et al. · Learning to Walk in Minutes Using Massively Parallel Deep Reinforcement Learning (CoRL
+      2021)
+    url: https://arxiv.org/abs/2109.11978
+  - libelle: Hwangbo et al. · Learning agile and dynamic motor skills for legged robots (Science Robotics, 2019)
+    url: https://arxiv.org/abs/1901.08652
+  - libelle: Miki et al. · Learning robust perceptive locomotion for quadrupedal robots in the wild (Science
+      Robotics, 2022)
+    url: https://arxiv.org/abs/2201.08117
+  - libelle: Tobin et al. · Domain Randomization for Transferring Deep Neural Networks from Simulation to the Real
+      World (2017)
+    url: https://arxiv.org/abs/1703.06907
+  - libelle: Tang et al. · IndustReal, Transferring Contact-Rich Assembly Tasks from Simulation to Reality
+      (prépublication, 2023)
+    url: https://arxiv.org/abs/2305.17110
+  - libelle: Luo et al. · Precise and Dexterous Robotic Manipulation via Human-in-the-Loop Reinforcement Learning,
+      HIL-SERL (prépublication, 2024)
+    url: https://arxiv.org/abs/2410.21845
+  - libelle: Smith, Kostrikov et Levine · A Walk in the Park, Learning to Walk in 20 Minutes With Model-Free
+      Reinforcement Learning (prépublication, 2022)
+    url: https://arxiv.org/abs/2208.07860
+  - libelle: Henderson et al. · Deep Reinforcement Learning that Matters (AAAI 2018)
+    url: https://arxiv.org/abs/1709.06560
+  - libelle: Agarwal et al. · Deep Reinforcement Learning at the Edge of the Statistical Precipice (NeurIPS 2021)
+    url: https://arxiv.org/abs/2108.13264
+introduction: |-
+  Au cours précédent, le robot apprenait surtout en imitant. Mais certains gestes ne se montrent pas bien : on sait dire s’ils ont réussi, sans savoir les expliquer.
+
+  Tu vas suivre un seul geste, dégager une rondelle coincée contre la paroi. Tu écriras le problème, tu calculeras ses notes à la main, puis tu verras comment une politique s’améliore, comment on la trompe sans le vouloir, et comment on l’amène sur le vrai bras.
+
+  Le chapitre 3 présente deux algorithmes connus ; il est facultatif. Les chiffres de la cellule sont simulés.
+chapitres:
+  - titre: Poser le problème
+    introduction: |-
+      Il reste quelques rondelles dans le bac, et l’une d’elles est à plat contre la paroi. La pince ne peut pas la saisir : un doigt n’a pas la place de descendre. Il faudrait d’abord l’écarter du bord.
+
+      Au cours « Robots qui apprennent », tu as vu l’idée d’apprendre par essais. Ici, on la rend précise. Ce chapitre transforme l’envie « dégage la rondelle » en un problème écrit, avec des nombres.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: une rondelle contre la paroi
+        phrases:
+          - Pour saisir une rondelle à plat, la pince descend un doigt de chaque côté. Contre la paroi, un
+            côté est bouché.
+          - Un opérateur poserait un doigt dessus et la ferait glisser. Avec quelle force, à quelle vitesse,
+            s’il y a de l’huile ? Il le sent, il ne sait pas l’écrire.
+          - "Mais on sait très bien reconnaître la réussite : la rondelle est assez loin du bord."
+        image:
+          fichier: 01-coincee.webp
+          alt: Deux coupes du bac. Au milieu du fond, les deux doigts de la pince entourent une rondelle à plat. Contre
+            la paroi, un doigt de la pince tombe sur la paroi, marqué d’une croix. Texte du schéma · a washer
+            against the wall · in the open · at the edge · both fingers fit · the wall is in the way.
+          credit: originale
+        enSavoirPlus: |-
+          ## Le geste cherché
+
+          Un doigt appuie sur la rondelle, puis la tire vers le milieu du bac. Il faut environ 15 mm pour faire de la place (valeur simulée).
+
+          !image
+
+          ## Pourquoi c’est un bon candidat
+
+          - réussite: facile à mesurer, une distance à la paroi
+          - geste: difficile à écrire, car il dépend du frottement
+          - échec: peu coûteux, la rondelle reste dans le bac
+
+          Ces trois points comptent. Si la réussite ne se mesure pas, l’apprentissage par essais n’a rien à suivre.
+        enSavoirPlusImages:
+          - fichier: 21-appuyer-tirer.webp
+            alt: Vue de côté. Un doigt appuie sur une rondelle posée contre la paroi, puis la tire vers la droite. Trois
+              positions de la rondelle, et une cote sous le trajet. Texte du schéma · press on the washer,
+              then drag it · press · drag · 15 mm to make room for a finger · seen from the side.
+            credit: originale
+      - motCle: observation et action (observation, action)
+        phrases:
+          - "La politique ne connaît du monde que ce qu’on lui donne : c’est l’observation. Ici, la distance
+            entre la rondelle et la paroi."
+          - Elle répond par une action, prise dans une liste ou une plage qu’on a fixée.
+          - "Exemple simulé : un glissement doux avance toujours de 5 mm. Un geste fort avance de 15 mm une
+            fois sur deux ; sinon, la rondelle file sous les autres."
+        image:
+          fichier: 02-observation-action.webp
+          alt: "Une rondelle contre la paroi, puis trois positions possibles en pointillé, numérotées de 0 à 3. En
+            dessous, une flèche courte pour le geste doux et une flèche trois fois plus longue pour le geste fort.
+            Texte du schéma · what it sees, what it can do · 0 · 1 · 2 · 3 · 0 = touching, 3 = free to grasp · gentle:
+            one step, always · hard: three steps, one time in two · the other time: washer lost."
+          credit: originale
+        enSavoirPlus: |-
+          ## État ou observation ?
+
+          L’état est la situation complète : position exacte, frottement, rondelles voisines. L’observation est la partie que les capteurs donnent. Sur le vrai bac, on n’a jamais l’état entier.
+
+          Ne donne à la politique que ce que la cellule saura lui fournir. Une politique entraînée avec le frottement exact ne peut pas tourner sur un robot qui ne le mesure pas.
+
+          ## Ce qu’on néglige ici
+
+          Quatre positions et deux gestes suffisent pour calculer à la main. Une vraie politique reçoit des images ou des dizaines de nombres, et rend des déplacements continus. Le raisonnement reste le même.
+        exercices:
+          - type: choisir
+            consigne: Le simulateur connaît le frottement exact du fond du bac. La cellule réelle ne le mesure pas.
+            phrase: Que faut-il donner à la politique qui ira sur le robot ?
+            choix:
+              - Le frottement exact, il aide à réussir
+              - Seulement ce que les capteurs réels fournissent
+            reponse: Seulement ce que les capteurs réels fournissent
+            indice: Pense au jour où la politique quitte le simulateur.
+            explication: Sur la cellule, l’entrée « frottement » serait vide. Le chapitre 4 montre une façon d’utiliser
+              quand même cette information pendant l’entraînement.
+      - motCle: épisode, récompense, politique (episode, reward, policy)
+        phrases:
+          - "Un épisode est un essai complet : il commence avec la rondelle collée au bord et finit quand elle
+            est dégagée ou perdue."
+          - "Après chaque action, une récompense tombe. Ici : −0,1 par poussée, car le temps compte, et +1
+            quand la rondelle est dégagée."
+          - La politique est la règle qui choisit l’action selon l’observation. C’est elle qu’on améliore.
+        image:
+          fichier: 03-episode.webp
+          alt: Deux bandes dessinées. En haut, trois gestes doux éloignent la rondelle pas à pas, le dernier rapporte 1
+            point de plus. En bas, un geste fort mène soit à la rondelle dégagée, soit à une croix. Texte du
+            schéma · one episode = one full trial · gentle, gentle, gentle · −0.1 · −0.1 · −0.1 + 1 · hard ·
+            −0.1 + 1 · −0.1 · reward under each step.
+          credit: originale
+        enSavoirPlus: |-
+          ## Une politique hésite, et c’est voulu
+
+          La politique rend le plus souvent des probabilités : « geste doux 50 %, geste fort 50 % ». Au départ, elle tire presque au hasard. L’entraînement déplace peu à peu ces probabilités.
+
+          ## Quand finir l’épisode ?
+
+          - réussite: rondelle à 15 mm du bord
+          - échec: rondelle perdue sous les autres
+          - limite: par exemple 10 poussées, pour ne pas tourner sans fin
+
+          La limite de temps est un choix de conception. Trop courte, elle coupe des essais qui allaient réussir.
+      - motCle: retour actualisé (discounted return)
+        phrases:
+          - "Trois gestes doux ou un geste fort : lequel vaut mieux ? Il faut une seule note pour l’épisode
+            entier."
+          - On additionne les récompenses, en comptant moins celles qui arrivent tard. Chaque pas d’attente
+            multiplie par γ, ici 0,9.
+          - "Trois gestes doux : 0,54 (le schéma fait l’addition). Un geste fort rapporte 0,9 ou −0,1, une fois
+            sur deux chacun : 0,40 en moyenne. Le geste doux gagne."
+        image:
+          fichier: 04-retour.webp
+          alt: "Trois barres pour les trois gestes doux : deux petites barres rouges vers le bas, puis une grande barre
+            verte vers le haut. Sous chacune, son poids. À droite, les deux totaux. Texte du schéma · a later
+            point weighs less (γ = 0.9) · −0.10 · −0.09 · +0.73 · × 1 · × 0.9 · × 0.81 · gentle: 0.54 · hard:
+            0.40 · weight of each push."
+          credit: originale
+        formule: G = r₀ + γ r₁ + γ² r₂ + …
+        formuleTex: G = r_0 + \gamma\, r_1 + \gamma^2\, r_2 + \dots
+        enSavoirPlus: |-
+          ## Le calcul
+
+          Trois gestes doux. Les récompenses sont −0,1, puis −0,1, puis −0,1 + 1 = 0,9 :
+
+          = −0,1 − 0,1 × 0,9
+            + 0,9 × 0,81 ≈ 0,54
+
+          Un geste fort réussit une fois sur deux, et finit dans les deux cas :
+
+          = 0,5 × 0,9
+            + 0,5 × (−0,1) = 0,40
+
+          ## Patient ou pressé ?
+
+          Avec γ proche de 1, la politique accepte d’attendre. Avec un γ plus petit, elle préfère le gain immédiat. Ici, le choix bascule vers γ = 0,80.
+
+          !image
+
+          En pratique, γ est un réglage. L’article de Rudin et al. (2021) sur la marche, vu au chapitre 5, prend 0,99.
+        enSavoirPlusImages:
+          - fichier: 22-gamma.webp
+            alt: "Le retour du geste doux monte quand γ grandit. Celui du geste fort est une ligne plate à 0,40. Les deux
+              se croisent à γ = 0,80. Texte du schéma · patient or in a hurry? · return · hard: 0.40 · gentle
+              · 0.5 · 0.80 · 1 · γ, weight kept at each step."
+            credit: originale
+        exercices:
+          - type: ecrire
+            consigne: "Mêmes récompenses pour trois gestes doux : −0,1, puis −0,1, puis 0,9. Cette fois, γ = 0,5."
+            phrase: Le retour vaut ___.
+            reponse:
+              - 0,075
+              - "0.075"
+              - 0,08
+              - "0.08"
+            indice: Les poids sont 1, puis 0,5, puis 0,25.
+            explication: "−0,1 − 0,05 + 0,225 = 0,075. C’est moins que 0,40 : une politique aussi pressée choisit le geste
+              fort, celui qui perd une rondelle sur deux."
+    questions:
+      - question: Pourquoi ajouter −0,1 par poussée, alors que seule la réussite compte ?
+        reponse: Sans ce coût et sans γ, dix poussées inutiles suivies d’une réussite vaudraient autant que trois. Le
+          petit malus dit que le temps compte.
+      - question: On double toutes les récompenses. Le meilleur geste change-t-il ?
+        reponse: "Non : 1,08 contre 0,80, l’ordre est le même. En revanche, changer une seule récompense par rapport
+          aux autres peut tout changer."
+      - question: Quelle est la différence entre récompense et retour ?
+        reponse: La récompense tombe après une action. Le retour additionne les récompenses de tout le reste de
+          l’épisode, les tardives comptant moins. C’est le retour qu’on cherche à augmenter.
+  - titre: Apprendre de ses essais
+    introduction: |-
+      La politique vient de faire un essai et a obtenu 0,54. Est-ce bien ? Quel geste faut-il refaire plus souvent ? Une note seule ne le dit pas.
+
+      Ce chapitre construit les trois outils de l’apprentissage : une note attendue pour comparer, un peu de hasard pour découvrir, et une petite poussée des probabilités dans le bon sens.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: valeur d’une situation (value)
+        phrases:
+          - La valeur d’une situation est le retour qu’on peut espérer à partir d’elle, en suivant la
+            politique.
+          - "On la calcule en partant de la fin. À 10 mm du bord, encore un geste doux et c’est gagné : 1 − 0,1
+            = 0,90."
+          - "À 5 mm, on paie une poussée, puis on compte 90 % de la valeur suivante : −0,1 + 0,9 × 0,90 = 0,71.
+            Collée au bord, même calcul : 0,54."
+        image:
+          fichier: 05-valeur.webp
+          alt: "Trois marches de plus en plus hautes, avec une rondelle sur chacune. Plus la rondelle est loin de la
+            paroi, plus la marche est haute. Texte du schéma · value: what can still be earned · 0.54 · 0.71 ·
+            0.90 · touching · 5 mm · 10 mm."
+          credit: originale
+        formule: valeur = récompense + γ × valeur suivante
+        formuleTex: V(s) = r + \gamma\, V(s')
+        enSavoirPlus: |-
+          ## Le calcul à rebours
+
+          Politique « toujours doux », γ = 0,9. On part de la dernière poussée :
+
+          = −0,1 + 1 = 0,90
+
+          À 5 mm : une poussée, puis la situation « à 10 mm », qui vaut 0,90 :
+
+          = −0,1 + 0,9 × 0,90
+            = 0,71
+
+          Collée au bord :
+
+          = −0,1 + 0,9 × 0,71
+            ≈ 0,54
+
+          On retrouve le retour calculé au chapitre 1. Mais on n’a eu besoin que de la récompense suivante et de la valeur suivante.
+
+          ## Et avec des millions de situations ?
+
+          On ne remplit plus un tableau. Un réseau de neurones apprend à prédire la valeur : on l’appelle le critique (critic). Au début, ses prédictions sont fausses, et elles s’améliorent avec les essais.
+      - motCle: avantage (advantage)
+        phrases:
+          - Un geste est bon s’il fait mieux que d’habitude dans la même situation. Cette différence s’appelle
+            l’avantage.
+          - "Si la politique joue doux une fois sur deux, elle obtient 0,47 : la moyenne de 0,54 et 0,40. Le
+            geste doux fait 0,07 de mieux, le geste fort 0,07 de moins."
+          - "Positif : à refaire. Négatif : à éviter."
+        image:
+          fichier: 23-avantage.webp
+          alt: "Deux barres, 0,54 pour le geste doux et 0,40 pour le geste fort. Une ligne en pointillé marque la
+            moyenne. Une flèche monte de la ligne à la première barre, une autre descend vers la seconde.
+            Texte du schéma · advantage: better than usual? · average 0.47 · +0.07 · −0.07 · 0.54 · 0.40 ·
+            gentle · hard · bars start at 0.3."
+          credit: originale
+        formule: avantage = retour du geste − moyenne habituelle
+        formuleTex: A(s,a) = Q(s,a) - V(s)
+        enSavoirPlus: |-
+          ## Le calcul
+
+          La politique choisit au départ entre deux plans : trois gestes doux, ou un geste fort. À 50 % chacun :
+
+          = 0,5 × 0,54
+            + 0,5 × 0,40 = 0,47
+
+          = 0,54 − 0,47 = +0,07
+
+          = 0,40 − 0,47 = −0,07
+
+          ## Pourquoi retirer la moyenne ?
+
+          Les deux gestes ont une note positive. Si on renforçait tout ce qui est positif, on renforcerait aussi le mauvais. Retirer la moyenne sépare les deux.
+
+          L’avantage dépend de la politique. Quand elle joue déjà doux à 80 %, sa moyenne monte à 0,51 et l’avantage du geste doux tombe à +0,03. Il reste moins à gagner.
+        exercices:
+          - type: ecrire
+            consigne: La moyenne habituelle vaut 0,51. Un geste rapporte 0,40.
+            phrase: L’avantage de ce geste vaut ___.
+            reponse:
+              - −0,11
+              - -0,11
+              - −0.11
+              - "-0.11"
+            indice: Retour du geste moins moyenne habituelle.
+            explication: 0,40 − 0,51 = −0,11. Ce geste doit devenir plus rare.
+      - motCle: explorer ou exploiter (exploration, exploitation)
+        phrases:
+          - "Troisième geste possible : soulever un bord de la rondelle avec l’ongle du doigt. Il rapporte
+            0,70 en moyenne, le meilleur des trois."
+          - Mais il échoue une fois sur cinq. S’il rate au premier essai, une politique qui répète toujours le
+            meilleur connu ne le retentera jamais.
+          - Garder une part de hasard coûte un peu et permet de découvrir.
+        image:
+          fichier: 06-explorer.webp
+          alt: Deux courbes du retour moyen sur 300 essais. Celle qui garde 10 % d’essais au hasard monte vers 0,65.
+            L’autre reste plate à 0,54. Le meilleur geste est une ligne en pointillé, plus haut. Texte du schéma · try
+            the other gestures now and then · mean return · best gesture 0.70 · 10% random tries · never tries again ·
+            0.3 · 0 · 300 · number of trials.
+          credit: originale
+        enSavoirPlus: |-
+          ## L’expérience, simulée
+
+          On suppose un premier essai raté du troisième geste. Deux politiques jouent ensuite 300 essais. La première répète le geste qui a la meilleure moyenne. La seconde fait pareil, mais tire au hasard une fois sur dix. Chaque courbe est une moyenne sur 4 000 répétitions.
+
+          - sans hasard: 0,54 après 300 essais
+          - avec 10 % de hasard: environ 0,65
+
+          ## Le prix du hasard
+
+          Même quand elle a trouvé, la seconde politique continue à tirer 10 % de gestes au hasard. C’est pourquoi elle reste sous 0,70. On réduit souvent ce hasard à la fin de l’entraînement, et on l’enlève en production.
+
+          ## Sur un vrai robot
+
+          Explorer veut dire faire exprès des gestes dont on ignore l’effet. En simulation, cela ne casse rien. Sur la cellule, il faut des limites de force, de vitesse et de zone, indépendantes de la politique.
+      - motCle: gradient de politique (policy gradient)
+        phrases:
+          - Comment changer la politique ? On joue un geste et on calcule son avantage. S’il est positif, on
+            augmente un peu la probabilité p de ce geste ; s’il est négatif, on la baisse.
+          - "On ne touche pas p directement : on règle un nombre θ, la préférence pour ce geste. Plus θ est
+            grand, plus p est grande."
+          - "Personne n’a indiqué le bon geste : seules les notes ont servi."
+        image:
+          fichier: 07-gradient.webp
+          alt: Trois colonnes partagées entre geste doux et geste fort. La part du geste doux passe de 50 % à 54 %
+            après un essai, puis à 77 % après dix. Texte du schéma · nudge the chances toward what paid · hard ·
+            gentle · 50% · 54% · 77% · start · 1 trial · 10 trials · probability of choosing each gesture.
+          credit: originale
+        formule: nouveau θ = θ + pas × avantage × (1 − p)
+        formuleTex: \theta \leftarrow \theta + \alpha\, A\, (1-p)
+        enSavoirPlus: |-
+          ## Une poussée, à la main
+
+          On résume la préférence pour le geste doux par un nombre θ. La fonction en S de la régression logistique le change en probabilité p. Au départ θ = 0, donc p = 50 %.
+
+          On joue doux : avantage +0,07. On ajoute un pas de 5, fois l’avantage, fois (1 − p) :
+
+          = 0 + 5 × 0,07 × 0,5
+            = 0,175
+
+          = 1 ÷ (1 + e^(−0,175))
+            ≈ 0,54
+
+          Dix poussées semblables, en gardant l’avantage à +0,07 pour simplifier, mènent à 77 %.
+
+          ## Avec un réseau
+
+          θ devient l’ensemble des poids du réseau, des milliers ou des millions de nombres. Le gradient donne, pour chacun, le sens dans lequel le bouger. D’où le nom.
+
+          ## La faiblesse
+
+          Un essai chanceux pousse dans le mauvais sens. Un geste fort qui réussit rapporte 0,90, bien plus que le geste doux. Il faut donc beaucoup d’essais, et des petits pas.
+    questions:
+      - question: Un essai du geste fort vient de rapporter 0,90. Faut-il le préférer au geste doux ?
+        reponse: Non. En moyenne il rapporte 0,40, car il échoue une fois sur deux. Un seul essai trompe ; c’est pour
+          cela qu’on apprend sur des lots d’essais.
+      - question: Tous les avantages sont proches de zéro. Que peut-on en déduire ?
+        reponse: Aucun geste essayé ne fait mieux que d’habitude. Soit la politique est bonne, soit elle n’essaie plus
+          rien de nouveau. Le taux de réussite permet de trancher.
+      - question: Pourquoi le critique ne sert-il plus une fois la politique entraînée ?
+        reponse: Il sert à noter les gestes pendant l’apprentissage. Sur le robot, la politique choisit seule ;
+          personne ne la corrige plus.
+  - titre: "Deux algorithmes : PPO et SAC"
+    introduction: |-
+      Approfondissement : tu peux le passer sans être bloqué pour la suite.
+
+      Tu rencontreras presque toujours deux noms dans les outils d’entraînement, PPO et SAC. Tu n’as pas à les programmer. Ce chapitre donne leur idée, pour savoir lequel choisir et comprendre leurs réglages.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: "PPO : limiter le pas (proximal policy optimization)"
+        phrases:
+          - Les essais coûtent. On voudrait donc réutiliser chaque lot pour plusieurs petites mises à jour.
+          - "Danger : un lot contient peu d’essais, ici huit. Si le geste fort y a réussi trois fois par chance
+            et qu’on insiste, la politique ne joue plus que lui."
+          - "PPO (Schulman et al., 2017) fixe une borne : au-delà d’un certain changement, insister ne
+            rapporte plus rien."
+        image:
+          fichier: 08-ppo.webp
+          alt: 'Probabilité de choisir le geste doux au fil de 150 mises à jour. Avec un pas limité, la courbe monte
+            et reste près de 100 %. Sans limite, elle saute entre 0 et 100 % puis reste à 0. Texte du schéma · one
+            training run of each, 20 passes per batch · 100% · 50% · 0 · limited step · no limit: stuck on "hard" ·
+            updates: 0 to 150 · chance of choosing "gentle", the better gesture.'
+          credit: originale
+        enSavoirPlus: |-
+          ## La borne, en chiffres
+
+          La borne habituelle ε vaut 0,2, soit 20 %. Un geste joué à 50 % a rapporté. PPO crédite une hausse jusqu’à :
+
+          = 0,5 × 1,2 = 0,60
+
+          Aller à 80 % sur ce lot n’apporte aucun gain de plus. Il faudra de nouveaux essais.
+
+          !image
+
+          ## Ce que montre notre petite expérience
+
+          Lots de 8 essais, 20 passes par lot, 2 000 entraînements répétés (simulé). Sans borne, environ 6 sur 10 finissent sur le geste doux. Avec la borne, presque tous. Avec une seule passe par lot, les deux réussissent : la borne sert surtout quand on réutilise les essais. L’écart dépend de la taille du pas : avec un pas très petit, il disparaît presque.
+
+          ## Ce que disent les auteurs
+
+          Sur sept tâches simulées, leur note moyenne vaut 0,82 avec ε = 0,2 et −0,39 sans borne. La documentation Spinning Up prévient que la borne n’interdit pas les grands écarts : elle en retire seulement l’intérêt.
+        enSavoirPlusImages:
+          - fichier: 24-clip.webp
+            alt: Le gain crédité monte avec la probabilité du geste, puis devient plat à partir de 60 %. Une ligne en
+              pointillé montre qu’il continuerait à monter sans limite. Texte du schéma · beyond +20%, nothing more to
+              gain · 50% · 60% · without limit · credited gain · new chance of the gesture that paid.
+            credit: originale
+        exercices:
+          - type: ecrire
+            consigne: Un geste est joué dans 40 % des cas et a un avantage positif. La borne ε vaut 0,2.
+            phrase: Sur ce lot, PPO crédite une hausse jusqu’à ___ %.
+            reponse:
+              - "48"
+            indice: "La borne s’applique à la probabilité de départ : multiplie par 1,2."
+            explication: "0,40 × 1,2 = 0,48. Ce n’est pas 60 % : la borne est un rapport, pas 20 points ajoutés."
+      - motCle: "PPO ou SAC : jeter ou garder les essais"
+        phrases:
+          - PPO apprend avec les essais de la politique du moment, puis les jette. Il en consomme beaucoup.
+          - SAC (Haarnoja et al., 2018) range tous les essais dans une mémoire et y repioche sans cesse. Il en
+            consomme moins.
+          - "Essais presque gratuits en simulation : PPO est souvent choisi. Essais chers sur un vrai robot :
+            on préfère une méthode qui les garde, comme SAC."
+        image:
+          fichier: 09-ppo-sac.webp
+          alt: À gauche, les essais de PPO sont utilisés puis barrés d’une croix. À droite, la mémoire de SAC contient
+            des essais récents et beaucoup d’anciens, avec une flèche qui va et vient. Texte du schéma · what
+            happens to old trials? · PPO · SAC · used, then dropped · kept and reused · cheap trials · costly
+            trials.
+          credit: originale
+        enSavoirPlus: |-
+          ## Les mots des documentations
+
+          - on-policy: apprend seulement des essais de la politique actuelle ; c’est PPO
+          - off-policy: apprend aussi d’essais anciens, ou faits par quelqu’un d’autre ; c’est SAC
+          - tampon de rejeu (replay buffer): la mémoire où SAC range ses essais
+
+          ## Pourquoi PPO doit jeter
+
+          Ses avantages sont mesurés par rapport à la moyenne de la politique actuelle. Quand elle change, l’ancienne moyenne ne vaut plus. SAC apprend autre chose : le retour attendu de chaque geste, dans chaque situation. Un vieil essai reste une information utile.
+
+          ## Le prix de SAC
+
+          Le réseau qui prédit ces retours se trompe, souvent par optimisme. SAC en entraîne deux et garde la prédiction la plus basse. Les deux méthodes restent sensibles à leurs réglages.
+      - motCle: "entropie : payer un peu le hasard (entropy)"
+        phrases:
+          - Une politique qui se fixe trop tôt cesse de découvrir. SAC ajoute donc un bonus quand elle garde
+            plusieurs gestes possibles.
+          - "Ce degré d’hésitation s’appelle l’entropie : forte à 50/50, presque nulle à 95/5."
+          - Un gros bonus favorise l’hésitation. Un petit bonus laisse gagner le meilleur geste. Ce poids est
+            un réglage.
+        image:
+          fichier: 25-entropie.webp
+          alt: "Quatre barres. Avec un gros bonus, la politique 50/50 atteint 0,61 et dépasse la 95/5 à 0,57. Avec un
+            petit bonus, la 95/5 gagne, 0,54 contre 0,50. Texte du schéma · a bonus for staying curious ·
+            left: 50/50 · right: 95/5 · ochre: bonus · 0.61 · 0.57 · 0.50 · 0.54 · large bonus · small bonus ·
+            50/50 wins · 95/5 wins."
+          credit: originale
+        formule: objectif = retour + poids × entropie
+        formuleTex: J = \mathbb{E}[G] + \alpha\, H(\pi)
+        enSavoirPlus: |-
+          ## Le calcul
+
+          L’entropie vaut 0,69 à 50/50 et 0,20 à 95/5. Les retours moyens valent 0,47 et 0,53. Avec un bonus de poids 0,2 :
+
+          = 0,47 + 0,2 × 0,69
+            ≈ 0,61
+
+          = 0,53 + 0,2 × 0,20
+            ≈ 0,57
+
+          Avec un poids de 0,05, on obtient 0,50 et 0,54 : la politique décidée repasse devant.
+
+          ## Dans les outils
+
+          PPO accepte souvent le même bonus. Rudin et al. (2021) l’utilisent avec un poids de 0,01. La documentation Spinning Up décrit SAC comme un compromis entre retour et entropie, qui évite de se fixer trop tôt sur une mauvaise solution.
+
+          Ce hasard sert à l’entraînement. Une fois sur le robot, on prend en général le geste moyen ou le plus probable, sans tirage.
+    questions:
+      - question: Tu disposes de 4 096 copies simulées de la cellule. PPO ou SAC ?
+        reponse: "PPO est un bon point de départ : les essais ne coûtent presque rien, et on peut les jeter. SAC reste
+          possible ; le temps de calcul mesuré tranche."
+      - question: Pourquoi ne pas enlever la borne de PPO en faisant plus de passes sur chaque lot ?
+        reponse: C’est justement avec beaucoup de passes que la borne est nécessaire. Sans elle, la politique apprend
+          le hasard du lot.
+  - titre: Concevoir l’entraînement
+    introduction: |-
+      L’algorithme est choisi dans une bibliothèque. Ce que tu conçois, toi, c’est ce qui l’entoure : ce qu’on récompense, ce que la politique a le droit de faire, et les mondes où elle s’entraîne.
+
+      La plupart des échecs viennent de là. Ce chapitre donne, pour chacun de ces choix, l’erreur classique et sa parade.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: récompense détournée (reward hacking)
+        phrases:
+          - La réussite est rare au début. Pour aider, on ajoute +1 chaque fois que la rondelle s’éloigne de la
+            paroi. Chaque poussée coûte toujours 0,1.
+          - La politique apprend alors à la faire aller et venir. Un aller-retour rapporte 0,9 − 0,1 = 0,8, donc
+            dix rapportent 8,0. La dégager en trois poussées ne rapporte que 3,7.
+          - "Elle n’a pas triché : elle a fait exactement ce qu’on payait. Regarde des vidéos des essais, pas
+            seulement la courbe."
+        image:
+          fichier: 10-detournee.webp
+          alt: Une rondelle va et vient entre deux positions près de la paroi. L’aller rapporte 0,9, le retour coûte
+            0,1. À droite, dix boucles valent 8,0 et la rondelle dégagée en trois poussées 3,7. Texte du schéma · paid
+            to go back and forth · +0.9 · −0.1 · 10 loops · +8.0 · freed in 3 pushes · +3.7 · the washer never gets
+            free · the score keeps rising.
+          credit: originale
+        enSavoirPlus: |-
+          ## Le calcul
+
+          Dégager la rondelle demande trois poussées, avec la prime à chacune et +1 à la fin :
+
+          = 3 × (1 − 0,1) + 1 = 3,7
+
+          Après cela, l’épisode est fini. Les allers-retours, eux, continuent. Même avec γ = 0,9, tourner sans fin vaut 4,26, contre 3,25 pour trois poussées directes. Une limite de poussées réduit ce gain, sans corriger la récompense.
+
+          ## Le cas du cours précédent
+
+          La récompense comptait les rondelles sorties du bac. La politique les poussait par-dessus la paroi : trois points pour trois pièces au sol. Avec les conditions d’une vraie prise, le raccourci ne paie plus.
+
+          !image
+
+          ## Un cas réel, documenté
+
+          OpenAI décrit en 2016 un bateau de jeu vidéo, CoastRunners. Il tourne en rond pour toucher sans fin les mêmes cibles, prend feu et ne finit jamais la course. Son score dépasse pourtant celui des joueurs humains d’environ 20 % en moyenne.
+
+          ## Le simulateur aussi se fait détourner
+
+          Les auteurs d’IndustReal (2023) signalent qu’une politique peut exploiter les défauts de contact du simulateur, par exemple faire passer une pièce à travers une autre. Ils écartent ces essais de l’apprentissage.
+
+          ## La parade
+
+          - écrire la réussite: en une phrase, puis en tests sur l’état simulé
+          - mesurer à part: le taux de réussite, distinct de la récompense
+          - chercher le raccourci: « comment avoir des points sans faire le travail ? »
+        enSavoirPlusImages:
+          - fichier: 26-deux-notes.webp
+            alt: "Un tableau à deux gestes. Pousser trois rondelles hors du bac : 3 points avec l’ancienne récompense,
+              moins de 0 avec la corrigée. En saisir une : 1 point avec les deux. Texte du schéma · old ·
+              corrected · push 3 out · 3 · below 0 · pick 1 · 1 · the shortcut no longer pays."
+            credit: originale
+        exercices:
+          - type: choisir
+            consigne: On veut que la rondelle finisse à 15 mm du bord.
+            phrase: Quelle récompense est la plus difficile à détourner ?
+            choix:
+              - +0,1 à chaque contact du doigt avec la rondelle
+              - +1 une seule fois, quand la rondelle est à 15 mm et immobile
+              - +0,1 par seconde où le doigt bouge
+            reponse: +1 une seule fois, quand la rondelle est à 15 mm et immobile
+            indice: Pour chaque proposition, cherche comment gagner des points sans dégager la rondelle.
+            explication: "Tapoter la rondelle ou agiter le doigt rapporterait sans rien dégager. Le défaut de la bonne
+              réponse est autre : elle est rare, donc lente à découvrir."
+      - motCle: guider sans détourner (reward shaping)
+        phrases:
+          - "Un seul point à la fin, c’est sûr mais lent : la politique cherche longtemps au hasard. On veut
+            donc la guider en route."
+          - "La règle : payer le progrès, et reprendre la même somme quand on recule. Un aller-retour rapporte
+            alors zéro."
+          - Seul le chemin qui avance vers le but reçoit des points en route.
+        image:
+          fichier: 11-mise-en-forme.webp
+          alt: "La même rondelle qui va et vient : l’aller rapporte 0,2 et le retour coûte 0,2, donc une boucle vaut
+            0. En dessous, deux pas vers l’avant rapportent chacun 0,2, et le troisième dégage la rondelle. Texte du
+            schéma · pay progress, take back retreat · +0.2 · −0.2 · one loop · 0 · +0.2, +0.2, then success: +1 ·
+            only going forward pays."
+          credit: originale
+        formule: guide = γ × nouvelle note − ancienne note
+        formuleTex: F = \gamma\,\Phi(s') - \Phi(s)
+        enSavoirPlus: |-
+          ## Une note de position
+
+          On donne à chaque position une note de progrès : 0 au bord, 0,2 à 5 mm, 0,4 à 10 mm. La récompense en route est la différence entre la nouvelle note et l’ancienne. Un aller-retour :
+
+          = (0,2 − 0)
+            + (0 − 0,2) = 0
+
+          Avec un facteur γ, on multiplie la nouvelle note par γ avant de soustraire. Le second pas compte lui aussi 0,9 fois, et le total reste nul :
+
+          = (0,9 × 0,2 − 0)
+            + 0,9 × (0 − 0,2) = 0
+
+          ## Ce qui est démontré
+
+          Avec un guide de cette forme, le meilleur comportement reste le même que sans guide. Il y a deux conditions : prendre le même γ que dans le retour, et remettre la note de position à 0 quand l’épisode finit. Les points prêtés en route sont alors repris à la fin.
+
+          Un guide d’une autre forme, comme la prime de la carte précédente, peut changer le meilleur comportement.
+
+          ## L’autre aide : commencer facile
+
+          Un programme de difficulté (curriculum) présente d’abord des cas simples : rondelle déjà à 10 mm du bord, puis à 5 mm, puis collée. Dans l’article de Rudin et al. (2021), un robot qui traverse son terrain passe à un terrain plus dur ; s’il échoue trop tôt, il redescend.
+
+          ## Peu de termes
+
+          Chaque terme ajouté est un poids à régler et un raccourci possible. Commence par la réussite et un malus de temps. N’ajoute un guide que si la politique ne trouve rien.
+      - motCle: espace d’action (action space)
+        phrases:
+          - La politique peut commander les moteurs, déplacer l’outil par petits pas, ou choisir une prise que
+            le planificateur exécute.
+          - Plus on lui laisse de liberté, plus elle a de gestes à découvrir, et de gestes dangereux possibles.
+          - "Pour dégager la rondelle : de petits déplacements de l’outil, avec une force limitée. Le
+            contrôleur du bras garde les moteurs."
+        image:
+          fichier: 12-actions.webp
+          alt: Trois bras. Au premier, des flèches tournent autour des axes. Au deuxième, l’outil se déplace dans une
+            petite boîte. Au troisième, une pince entière est posée sur une rondelle. Une flèche va de libre à
+            cadré. Texte du schéma · three ways to give an order · motor torques · small tool moves · whole
+            grasp · free · framed · more freedom = more trials, more risk.
+          credit: originale
+        enSavoirPlus: |-
+          ## Une boîte autour de chaque action
+
+          On borne chaque déplacement à ±5 mm sur chaque axe, 20 fois par seconde. La vitesse sur un axe ne dépasse alors pas :
+
+          = 0,005 × 20 = 0,1 m/s
+
+          !image
+
+          Cette borne se place après la politique, dans un programme séparé. Elle tient même si la politique répond n’importe quoi. Ce n’est pas pour autant une fonction de sécurité certifiée.
+
+          ## Ce que montrent les articles
+
+          - robots à pattes: Hwangbo et al. (2019) et Rudin et al. (2021) font sortir des positions d’articulations, qu’un régulateur change en couples
+          - contacts: Martín-Martín et al. (2019) comparent plusieurs espaces d’action. Déplacer l’outil en réglant aussi sa raideur aide sur leurs tâches : suivre un chemin, ouvrir une porte, essuyer une surface
+
+          Tu retrouveras la raideur au cours « Dynamique et commande en effort ».
+        enSavoirPlusImages:
+          - fichier: 27-limite-action.webp
+            alt: Vue de dessus, une boîte carrée en pointillé autour de l’outil. Deux flèches restent dedans ; une
+              troisième, trop longue, est coupée au bord. Texte du schéma · a box around each action · ±5 mm ·
+              20 per second · at most 0.1 m/s · cut at the edge · seen from above.
+            credit: originale
+      - motCle: apprendre sur des milliers de copies
+        phrases:
+          - Une seule cellule simulée va trop lentement. Une carte graphique en fait tourner des milliers, qui
+            nourrissent la même politique.
+          - "Rudin et al. (2021) : 4 096 robots à pattes, environ 147 millions de pas, moins de 20 minutes sur
+            une carte graphique."
+          - Un robot seul, à 50 pas par seconde, y passerait 34 jours sans arrêt.
+        image:
+          fichier: 14-copies.webp
+          alt: Une grille de petits points pour les robots, multipliée par 24 pas, multipliée par 1 500 mises à jour.
+            Une flèche descend vers le résultat. Texte du schéma · 147 million steps in under 20 minutes ·
+            4,096 robots · × · 24 steps · × · 1,500 · updates · one quarter drawn · 34 days lived by one robot
+            · Rudin et al., 2021.
+          credit: originale
+        enSavoirPlus: |-
+          ## Le compte
+
+          Chaque mise à jour utilise 24 pas de chaque robot :
+
+          = 4 096 × 24 = 98 304
+
+          Sur 1 500 mises à jour :
+
+          = 98 304 × 1 500
+            ≈ 147 millions
+
+          À 50 pas par seconde, un robot seul mettrait :
+
+          = 147 × 10⁶ ÷ 50
+            ≈ 2,9 × 10⁶ s
+            ≈ 34 jours
+
+          ## Plus de copies n’est pas toujours mieux
+
+          À nombre total de pas égal, plus de robots veut dire moins de pas par robot avant chaque mise à jour. Avec 24 pas, un robot n’a vu que 0,48 s. Les auteurs constatent que trop de robots dégrade le résultat.
+
+          ## Pour notre cellule
+
+          Exemple simulé : 1 024 copies du bac, à 10 essais par minute, font 614 400 essais par heure. La vraie cellule en fait 450, un toutes les 8 s.
+
+          Le débit d’un simulateur se calcule au cours « Isaac Sim et Isaac Lab ». Un débit élevé n’améliore pas une physique fausse. Et pour aller vite, ces copies simplifient souvent les contacts, ce qui agrandit l’écart avec la réalité.
+      - motCle: faire varier le monde (domain randomization)
+        phrases:
+          - "La politique a appris à appuyer à 0,3 N : cela suffit sur le fond simulé. Sur un fond plus sec,
+            le doigt glisse et la rondelle ne bouge pas."
+          - On tire donc un frottement différent à chaque essai, dans la plage mesurée sur la cellule.
+          - La politique doit alors trouver un geste qui marche partout, ici appuyer plus fort.
+        image:
+          fichier: 15-randomisation.webp
+          alt: Le même doigt appuie sur la même rondelle, sur trois fonds. La force du fond grandit de l’un à l’autre.
+            Sur les deux premiers, le doigt tire plus fort que le fond ; sur le troisième, non. Texte du
+            schéma · same press, three floors · finger pulls up to 0.18 N · oily · usual · dry · floor 0.12 N
+            · floor 0.16 N · floor 0.20 N · pressing at 0.3 N works on two floors · simulated values.
+          credit: originale
+        enSavoirPlus: |-
+          ## Le calcul, valeurs simulées
+
+          La rondelle pèse 11 g, soit 0,108 N. Le doigt en caoutchouc a un frottement de 0,6. En appuyant à 0,3 N, il tire au plus :
+
+          = 0,6 × 0,3 = 0,18 N
+
+          Le fond retient la rondelle avec son frottement, fois l’appui et le poids. Sur le fond sec (0,5) :
+
+          = 0,5 × (0,3 + 0,108)
+            ≈ 0,20 N
+
+          Le doigt perd. En appuyant à 1 N, il tire 0,60 N contre 0,55 N : il gagne.
+
+          ## Choisir la plage
+
+          Trop étroite, elle manque la cellule réelle. Trop large, elle rend la tâche inutilement dure.
+
+          !image
+
+          On varie aussi la latence, la masse et la pose de la caméra. Tobin et al. (2017) l’ont fait avec les textures et l’éclairage pour localiser des objets réels. Cela ne couvre que ce qu’on a pensé à varier.
+        enSavoirPlusImages:
+          - fichier: 28-plages.webp
+            alt: "Trois axes, avec la valeur réelle marquée d’une étoile au même endroit. Une plage étroite passe à côté.
+              Une plage moyenne la contient. Une plage énorme la contient aussi, mais occupe tout l’axe. Texte
+              du schéma · too narrow: real cell missed · covers the real cell · too wide: needlessly hard ·
+              real cell, measured."
+            credit: originale
+        exercices:
+          - type: choisir
+            consigne: Le frottement mesuré sur la cellule va de 0,3 à 0,5. Un collègue propose de tirer entre 0,05 et 2.
+            phrase: Que risque-t-on ?
+            choix:
+              - Rien, plus large est toujours plus sûr
+              - Une tâche trop dure, et une politique trop prudente ou qui n’apprend pas
+            reponse: Une tâche trop dure, et une politique trop prudente ou qui n’apprend pas
+            indice: Avec un fond à 2, le doigt à 0,6 peut-il encore tirer la rondelle ?
+            explication: Dès que le fond accroche plus que le doigt, aucun appui ne suffit. Ces essais sont perdus
+              d’avance et brouillent l’apprentissage. Une plage un peu plus large que la mesure suffit.
+      - motCle: le maître et l’élève (teacher, student)
+        phrases:
+          - Dans le simulateur, le frottement exact est connu. Sur la cellule, non. On s’en sert quand même,
+            en deux temps.
+          - Un maître apprend d’abord avec toutes les informations du simulateur.
+          - Un élève apprend ensuite à imiter ses gestes, avec les seuls capteurs réels. C’est lui qui part
+            sur le robot.
+        image:
+          fichier: 13-enseignant.webp
+          alt: Deux panneaux. Le maître voit une rondelle nette, sa distance et le frottement. L’élève voit une rondelle
+            floue et ne connaît pas le frottement. Une flèche va du maître à l’élève. Texte du schéma · the
+            teacher knows, the student guesses · teacher · student · 5.0 mm · μ = 0.40 · camera · μ = ? ·
+            copies the gestures · simulator only · real robot too.
+          credit: originale
+        enSavoirPlus: |-
+          ## Pourquoi deux temps ?
+
+          Apprendre à la fois à deviner la situation et à bien agir est difficile. Le maître n’apprend qu’à agir. L’élève n’apprend qu’à retrouver les gestes du maître, comme dans l’apprentissage par démonstration du cours précédent.
+
+          L’élève peut utiliser un court passé : si la rondelle a peu bougé à la dernière poussée, le fond accroche. Il devine ainsi ce qu’aucun capteur ne mesure.
+
+          ## Un exemple ouvert
+
+          Miki et al. (Science Robotics, 2022) entraînent ainsi le quadrupède ANYmal. Quand la carte du terrain est fausse, par exemple dans l’herbe haute ou la neige, l’élève s’appuie sur ce que sentent ses pattes.
+
+          ## La limite
+
+          L’élève ne peut pas imiter un geste qui dépend d’une information vraiment absente. Si le maître connaît une rondelle cachée que rien ne trahit, l’élève échouera.
+    questions:
+      - question: La courbe de récompense monte, le taux de réussite reste à zéro. Que regardes-tu ?
+        reponse: Des vidéos des essais, puis les termes de la récompense. L’un d’eux rapporte des points sans que la
+          tâche soit faite.
+      - question: Pourquoi garder le contrôleur classique du bras entre la politique et les moteurs ?
+        reponse: Il suit les consignes et respecte les butées, la vitesse et la force permises. La politique a moins à
+          apprendre et ses erreurs restent bornées.
+      - question: La politique réussit à 99 % en simulation avec un seul frottement. Que conclure pour la cellule ?
+        reponse: Presque rien. Elle peut dépendre de cette valeur précise. Il faut la tester sur la plage mesurée,
+          puis sur de vraies rondelles.
+      - question: Un élève imite parfaitement son maître en simulation, mais échoue au réel. Où chercher ?
+        reponse: "Dans l’écart entre les capteurs simulés et réels : bruit, retard, reflets. Le maître n’est pas en
+          cause s’il n’est jamais utilisé sur le robot."
+  - titre: Aller au réel, puis décider
+    introduction: |-
+      La politique dégage 95 % des rondelles simulées. Peut-on la brancher sur le B6 ?
+
+      Ce chapitre part d’une réussite réelle, les robots à pattes, et regarde ce qui la distingue de notre bac. Il donne ensuite une méthode pour passer au réel, pour chercher une panne d’entraînement, pour juger un résultat, et pour savoir quand renoncer.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: "une réussite : les robots à pattes"
+        phrases:
+          - Miki et al. (2022) ont entraîné ANYmal en simulation. Le robot a ensuite parcouru un chemin de
+            montagne de 2,2 km et 120 m de montée, sans chute, en 78 minutes.
+          - "Ce succès a des raisons : quatre pieds, un corps rigide, peu de contacts à simuler."
+          - Notre bac contient des centaines de rondelles qui se touchent. Le résultat ne se transpose pas tel
+            quel.
+        image:
+          fichier: 16-pattes.webp
+          alt: Un robot à quatre pattes monte une colline dessinée librement. Deux cotes donnent la montée et la
+            distance. Texte du schéma · learned in simulation, walked for real · ANYmal · Miki et al., 2022 · not to
+            scale · 120 m up · 2.2 km in 78 minutes, no fall.
+          credit: originale
+        enSavoirPlus: |-
+          ## Ce que les auteurs rapportent
+
+          - Hwangbo et al. (2019): le mouvement réel des moteurs est appris sur le robot, puis mis dans le simulateur. Entraînée avec un modèle de moteur idéal, la politique ne faisait pas un pas sans tomber.
+          - Rudin et al. (2021): la politique apprise en moins de 20 minutes marche sur le vrai robot, avec des vitesses plafonnées à 0,6 m/s car la carte du terrain est imparfaite.
+          - Miki et al. (2022): pas de chute, mais des arrêts pour changer les batteries et remettre un chausson.
+
+          ## Ce qui change dans le bac
+
+          Un quadrupède peut trébucher et se rattraper. Une pince qui glisse perd la pièce. Et ses contacts sont bien plus nombreux.
+
+          !image
+
+          Le frottement entre rondelles huilées est mal connu.
+
+          Pour l’assemblage, IndustReal (2023) annonce 83 à 99 % de réussite sur 600 essais réels. Les contacts y sont peu nombreux et les pièces connues.
+        enSavoirPlusImages:
+          - fichier: 29-pattes-ou-bac.webp
+            alt: À gauche, un robot à quatre pattes, avec un cercle à chaque pied. À droite, un tas de rondelles
+              enchevêtrées entre deux parois. Texte du schéma · which contacts must be right? · 4 feet ·
+              easier to simulate · hundreds of washers · harder to simulate.
+            credit: originale
+      - motCle: passer au vrai robot, par paliers
+        phrases:
+          - On n’envoie pas la politique d’un coup dans un bac plein. On avance par paliers et on mesure à
+            chacun.
+          - "D’abord sans bouger : on lui donne des images réelles et on regarde ce qu’elle demanderait. Puis
+            dans le vide, lentement. Puis une rondelle. Puis le bac."
+          - Un écart avec la simulation arrête la montée.
+        image:
+          fichier: 17-vrai-robot.webp
+          alt: Un escalier de quatre marches, chacune plus haute. Au-dessus, la vitesse autorisée augmente. Texte du
+            schéma · four steps to the real arm · replay · no motion · in the air · 10% speed · one washer ·
+            25% speed · full bin · full speed · measure at each step, stop if it differs.
+          credit: originale
+        enSavoirPlus: |-
+          ## Ce qu’on compare à chaque palier
+
+          - entrées: les valeurs réelles restent-elles dans la plage vue à l’entraînement ?
+          - retard: combien de temps entre l’image et le geste ?
+          - gestes: les actions demandées ressemblent-elles à celles de la simulation ?
+          - résultat: taux de réussite, avec son intervalle
+
+          La politique ne protège personne. Les limites de vitesse et de force, le scrutateur et l’arrêt viennent de fonctions de sécurité séparées.
+
+          ## Apprendre directement sur le vrai robot ?
+
+          C’est possible pour certaines tâches. Luo et al. (HIL-SERL, prépublication de 2024) partent de démonstrations, un humain corrige pendant l’entraînement, et la méthode garde les anciens essais. Ils annoncent 100 % sur 100 essais pour la plupart de leurs tâches, après 1 à 2,5 heures en général.
+
+          Smith et al. (2022) annoncent 20 minutes pour faire marcher un quadrupède réel.
+
+          Ces résultats valent pour leurs montages. Et 100 réussites sur 100 laissent encore, à 95 %, jusqu’à 3 % d’échecs possibles.
+      - motCle: "l’entraînement stagne : que regarder ?"
+        phrases:
+          - "Trace toujours deux courbes : la récompense et le taux de réussite. Leur forme indique où
+            chercher."
+          - "Rien ne monte : la réussite n’est jamais rencontrée. Tout s’effondre : le pas est trop grand."
+          - "La récompense monte seule : elle est détournée. Tout plafonne : il manque une information, un
+            geste permis ou de l’exploration."
+        image:
+          fichier: 18-stagne.webp
+          alt: "Quatre petits graphiques numérotés, chacun avec deux courbes. Dans le premier, tout reste plat ; dans le
+            deuxième, tout monte puis chute ; dans le troisième, seule la récompense monte ; dans le
+            quatrième, les deux plafonnent à mi-hauteur. Texte du schéma · teal: reward · ochre: success · 1.
+            nothing ever rises · 2. rises, then falls · 3. success stays flat · 4. stuck halfway · shapes
+            drawn by hand."
+          credit: originale
+        enSavoirPlus: |-
+          ## Cas 1, en chiffres
+
+          Au hasard, un essai sur 1 000 dégage la rondelle. Après 1 000 essais, la chance de n’avoir vu aucune réussite vaut :
+
+          = 0,999^1000 ≈ 0,37
+
+          !image
+
+          Sans réussite, rien à renforcer. On commence plus près du but, ou on ajoute un guide.
+
+          ## Un ordre de recherche
+
+          - la tâche est-elle faisable ?: fais-la réussir par un geste écrit à la main, avec les mêmes actions
+          - le monde est-il juste ?: enregistre et regarde dix essais
+          - une version facile marche-t-elle ?: rondelle à 10 mm, frottement fixe
+          - les nombres sont-ils à la même échelle ?: des entrées en millimètres et en radians mélangées gênent le réseau
+          - ensuite seulement: les réglages de l’algorithme
+
+          Change une chose à la fois. Sinon, tu ne sauras pas laquelle a agi.
+        enSavoirPlusImages:
+          - fichier: 30-jamais.webp
+            alt: "Une courbe qui descend : la chance de n’avoir vu aucune réussite, selon le nombre d’essais. Elle vaut
+              37 % à 1 000 essais et 5 % à 3 000. Texte du schéma · chance of never seeing a success · 100% ·
+              37% · 5% · 1,000 · 3,000 · random trials, 1 success in 1,000."
+            credit: originale
+        exercices:
+          - type: choisir
+            consigne: La récompense et le taux de réussite montent ensemble pendant une heure, puis tombent tous les deux
+              près de zéro.
+            phrase: Quelle est la première piste ?
+            choix:
+              - La récompense est détournée
+              - Un pas trop grand a cassé la politique
+              - La réussite est trop rare
+            reponse: Un pas trop grand a cassé la politique
+            indice: La réussite a déjà été obtenue, et les deux courbes sont d’accord.
+            explication: La tâche était apprise, puis perdue. On reprend la dernière bonne version et on réduit le pas ou
+              le nombre de passes. Garder des sauvegardes régulières rend ce retour possible.
+      - motCle: plusieurs graines (random seeds)
+        phrases:
+          - "Le hasard intervient partout : poids de départ, essais, frottements tirés. La graine fixe ce
+            hasard."
+          - "Exemple simulé : la même recette, lancée avec cinq graines, réussit à 91, 88, 34, 90 et 86 %."
+          - N’annoncer que 91 % cacherait un échec sur cinq. On publie toutes les graines, et on compare deux
+            recettes sur plusieurs graines chacune.
+        image:
+          fichier: 19-graines.webp
+          alt: Cinq points, un par entraînement. Quatre sont vers le haut, un est à 34 %. Deux lignes en pointillé
+            marquent la médiane et la moyenne. Texte du schéma · same recipe, five seeds · 34% · median 88% ·
+            mean 78% · 0 · success of each trained policy · simulated values.
+          credit: originale
+        enSavoirPlus: |-
+          ## Le même code, deux verdicts
+
+          Henderson et al. (2018) ont lancé dix fois le même algorithme, avec les mêmes réglages. En séparant ces dix résultats en deux groupes de cinq, ils obtiennent deux courbes nettement différentes. On aurait cru à deux méthodes.
+
+          Voici un calcul pour le sentir. Supposons qu’un entraînement réussisse dans 61 % des cas. On compare deux groupes de cinq, avec la même recette :
+
+          !image
+
+          Une fois sur trois, un groupe a au moins deux réussites de plus que l’autre, par pur hasard.
+
+          ## Ce qu’on rapporte
+
+          Agarwal et al. (2021) conseillent des intervalles plutôt qu’un seul nombre, et une moyenne calculée sans les résultats extrêmes.
+
+          Pour la cellule, il y a deux questions distinctes. La recette est-elle fiable ? On compte les graines. Cette politique-là est-elle bonne ? On compte ses essais, avec l’intervalle de Wilson du cours précédent.
+        enSavoirPlusImages:
+          - fichier: 31-deux-groupes.webp
+            alt: "Trois barres : la chance que deux groupes de cinq entraînements aient le même nombre de réussites, un
+              écart de un, ou un écart de deux ou plus. Texte du schéma · two groups of 5 runs, same recipe ·
+              25% · 42% · 33% · same · 1 apart · 2 or more · gap in number of good runs out of 5."
+            credit: originale
+        exercices:
+          - type: choisir
+            consigne: "Recette A : une graine, 92 %. Recette B : cinq graines, 84, 86, 85, 87 et 83 %."
+            phrase: Laquelle garder pour réentraîner chaque mois ?
+            choix:
+              - A, son résultat est meilleur
+              - On ne peut pas trancher sans relancer A sur plusieurs graines
+            reponse: On ne peut pas trancher sans relancer A sur plusieurs graines
+            indice: Qu’aurait donné A avec une autre graine ?
+            explication: A a peut-être eu de la chance. B est régulière, ce qui compte quand on réentraîne. Cinq graines
+              de A répondront à la question.
+      - motCle: quand ne pas utiliser le renforcement
+        phrases:
+          - Avant d’entraîner, cherche une solution plus simple. Une cale inclinée le long de la paroi empêche
+            peut-être les rondelles de s’y coller.
+          - Un geste écrit à la main, qui appuie à 1 N et tire de 15 mm, se teste en une journée.
+          - Le renforcement se défend si le geste ne s’écrit pas, si la réussite se mesure, et si le
+            simulateur est assez juste.
+        image:
+          fichier: 20-paroi-inclinee.webp
+          alt: "À gauche, une rondelle bloquée contre une paroi droite. À droite, une cale inclinée fait glisser la
+            rondelle vers le milieu du bac. Texte du schéma · try the simple fix first · straight wall: stuck · sloped
+            insert: slides free · no training needed."
+          credit: originale
+        enSavoirPlus: |-
+          ## Dans la cellule des rondelles
+
+          - trajet du bras vers la machine: planificateur ; le problème s’écrit bien et se vérifie
+          - choix d’une prise: démonstrations ou vision classique ; le geste se montre
+          - rondelle contre la paroi: cale ou geste écrit d’abord, renforcement si cela échoue
+          - sécurité des personnes: jamais ; seulement des fonctions de sécurité prévues pour cela
+
+          ## Ce que coûte une politique
+
+          Il faut un simulateur calé sur le réel, une récompense surveillée, des essais sur la cellule, et un nouvel entraînement si la pièce change.
+
+          ## Ce qu’elle ne garantit pas
+
+          Une politique peut répondre n’importe quoi face à une situation nouvelle, sans prévenir. Un bon taux de réussite est une mesure sur des cas connus, pas une preuve.
+
+          La cale est une idée à essayer, pas un résultat mesuré : elle prend de la place dans le bac et peut gêner la pince.
+        exercices:
+          - type: toucher
+            consigne: Touche les deux raisons qui rendent le renforcement défendable.
+            phrase: La réussite se *mesure, le geste ne *s’écrit pas, la pièce change chaque semaine et le simulateur
+              ignore l’huile.
+            indice: Deux verbes décrivent ce qu’on sait faire et ce qu’on ne sait pas faire.
+            explication: Une pièce qui change chaque semaine obligerait à réentraîner sans cesse. Un simulateur qui ignore
+              l’huile apprendrait un geste faux.
+      - motCle: ce que tu sais décider
+        phrases:
+          - Tu sais écrire un problème d’essais et de récompenses, repérer une note détournée, lire un
+            entraînement qui stagne et juger un résultat sur plusieurs graines.
+          - La politique apprise répond vite, mais tout l’effort est fait avant. Si la situation est nouvelle,
+            elle ne réfléchit pas davantage.
+          - Et si le robot essayait plusieurs gestes dans un simulateur, juste avant d’agir ? C’est « Simuler
+            avant d’agir ».
+        image:
+          fichier: 32-suite.webp
+          alt: "Vue de dessus. Une rondelle contre la paroi. Cinq trajets possibles partent d’elle ; un seul, en
+            trait plein, est choisi. Texte du schéma · next: rehearse before moving · five drags tried in the
+            simulator · the best · one is carried out, then we start again · seen from above."
+          credit: originale
+        enSavoirPlus: |-
+          ## La fiche d’un entraînement
+
+          Avant de lancer un calcul, écris une réponse à chaque ligne :
+
+          - réussite: une phrase, puis un test
+          - observation: uniquement ce que la cellule fournira
+          - action: laquelle, avec quelles bornes
+          - récompense: ses termes, et le raccourci que tu redoutes
+          - variations: quoi, dans quelle plage, mesurée comment
+          - jugement: combien de graines, combien d’essais réels
+          - repli: la solution simple qui servira de comparaison
+
+          Si une ligne reste vide, l’entraînement attendra.
+
+          ## Limite de ce cours
+
+          Les gestes, les récompenses et les taux de la cellule sont simulés. Seuls les résultats attribués à un article viennent d’expériences publiées, dans les conditions de leurs auteurs.
+    questions:
+      - question: Pourquoi un succès sur un robot à pattes ne prouve-t-il rien pour le bac ?
+        reponse: "Les contacts à simuler sont différents : quatre pieds contre des centaines de rondelles. La fidélité
+          du simulateur doit être vérifiée sur le bac."
+      - question: Une politique réussit 100 essais sur 100. Peut-on retirer le scrutateur de sécurité ?
+        reponse: Non. Jusqu’à 3 % d’échecs restent compatibles avec cette mesure, et la politique n’est pas une
+          fonction de sécurité, quel que soit son taux.
+      - question: Le geste écrit à la main réussit à 90 %, la politique à 93 % sur 100 essais. Que choisir ?
+        reponse: Les essais ne les départagent pas. Le geste écrit est plus simple à comprendre et à corriger ; on le
+          garde, ou on fait plus d’essais.

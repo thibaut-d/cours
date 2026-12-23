@@ -236,16 +236,27 @@ Décision de l’auteur, le même jour : « Lance toutes les corrections ». L�
 Demande : la cinématique inverse doit avoir son cours, voire deux au-delà de six axes. Il manque la partie avancée : modéliser un
 robot en simulation (limites, boîtes et sphères de collision, mouvements et zones interdits, exemples ROS et Isaac sur plusieurs
 architectures), éviter les collisions en environnement contraint, simuler avant d’agir, apprentissage par renforcement, LLM (projet
-RoboBench de l’auteur, annonces d’Anthropic), modèles du monde et JEPA. Découpage proposé, en attente de son accord :
+RoboBench de l’auteur, annonces d’Anthropic), modèles du monde et JEPA. Découpage en huit cours accepté par l’auteur le 23 décembre 2026.
+Le parcours passe à 32 cours en neuf parties ; la numérotation à jour est dans le cahier des charges. Les numéros cités plus haut dans ce plan
+sont les anciens (24 cours). Rédigés, puis vérifiés par un agent distinct ; en ligne en brouillon :
 
-- [ ] Cinématique inverse à six axes, après « Piloter les articulations ou piloter l’outil ».
-- [ ] Cinématique inverse au-delà de six axes : bras à sept axes, base mobile avec bras.
-- [ ] Modéliser un robot pour la simulation, après « Limites articulaires ».
-- [ ] Éviter les collisions en milieu contraint, après « Planifier et éviter les obstacles ».
-- [ ] Simuler avant d’agir : commande prédictive, tirage de trajectoires, planification de tâches, filtre de sécurité.
-- [ ] Apprentissage par renforcement, après « Robots qui apprennent ».
-- [ ] Un LLM aux commandes d’un robot : outils, niveaux d’observation, juge, limites.
-- [ ] Modèles du monde et JEPA.
+- [x] Cinématique inverse à six axes, après « Piloter les articulations ou piloter l’outil ».
+- [x] Cinématique inverse au-delà de six axes : bras à sept axes, base mobile avec bras.
+- [x] Modéliser un robot pour la simulation, après « Limites articulaires ».
+- [x] Éviter les collisions en milieu contraint, après « Planifier et éviter les obstacles ».
+- [x] Simuler avant d’agir : commande prédictive, tirage de trajectoires, planification de tâches, filtre de sécurité.
+- [x] Apprentissage par renforcement, après « Robots qui apprennent ».
+- [x] Un LLM aux commandes d’un robot : outils, niveaux d’observation, juge, limites.
+- [x] Modèles du monde et JEPA.
 
-Sources déjà lues : Anthropic, « Project Fetch » (12 novembre 2025) et « Phase two » (18 juin 2026). À lire : « Claude plays robotics »
-(9 juillet 2026), Model Hardware Standard (décembre 2026, vu seulement dans la presse), V-JEPA 2 (arXiv 2506.09985) et ses critiques.
+Sources du cours 28 et du cours 27 : Anthropic, « Project Fetch » (12 novembre 2025) et « Phase two » (18 juin 2026), « Claude plays robotics »
+(9 juillet 2026), Model Hardware Standard (décembre 2026), V-JEPA 2 (arXiv 2506.09985) et ses critiques.
+
+Reste à faire sur ces huit cours :
+
+- [ ] Relecture de l’auteur, puis passage en `statut: publie`.
+- [ ] Sources non lues en entier : thèse de Pieper, articles de STOMP, du test du pont et d’EPA ; plusieurs articles lus en
+  résumé seulement (voir l’en-tête de chaque cours). Licence des maillages UR10e fournis avec cuRobo non contrôlée.
+- [ ] Cours 28 : chercher une spécification publique complète du standard annoncé en décembre 2026 pour relier agents et machines.
+- [ ] Cours 14 et 16 : trois cartes à 87-88 mots et deux compléments proches de 190 mots. Les 14 cartes réécrites après la
+  lecture de débutant n’ont pas eu de seconde lecture par un œil neuf.

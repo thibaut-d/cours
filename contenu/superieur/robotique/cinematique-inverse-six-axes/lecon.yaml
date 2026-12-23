@@ -1,0 +1,744 @@
+# Leçon en brouillon. Parcours « Robotique intelligente », cours 11 sur 32.
+# Sources : voir la liste `sources` ; pages et dépôts consultés le 23 décembre 2026 ou les jours précédents.
+# Public : master ou école d'ingénieurs. Le lecteur a vu le modèle direct (cours 8), le nombre de solutions
+# (cours 9), la jacobienne, Newton sur deux axes et les singularités (cours 10).
+# Frontières : le choix d'une branche selon les butées et la continuité au cours 13 ; les bras à plus de six axes
+# au cours 12 ; les collisions aux cours 15 et 16.
+# Géométrie du B6 reprise du cours 8 : épaule 0,15 m au-dessus de A, bras 0,40 m, avant-bras 0,35 m jusqu'au
+# centre du poignet, puis 0,25 m jusqu'au point outil ; zéro = bras tendu.
+# Pose propre à la leçon (simulée) : rondelle inclinée de 30°, point outil (0,400 ; 0,175 ; 0,0835) m, axe z de
+# l'outil (0 ; −0,5 ; −0,866), axe x de l'outil (−1 ; 0 ; 0).
+# Calculs refaits par script Node (dossier temporaire, non versionné) : les huit solutions repassées dans le modèle
+# direct (écart < 1e-15 m), itérations de Newton, 2 000 graines aléatoires, cible hors de portée, bras étalonné,
+# variante à poignet décalé de 0,10 m.
+# Schémas : SVG dans schemas/, convertis par `node scripts/svg-en-webp.mjs <dossier>`.
+# Leçon précédente / suivante : Piloter les articulations ou piloter l’outil (pilotage-articulaire-ou-cartesien) /
+# Cinématique inverse au-delà de six axes (cinematique-inverse-redondante).
+titre: Cinématique inverse à six axes
+public: superieur
+matiere: robotique
+matiereLibelle: Robotique
+sujets:
+- robotique
+ordre: 11
+langue: fr
+statut: brouillon
+resume: "La caméra donne la pose d’une rondelle inclinée : quels angles donner aux six axes ? La cinématique inverse, par une formule puis pas à pas, avec ses huit solutions, ses pannes et ses solveurs."
+sources:
+- libelle: K. Lynch et F. Park, Modern Robotics. Mechanics, Planning, and Control, Cambridge University Press, 2017, chapitre 6
+  url: https://hades.mech.northwestern.edu/index.php/Modern_Robotics
+- libelle: K. Lynch · Modern Robotics, vidéo Inverse Kinematics of Open Chains
+  url: https://modernrobotics.northwestern.edu/nu-gm-book-resource/inverse-kinematics-of-open-chains/
+- libelle: D. Ostermeier, J. Külz et M. Althoff, Automatic Geometric Decomposition for Analytical Inverse Kinematics, IEEE Robotics and Automation Letters, 2025 (EAIK, conditions de Pieper)
+  url: https://arxiv.org/abs/2409.14815
+- libelle: A. Elias et J. Wen, IK-Geo. Unified Robot Inverse Kinematics Using Subproblem Decomposition, Mechanism and Machine Theory, 2025
+  url: https://arxiv.org/abs/2211.05737
+- libelle: A. Elias · Inverse kinematics of the UR5, tutoriel, 2025
+  url: https://alexanderelias.com/ur5-ik/
+- libelle: Universal Robots · description ROS 2, longueurs du UR5e
+  url: https://github.com/UniversalRobots/Universal_Robots_ROS2_Description
+- libelle: ROS-Industrial · ur_kinematics, avertissement sur l’étalonnage
+  url: https://github.com/ros-industrial/universal_robot/tree/noetic-devel/ur_kinematics
+- libelle: MoveIt 2 · Kinematics Configuration
+  url: https://moveit.picknik.ai/main/doc/examples/kinematics_configuration/kinematics_configuration_tutorial.html
+- libelle: MoveIt 2 · code source du solveur KDL
+  url: https://github.com/moveit/moveit2/tree/main/moveit_kinematics/kdl_kinematics_plugin
+- libelle: TRAC-IK, dépôt officiel (TRACLabs)
+  url: https://github.com/traclabs/trac_ik
+- libelle: MoveIt 2 · IKFast Kinematics Solver
+  url: https://moveit.picknik.ai/main/doc/examples/ikfast/ikfast_tutorial.html
+- libelle: PickNik · pick_ik, dépôt officiel
+  url: https://github.com/PickNikRobotics/pick_ik
+- libelle: S. Buss, Introduction to Inverse Kinematics with Jacobian Transpose, Pseudoinverse and Damped Least Squares methods, 2004, révisé en 2009
+  url: https://mathweb.ucsd.edu/~sbuss/ResearchWeb/ikmethods/iksurvey.pdf
+- libelle: NVIDIA · cuRobo, dépôt officiel
+  url: https://github.com/NVlabs/curobo
+introduction: |-
+  Une rondelle est tombée de travers dans le bac. Elle est appuyée sur une autre, inclinée de 30°. La caméra donne sa pose : une position et une orientation. Le contrôleur du B6, lui, n’attend pas une pose. Il attend six angles. Il faut donc remonter de la pose aux angles : c’est la cinématique inverse. Toutes les données sont simulées.
+
+  Au cours 10, tu l’as rencontrée sous le nom de modèle inverse, sur un bras plan à deux axes. Il suffisait de placer un point. Ici, il faut placer la pince et l’orienter dans l’espace, avec six axes. Tu vas d’abord trouver les angles à la main, grâce à la forme du poignet. Tu en trouveras huit jeux. Ensuite, tu feras le même travail pas à pas, comme un logiciel quand aucune formule n’existe.
+
+  À la fin, tu sauras calculer les solutions d’un bras à poignet sphérique, les vérifier avec le modèle direct, reconnaître pourquoi un calcul pas à pas échoue, et choisir un solveur. Aucune de ces méthodes ne protège les personnes : c’est le rôle des fonctions de sécurité du cours 17.
+chapitres:
+- titre: De la pose aux angles
+  introduction: "Le modèle direct part des angles et donne la pose. La cinématique inverse fait le trajet contraire. Ce chapitre pose le problème, compte les réponses et présente les deux façons de les chercher."
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: cinématique inverse (inverse kinematics, IK)
+    phrases:
+    - "On connaît la pose voulue de la pince. On cherche les angles q1 à q6 qui l’y amènent."
+    - "Une pose vaut six nombres : trois de position, trois d’orientation. Le B6 a six axes. Il y a donc autant d’inconnues que de conditions."
+    - "C’est le même problème que le « modèle inverse » du cours 10. Les documentations écrivent souvent IK."
+    formule: "T(q1, …, q6) = pose voulue"
+    formuleTex: 'T(q_1,\dots,q_6) = T_{\text{voulue}}'
+    image:
+      fichier: 01-pose-connue.webp
+      alt: "Le bras B6 en trois dimensions sur son plateau. L’outil ocre suit l’axe d’une rondelle inclinée, en pointillés sarcelle. Textes : the pose is known, the six angles are not, washer axis, tilted 30°, wanted tool pose, q1 … q6 = ?."
+      credit: originale
+    enSavoirPlus: |-
+      Voici la pose voulue, dans le repère A de la base du bras (simulée) :
+
+      - point outil: (0,400 ; 0,175 ; 0,0835) m
+      - axe z de l’outil: (0 ; −0,5 ; −0,866)
+      - axe x de l’outil: (−1 ; 0 ; 0)
+
+      L’axe z de l’outil est la direction dans laquelle la pince avance. Il penche de 30° par rapport à la verticale, comme la rondelle. L’axe y complète le repère : il n’apporte rien de nouveau.
+
+      La rondelle est ronde. On pourrait donc tourner la pince autour de son axe sans gêner la prise. Ici, on fixe quand même les six nombres. Le cours 12 se servira de cette liberté.
+  - motCle: combien de réponses ?
+    phrases:
+    - "Trop loin : aucune réponse. À portée : jusqu’à huit pour le B6, comme au cours 9."
+    - "Si les axes 4 et 6 sont alignés, il y en a une infinité : tourner l’un et compenser avec l’autre ne change pas la pose."
+    - "« Pas de solution » et « le calcul n’a rien trouvé » sont deux messages différents. Garde cette distinction en tête."
+    image:
+      fichier: 02-combien.webp
+      alt: "Trois vignettes du même bras. À gauche, la cible rouge est trop loin. Au milieu, coude haut bleu et coude bas ocre mènent à la même cible. À droite, les deux derniers segments sont alignés et tournent chacun. Textes : same arm, three targets, too far, 0 solution, inside, up to 8, axes 4, 6 in line, infinitely many, red dot: wanted tool point."
+      credit: originale
+    enSavoirPlus: |-
+      Le nombre huit vient de trois choix doubles, vus au cours 9 :
+
+      - épaule: tournée vers la cible, ou dos à elle
+      - coude: en haut ou en bas
+      - poignet: normal ou retourné
+
+      Ce compte vaut pour le B6 et les bras de même forme. Un bras à six axes quelconque peut en avoir davantage : le cours 9 cite la limite de seize.
+
+      Ces nombres comptent les postures, pas les tours. Si un axe peut faire plus d’un tour, chaque posture revient avec des angles décalés de 360°. Le cours 13 traite ces représentants.
+  - motCle: une formule ou une recherche
+    phrases:
+    - "Solution analytique : une formule propre à la forme du bras. Elle donne toutes les réponses, tout de suite."
+    - "Solution numérique : on part d’une posture, la graine, et on corrige pas à pas. Elle accepte tout bras, mais donne une seule réponse, ou aucune."
+    - "Si ton bras a une formule, elle est presque toujours le bon point de départ. Les deux prochains chapitres la construisent."
+    image:
+      fichier: 22-toutes-ou-une.webp
+      alt: "Deux plans avec q3 en abscisse et q5 en ordonnée. À gauche, huit points sarcelle. À droite, les mêmes points sont vides, sauf un point rouge atteint par un chemin parti d’une graine. Textes : a formula returns all, a search returns one, analytic, numerical, q3, q5, seed, each dot is one full set of six angles."
+      credit: originale
+    enSavoirPlus: |-
+      Le schéma ne montre que deux des six angles, q3 et q5. Chaque point est un jeu complet : deux valeurs de coude, quatre valeurs d’axe 5, donc huit points. Tu calculeras ces huit jeux au troisième chapitre.
+
+      La recherche de droite part de la graine (20 ; 20 ; −40 ; 0 ; −10 ; 0)°. Elle finit sur une seule posture. Rien, dans sa réponse, ne dit que sept autres existent.
+  questions:
+  - question: Que connaît-on et que cherche-t-on en cinématique inverse ?
+    reponse: On connaît la pose voulue de l’outil. On cherche les angles des articulations qui la donnent.
+  - question: Un solveur numérique ne renvoie rien. La pose est-elle hors d’atteinte ?
+    reponse: On ne peut pas le savoir. La recherche a pu échouer alors qu’une solution existe. Une formule, elle, permet de trancher.
+- titre: Séparer la position et l’orientation
+  introduction: "Six inconnues mélangées dans des sinus et des cosinus, c’est trop pour un calcul à la main. Mais sur le B6, les trois axes du poignet se croisent en un point. Ce point coupe le problème en deux : trois angles pour le placer, trois angles pour orienter la pince."
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: centre du poignet (wrist center)
+    phrases:
+    - "Le centre du poignet W est le point où se croisent les axes 4, 5 et 6. Il est à 0,25 m du point outil, sur l’axe z de l’outil."
+    - "On connaît la pose voulue. On recule donc de 0,25 m le long de z : W = (0,400 ; 0,300 ; 0,300) m."
+    - "Tourner les axes 4, 5 et 6 ne déplace pas W. Seuls les axes 1, 2 et 3 le placent."
+    formule: "W = p − 0,25 · z"
+    formuleTex: 'W = p - 0{,}25\,z'
+    image:
+      fichier: 03-centre-du-poignet.webp
+      alt: "L’outil ocre incliné, vu de face. Une flèche sarcelle remonte de la rondelle au centre du poignet. Textes : step back 0.25 m along the tool, 0.25 m, wrist center W, (0.400, 0.300, 0.300), TCP, (0.400, 0.175, 0.083), z tool."
+      credit: originale
+    enSavoirPlus: |-
+      Refais le calcul, coordonnée par coordonnée :
+
+      = x : 0,400 − 0,25 × 0
+          = 0,400 m
+        y : 0,175 − 0,25 × (−0,5)
+          = 0,300 m
+        z : 0,0835 − 0,25 × (−0,866)
+          = 0,300 m
+
+      Les 0,25 m sont la somme de 0,10 m, du poignet à la bride, et de 0,15 m, de la bride au point outil. Si tu changes de pince, cette longueur change, et W aussi.
+
+      Le problème se résout alors en trois étapes :
+
+      !image
+    enSavoirPlusImages:
+    - fichier: 26-trois-etapes.webp
+      alt: "Trois vignettes. Un : une flèche rouge recule de l’outil au centre du poignet, anneau sarcelle. Deux : le bras et l’avant-bras bleus placent ce centre. Trois : l’outil ocre prend son orientation. Textes : six axes: solve in three steps, 1. step back, 2. place, 3. orient, from the tool, to the wrist, axes 1 to 3, by geometry, axes 4 to 6, by rotation, teal ring: wrist center."
+      credit: originale
+  - motCle: condition de Pieper (Pieper’s criterion)
+    phrases:
+    - "Cette coupure en deux n’est pas toujours possible. Sur le B6, elle marche parce que les trois axes du poignet se croisent en un seul point."
+    - "Dans sa thèse de 1968, D. Pieper donne deux cas où un bras à six axes a une formule. Ses trois premiers ou ses trois derniers axes se croisent en un point. Ou trois axes qui se suivent sont parallèles."
+    - "Avant de choisir un solveur, cherche donc l’un de ces deux cas sur le plan du bras."
+    image:
+      fichier: 04-axes-concourants.webp
+      alt: "À gauche, l’outil prend trois directions sans que l’anneau du poignet bouge. À droite, un petit décalage fait passer le centre d’un côté à l’autre quand l’axe 4 tourne. Textes : turn axes 4, 5 and 6: does W move?, three axes meet in W, W stays: solve in 2 parts, offset wrist, axis 4 moves the center."
+      credit: originale
+    enSavoirPlus: |-
+      L’article d’Ostermeier, Külz et Althoff (2025) rappelle la condition sous cette forme :
+
+      - axes qui se croisent: les trois premiers ou les trois derniers
+      - axes parallèles: trois axes qui se suivent, au milieu du bras
+
+      C’est une condition suffisante : si elle est remplie, une formule existe, sauf pour un bras dégénéré, dont deux axes feraient toujours le même travail. L’inverse n’est pas vrai. Certains bras ont une formule sans remplir la condition.
+
+      Un poignet dont les trois axes se croisent s’appelle un poignet sphérique (spherical wrist) : la pince tourne autour de W comme sur une sphère.
+  - motCle: "axe 1 : tourner vers W"
+    phrases:
+    - "Vu de dessus, le bras doit pointer vers W. L’angle est celui de la direction (0,40 ; 0,30) : q1 = 36,87°."
+    - "Il y a une seconde réponse : tourner le dos à W, à −143,13°, puis passer le bras par-dessus la base."
+    - "On utilise atan2(y, x), et non atan(y / x). La division perd les signes, donc le bon côté."
+    formule: "q1 = atan2(0,30 ; 0,40) = 36,87°"
+    formuleTex: 'q_1 = \operatorname{atan2}(0{,}30 ;\, 0{,}40) = 36{,}87^\circ'
+    image:
+      fichier: 05-axe-1.webp
+      alt: "Vue de dessus. La flèche bleue part de l’axe 1 vers W ; la flèche ocre en pointillés part à l’opposé. Textes : axis 1, seen from above: two answers, x = 0.40, 0.30, W, 36.87°, −143.13°, front: faces W, back: turned away."
+      credit: originale
+    enSavoirPlus: |-
+      La tangente ne distingue pas deux directions opposées :
+
+      = 0,30 / 0,40 = 0,75
+        −0,30 / −0,40 = 0,75
+
+      !image
+
+      La fonction atan2 reçoit y et x séparément. Elle regarde leurs deux signes et rend un angle entre −180° et 180°. Presque tous les langages la proposent, avec y en premier.
+
+      Si W est sur l’axe 1, x et y valent 0. Toute valeur de q1 convient : c’est la singularité d’épaule du cours 10. Un programme doit traiter ce cas à part, par exemple en gardant l’angle actuel.
+    enSavoirPlusImages:
+    - fichier: 25-atan-ou-atan2.webp
+      alt: "Deux flèches opposées depuis le même centre, l’une bleue, l’autre rouge. Textes : same ratio y / x, opposite directions, (0.40, 0.30), (−0.40, −0.30), atan(0.75) = 36.87° for both, atan2: 36.87°, or −143.13°, atan2 looks at both signs."
+      credit: originale
+    exercices:
+    - type: choisir
+      consigne: "Le centre du poignet est en x = −0,40 m et y = −0,30 m."
+      phrase: "Quel angle rend atan2(−0,30 ; −0,40) ?"
+      choix:
+      - "36,87°"
+      - "−143,13°"
+      - "−36,87°"
+      reponse: "−143,13°"
+      indice: "Place le point sur un dessin : il est à gauche et en bas."
+      explication: "Les deux signes sont négatifs, donc la direction est opposée à 36,87° : 36,87 − 180 = −143,13°. La fonction atan aurait répondu 36,87°, le mauvais côté."
+  - motCle: "axes 2 et 3 : un triangle"
+    phrases:
+    - "Épaule, coude et poignet forment un triangle. Ses trois côtés sont connus : 0,40 m, 0,35 m et la distance de l’épaule à W, 0,522 m."
+    - "La loi des cosinus donne l’angle du coude : q3 = ±92,05°."
+    - "Pour viser W avec le coude en haut, il faut q2 = 58,77°. Avec le coude en bas, il faut q2 = −25,37°."
+    formule: "cos q3 = (d² − 0,40² − 0,35²) / (2 × 0,40 × 0,35)"
+    formuleTex: '\cos q_3 = \dfrac{d^2 - 0{,}40^2 - 0{,}35^2}{2 \times 0{,}40 \times 0{,}35}'
+    image:
+      fichier: 06-triangle-coude.webp
+      alt: "Vue de côté. De l’épaule au poignet W, deux chemins : coude en haut en bleu, coude en bas en ocre. Textes : axes 2 and 3: one triangle, two elbows, 0.40 m, 0.35 m, 0.522 m, 42.1°, 16.7°, W, elbow up, elbow down."
+      credit: originale
+    enSavoirPlus: |-
+      Vu de côté, W est à r = 0,50 m de l’axe 1 et à h = 0,30 − 0,15 = 0,15 m au-dessus de l’épaule.
+
+      = d² = 0,50² + 0,15² = 0,2725
+        d = 0,522 m
+        0,2725 − 0,2825 = −0,01
+        cos q3 = −0,01 / 0,28
+        cos q3 = −0,0357
+        q3 = ±92,05°
+
+      L’épaule suit. La direction de W monte de atan2(0,15 ; 0,50) = 16,70°. Le bras s’en écarte de 42,07° :
+
+      = vers W : 16,70°
+        haut : 16,70 + 42,07 = 58,77°
+        bas : 16,70 − 42,07 = −25,37°
+
+      Sur le B6, un angle positif relève le bras. Le coude en haut correspond donc à q3 = −92,05°.
+
+      Pour l’épaule arrière, le bras part de l’autre côté. On remplace r par −0,50 m et on refait le même calcul.
+  - motCle: domaine d’acos
+    phrases:
+    - "Un cosinus reste entre −1 et 1. Si le calcul donne 1,277, W est trop loin : aucun angle de coude ne convient."
+    - "Mais un arrondi peut donner 1,0000005 pour un point juste en limite. Sans précaution, acos renvoie alors une erreur."
+    - "Décide d’une tolérance, par exemple un millionième. En dessous, ramène à 1. Au-dessus, refuse."
+    image:
+      fichier: 07-domaine-acos.webp
+      alt: "Courbe de l’angle selon le cosinus, entre deux zones rouges interdites. Un point sarcelle est sur la courbe ; un point rouge est dans la zone interdite. Textes : acos only accepts −1 to 1, W at 0.522 m, −0.036, 92°, W at 0.80 m: no elbow angle, 1.277, −1, 1, cos q3 computed from the distance."
+      credit: originale
+    enSavoirPlus: |-
+      Compare une vraie sortie de portée et un arrondi :
+
+      = d = 0,80 m
+        (0,6400 − 0,2825) / 0,28
+        = 1,277
+
+      = d = 0,7500001 m
+        (0,56250015 − 0,2825) / 0,28
+        = 1,0000005
+
+      Le premier point est à 5 cm hors d’atteinte. Le second est à un dixième de micromètre.
+
+      Ne ramène jamais toutes les valeurs à 1 sans regarder. Le programme rendrait un bras tendu, et la pince serait à 5 cm de la rondelle, sans aucun message.
+
+      Près de 1, la courbe est presque verticale. Une petite erreur sur la distance change beaucoup l’angle : c’est encore la singularité du coude.
+    exercices:
+    - type: ecrire
+      consigne: "Le centre du poignet est à d = 0,55 m de l’épaule. Garde deux chiffres après la virgule."
+      phrase: "cos q3 = (0,3025 − 0,2825) / 0,28 = ___"
+      reponse:
+      - "0,07"
+      - "0.07"
+      indice: "Calcule d’abord le numérateur : 0,02."
+      explication: "0,02 / 0,28 = 0,07. La valeur est entre −1 et 1 : la distance est atteignable, avec un coude plié d’environ 86°."
+  - motCle: "axes 4, 5 et 6 : orienter la pince"
+    phrases:
+    - "Le bras est placé. L’avant-bras a donc une direction connue. L’outil doit en prendre une autre : l’écart entre les deux donne l’axe 5, soit ±77,03°."
+    - "L’axe 4 choisit de quel côté plier le poignet. L’axe 6 fait ensuite tourner la pince autour d’elle-même."
+    - "Le signe ± donne deux poignets : normal ou retourné."
+    formule: "cos q5 = direction avant-bras · z outil = 0,224"
+    formuleTex: '\cos q_5 = f \cdot z = 0{,}224'
+    image:
+      fichier: 08-orienter-l-outil.webp
+      alt: "L’avant-bras bleu arrive au poignet. Son prolongement en pointillés et l’outil ocre font un angle rouge. Une flèche sarcelle tourne autour de l’avant-bras. Textes : axes 4 and 5 turn the forearm line into the tool, q4 swings the wrist, forearm line, tool axis, 77°, cos(angle) = forearm · tool = 0.224."
+      credit: originale
+    enSavoirPlus: |-
+      Approfondissement : tu peux le passer sans être bloqué pour la suite.
+
+      Prends la solution épaule avant, coude haut. L’avant-bras monte de 58,77 − 92,05 = −33,28° : il descend. On pose trois directions attachées à lui :
+
+      - f: le long de l’avant-bras, (0,669 ; 0,502 ; −0,549)
+      - u: perpendiculaire, dans le plan du bras, vers le haut, (0,439 ; 0,329 ; 0,836)
+      - s: sur le côté, (−0,6 ; 0,8 ; 0)
+
+      On projette l’axe z de l’outil sur chacune, avec un produit scalaire :
+
+      = z·f = 0,224
+        z·u = −0,889
+        z·s = −0,400
+
+      La première donne q5 = ±77,03°. Prends le signe moins. Alors :
+
+      = sin q5 = −0,974
+        sin q4 = 0,400 / (−0,974)
+               = −0,410
+        cos q4 = −0,889 / (−0,974)
+               = 0,912
+        q4 = −24,23°
+
+      Reste q6. On calcule l’axe x de la pince avec q6 = 0, puis l’angle qui l’amène sur l’axe x voulu : 46,66°.
+  questions:
+  - question: Pourquoi commence-t-on par reculer de 0,25 m le long de l’outil ?
+    reponse: Pour trouver le centre du poignet. Sa position ne dépend que des axes 1, 2 et 3, ce qui coupe le problème en deux.
+  - question: Le calcul donne cos q3 = 1,3. Que répond le programme ?
+    reponse: La pose est hors de portée. Il ne faut pas ramener la valeur à 1, car l’écart est bien plus grand qu’un arrondi.
+  - question: Quelle précaution faut-il prendre pour q1 ?
+    reponse: "Utiliser atan2(y, x), qui garde les signes, et traiter à part le cas où W est sur l’axe 1."
+- titre: Huit solutions, une seule à garder
+  introduction: "Deux épaules, deux coudes, deux poignets : le calcul donne huit jeux d’angles. Tous placent la pince au même endroit. Il faut les vérifier, puis les trier. On verra ensuite les bras dont le poignet ne se laisse pas couper en deux."
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: les huit solutions du B6
+    phrases:
+    - "Les huit jeux d’angles atteignent la même pose. Pourtant, on ne voit que deux formes : coude en haut ou coude en bas."
+    - "Se retourner ou retourner le poignet change les angles, pas la place du bras. C’est vrai pour le B6, dont l’épaule n’a pas de décalage."
+    - "Les angles comptent quand même : ils décident des butées, des câbles et du chemin jusqu’à la posture."
+    image:
+      fichier: 09-huit-solutions.webp
+      alt: "Deux bras vus de côté, coude haut bleu et coude bas ocre, dont le coude touche le plateau. Sous chacun, quatre lignes d’angles arrondis ; la première ligne de gauche est encadrée. Textes : two shapes, four sets of angles each, elbow up, elbow down, q1, q2, q3, q4, q5, 37, 59, −92, −24, −77, 156, 77, −143, 121, 92, −25, −80, −156, 100, −155, degrees, rounded."
+      credit: originale
+    enSavoirPlus: |-
+      Les huit solutions, en degrés, dans l’ordre q1 à q6. Le script les a toutes repassées dans le modèle direct. L’écart est inférieur à un milliardième de millimètre.
+
+      Coude en haut :
+
+      = 1 : 36,87 ; 58,77 ; −92,05
+            −24,23 ; −77,03 ; 46,66
+        2 : 36,87 ; 58,77 ; −92,05
+            155,77 ; 77,03 ; −133,34
+        3 : −143,13 ; 121,23 ; 92,05
+            −24,23 ; 77,03 ; −133,34
+        4 : −143,13 ; 121,23 ; 92,05
+            155,77 ; −77,03 ; 46,66
+
+      Coude en bas :
+
+      = 5 : 36,87 ; −25,37 ; 92,05
+            −80,43 ; −156,07 ; −38,66
+        6 : 36,87 ; −25,37 ; 92,05
+            99,57 ; 156,07 ; 141,34
+        7 : −143,13 ; −154,63 ; −92,05
+            99,57 ; −156,07 ; −38,66
+        8 : −143,13 ; −154,63 ; −92,05
+            −80,43 ; 156,07 ; 141,34
+
+      Entre les lignes 1 et 2, l’axe 4 change de 180°, l’axe 5 change de signe, l’axe 6 change de 180°. C’est le poignet retourné.
+  - motCle: vérifier par le modèle direct
+    phrases:
+    - "Une formule de cinématique inverse contient beaucoup de signes. Une seule faute, et le bras part ailleurs, sans message."
+    - "Avec q5 = +77° au lieu de −77°, la pince finit à 0,49 m de la rondelle."
+    - "Le contrôle est simple : remets les six angles dans le modèle direct et compare à la pose voulue. Fais-le pour chaque solution, à chaque appel."
+    image:
+      fichier: 10-verifier.webp
+      alt: "Le bras B6 avec deux positions d’outil. En ocre, l’outil sur la cible. En rouge pointillé, l’outil relevé, loin de la cible. Textes : one wrong sign, and the gripper is 0.49 m away, q5 = +77°, q5 = −77°: on target, 0.49 m."
+      credit: originale
+    enSavoirPlus: |-
+      Compare aussi l’orientation : une erreur de signe sur q6 laisse le point outil en place, mais tourne la pince.
+
+      Ce contrôle mesure aussi l’effet d’un arrondi. Prends la solution 1 :
+
+      = au degré près :
+          2,5 mm et 0,53°
+        au dixième de degré :
+          0,7 mm et 0,13°
+
+      La tolérance des doigts est de ±2 mm. Des angles arrondis au degré, recopiés à la main dans un programme, suffisent donc à rater la prise.
+
+      Ce contrôle a une limite. Si la longueur de la pince est fausse dans le modèle, elle est fausse dans les deux sens. Le contrôle réussit, et la pince réelle rate. Seule une mesure sur le robot le montre.
+  - motCle: trier les solutions
+    phrases:
+    - "Butées : les huit passent celles du B6. Collisions : le coude en bas descend 2 cm sous la base du bras, dans le plateau. Quatre solutions tombent."
+    - "Continuité : le bras est maintenant en (0 ; 60 ; −90 ; 0 ; −60 ; 0)°. La solution 1 demande au plus 46,7° sur un axe. Les trois autres demandent plus de 150°."
+    - "On garde la solution 1. Le cours 13 donne la règle complète."
+    image:
+      fichier: 11-trier.webp
+      alt: "Six axes verticaux, un par angle. Chaque solution est une ligne brisée. La ligne sarcelle épaisse suit de près la ligne ocre du bras actuel ; quatre lignes rouges en pointillés et trois grises s’en écartent. Textes : eight answers, one line per answer, q1, q2, q3, q4, q5, q6, 180°, 0°, −180°, teal: kept, ochre: arm now, red: hits the base."
+      credit: originale
+    enSavoirPlus: |-
+      L’ordre des tris compte. Les butées se testent en premier, car il suffit de comparer des nombres. La collision vient ensuite : elle demande un calcul de géométrie sur tout le bras (cours 15 et 16). La continuité sert à choisir parmi celles qui restent.
+
+      Pour comparer, on prend ici le plus grand changement d’angle :
+
+      = solution 1 : 46,7° (axe 6)
+        solution 2 : 155,8° (axe 4)
+        3 et 4 : 182,0° (axe 3)
+
+      Si tous les axes ont la même vitesse maximale, ce nombre donne la durée minimale du mouvement articulaire. À 180°/s, la solution 1 demande 0,26 s et la 3 plus de 1 s, sans compter l’accélération.
+
+      Une solution proche peut quand même être mauvaise : si elle finit contre une butée, la suite du trajet sera bloquée. Le cours 13 ajoute cette marge.
+    exercices:
+    - type: choisir
+      consigne: "Le bras vient de finir un autre geste. Il est en (−140 ; 120 ; 90 ; −20 ; 75 ; −130)°."
+      phrase: "Quelle solution est la plus proche ?"
+      choix:
+      - "Solution 1 : 36,87 ; 58,77 ; −92,05 ; −24,23 ; −77,03 ; 46,66"
+      - "Solution 3 : −143,13 ; 121,23 ; 92,05 ; −24,23 ; 77,03 ; −133,34"
+      - "Solution 4 : −143,13 ; 121,23 ; 92,05 ; 155,77 ; −77,03 ; 46,66"
+      reponse: "Solution 3 : −143,13 ; 121,23 ; 92,05 ; −24,23 ; 77,03 ; −133,34"
+      indice: "Compare d’abord q1, puis q4."
+      explication: "La solution 3 change chaque axe de moins de 5°. La « bonne » solution dépend donc de la posture de départ, pas seulement de la cible."
+  - motCle: poignet décalé (offset wrist)
+    phrases:
+    - "Beaucoup de bras collaboratifs ont un poignet décalé : les axes 4, 5 et 6 ne se croisent pas. Il n’y a plus de point W immobile."
+    - "Les bras Universal Robots remplissent l’autre condition de Pieper : leurs axes 2, 3 et 4 sont parallèles. Une formule existe donc encore."
+    - "L’ordre du calcul change : axes 1, 5 et 6 d’abord, puis le triangle des axes 2, 3 et 4."
+    image:
+      fichier: 12-axes-paralleles.webp
+      alt: "Un bras vu de côté. Les axes 2, 3 et 4, sarcelle, sont vus en bout. L’axe 5 est plus loin, séparé par un segment. Textes : three parallel axes: the angles add up, axis 2, axis 3, axis 4, axis 5, 0.0997 m, no wrist center, but a formula still exists, lengths of the UR5e."
+      credit: originale
+    enSavoirPlus: |-
+      Quand trois axes sont parallèles, leurs rotations s’ajoutent. L’orientation après l’axe 4 ne dépend que de la somme q2 + q3 + q4. On peut donc chercher cette somme d’abord, et la partager ensuite.
+
+      Le fichier de description publié par le constructeur donne, pour le UR5e : 0,425 m et 0,3922 m pour les deux grands segments, puis des décalages de 0,1333 m, 0,0997 m et 0,0996 m.
+
+      Alex Elias détaille ce calcul pour le UR5 dans un tutoriel de 2025. Il trouve lui aussi jusqu’à huit solutions.
+
+      Ne copie pas la formule du B6 sur un tel bras. Elle donnerait six angles, sans erreur affichée, et une pince à plusieurs centimètres de la cible. Le contrôle par le modèle direct le verrait.
+  - motCle: bras sans formule
+    phrases:
+    - "Décale seulement l’axe 5 du B6 de 10 cm. Plus de point commun, pas trois axes parallèles : on ne peut plus couper le calcul en deux."
+    - "On peut alors essayer toutes les valeurs d’un angle, résoudre le reste et garder celles où l’erreur tombe à zéro. Ici, on retrouve huit solutions."
+    - "Sinon, on cherche pas à pas : c’est le prochain chapitre."
+    image:
+      fichier: 13-recherche-un-angle.webp
+      alt: "Courbe de l’erreur selon l’angle essayé sur l’axe 1. Elle monte deux fois très haut et touche zéro en deux groupes de quatre points rouges. Textes : offset wrist: try every q1, keep the zeros, error, −180°, 0°, 180°, angle tried on axis 1, 8 red dots: here the pose is reached."
+      credit: originale
+    enSavoirPlus: |-
+      Approfondissement : tu peux le passer sans être bloqué pour la suite.
+
+      La courbe vient d’une variante simulée du B6. Un décalage de 0,10 m sépare les axes 4 et 5. Pour chaque valeur de q1, le script cherche les cinq autres angles et garde la plus petite erreur. Les zéros sont vers −154°, −149°, −139°, −132°, 27°, 31°, 41° et 48°.
+
+      IK-Geo, publié par Elias et Wen en 2025, classe les bras à six axes de cette façon :
+
+      - trois axes qui se croisent ou sont parallèles: formule directe
+      - bras moins favorable: recherche sur un angle
+      - bras quelconque: recherche sur deux angles
+
+      Selon ses auteurs, la méthode trouve toutes les solutions. Une recherche avec un pas trop grand peut pourtant sauter deux zéros très proches. Sur la courbe, plusieurs ne sont séparés que de quelques degrés.
+  questions:
+  - question: Pourquoi vérifier par le modèle direct une solution donnée par une formule exacte ?
+    reponse: Parce qu’une faute de signe, d’unité ou de longueur ne provoque aucun message. Le modèle direct la montre tout de suite, sauf si la même longueur fausse sert dans les deux calculs.
+  - question: Un bras a un poignet décalé. A-t-il forcément besoin d’un solveur numérique ?
+    reponse: Non. S’il a trois axes consécutifs parallèles, comme les bras Universal Robots, une formule existe.
+  - question: Pourquoi rejeter les solutions « coude en bas » ici ?
+    reponse: Le coude serait 2 cm sous la base du bras, donc dans le plateau.
+- titre: Chercher pas à pas
+  introduction: "Sans formule, on part d’une posture et on corrige. Tu as vu l’idée au cours 10, sur deux axes et une position. Avec six axes, il faut aussi corriger l’orientation. Et la recherche peut échouer de plusieurs façons, qu’on apprend à reconnaître."
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: erreur de pose (pose error)
+    phrases:
+    - "Entre la pince et la cible, l’erreur a deux parties : un déplacement, en mètres, et une rotation, en radians."
+    - "La rotation s’écrit comme un vecteur de rotation, vu au cours 5 : un axe et un angle. On ne soustrait jamais deux jeux d’angles d’Euler."
+    - "Au départ, la pince du B6 est à 203 mm et 30° de la pose voulue."
+    formule: "e = (p voulue − p ; vecteur de rotation de R voulue · Rᵀ)"
+    formuleTex: 'e = \left(p_v - p \,;\; \log\!\left(R_v R^{\mathsf T}\right)\right)'
+    image:
+      fichier: 14-erreur-de-pose.webp
+      alt: "Deux repères d’outil. Une flèche ocre en pointillés va du premier au second ; un arc sarcelle montre la rotation. Textes : one pose error = 6 numbers, tool now, wanted, move: 3 numbers, in m, turn: 3 numbers, in rad, first try on the B6: 203 mm and 30°, both must become small."
+      credit: originale
+    enSavoirPlus: |-
+      Refais le calcul du départ. En posture de référence, le point outil est en (0,503 ; 0 ; 0,071) m :
+
+      = écart : (−0,103 ; 0,175 ; 0,012)
+        distance : 0,203 m
+
+      Les deux parties n’ont pas la même unité. Additionner des mètres et des radians n’a pas de sens physique. Pourtant, un solveur doit bien les comparer. On choisit donc un poids.
+
+      Un poids de 0,15 m par radian, par exemple, compte une rotation comme le déplacement qu’elle donne au bout d’une pince de 15 cm. Ce choix ne change pas la solution quand elle existe. Il change le chemin suivi, et la réponse quand la pose est hors d’atteinte.
+  - motCle: Newton sur six axes
+    phrases:
+    - "La jacobienne du B6 est une matrice 6 × 6. Elle relie six petits changements d’angles à six petits changements de pose."
+    - "On mesure l’erreur, on résout six équations, on corrige les angles, puis on recommence."
+    - "Depuis la posture de référence, quatre pas suffisent. L’erreur tombe de 203 mm à 0,0003 mm."
+    formule: "J(q) · Δq = e, puis q ← q + Δq"
+    formuleTex: 'J(q)\,\Delta q = e,\quad q \leftarrow q + \Delta q'
+    image:
+      fichier: 15-newton-b6.webp
+      alt: "Deux courbes qui descendent sur quatre pas, avec une échelle où chaque trait divise par cent. Rouge pour la position, sarcelle pour l’angle. Textes : the error collapses in four steps, error, 100, 1, 0.01, 0, 1, 2, 3, 4, step, position, mm, angle, °."
+      credit: originale
+    enSavoirPlus: |-
+      Les erreurs calculées par le script, position puis rotation :
+
+      = départ : 203 mm ; 30,0°
+        pas 1 : 37,7 mm ; 21,6°
+        pas 2 : 24,4 mm ; 3,9°
+        pas 3 : 0,38 mm ; 0,05°
+        pas 4 : 0,0003 mm ; 0,00001°
+
+      Les premiers pas sont hésitants : le calcul remplace des arcs par des lignes droites, ce qui est faux loin de la cible. Près d’elle, c’est presque vrai, et l’erreur s’effondre.
+
+      Les angles trouvés sont ceux de la solution 1, au centième de degré. La formule et la recherche se confirment donc l’une l’autre.
+
+      On n’inverse pas la matrice J. On résout le système d’équations : c’est plus rapide et plus précis.
+  - motCle: "graine : elle choisit la réponse"
+    phrases:
+    - "La recherche finit en général sur une solution proche de la graine. Elle ne sait pas que sept autres existent."
+    - "On a lancé 2 000 graines au hasard sur la pose de la rondelle. Une sur neuf environ mène à la posture voulue."
+    - "Donne donc la posture actuelle comme graine. Au hasard, le bras peut choisir une autre posture à chaque rondelle."
+    image:
+      fichier: 16-graines.webp
+      alt: "Trois barres. La posture gardée est courte, les sept autres solutions forment la plus longue. Textes : 2,000 random seeds: where does it stop?, kept posture, 11%, 7 other solutions, 67%, stuck on a stop, 22%, damped steps, angles held inside the stops, simulated on the tilted washer pose."
+      credit: originale
+    enSavoirPlus: |-
+      Pourquoi reste-t-on du même côté ? Trace l’erreur en passant de la posture coude haut à la posture coude bas. Elle monte, puis redescend :
+
+      !image
+
+      La recherche descend la pente. Une graine à gauche du sommet finit coude en haut, une graine à droite finit coude en bas. Cette image est une coupe : avec six angles, le relief est plus compliqué, et une graine loin des solutions peut finir assez loin d’elle.
+
+      Résultats du script, avec des pas amortis et des angles gardés dans les butées. Les graines sont tirées entre −180° et 180° pour chaque axe, et entre −160° et 160° pour l’axe 3 :
+
+      = 228 : solution 1
+        1 338 : les sept autres
+        434 : bloquées, aucune réponse
+
+      Pour suivre une ligne, on donne comme graine les angles du point précédent. Deux points voisins gardent alors la même posture, sauf près d’une singularité.
+    enSavoirPlusImages:
+    - fichier: 23-deux-vallees.webp
+      alt: "Courbe d’erreur en deux vallées. Deux graines partent de chaque côté du sommet et descendent chacune vers une vallée. Textes : between two answers, the error climbs, error, elbow up, elbow down, seed 1, seed 2, going downhill, each seed ends in its own valley."
+      credit: originale
+  - motCle: moindres carrés amortis (damped least squares)
+    phrases:
+    - "La caméra se trompe et place la rondelle 5 cm trop loin. Newton s’affole : la pince saute de plus d’un mètre d’un pas à l’autre."
+    - "Les moindres carrés amortis, vus au cours 10, limitent chaque pas. Ils tendent le bras vers la cible et s’y arrêtent, à 48 mm."
+    - "Un arrêt net avec une erreur qui reste : c’est la signature d’une cible hors de portée, ou d’un blocage."
+    formule: "Δq = Jᵀ · (J · Jᵀ + λ² · I)⁻¹ · e"
+    formuleTex: '\Delta q = J^{\mathsf T}\left(J J^{\mathsf T} + \lambda^2 I\right)^{-1} e'
+    image:
+      fichier: 17-amortis-hors-portee.webp
+      alt: "Erreur sur trente pas. La courbe rouge descend, puis saute entre 400 et 1 300 mm. La courbe sarcelle descend et reste plate. Textes : target 5 cm out of reach, mm, 1,500, 1,000, 500, 0, 15, 30, step, Newton: jumps around, damped: 48 mm, the arm stretches toward the target and stays there."
+      credit: originale
+    enSavoirPlus: |-
+      Le terme λ² ajoute une résistance à chaque direction. Il pèse peu là où le bras bouge facilement. Il pèse beaucoup là où la jacobienne ne peut presque rien, donc près d’une singularité.
+
+      Régler λ est un compromis. Voici le bras d’école à deux axes du cours 10, presque tendu, qui doit reculer de 10 mm :
+
+      !image
+
+      Trop petit, le pas saute trop loin. Trop grand, la recherche traîne. Pour l’essai du B6, on a pris λ = 0,1, avec des mètres et des radians. Avec d’autres unités ou un autre poids, il faut le régler de nouveau.
+
+      Pourquoi 48 mm et non 50 ? Le calcul réduit ensemble l’erreur de position et l’erreur d’angle. Il incline la pince de 0,6° pour gagner 2 mm.
+
+      Buss (2004) compare ces méthodes. Une variante courante augmente λ quand l’erreur monte, et le baisse quand elle descend.
+    enSavoirPlusImages:
+    - fichier: 18-reglage-lambda.webp
+      alt: "Trois courbes d’erreur sur huit pas. λ = 0,005 m, en tirets rouges, bondit au premier pas puis descend. λ = 0,05 m, en trait plein sarcelle, descend jusqu’à presque zéro. λ = 0,2 m, en points bleus, reste près de 10 mm. Textes : the same 10 mm, three settings of λ, 0, 2, 4, 6, 8, step, 10, error, mm, λ = 0.005 m: jumps too far, λ = 0.2 m: drags, λ = 0.05 m: settles."
+      credit: originale
+  - motCle: critère d’arrêt (stopping criterion)
+    phrases:
+    - "La recherche s’arrête quand l’erreur est assez petite, ou quand le nombre de pas ou le temps est épuisé. Seul le premier cas est une réussite."
+    - "Fixe un seuil pour la position et un autre pour l’angle, d’après la tâche. Ici, les doigts tolèrent ±2 mm."
+    - "Mesure l’erreur au point outil. À la bride, 0,01 rad semble négligeable ; 15 cm plus loin, cela fait 1,5 mm."
+    formule: "0,01 rad × 150 mm = 1,5 mm"
+    image:
+      fichier: 19-critere-d-arret.webp
+      alt: "Une bride à gauche. Deux pinces en partent, bleue et rouge, avec un petit angle entre elles ; leurs bouts sont écartés. Textes : 0.01 rad of error: where does it matter?, flange checked here, 0.15 m, 1.5 mm, angle drawn 16 times larger, finger tolerance: ± 2 mm, so check the error at the TCP."
+      credit: originale
+    enSavoirPlus: |-
+      Deux exemples de seuils, relevés en décembre 2026 :
+
+      - solveur KDL de MoveIt 2: 0,00001 (m et rad), 500 pas au plus par essai, temps limité
+      - tutoriel de pick_ik: 0,001 m et 0,01 rad
+
+      Le premier est bien plus fin que le bras réel, qui répète ses gestes à ±0,03 mm. Le second suffit pour certaines tâches. Mesurés à la bride, 1 mm et 0,01 rad donneraient au pire 1 + 1,5 = 2,5 mm au bout de la pince : trop pour les doigts.
+
+      Un seuil très fin ne rend pas la prise plus juste si la caméra se trompe de 1 mm. Il évite seulement que le calcul ajoute sa propre erreur.
+    exercices:
+    - type: ecrire
+      consigne: "La pince est remplacée par une ventouse. Le point outil est à 300 mm de la bride."
+      phrase: "Une erreur de 0,01 rad à la bride déplace le point outil de ___ mm."
+      reponse:
+      - "3"
+      - "3,0"
+      - "3.0"
+      indice: "Pour un petit angle en radians, déplacement = angle × distance."
+      explication: "0,01 × 300 = 3 mm. Avec un outil plus long, le même seuil d’angle n’est plus acceptable."
+  - motCle: lire un échec
+    phrases:
+    - "Un solveur en échec dit souvent seulement « temps dépassé ». La courbe de l’erreur en dit plus."
+    - "Elle saute sans fin : cible hors de portée ou singularité, sans amortissement. Elle reste plate : cible hors de portée, butée ou minimum local."
+    - "Un minimum local (local minimum) est un creux où tout petit pas augmente l’erreur, alors que la cible n’est pas atteinte."
+    image:
+      fichier: 20-quatre-courbes.webp
+      alt: "Quatre petites courbes d’erreur : une descente à zéro, des sauts, une descente suivie d’un plateau bas, une descente suivie d’un plateau plus haut. Textes : read the error curve before you restart, good seed, solved in 4 steps, out of reach, jumps, never settles, out of reach, damped, flat at 48 mm, stuck on a stop, flat at 192 mm."
+      credit: originale
+    enSavoirPlus: |-
+      Le blocage à 192 mm est réel dans l’essai. Départ : (0 ; 120 ; 0 ; 0 ; −90 ; 0)°. L’axe 2 arrive à sa butée de 180° et la recherche veut le pousser plus loin. À chaque pas, on le ramène à la butée. Les autres axes compensent, puis plus rien ne bouge. Pourtant, la pose a huit solutions.
+
+      Que faire, dans l’ordre :
+
+      - vérifier la portée: distance de l’épaule à W, à comparer à 0,75 m
+      - regarder les butées: quel axe est collé ?
+      - changer de graine: une posture de référence du bon côté, avant le hasard
+      - amortir: si l’erreur saute
+
+      Dans l’essai, 434 graines sur 2 000 échouent. Si les relances étaient indépendantes, trois échecs de suite arriveraient environ une fois sur cent : 0,217³ ≈ 0,010. Relancer aide donc, mais change peut-être de posture.
+    exercices:
+    - type: choisir
+      consigne: "Avec un solveur amorti, l’erreur descend puis reste à 57 mm. Aucun axe n’est en butée. Le centre du poignet demandé est à 0,81 m de l’épaule."
+      phrase: "Quelle est la cause ?"
+      choix:
+      - "Une mauvaise graine"
+      - "Une cible hors de portée"
+      - "Un seuil d’arrêt trop fin"
+      reponse: "Une cible hors de portée"
+      indice: "Bras et avant-bras font ensemble 0,40 + 0,35 m."
+      explication: "0,81 m dépasse 0,75 m de 60 mm. L’erreur qui reste est presque la même : le calcul gagne 3 mm en inclinant un peu la pince. Aucune graine n’y changera rien. Il faut rapprocher la base ou corriger la mesure."
+  questions:
+  - question: Pourquoi l’erreur d’orientation est-elle un vecteur de rotation et non une différence d’angles d’Euler ?
+    reponse: Le vecteur de rotation donne l’axe et l’angle à parcourir. Une différence d’angles d’Euler ne correspond pas à une rotation, et elle devient fausse près du blocage de cardan.
+  - question: Que choisit-on en choisissant la graine ?
+    reponse: En général, la posture trouvée. Une graine proche du bras actuel évite un changement de posture inutile.
+  - question: L’erreur reste plate à 192 mm. Est-ce la preuve que la pose est impossible ?
+    reponse: Non. Un axe peut être collé à sa butée, ou la recherche peut être dans un minimum local. Vérifie la portée, puis change de graine.
+- titre: Choisir et vérifier un solveur
+  introduction: "On écrit rarement son solveur soi-même. Mais il faut savoir lequel prendre et quoi lui demander. Ce chapitre compare des outils existants en décembre 2026, puis donne les contrôles à faire avant d’envoyer les angles au bras."
+  ensemble:
+    type: mosaique
+  cartes:
+  - motCle: solveurs numériques (KDL, TRAC-IK)
+    phrases:
+    - "KDL est le solveur par défaut de MoveIt 2. Il cherche pas à pas, avec la jacobienne."
+    - "TRAC-IK lance deux recherches en parallèle : une de ce type, avec des sauts au hasard, et une optimisation qui tient compte des butées. Il rend la première réponse trouvée."
+    - "Essai des auteurs de TRAC-IK, sur un bras ABB : KDL seul trouve 39 % des poses. Avec des relances au hasard, il en trouve 98,5 %. TRAC-IK en trouve 99,96 %."
+    image:
+      fichier: 21-banc-trac-ik.webp
+      alt: "Pour deux bras, trois barres : une ocre courte, une bleue longue, une sarcelle presque pleine. Textes : poses solved within 5 ms (project’s own test), ABB IRB120, UR5, KDL alone, 39%, 17%, KDL + restarts, 98.5%, 89%, TRAC-IK, 99.96%, 99.2%, 10,000 poses per arm, version 1.5.1."
+      credit: originale
+    enSavoirPlus: |-
+      Lis les conditions de cet essai avant de t’en servir :
+
+      - poses: 10 000 par bras, toutes atteignables
+      - départ: milieu de la course de chaque axe
+      - réussite: erreur de 0,00001 en moins de 5 ms
+      - juge: les auteurs de TRAC-IK eux-mêmes
+
+      La barre bleue est un KDL corrigé par ces auteurs : relances au hasard et meilleure gestion des butées. Le solveur KDL de MoveIt 2 fait aussi des relances, mais avec un autre code : cet essai ne donne pas son taux. La graine est aussi défavorable : dans une cellule, on part de la posture actuelle.
+
+      TRAC-IK ne vérifie pas que le bras se touche lui-même : le dépôt le précise. Il ne connaît pas non plus la cellule. Rendre la première réponse trouvée a un autre effet : deux appels identiques peuvent donner deux postures. Des options privilégient la réponse la plus proche de la graine, ou la plus loin des singularités.
+  - motCle: solveurs analytiques (analytic solvers)
+    phrases:
+    - "Des outils écrivent la formule à ta place, à partir de la description du bras : IKFast, IK-Geo ou EAIK."
+    - "Un bras réel diffère un peu de son plan. Un zéro de l’axe 2 faux de 0,1° décale déjà la pince de 0,75 mm."
+    - "La bonne recette : la formule donne la posture, puis un pas de Newton sur le modèle étalonné ramène l’erreur à 0,0007 mm."
+    image:
+      fichier: 27-bras-etalonne.webp
+      alt: "Deux segments partent de l’épaule avec un petit angle entre eux : bleu pour le modèle, rouge pointillé pour le bras réel. Textes : real arm: axis 2 zero is off by 0.1°, formula alone: 0.75 mm off, formula + one Newton step: 0.0007 mm, model used by the formula, real arm, 0.75 mm too low, angle drawn 70 times larger."
+      credit: originale
+    enSavoirPlus: |-
+      État des outils, relevé en décembre 2026 :
+
+      - IKFast: le tutoriel MoveIt annonce quelques microsecondes par calcul. Il dit aussi que la documentation d’OpenRAVE, dont il vient, n’est plus entretenue. Il passe par une image Docker d’Ubuntu 14.04
+      - IK-Geo: décompose le bras en petits problèmes de géométrie ; article paru en 2025
+      - EAIK: lit un fichier URDF et reconnaît seul les axes utiles ; six axes, ou sept si on en bloque un ; article paru en 2025
+
+      ROS-Industrial déconseille ainsi son ancien solveur analytique pour les bras Universal Robots : ses longueurs sont celles du plan, pas celles du bras étalonné en usine.
+
+      Étalonner (calibrate), c’est mesurer les vraies longueurs et les vrais zéros du bras. Après étalonnage, les axes du poignet ne se croisent plus tout à fait. La formule n’est plus exacte, mais elle reste une excellente graine.
+  - motCle: choisir un solveur
+    phrases:
+    - "Regarde d’abord le bras. Trois axes qui se croisent ou sont parallèles : prends une formule. Bras étalonné : ajoute un pas de Newton."
+    - "Bras quelconque : solveur numérique, avec la posture actuelle comme graine."
+    - "S’il faut aussi éviter un obstacle ou rester loin des butées, prends un solveur par optimisation, ou trie plusieurs réponses."
+    image:
+      fichier: 28-choisir-un-solveur.webp
+      alt: "Quatre cases avec un petit bras : anneau au poignet, double tracé rouge, segment décalé rouge, mur rouge près de la pince. Textes : look at the arm, then pick the solver, wrist axes meet, → formula, real arm, calibrated, → formula, then Newton, offset, odd arm, → numerical, good seed, obstacles too, → optimizer."
+      credit: originale
+    enSavoirPlus: |-
+      Un solveur par optimisation cherche les angles qui rendent un coût le plus petit possible. Le coût additionne l’erreur de pose et d’autres souhaits : rester loin des butées, bouger peu.
+
+      - pick_ik: accepte des coûts écrits par l’utilisateur. En décembre 2026, son dépôt le déclare abandonné par PickNik, faute de performances suffisantes. Évite de commencer un projet avec lui
+      - cuRobo: calcule beaucoup de recherches à la fois sur une carte graphique NVIDIA et tient compte des collisions
+
+      Un coût n’est pas une interdiction. Si le souhait « loin de l’obstacle » pèse peu, le solveur peut le sacrifier. Le cours 12 montre comment écrire une vraie contrainte.
+
+      Pour la cellule, le choix est simple. Le B6 a un poignet sphérique : formule, tri des huit réponses, un pas de Newton, puis contrôle.
+    exercices:
+    - type: choisir
+      consigne: "Un bras à six axes a un poignet décalé et aucun groupe de trois axes parallèles. Il suit une ligne, un point toutes les 10 ms."
+      phrase: "Quel réglage choisis-tu ?"
+      choix:
+      - "Un solveur numérique, graine = angles du point précédent"
+      - "Un solveur numérique, graine au hasard à chaque point"
+      - "La formule du B6 avec d’autres longueurs"
+      reponse: "Un solveur numérique, graine = angles du point précédent"
+      indice: "Entre deux points voisins, le bras doit garder la même posture."
+      explication: "La formule du B6 suppose un poignet sphérique. Une graine au hasard pourrait changer de posture au milieu de la ligne. Les angles précédents donnent un départ très proche, donc peu de pas."
+  - motCle: avant d’envoyer les angles
+    phrases:
+    - "Quatre contrôles : la pose est atteinte selon le modèle direct ; les angles respectent les butées et le câble ; il n’y a pas de saut depuis la posture actuelle ; rien ne touche."
+    - "Tu sais maintenant trouver les angles d’un bras à six axes, les vérifier et choisir ton solveur."
+    - "Que se passe-t-il avec un septième axe, et une infinité de réponses ? C’est le cours suivant, « Cinématique inverse au-delà de six axes »."
+    image:
+      fichier: 24-quatre-controles.webp
+      alt: "Quatre cases : un bras sur sa cible, un cadran avec une zone rouge, une courbe qui saute, un coude dans un plateau. Textes : solved is not yet safe to send, 1. pose reached?, 2. stops and cable?, 3. no jump?, 4. no contact?."
+      credit: originale
+    enSavoirPlus: |-
+      Garde ces trois messages séparés dans ton programme :
+
+      - hors de portée: la géométrie l’a prouvé, il faut déplacer la base ou la pièce
+      - pas trouvé: la recherche a échoué, une autre graine peut réussir
+      - trouvé mais refusé: butée, saut ou collision, il faut une autre solution
+
+      Un seul message « échec IK » pour les trois fait perdre des heures.
+
+      Ces contrôles portent sur une posture. Le trajet entre deux postures reste à vérifier : le bras peut passer par un obstacle alors que le départ et l’arrivée sont libres (cours 15).
+
+      Enfin, le modèle ne voit que ce qu’on lui a décrit. Une personne qui entre dans la zone n’y figure pas. Le calcul ne remplace jamais une fonction de sécurité (cours 17).
+    exercices:
+    - type: choisir
+      consigne: "Le solveur rend six angles. Le modèle direct donne la bonne pose. L’axe 4 passe de −24° à 156° entre deux points distants de 5 mm."
+      phrase: "Que fait le programme ?"
+      choix:
+      - "Il envoie les angles : la pose est juste"
+      - "Il refuse et cherche la solution avec le poignet non retourné"
+      - "Il réduit le seuil d’arrêt"
+      reponse: "Il refuse et cherche la solution avec le poignet non retourné"
+      indice: "Un changement de 180° sur l’axe 4 rappelle deux des huit solutions."
+      explication: "La pose est juste, mais le poignet s’est retourné. Entre les deux points, la pince ferait un grand mouvement près de la pièce. On garde la solution de même posture que le point précédent."
+  questions:
+  - question: Un essai publié annonce 99,96 % de réussite. Que regardes-tu avant de choisir ce solveur ?
+    reponse: Qui l’a mesuré, sur quel bras, avec quelle graine, quel seuil et quelle durée. Puis je refais l’essai sur mes propres poses.
+  - question: Pourquoi ajouter un pas de Newton après une formule exacte ?
+    reponse: La formule est exacte pour le plan du bras. Le bras réel, étalonné, a des longueurs et des zéros un peu différents.
+  - question: Quels sont les quatre contrôles avant d’envoyer les angles ?
+    reponse: La pose par le modèle direct, les butées et le câble, l’absence de saut, l’absence de contact.

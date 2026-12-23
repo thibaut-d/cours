@@ -1,7 +1,7 @@
 # Parcours « Robotique intelligente » — cahier des charges commun
 
 Décision de l’auteur du 19 décembre 2026 : le [plan en 21 cours](../../../todo/2026-12-19-parcours-robotique-intelligente.md)
-est validé tel quel (cours 20 « Robots qui apprennent » compris) et la rédaction est lancée. Ce document fixe
+est validé tel quel (cours 24 « Robots qui apprennent » compris) et la rédaction est lancée. Ce document fixe
 ce que tous les rédacteurs partagent. En cas de doute, il l’emporte sur les habitudes d’un rédacteur ; AGENTS.md
 l’emporte sur lui.
 
@@ -26,20 +26,28 @@ l’emporte sur lui.
 | 8 | `modele-geometrique-direct` | Modèle géométrique direct |
 | 9 | `degres-de-liberte` | Combien de degrés de liberté ? |
 | 10 | `pilotage-articulaire-ou-cartesien` | Piloter les articulations ou piloter l’outil |
-| 11 | `limites-articulaires` | Limites articulaires et atteignabilité |
-| 12 | `planification-evitement-obstacles` | Planifier et éviter les obstacles |
-| 13 | `securite-humaine` | Sécurité des personnes |
-| 14 | `capteurs-et-perception` | Capteurs et perception |
-| 15 | `localisation-et-navigation` | Localisation et navigation |
-| 16 | `ros-2` | ROS 2 |
-| 17 | `gazebo-et-alternatives` | Gazebo et ses alternatives |
-| 18 | `isaac-sim` | Isaac Sim et Isaac Lab |
-| 19 | `jumeau-numerique` | Faire un bon jumeau numérique |
-| 20 | `robots-qui-apprennent` | Robots qui apprennent |
-| 21 | `dynamique-et-commande-en-effort` | Dynamique et commande en effort |
-| 22 | `objets-souples-et-collants` | Manipuler des objets souples et collants |
-| 23 | `cellule-en-exploitation` | De la cellule à l’exploitation |
-| 24 | `mise-en-service-cellule` | Mettre la cellule en service |
+| 11 | `cinematique-inverse-six-axes` | Cinématique inverse à six axes |
+| 12 | `cinematique-inverse-redondante` | Cinématique inverse au-delà de six axes |
+| 13 | `limites-articulaires` | Limites articulaires et atteignabilité |
+| 14 | `modeliser-un-robot` | Modéliser un robot pour la simulation |
+| 15 | `planification-evitement-obstacles` | Planifier et éviter les obstacles |
+| 16 | `collisions-milieu-contraint` | Éviter les collisions en milieu contraint |
+| 17 | `securite-humaine` | Sécurité des personnes |
+| 18 | `capteurs-et-perception` | Capteurs et perception |
+| 19 | `localisation-et-navigation` | Localisation et navigation |
+| 20 | `ros-2` | ROS 2 |
+| 21 | `gazebo-et-alternatives` | Gazebo et ses alternatives |
+| 22 | `isaac-sim` | Isaac Sim et Isaac Lab |
+| 23 | `jumeau-numerique` | Faire un bon jumeau numérique |
+| 24 | `robots-qui-apprennent` | Robots qui apprennent |
+| 25 | `apprentissage-par-renforcement` | Apprentissage par renforcement |
+| 26 | `simuler-avant-d-agir` | Simuler avant d’agir |
+| 27 | `modeles-du-monde` | Modèles du monde et JEPA |
+| 28 | `llm-aux-commandes` | Un LLM aux commandes d’un robot |
+| 29 | `dynamique-et-commande-en-effort` | Dynamique et commande en effort |
+| 30 | `objets-souples-et-collants` | Manipuler des objets souples et collants |
+| 31 | `cellule-en-exploitation` | De la cellule à l’exploitation |
+| 32 | `mise-en-service-cellule` | Mettre la cellule en service |
 
 Le titre peut être une question, comme dans les autres parcours, s’il reste reconnaissable. Le contenu attendu
 de chaque cours est dans le plan (colonnes « Question de départ », « Contenu », « Ce que le lecteur doit savoir
@@ -116,10 +124,10 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
 - Contre-exemples quand une leçon en a besoin : bras **B7** à sept axes (même famille, un axe de plus au
   coude), robot **SCARA S4** à quatre axes, palettiseur à quatre axes.
 - Deux opérateurs travaillent dans l’allée voisine. Allée de 1,5 m de large entre le stock et la machine.
-  Distance minimale de sécurité (cours 13) : DDS = 1 200 mm, S = 1 940 mm (décision de l’auteur, 22 décembre 2026).
+  Distance minimale de sécurité (cours 17) : DDS = 1 200 mm, S = 1 940 mm (décision de l’auteur, 22 décembre 2026).
   Ralentir le bras de 1,0 à 0,25 m/s demande aussi de la place : 1 820 mm, et 2,06 m avec l’avance du bras. Le
   ralentissement commence donc dès qu’une personne est à moins de 2,1 m le long de l’allée, si le bras s’arrête bien en
-  0,30 s. Avec les 0,50 s mesurés au cours 13, il faut environ 2,4 m : la distance se recalcule avec le temps d’arrêt mesuré.
+  0,30 s. Avec les 0,50 s mesurés au cours 17, il faut environ 2,4 m : la distance se recalcule avec le temps d’arrêt mesuré.
   Là où une personne peut surgir de plus près, une protection fixe reste. Ralentir ne suffit pas : forces et pressions se mesurent
   (révision du 22 décembre 2026, confirmée par l’auteur le 23 décembre 2026).
 - Noms des repères, partout identiques (noms ROS entre parenthèses) : monde W (`map`), odométrie
@@ -134,20 +142,20 @@ les changer d’une leçon à l’autre. Un rédacteur peut ajouter un chiffre p
 - **Posture d’entrée du B6** (valeur simulée, fixée à la révision du 22 décembre 2026, confirmée par l’auteur le 23 décembre 2026) : milieu de
   l’ouverture à 0,275 m au-dessus de l’épaule, centre du poignet à cette hauteur et à 0,50 m de l’axe 1, coude haut.
   L’avant-bras descend de 15° vers la pince, donc l’axe 5 est à 15°, loin de la singularité de poignet ; coude plié de 81,1°.
-  Le coude bas ne concerne que le bras jouet du cours 12.
+  Le coude bas ne concerne que le bras jouet du cours 15.
 - **Table de reprise** (décision de l’auteur, 21 décembre 2026) : la pince verticale saisit la rondelle au bac, la pose
   à plat sur un plot de 20 mm de diamètre fixé sur la base mobile, à portée du bras, pivote de 90°, puis la ressaisit
-  par le bord, pince à l’horizontale. Expliquée au cours 11. Elle coûte 1,8 s : le cycle sans prise ratée passe de
+  par le bord, pince à l’horizontale. Expliquée au cours 13. Elle coûte 1,8 s : le cycle sans prise ratée passe de
   5,4 à **7,2 s**, 3 s par nouvelle tentative au bac, soit 7,39 s à 94 % de réussite. La cible passe de 6 à **8 s**
   (450 par heure), ce qui garde un TRS visé de 90 % ; cible confirmée par l’auteur. La pince serre donc deux fois chaque rondelle.
 - Contrôle de double prise : capteur laser de distance fixe, pointé sur l’anneau à la table de reprise, pendant le pivot de la
-  pince. Pas la caméra du poignet, trop lente pour la marge du cycle (cours 14).
+  pince. Pas la caméra du poignet, trop lente pour la marge du cycle (cours 18).
 - **Reprise après la recharge du bac** (décision de l’auteur, 22 décembre 2026) : la cellule attend que la zone soit libre,
-  puis l’ordre d’un opérateur. Elle ne repart pas seule (cours 22).
+  puis l’ordre d’un opérateur. Elle ne repart pas seule (cours 31).
 - Freinage de la base : 1,0 m/s² après 0,1 s de réaction, soit 0,84 m d’arrêt à 1,2 m/s et 0,075 m à 0,3 m/s.
 - Arrêt du bras B6 (simulé) : 0,30 s à 1,0 m/s au point outil, avec un freinage constant, donc 0,075 s à 0,25 m/s
-  (cours 13, surveillance de vitesse et de séparation).
-  Dossier du cours 24 (simulé, confirmé par l’auteur le 23 décembre 2026) : arrêt mesuré en 0,50 s, zone de ralentissement de 2,4 m essayée,
+  (cours 17, surveillance de vitesse et de séparation).
+  Dossier du cours 32 (simulé, confirmé par l’auteur le 23 décembre 2026) : arrêt mesuré en 0,50 s, zone de ralentissement de 2,4 m essayée,
   personne pouvant surgir à 0,5 m, cadence annoncée de 430 par heure.
 - Poses de référence fixées par les cours 1 et 2 (simulées) : T_W_B = (4,0 ; 2,0 ; 0) m, cap 90° ; B au sol au
   milieu de l’essieu ; T_B_A = (0,20 ; 0 ; 0,45) m sans rotation ; machine M en (6, 5) m dans W ; pose
