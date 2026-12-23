@@ -26,7 +26,7 @@ def part(alpha, L, heures, n=200):
     droite = np.arange(1, n) / n  # 0 à la face froide, 1 côté pièce
     ecart = vecs @ (np.exp(vals * alpha * heures * 3600 / dx**2) * (vecs.T @ (1 - droite)))
     T = droite + ecart
-    return round(float((3 - 4 * T[-1] + T[-2]) / (2 / n)), 5)
+    return round(float((3 - 4 * T[-1] + T[-2]) / (2 / n)), 5) + 0.0  # + 0.0 : jamais « -0.0 », qui dépend de la machine
 
 
 print(json.dumps({

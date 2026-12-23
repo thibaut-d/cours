@@ -132,6 +132,7 @@ node scripts/svg-en-webp.mjs contenu/superieur/simulation/<leçon>
 - « Négatif » et « positif » admettent 0 en français : écris « strictement » quand la condition l’exige.
 - Un fait réel et grave se limite à ce que dit la source ; ce que nous en calculons s’annonce « notre calcul ».
 - Un calcul très sensible aux arrondis change d’une machine à l’autre : dans la référence, garde la conclusion (« plus de 1 »), pas le nombre.
+- Un zéro peut s’afficher « -0.0 » sur une machine et « 0.0 » sur une autre : format `z` (`{x:z6.1f}`), ou `+ 0.0` après l’arrondi.
 - N’invente pas le titre anglais d’une leçon à venir : « une autre leçon, sur … » suffit.
 
 ## Pièges trouvés au lot 4
