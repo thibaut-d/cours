@@ -11,7 +11,7 @@ const S = { a: 'start' }, G = { a: 'end' };
   F['01-point-deplacement'] = T(400, 52, 'two origins, one arrow', { s: 42 }) +
     axes(-1, -1, 6.2, 4.2, gris, 'O₂') + axes(0, 0, 5.2, 3.2, encre, 'O₁') + Fl(...R.p(1, 1), ...R.p(3, 2), bleu, 9) + Pt(...R.p(1, 1), bleu, 12) +
     T(R.X(1), R.Y(1) - 24, 'P', { c: bleu, s: 42 }) + T(R.X(3) + 24, R.Y(2) + 4, 'Q', { c: bleu, s: 42 }) +
-    T(740, 160, 'O₁: (3, 2) − (1, 1)', { ...G, s: 34 }) + T(740, 206, 'O₂: (4, 3) − (2, 2)', { ...G, s: 34, c: gris }) + T(R.X(3.1), R.Y(1.1), '= (2, 1)', { ...S, c: bleu, s: 40 });
+    T(740, 134, 'O₁: (3, 2) − (1, 1)', { ...G, s: 34 }) + T(740, 180, 'O₂: (4, 3) − (2, 2)', { ...G, s: 34, c: gris }) + T(R.X(3.1), R.Y(1.1), '= (2, 1)', { ...S, c: bleu, s: 40 });
 }
 {
   const R = repere(0, 6.2, 0, 4.2, { x: 70, y: 90, l: 690, h: 467 });
@@ -28,7 +28,7 @@ const S = { a: 'start' }, G = { a: 'end' };
   const pas = (y, t, u, c, f) => Bx(60, y, 300, 92, f, c) + T(210, y + 60, t, { c, s: 42 }) + T(400, y + 60, u, { ...S, s: 34 });
   F['03-revenir'] = T(400, 60, 'undo the last step first', { s: 42 }) + pas(100, '(5, 3)', 'the point in A', encre, '#fff') + Fl(210, 196, 210, 258, gris, 6) +
     pas(262, '(4, 2)', 'remove t = (1, 1)', bleu, ciel) + Fl(210, 358, 210, 420, gris, 6) + pas(424, '(1, 2)', 'solve M · p_B = (4, 2)', vert, '#d7f6ec') +
-    T(400, 570, 'Mᵀ would give (8, 6): wrong here', { c: rouge, s: 34 });
+    T(400, 570, 'check: M · (1, 2) + t = (5, 3)', { s: 34 });
 }
 // Coupe x–z du plan x + 2z = 4 (n = (1 ; 0 ; 2)).
 const coupe = (z, x1 = 5, z1 = 4.4) => repere(0, x1, 0, z1, z);

@@ -29,7 +29,7 @@ const S = { a: 'start' }, G = { a: 'end' };
   const u = [(p[0] - o[0]), (p[1] - o[1])], n = Math.hypot(...u), U = [u[0] / n, u[1] / n];
   const d = (q[0] - p[0]) * U[0] + (q[1] - p[1]) * U[1]; // on redresse y pour que l’angle dessiné soit droit
   const y = [q[0] - d * U[0], q[1] - d * U[1]], N = [(y[0] - p[0]) / Math.hypot(y[0] - p[0], y[1] - p[1]), (y[1] - p[1]) / Math.hypot(y[0] - p[0], y[1] - p[1])];
-  F['04-projection'] = T(400, 56, 'the best residual is perpendicular', { s: 40 }) + `<path d="M40 500L560 560L770 350L300 300Z" fill="${ciel}" stroke="${bleu}" stroke-width="4" stroke-linejoin="round"/>` +
+  F['04-projection'] = T(400, 56, 'the best residual is perpendicular', { s: 40 }) + `<path d="M40 500L560 560L770 350L200 320Z" fill="${ciel}" stroke="${gris}" stroke-width="4" stroke-linejoin="round"/>` +
     Fl(...o, ...p, vert, 9) + Fl(...o, ...y, bleu, 8) + Fl(...p, ...y, rouge, 9) + Ch([[p[0] - 26 * U[0], p[1] - 26 * U[1]], [p[0] - 26 * U[0] + 26 * N[0], p[1] - 26 * U[1] + 26 * N[1]], [p[0] + 26 * N[0], p[1] + 26 * N[1]]], encre, 4) + Pt(...o, encre, 12) +
     T(y[0] + 22, y[1] - 4, 'y: measured', { ...S, c: bleu, s: 38 }) + T(p[0] + 20, p[1] + 34, 'Aθ', { ...S, c: vert, s: 42 }) + T((p[0] + y[0]) / 2 + 24, 256, 'residual r', { ...S, c: rouge, s: 38 }) + T(400, 508, 'all predictions Aθ', { c: bleu, s: 36 });
 }

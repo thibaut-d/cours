@@ -10,17 +10,17 @@
   21 cartes, de l’équation de Bellman au Q-learning, [figures calculées](scripts/figures-decision.mjs), relue par un agent
   distinct. Relecture de l’auteur à faire.
 - [ ] Proposé à l’auteur, pas encore validé : des renvois vers les leçons de maths en tête des cours appliqués.
-- [ ] Intégrer le kit `Seedwy_Maths_repartition.zip` préparé sur `8028d02`. Le plan `PLAN_ET_INTEGRATION.md` dans
-  l’archive indique les passages à reprendre. Vérifier les correctifs sur le `main` courant avant de les appliquer.
-- [ ] Ajouter en brouillon les quatre cours bilingues sous `contenu/superieur/mathematiques/` : « Géométrie affine
-  et repères », « Géométrie projective », « Dérivées partielles et jacobiennes » et « Moindres carrés et rang ».
-  Rattacher les cinq leçons de simulation prévues à Mathématiques via `matieresAssociees`, avec leurs URL actuelles.
-- [ ] En vision, compléter « De la caméra à la carte » et « Projeter et calibrer une caméra » à partir de leurs
-  exemples. Expliquer l’intersection rayon–plan, les triangles du sténopé, l’ambiguïté focale–distance et le bilan d’erreur.
-- [ ] En robotique, compléter « Repères et poses » et « Matrices de transformation homogènes » avec les exemples de
-  la cellule. Rendre visibles la lecture des axes, le rôle de la translation et le calcul de l’inverse d’une pose.
-- [ ] Garder l’ordre et les fils rouges des deux parcours. Vérifier les versions française et anglaise, les schémas
-  et les exercices corrigés, puis lancer `pnpm valider` avant la relecture.
+- [x] Kit `Seedwy_Maths_repartition.zip` intégré à la main : ses correctifs ne s’appliquaient plus au `main` courant.
+  Relu par une session distincte : aucun résultat numérique faux, 21 remarques, toutes traitées.
+- [x] Trois cours bilingues en brouillon : « Géométrie affine et repères », « Géométrie projective » et « Moindres carrés et
+  rang », avec 17 schémas SVG tracés par script.
+- [x] Pas de cours « Dérivées partielles et jacobiennes » : « Dériver avec plusieurs variables » traite déjà le sujet. Elle est
+  rattachée à Mathématiques, avec les cinq autres leçons de simulation prévues.
+- [x] Vision : calcul du rayon jusqu’au sol, carte « triangles du sténopé », ambiguïté focale–distance et bilan d’erreur.
+- [x] Robotique : lecture des colonnes d’une rotation, 0 d’une direction, calcul de l’inverse d’une pose.
+- [ ] Relecture des trois cours par l’auteur, puis passage en publié.
+- [ ] À l’écriture de « Moindres carrés et QR » (parcours de simulation), revoir le partage avec « Moindres carrés et rang ».
+- [ ] Autoriser dans AGENTS.md § 7 les schémas SVG par script pour les mathématiques du supérieur (à confirmer par l’auteur).
 
 ## Parcours « Modélisation, simulation et calcul scientifique » (2026-12-22)
 

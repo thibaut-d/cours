@@ -37,10 +37,10 @@ const oeil = (x, y) => Pt(x, y, encre, 14);
     T(X(0), 492, '0', { c: vert, s: 40 }) + T(X(0.5) - 8, 492, '1/2', { c: vert, s: 40 }) + T(X(2 / 3) + 22, 492, '2/3', { c: vert, s: 40 }) + T(400, 566, 'x′ = x / (1 + x)', { s: 40 });
 }
 {
-  const A = repere(0, 3, 0, 1.6, { x: 40, y: 180, l: 300, h: 240 }), R = repere(0, 1.25, 0, 1.25, { x: 440, y: 130, l: 320, h: 320 });
-  const im = (x, y) => R.p(x / (1 + x), y / (1 + x)), xs = [0, 1, 2, 3];
-  F['06-point-de-fuite'] = T(400, 60, 'parallel lines can meet after H', { s: 40 }) + Fl(...A.p(0, 0), ...A.p(3.1, 0), bleu, 7) + Fl(...A.p(0, 1), ...A.p(3.1, 1), vert, 7) + xs.slice(0, 3).map((x) => Lg(...A.p(x, 0), ...A.p(x, 1), gris, 4)).join('') +
-    Fl(358, 330, 424, 330, encre, 7) + T(390, 304, 'H', { s: 42 }) + Lg(...R.p(0, 0), ...R.p(1, 0), bleu, 7) + Lg(...R.p(0, 1), ...R.p(1, 0), vert, 7) + [0, 1, 2, 4, 8].map((x) => Lg(...im(x, 0), ...im(x, 1), gris, 4)).join('') +
+  const A = repere(0, 4.5, 0, 1.6, { x: 40, y: 180, l: 300, h: 240 }), R = repere(0, 1.25, 0, 1.25, { x: 440, y: 130, l: 320, h: 320 });
+  const im = (x, y) => R.p(x / (1 + x), y / (1 + x)), xs = [0, 1, 2, 3, 4];
+  F['06-point-de-fuite'] = T(400, 60, 'parallel lines can meet after H', { s: 40 }) + Fl(...A.p(0, 0), ...A.p(4.5, 0), bleu, 7) + Fl(...A.p(0, 1), ...A.p(4.5, 1), vert, 7) + xs.map((x) => Lg(...A.p(x, 0), ...A.p(x, 1), gris, 4)).join('') +
+    Fl(358, 330, 424, 330, encre, 7) + T(390, 304, 'H', { s: 42 }) + Lg(...R.p(0, 0), ...R.p(1, 0), bleu, 7) + Lg(...R.p(0, 1), ...R.p(1, 0), vert, 7) + xs.map((x) => Lg(...im(x, 0), ...im(x, 1), gris, 4)).join('') +
     Pt(...R.p(1, 0), rouge, 16) + T(R.X(1), R.Y(0) + 54, '(1, 0)', { c: rouge, s: 40 }) + T(R.X(0.62), R.Y(0.72), 'y = 1', { ...S, c: vert, s: 36 }) + T(R.X(0.3), R.Y(0) + 48, 'y = 0', { c: bleu, s: 36 }) + T(190, 230, 'y = 1', { c: vert, s: 36 }) + T(190, 470, 'y = 0', { c: bleu, s: 36 }) +
     T(400, 570, '[1 : 0 : 0] becomes [1 : 0 : 1]', { c: rouge, s: 38 });
 }
