@@ -24,6 +24,8 @@
   débutants simulés et comparés à une trentaine de cours externes (Georgia Tech, MIT, OpenStax, Exo7, 3Blue1Brown, etc.).
   Réécrits : l’étape qui justifie un résultat est maintenant sur la carte, plus seulement dans le volet. Trois cartes et
   trois schémas ajoutés, une phrase fausse corrigée sur la dérivée d’arctan. Corrections vérifiées par des agents distincts.
+- [x] 23 décembre, accord de l’auteur : formules de tout le site en STIX Two Math (82 Ko, chargée seulement sur les pages à
+  formules). Les parenthèses entourent toute la matrice et les signes « = » d’un calcul sur plusieurs lignes sont alignés.
 - [ ] Relecture des quatre cours par l’auteur, puis passage en publié.
 - [x] Schémas SVG par script autorisés pour les mathématiques du supérieur (décision de l’auteur, 23 décembre, AGENTS.md § 7).
 

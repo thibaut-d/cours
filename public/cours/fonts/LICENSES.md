@@ -2,20 +2,27 @@
 
 Chaque police est servie en local (`/cours/fonts/*.woff2`, `font-display: swap`). Luciole Regular et Bold
 viennent du paquet webfont officiel de luciole-vision.com ; Atkinson Hyperlegible (sous-ensemble latin) du
-CDN Google Fonts. Luciole est la police de lecture, Atkinson Hyperlegible son repli.
+CDN Google Fonts. Luciole est la police de lecture, Atkinson Hyperlegible son repli. STIX Two Math sert
+seulement aux formules ; elle vient du paquet npm `@fontsource/stix-two-math` 5.3.1.
 
 | Police | Fichiers | Auteurs | Licence | Spécimen | Texte de licence |
 |---|---|---|---|---|---|
 | Luciole | `luciole-400.woff2, luciole-700.woff2` | Laurent Bourcellier et Jonathan Perez | Creative Commons Attribution 4.0 International | https://luciole-vision.com/ | https://creativecommons.org/licenses/by/4.0/legalcode.en |
 | Atkinson Hyperlegible | `atkinson-hyperlegible-400.woff2, atkinson-hyperlegible-700.woff2` | Braille Institute, Applied Design Works, Elliott Scott, Megan Eiswerth, Linus Boman, Theodore Petrosky | SIL Open Font License 1.1 | https://fonts.google.com/specimen/Atkinson+Hyperlegible | https://github.com/google/fonts/blob/main/ofl/atkinsonhyperlegible/OFL.txt |
+| STIX Two Math | `stix-two-math-400.woff2` | The STIX Fonts Project Authors | SIL Open Font License 1.1 | https://fonts.google.com/specimen/STIX+Two+Math | https://github.com/stipub/stixfonts |
 
 ## Mentions de copyright
 
 - Luciole : © Laurent Bourcellier & Jonathan Perez, 2019. Utilisée sous licence CC BY 4.0 ; aucune
   modification du dessin de caractères, fichiers renommés pour le chargement web du projet.
 - Atkinson Hyperlegible : Copyright 2020 Braille Institute of America, Inc.
+- STIX Two Math : Copyright 2001-2021 The STIX Fonts Project Authors (https://github.com/stipub/stixfonts).
+  Version réduite avec `fontTools.subset` : lettres latines et grecques, flèches et symboles mathématiques usuels ; dessin
+  inchangé. Un symbole absent s’affiche avec la police de l’appareil.
+  Options : `--layout-features=ssty,flac,dtls,ccmp,mark,mkmk,kern --no-hinting --desubroutinize --flavor=woff2` et
+  `--unicodes=20-7E,A0-FF,131,152-153,237,2C6-2DD,300-338,391-3C9,3D1,3D5-3D6,3F0-3F1,3F5,2000-200A,2010-2044,2057,205F-2064,20D0-20D7,2102,210B-2113,2115-211D,2124,2130-2131,2133,2190-21FF,2200-22FF,2308-230B,23B4-23B5,23DC-23E1,25A0-25A1,25B3,25CB,27E8-27EB,27F5-27FC,2A7D-2A7E,1D400-1D467,1D49C-1D4CF,1D538-1D56B,1D6A4-1D6A5,1D6A8-1D71B,1D7CE-1D7E1`.
 
-## SIL Open Font License, Version 1.1 (Atkinson Hyperlegible)
+## SIL Open Font License, Version 1.1 (Atkinson Hyperlegible, STIX Two Math)
 
 ```text
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
