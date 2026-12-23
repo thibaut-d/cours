@@ -49,13 +49,19 @@ v = np.linalg.eig(A)
 direction = v.eigenvectors[:, np.argmax(v.eigenvalues)]
 rk_bord = brentq(lambda x: facteur("rk4", -x).real - 1, 2, 3.5)
 
+
+def stable(x):
+    """Six chiffres, mais trois sous 1e-6 : au-delà, un écart aussi petit dépend du processeur."""
+    return float(f"{x:.6g}" if x > 1e-6 else f"{x:.3g}")
+
+
 simulateur = []
 for c in (0.05, 0.1, 0.2):
     for m in ("euler", "rk4", "implicite", "trapezes"):
         for minutes in (6, 12, 15, 20, 30, 60, 120):
             U, V = trajet(m, minutes / 60, 10, matrice(c))
             e = abs(U - V)[:, 0]
-            simulateur.append(dict(c=c, methode=m, minutes=minutes, pire=float(f"{max(e):.6g}"), fin=float(f"{e[-1]:.6g}"),
+            simulateur.append(dict(c=c, methode=m, minutes=minutes, pire=float(f"{max(e):.6g}"), fin=stable(e[-1]),
                                    debut=[float(f"{x:.6g}") for x in U[1:5, 0] + 5]))
 
 osc = complex(-1, np.sqrt(99))
