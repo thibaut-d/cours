@@ -1145,7 +1145,7 @@ Chapitres et objectifs :
 
 Chapitres et objectifs :
 
-1. **Un pas au hasard** : Simuler une marche et prévoir son étalement
+1. **Un saut au hasard** : Simuler une marche et prévoir son étalement
 2. **La diffusion retrouvée** : Relier marche aléatoire et équation de la chaleur
 3. **Passer d’un état à l’autre** : Écrire une matrice de transition
 4. **Le régime permanent** : Trouver la loi stationnaire et ses conditions

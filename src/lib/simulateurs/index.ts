@@ -46,6 +46,19 @@ import chaineDeMesure from './lecons/chaine-de-mesure';
 import etalonnerEtExprimerUneIncertitude from './lecons/etalonner-et-exprimer-une-incertitude';
 import comprendreUneEdp from './lecons/comprendre-une-edp';
 import transportEtOndes from './lecons/transport-et-ondes';
+import descendreUnePente from './lecons/descendre-une-pente';
+import newtonEtAjustementNonLineaire from './lecons/newton-et-ajustement-non-lineaire';
+import optimiserSousContraintes from './lecons/optimiser-sous-contraintes';
+import differentiationAutomatiqueEtAdjoint from './lecons/differentiation-automatique-et-adjoint';
+import estimerDesParametres from './lecons/estimer-des-parametres';
+import problemesInverses from './lecons/problemes-inverses';
+import verifierEtValider from './lecons/verifier-et-valider';
+import propagerDesIncertitudes from './lecons/propager-des-incertitudes';
+import mesurerLaPerformance from './lecons/mesurer-la-performance';
+import projetTrajectoire from './lecons/projet-trajectoire';
+import projetOscillateur from './lecons/projet-oscillateur';
+import projetBatiment from './lecons/projet-batiment';
+import projetAcoustique from './lecons/projet-acoustique';
 import type { Definition, Valeurs } from './types';
 
 export const parLecon: Record<string, Record<string, Definition>> = {
@@ -94,6 +107,19 @@ export const parLecon: Record<string, Record<string, Definition>> = {
   'etalonner-et-exprimer-une-incertitude': etalonnerEtExprimerUneIncertitude,
   'comprendre-une-edp': comprendreUneEdp,
   'transport-et-ondes': transportEtOndes,
+  'descendre-une-pente': descendreUnePente,
+  'newton-et-ajustement-non-lineaire': newtonEtAjustementNonLineaire,
+  'optimiser-sous-contraintes': optimiserSousContraintes,
+  'differentiation-automatique-et-adjoint': differentiationAutomatiqueEtAdjoint,
+  'estimer-des-parametres': estimerDesParametres,
+  'problemes-inverses': problemesInverses,
+  'verifier-et-valider': verifierEtValider,
+  'propager-des-incertitudes': propagerDesIncertitudes,
+  'mesurer-la-performance': mesurerLaPerformance,
+  'projet-trajectoire': projetTrajectoire,
+  'projet-oscillateur': projetOscillateur,
+  'projet-batiment': projetBatiment,
+  'projet-acoustique': projetAcoustique,
   'differences-finies-et-diffusion': differencesFinies,
 };
 export const definitions: Record<string, Definition> = Object.assign({}, ...Object.values(parLecon));

@@ -18,7 +18,7 @@ cours, 14 leçons. L’auteur a demandé de poursuivre en autonomie : pas d’ar
 référence en Python). `ordre` des leçons de la vague 1 : M1 2, M2 3, P1 4, I1 5, M3 6, M4 7, M5 8, I2 9, M6 10, M7 11, I3 12, M8 13,
 M9 14, P2 15, P3 16, P4 17. Vague 2 : M10 18, M11 19, M12 20, P5 21, P6 22, I4 23, I5 24, O1 25, O2 26, N1 27, N2 28,
 N3 29, N4 30, L1 31. Vague 3 : L2 32, L3 33, L4 34, F1 35, F2 36, S1 37, S2 38, S3 39, A1 40, A3 41, Q1 42, Q2 43, E1 59,
-E3 61 (E2 est à 60). Vague 4 prévue : T1 à T4 44 à 47, K1 48, R1 49, V1 50, V2 51, H1 52, projets à partir de 62.
+E3 61 (E2 est à 60). Vague 4 prévue : T1 à T4 44 à 47, K1 48, R1 49, V1 50, V2 51, H1 52, J1 62, J2 63, J3 64, J5 66.
 
 ## Documents
 
@@ -57,7 +57,10 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 3, lot 2 : L3, F2, S3, E1
 - [ ] Vague 3, lot 3 : L4, S2, A3, E3, Q1
 - [ ] Vague 3, lot 4 : Q2
-- [ ] Vague 4 : fin du tronc commun
+- [ ] Vague 4, lot 1 : T1, T2, T3, H1
+- [ ] Vague 4, lot 2 : T4, K1, V1, V2
+- [ ] Vague 4, lot 3 : R1, J1, J2, J5
+- [ ] Vague 4, lot 4 : J3
 - [ ] Vagues 5 à 10 : spécialisations
 
 ## Décisions
