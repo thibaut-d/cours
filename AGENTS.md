@@ -136,7 +136,8 @@ serveur. Si elle est abîmée ou si des commentaires ont été effacés par erre
 - **Publication directe** (phase de relecture, décidée le 2026-11-10) : contrôles verts → commit sur `main`
   → push, sans redemander. Chaque push sur `main` publie le site par GitHub Actions
   (`.github/workflows/publier.yml`) ; vérifier que la publication passe (`gh run list`). Les brouillons sont
-  publiés aussi (`APERCU: '1'` dans le workflow) pour que l'auteur relise en ligne. Quand le site aura
+  publiés aussi (`APERCU: '1'` dans le workflow) pour que l'auteur relise en ligne ; leur page porte la mention
+  « Brouillon, en cours de relecture » (décidé le 2026-12-23). Quand le site aura
   d'autres lecteurs, revenir à « relecture avant publication » et retirer `APERCU`.
 - Avant un push, contrôle vie privée de ce qui part :
   `node scripts/verifier-prive.mjs --commits origin/main..HEAD`.

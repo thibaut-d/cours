@@ -3,6 +3,12 @@ import AxeBuilder from '@axe-core/playwright';
 
 const url = '/cours/6e/histoire/essai-publie/';
 
+test('une leçon publiée ne porte pas la mention brouillon', async ({ page }) => {
+  await page.goto(url);
+  await expect(page.locator('h1')).toBeVisible();
+  await expect(page.locator('.fiche-brouillon')).toHaveCount(0);
+});
+
 test('le mot reste entier sous son image et le choix des couleurs persiste', async ({ page }) => {
   await page.goto(url);
   const choix = page.getByRole('checkbox', { name: 'Colorer les syllabes' });

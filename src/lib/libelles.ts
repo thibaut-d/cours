@@ -3,6 +3,7 @@ export type Langue = 'fr' | 'en';
 
 const LIBELLES = {
   fr: {
+    brouillon: 'Brouillon, en cours de relecture',
     planDuCours: 'Chapitres du cours',
     sommaire: 'Sommaire',
     chercherCarte: 'Chercher un chapitre, un mot ou un sigle',
@@ -106,6 +107,7 @@ const LIBELLES = {
     signalerEchec: "L'envoi n'a pas marché. Ton texte est gardé, réessaie plus tard.",
   },
   en: {
+    brouillon: 'Draft, under review',
     planDuCours: 'Course chapters',
     sommaire: 'Contents',
     chercherCarte: 'Find a chapter, term or acronym',

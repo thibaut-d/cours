@@ -15,6 +15,10 @@ describe('libelles', () => {
     expect(libelles('fr').public).toBe('Public');
     expect(libelles('en').matiere).toBe('Subject');
   });
+  it('mention des cours non validés', () => {
+    expect(libelles('fr').brouillon).toBe('Brouillon, en cours de relecture');
+    expect(libelles('en').brouillon).toBe('Draft, under review');
+  });
   it('textes exacts des téléchargements (PowerPoint fabriqué au clic, PDF par impression)', () => {
     expect(libelles('fr').preparation).toBe('Préparation…');
     expect(libelles('en').preparation).toBe('Preparing…');
