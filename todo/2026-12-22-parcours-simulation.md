@@ -5,8 +5,8 @@ Premier fichier à lire pour reprendre ce chantier. [Retour à TODO.md](../TODO.
 ## État
 
 **22 décembre 2026 : architecture validée, pilote de deux leçons en brouillon sur le site, en français et en anglais.
-Pilote validé par l’auteur le même jour. 23 décembre 2026 : vague 1 écrite et relue (16 leçons en brouillon), à valider par
-l’auteur avant la vague 2.**
+Pilote validé par l’auteur le même jour. 23 décembre 2026 : vague 1 écrite et relue (16 leçons en brouillon), et validée
+par l’auteur le même jour. Vague 2 en cours, 14 leçons, par lots qui respectent les prérequis.**
 
 - [Une première simulation, de bout en bout](../contenu/superieur/simulation/premiere-simulation/lecon.yaml) (D1)
 - [Différences finies pour la diffusion](../contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml) (E2)
@@ -15,7 +15,8 @@ l’auteur avant la vague 2.**
 À lire avant d’écrire une leçon : [consigne d’auteur](../docs/recettes/consigne-auteur-simulation.md). Un fichier par leçon dans
 `scripts/figures-simulation/` (schémas), `src/lib/simulateurs/lecons/` (simulateurs) et `scripts/simulation/` (valeurs de
 référence en Python). `ordre` des leçons de la vague 1 : M1 2, M2 3, P1 4, I1 5, M3 6, M4 7, M5 8, I2 9, M6 10, M7 11, I3 12, M8 13,
-M9 14, P2 15, P3 16, P4 17.
+M9 14, P2 15, P3 16, P4 17. Vague 2 : M10 18, M11 19, M12 20, P5 21, P6 22, I4 23, I5 24, O1 25, O2 26, N1 27, N2 28,
+N3 29, N4 30, L1 31.
 
 ## Documents
 
@@ -44,8 +45,13 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 1, lot 2 : M3, M4, M5, I2
 - [x] Vague 1, lot 3 : M6, M7, I3, M8
 - [x] Vague 1, lot 4 : M9, P2, P3, P4
-- [ ] **Validation de la vague 1 par l’auteur**
-- [ ] Vagues 2 à 4 : reste du tronc commun
+- [x] Validation de la vague 1 par l’auteur
+- [ ] Vague 2, lot 1 : M10, M11, I4, N1
+- [ ] Vague 2, lot 2 : M12, P5, I5, O1
+- [ ] Vague 2, lot 3 : P6, L1, N2, N3
+- [ ] Vague 2, lot 4 : O2, N4
+- [ ] **Validation de la vague 2 par l’auteur**
+- [ ] Vagues 3 et 4 : reste du tronc commun
 - [ ] Vagues 5 à 10 : spécialisations
 
 ## Décisions
@@ -58,6 +64,7 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - 22 décembre 2026 : « Continue », en réponse à la demande de validation de l’architecture et de lancement du pilote.
 - 22 décembre 2026 : « Oui, lance la vague 1 », en réponse à la demande de validation de la forme du pilote. Les choix pris
   pendant le pilote, présentés avec cette demande, sont donc retenus.
+- 23 décembre 2026 : « Oui, lance la vague 2 », en réponse à la demande de validation de la vague 1.
 
 ### Prises en son nom, acceptées avec l’architecture
 
@@ -85,5 +92,7 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 ## À surveiller
 
 - L’audit de vision industrielle du même jour propose six leçons communes. Voir la table de l’audit avant d’en écrire une.
+- Un kit de maths pour la vision et la robotique (TODO.md, 23 décembre) prévoit « Dérivées partielles et jacobiennes » et « Moindres
+  carrés et rang » : à accorder avec M9, L2, L3 et T2 avant la vague 3.
 - La partie A n’a pas de A4 : MCMC a été déplacé en K2.
 - X1 est placée avant R3 dans `programme.yaml`, car R3 utilise un réseau de neurones.
