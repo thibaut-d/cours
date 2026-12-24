@@ -239,6 +239,20 @@ Lot 3 : un progrès attribué à la méthode avancée alors qu’une descente or
 conditions (J8), un classement inversé par des prix inventés et attribué à la décision (V4), une mesure conseillée qui ne mesure pas
 ce que le modèle suppose (V4), des réglages choisis en connaissant la vérité sans le dire (V5), des murs dits froids à 15 °C (V5).
 
+### Mesures de la vague 6
+
+| Lot | Leçon | Cartes | Programmes | Simulateurs | Points relevés |
+| --- | --- | --- | --- | --- | --- |
+| 1 | S4, bifurcations et chaos | 28 | 4 | 1 | 20 |
+| 1 | F5, temps-fréquence et ondelettes | 26 | 4 | 1 | 12 |
+| 1 | A7, simuler une foule d’agents | 27 | 4 | 1 | 15 |
+| 1 | K3, observabilité et filtre de Kalman | 27 | 4 | 1 | 14 |
+
+Lot 1 : une médiane chaotique qui pouvait s’afficher 21 ou 22 selon la machine (S4), une durée typique présentée comme une garantie (S4),
+une marge de ± 1,3 ms trop étroite, tirée de 200 essais seulement (F5), une méthode simple meilleure, citée seulement dans un volet (F5),
+un accord dû en partie à la chance entre deux vitesses de bouchon (A7), une bonne méthode simple absente du duel (K3), des programmes
+qui s’importent entre eux sans que la page donne leur nom (K3).
+
 ## Circuit d’une leçon
 
 1. Relire la fiche du syllabus. Vérifier que chaque prérequis est vraiment enseigné ; corriger `programme.yaml` si besoin.

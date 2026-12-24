@@ -213,6 +213,12 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
 - Deux réponses d’accord peuvent être fausses ensemble : la leçon le dit quand elle s’appuie sur un accord.
 - Un gain mesuré par tirages peut être chanceux lui aussi : le refaire avec dix fois plus de tirages, et le dire s’il change.
 - Un seuil tiré de nos calculs est dit nôtre, avec la grandeur et le cas pour lesquels il vaut.
+- Un duel cherche d’abord la meilleure méthode simple, bien réglée. Si elle fait mieux ou presque, c’est sur la carte, pas dans un volet.
+- Une marge à 95 % se vérifie sur au moins mille tirages, et sur le cas exact de la leçon.
+- Une durée ou une valeur typique n’est pas une garantie : la carte dit la part des cas qui font moins bien.
+- Un accord entre un calcul et une simulation se teste avec d’autres réglages de mesure, et chaque hypothèse du calcul se contrôle à part.
+- « Le contrôle ne voit pas la faute » dit la durée observée et les contrôles essayés.
+- Quand un programme en importe un autre, le nom de chaque fichier à enregistrer se lit sur la carte.
 - Pour un mouvement chaotique, on ne montre que ce qui résiste à un pas plus petit et à une autre méthode.
 - Avant de conseiller une méthode, la comparer aux méthodes connues qui font mieux, ou dire entre lesquelles on choisit.
 - Deux méthodes se comparent avec la même information, le même budget, et chacune à son meilleur réglage.

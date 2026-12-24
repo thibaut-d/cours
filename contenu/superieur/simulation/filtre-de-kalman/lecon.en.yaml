@@ -1,0 +1,1416 @@
+# Leçon en brouillon (vague 6, leçon K3).
+# Public : supérieur, spécialisation. Frontière : EKF, UKF, particules, identification et assimilation sont dans d’autres leçons.
+# Cas : la pièce à deux nœuds de « Systèmes raides et méthodes implicites » (air 0,10 MJ/K, mur 1,34 MJ/K, 40 et 200 W/K, dehors 5 °C) ; chauffage
+# coupé de 0 à 8 h, puis 600 W ; un relevé de l’air toutes les 10 min, σ = 0,2 °C ; bruit de modèle inventé, 1,2 et 0,15 °C par racine d’heure.
+# Journée montrée : graine 2028 (2026 et 2027 écartées, dit sur la carte des innovations). Statistiques : 2 000 journées.
+# Lettres : x̂ état estimé, F passage d’un pas, b effet d’un watt, Φ chaleur reçue par l’air en watts, w secousse, H ligne de mesure, z relevé, v erreur de lecture,
+# ⁻ avant le relevé, P covariance de l’erreur, Q covariance du bruit de modèle, R variance du thermomètre, K gain, ν innovation, S sa variance,
+# α multiplicateur de Q, M gain du lissage, V covariance du départ (observabilité).
+# Nombres : scripts/simulation/filtre-de-kalman.py, code/ et le simulateur.
+titre: Observability and the Kalman filter
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 75
+langue: en
+statut: brouillon
+resume: A thermometer reads the air of a room; the wall stays hidden. Write the model, check that the wall is
+  observable, find it with a Kalman filter, then judge this filter by its innovations.
+sources:
+  - libelle: "Särkkä · Bayesian Filtering and Smoothing, 2013 (PDF): Kalman filter (theorem 4.2), best linear
+      filter, Rauch–Tung–Striebel smoother (theorem 8.2), likelihood (chapter 12)"
+    url: https://users.aalto.fi/~ssarkka/pub/cup_book_online_20131111.pdf
+  - libelle: "Särkkä and Solin · Applied Stochastic Differential Equations, 2019 (PDF): discretisation, Q from a
+      matrix exponential (section 6.3)"
+    url: https://users.aalto.fi/~ssarkka/pub/sde_book.pdf
+  - libelle: "Stanford, course EE363 · Observability and state estimation (PDF): rank, and covariance of the
+      starting state"
+    url: https://ee363.stanford.edu/lectures/011_observ.pdf
+  - libelle: "Welch and Bishop · An Introduction to the Kalman Filter (PDF): measuring R separately, difficulty of
+      choosing Q"
+    url: https://techreports.cs.unc.edu/papers/95-041.pdf
+  - libelle: "Matsinos · The Kalman Filter: a didactical overview, 2016: Joseph form for any gain, conditions for
+      optimality"
+    url: https://arxiv.org/abs/1607.05590
+  - libelle: "Chen and colleagues · Kalman Filter Auto-tuning, 2023: sum of squared innovations, chi-squared and
+      degrees of freedom"
+    url: https://arxiv.org/abs/2306.07225
+  - libelle: "Pathak and colleagues · Estimating Buildings’ Parameters over Time Including Prior Knowledge, 2019:
+      houses where only the indoor air is measured, hidden envelope"
+    url: https://arxiv.org/abs/1901.07469
+introduction: >-
+  One winter evening, the heating is switched off. A thermometer reads the air of the room every ten minutes.
+  The wall holds almost all the heat, and nobody measures it. Can we know the temperature of the wall by
+  measuring only the air?
+
+
+  A Kalman filter answers in two stages: it predicts with a model, then corrects with the reading. But first
+  we must know whether the wall leaves a trace in the air, and then know when to distrust the answer.
+
+
+  You need the room with two temperatures from “Stiff systems and implicit methods”, the matrix exponential
+  from “Eigenvalues and special directions”, the covariance and the chi-squared distribution from “From
+  randomness to data”, and the combination of two bells from “Estimating, from likelihood to Bayes”. The four
+  programs, in Python with NumPy and SciPy, are optional; save them in the same folder, under the given names,
+  in the order of the cards.
+
+
+  By the end, you will be able to write a Kalman filter with several states and judge it by its innovations.
+  The room, its noises and its readings are invented or made by a program.
+chapitres:
+  - titre: A hidden state
+    introduction: The heating has just been switched off. The air cools quickly, the wall slowly, and a single
+      thermometer reads the air. Before guessing the wall, we must write down what we know about the room, and
+      own up to what we do not know.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: hidden state
+        phrases:
+          - A thermometer reads the air temperature, every 10 minutes. Nobody measures the wall.
+          - Yet it is mostly the wall that holds the heat. If it is cold, the room will cool quickly tonight,
+            even if the air still feels fine.
+          - "A quantity that decides what comes next, and that nobody measures, is called a hidden state. The
+            goal of this lesson: to estimate it, and to say with how much doubt."
+        image:
+          fichier: 01-cache.webp
+          credit: originale
+          alt: "Title: one thermometer, two temperatures. A room: on the left, a wall in red with a question mark; in
+            the middle, a thermometer. Text: air, 17.9 °C, read every 10 minutes. At the bottom: nobody
+            measures the wall."
+        enSavoirPlus: >-
+          ## Our test day
+
+
+          - at the start: the heating is switched off, air and wall at 20 °C
+
+          - from 0 to 8 h: heating off
+
+          - from 8 to 24 h: 600 W
+
+          - outside: 5 °C, all the time
+
+
+          The program makes this day. The filter only receives the air readings, the heating and the outside
+          temperature.
+
+
+          ## Other hidden states
+
+
+          - a battery: its charge, while we measure a voltage
+
+          - a robot: its speed, while we measure a position
+
+
+          “Tracking a defect in a video” already estimates a speed from positions alone.
+
+
+          ## With real houses
+
+
+          The 2019 article cited at the bottom of the page follows the envelope of a house in this way. It is
+          hidden; only the indoor air is measured.
+      - motCle: state-space model
+        phrases:
+          - "The state gathers the numbers that are enough to predict what comes next. Here there are two:
+            T_a, the air temperature, and T_m, the wall temperature (m for “mur”, the French word), in °C."
+          - The air loses 40 W per degree of difference with the 5 °C outside. It exchanges 200 W per degree
+            with the wall, and receives the heating. The wall only touches the air.
+          - C_a = 0.10 MJ/K and C_m = 1.34 MJ/K are the heat stored per degree. T_a′ and T_m′ are the slopes
+            in time.
+        formule: C_a · T_a′ = 40 · (5 − T_a) + 200 · (T_m − T_a) + heating; C_m · T_m′ = 200 · (T_a − T_m)
+        formuleTex: \begin{gathered} C_a\,T_a' = 40\,(5 - T_a) \\ {} + 200\,(T_m - T_a) + \text{heating} \\ C_m\,T_m'
+          = 200\,(T_a - T_m) \end{gathered}
+        image:
+          fichier: 02-modele.webp
+          credit: originale
+          alt: "Title: two states, three flows of heat. A wall box, 1.34 MJ/K, linked to an air box, 0.10 MJ/K, by 200
+            W/K both ways. The air is linked to the outside by 40 W/K. A purple arrow enters the air: heating,
+            0 or 600 W. At the bottom: the wall only touches the air."
+        enSavoirPlus: >-
+          This is the room from “Stiff systems and implicit methods”, with the same values. “Wall” means
+          “walls and furniture, all at the same temperature”. So it is not the surface of the wall that you
+          touch.
+
+
+          ## Not the same wall as in the project
+
+
+          In “Heating a building”, the concrete also loses heat directly to the outside, and the furniture has
+          its own node. Here, all the losses go through the air. The total is still that of our usual room: 40
+          W/K and 1.44 MJ/K.
+
+
+          ## Why “enough”?
+
+
+          If we know T_a and T_m now, the past teaches us nothing more about what comes next. This is the
+          property from “Random walks and Markov chains”. With T_a alone, it would be false: what comes next
+          also depends on the wall.
+      - motCle: discretisation
+        phrases:
+          - "The readings come every 10 minutes. So we jump from one reading to the next, with no
+            approximation, thanks to the matrix exponential: F = e^(Ah). A gathers the coefficients of the two
+            equations, per hour, and h is the time step."
+          - "Φ is the heat received by the air, in watts: 40 × 5 from the outside term, plus the heating. The
+            vector b says what each watt adds in one time step."
+          - "Example: air and wall at 20 °C, heating off, so Φ = 200 W. b · Φ adds 0.65 °C to the air and 0.03
+            °C to the wall. Ten minutes later, the model predicts 18.1 °C for the air and 19.9 °C for the
+            wall."
+          - Save this program as pas.py.
+        formule: next state = F · state + b · Φ; F = [0.258 0.612 ; 0.046 0.947] for 10 minutes
+        formuleTex: \begin{gathered} x_{k+1} = F\,x_k + b\,\Phi_k \\ F = e^{Ah} = \begin{pmatrix} 0.258 & 0.612 \\
+          0.046 & 0.947 \end{pmatrix} \end{gathered}
+        code: code/pas.py
+        image:
+          fichier: 03-pas.webp
+          credit: originale
+          alt: "Title: jump from one reading to the next. Over one hour, the air, in blue, goes from 20 to a little over
+            16 °C, fast then slowly. The wall, in red, barely drops below 20. One point on each curve every 10
+            minutes. At the bottom: each jump, new state = F × state + heat."
+        enSavoirPlus: >-
+          x_k is the state at reading number k: the vector (T_a, T_m). In “Surrogate models and Gaussian
+          processes”, Φ means something else: an area under the bell.
+
+
+          ## Reading F
+
+
+          First row: ten minutes from now, the air keeps 26% of its value, and takes 61% of the wall’s.
+
+
+          = 0.258 × 20 = 5.16
+
+          0.612 × 20 = 12.24
+
+          5.16 + 12.24 = 17.4
+
+
+          With b · Φ, we get 18.1 °C.
+
+
+          ## The condition
+
+
+          Φ must stay constant during the time step. If the heating changes between two readings, we take two
+          shorter steps.
+
+
+          ## Reading the program
+
+
+          - a and m: °C per hour for 1 W, in the air and in the wall (“mur”)
+
+          - E: the exponential that gives F and Q together
+
+          - Q: the process noise, on the next card
+
+          - “echange”: the air–wall exchange, in W/K
+      - motCle: process noise
+        phrases:
+          - A door opens, someone comes in, the sun moves round. The model ignores this heat. We sum it up as
+            a random kick at each step, written w.
+          - "We assume that these kicks are zero on average, and unrelated from one step to the next. Their
+            covariance matrix is called Q: it describes the process noise."
+          - In our made-up room, over 10 minutes, w has a standard deviation of 0.28 °C on the air and 0.06 °C
+            on the wall.
+        formule: next state = F · state + b · Φ + w, where w has mean 0 and covariance Q
+        formuleTex: "\\begin{gathered} x_{k+1} = F\\,x_k + b\\,\\Phi_k + w_k \\\\ w_k : \\text{mean } 0,\\
+          \\text{covariance } Q \\end{gathered}"
+        image:
+          fichier: 04-bruit.webp
+          credit: originale
+          alt: "Title: same start, ten minutes later. From one point, an arrow F leads to a cloud of nine points spread
+            along a bell. Text: standard deviation, √Q; air, 0.28 °C; wall, 0.06 °C. At the bottom: doors,
+            people, sun, heat the model ignores; a random kick at each step."
+        enSavoirPlus: >-
+          The matrix Q for 10 minutes, in °C²:
+
+
+          = Q = [0.0810 0.0044 ;
+
+          0.0044 0.0038]
+
+
+          On the diagonal, the variances: √0.0810 = 0.28 °C for the air, √0.0038 = 0.06 °C for the wall. Next
+          to them, the covariance from “From randomness to data”: a kick on the air partly passes into the
+          wall.
+
+
+          ## A convenient assumption
+
+
+          A real window stays open for several steps in a row: the assumption is then false. Heat that lasts
+          is better described by one more state.
+
+
+          ## Letters used elsewhere
+
+
+          - Q: heat
+
+          - K, the gain of chapter 3: a kernel
+
+          - H: a transfer function, or the exchange with the wall in “Calibrating a model with its defect”
+
+          - S: a sum of squares, here the variance of the innovation
+
+
+          Here, Q, R and P are variances or covariances, as in “Localisation and navigation”.
+      - motCle: process noise and time step
+        phrases:
+          - "Q depends on the time step. Over one hour instead of 10 minutes, the wall’s standard deviation
+            goes from 0.06 to 0.15 °C: its kicks add up, and the wall keeps them."
+          - "The air’s only goes from 0.28 to 0.32 °C. The air forgets: the wall pulls it back within minutes."
+          - So if you change the time step, compute Q again. The formula adds up all the small kicks of the
+            step, each partly forgotten.
+        formule: "Q = integral, from 0 to h, of e^(As) · Q_c · e^(Aᵀs); Q_c: variances received per hour"
+        formuleTex: "\\begin{gathered} Q = \\int_0^h e^{As}\\,Q_c\\,e^{A^{\\mathsf T}s}\\,ds \\\\ Q_c :
+          \\text{variances per hour} \\end{gathered}"
+        image:
+          fichier: 05-q-du-pas.webp
+          credit: originale
+          alt: "Title: the noise added in one step. Standard deviation against the step, from 0 to 60 min. The air, in
+            blue, rises fast then levels off at 0.32 °C. The wall, in red, rises slowly to 0.15 °C. In dashed
+            grey, if the air forgot nothing, the √h curve leaves the frame."
+        enSavoirPlus: >-
+          ## The shortcut, and its error
+
+
+          We often read Q = Q_c · h: the variance grows like the step. Let us try with our made-up values,
+          1.44 °C² per hour for the air and 0.0225 for the wall. For one hour:
+
+
+          - wall: √0.0225 = 0.15 °C, almost exact
+
+          - air: √1.44 = 1.2 °C, instead of 0.32
+
+
+          For the air, the shortcut is therefore wrong by a factor of about 4. Even at 10 minutes, it gives
+          0.49 instead of 0.28 °C. It only holds if the step is short compared with the reaction time, about 7
+          minutes here.
+
+
+          ## Without computing the integral
+
+
+          The program pas.py puts A, Q_c and Aᵀ in a 4 × 4 matrix, and takes a single exponential. The book by
+          Särkkä and Solin proves this method, in section 6.3.
+      - motCle: measurement equation
+        phrases:
+          - "The reading z is what the thermometer sees. The row H = [1 0] picks the air out of the state: 1
+            times the air, 0 times the wall."
+          - "The thermometer’s error, written v, is added. It is random, zero on average, with a standard
+            deviation of 0.2 °C. Its variance is called R: 0.2² = 0.04 °C²."
+          - "The model is complete: F and Q say how the room moves on, H and R say what we see of it."
+        formule: "z = H · state + v; H = [1 0]; variance of v: R = 0.04 °C²"
+        formuleTex: \begin{gathered} z_k = H\,x_k + v_k \\ H = \begin{pmatrix} 1 & 0 \end{pmatrix},\quad R = 0.04\
+          \text{°C}^2 \end{gathered}
+        image:
+          fichier: 06-mesure.webp
+          credit: originale
+          alt: "Title: what the thermometer sees. The air box leads to the reading z, with × 1. The wall box does not: ×
+            0, and a cross. Noise also enters z, with a standard deviation of 0.2 °C. At the bottom: H = [1
+            0], R = 0.2² = 0.04 °C²."
+        enSavoirPlus: >-
+          ## Two noises not to be confused
+
+
+          - w, with covariance Q: it really changes the room
+
+          - v, with variance R: it only changes what we read
+
+
+          An open door cools the air for good: the kick stays in the state. A reading error is gone at the
+          next reading.
+
+
+          ## With two thermometers
+
+
+          A second thermometer fixed to the wall would add a row to H:
+
+
+          = H = [1 0 ; 0 1]
+
+
+          R would become a 2 × 2 matrix, with one variance per sensor.
+
+
+          ## What v does not contain
+
+
+          A thermometer that always reads 0.5 °C too high does not have an error that is zero on average. R
+          does not describe this fault. We correct it by calibration, as in “Calibrating and stating an
+          uncertainty”. Chapter 4 shows what it costs if we forget it.
+    questions:
+      - question: Air at 16 °C, wall at 18 °C, heating off. With F and b · Φ = 0.65 °C for the air, what does the
+          model predict for the air in 10 minutes?
+        reponse: "0.258 × 16 + 0.612 × 18 + 0.65 = 15.8 °C. The air keeps dropping a little: it loses more to the
+          outside than it receives from the wall."
+      - question: You move to one reading per hour, and keep the Q computed for 10 minutes. What mistake do you make
+          about the wall?
+        reponse: "You report kicks of 0.06 °C instead of 0.15 °C: the filter will trust its model too much. You must
+          compute F, b and Q again for the new step."
+      - question: A cat sleeps against the thermometer every other night and warms it. Is this process noise or
+          measurement noise?
+        reponse: "It mostly changes what we read, not the room: it affects the measurement. But the error lasts for
+          hours and always goes the same way. So it is not the noise v of the model: we must move the sensor,
+          or describe this offset."
+  - titre: Is it observable?
+    introduction: "The thermometer does not see the wall. No calculation can invent what the readings do not
+      contain. So before writing a filter, we ask: does the wall leave a trace in the air? And is this trace
+      clear enough?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: trace of the wall in the air
+        phrases:
+          - The air is at 20 °C and we switch off the heating. If the wall is at 14 °C, the air drops to 14.4
+            °C in 10 minutes. If the wall is at 18 °C, the air only drops to 16.8 °C.
+          - The two curves are 2.4 °C apart. The thermometer, with its error of 0.2 °C, sees the difference
+            very well.
+          - One reading alone says nothing about the wall. It is the movement of the air, together with the
+            model, that gives it away.
+        image:
+          fichier: 07-deviner.webp
+          credit: originale
+          alt: "Title: two walls, two different curves of the air. Horizontal axis from 0 to 60 min; vertical axis, the
+            air, from 12 to 20 °C. Both curves start at 20 °C. Wall at 18 °C, in red: 16.8 °C at 10 min, then
+            15.2 after one hour. Wall at 14 °C, in purple: 14.4 then 12.3. At the bottom: air in °C, both
+            start at 20, heating off."
+        enSavoirPlus: >-
+          ## Where does 2.4 °C come from?
+
+
+          The two walls differ by 4 °C. In F, the wall counts for 0.612 in the air ten minutes from now:
+
+
+          = 0.612 × 4 = 2.45
+
+
+          ## Finding the wall by hand
+
+
+          Without any noise, one division is enough. The air starts at 20 and reaches 16.84 °C; 0.258 × 20 =
+          5.16, and b · Φ is 0.65 °C:
+
+
+          = 16.84 − 5.16 − 0.65 = 11.03
+
+          11.03 / 0.612 = 18.0 °C
+
+
+          With the thermometer’s noise, this division amplifies the error. The filter will do better by
+          combining all the readings.
+
+
+          ## What is assumed
+
+
+          We know the exchange of 200 W/K between the air and the wall. If it is wrong, the division gives
+          another wall, without any warning. This condition will come back until the last card.
+      - motCle: observability
+        phrases:
+          - A state is observable if two different starts always give different readings, when there is no
+            noise and no error in the model.
+          - "To find out, write one row per reading. Now, we see H. One step later, we see H · F. The number
+            of independent rows is the rank: it must equal the number of states."
+          - "Here, the second row is [0.258 0.612]. The 0.612 shows the wall: the two rows are independent.
+            The rank is 2, so the wall is observable."
+        formule: rank of [H ; H · F] = 2 = number of states
+        formuleTex: \begin{gathered} \begin{pmatrix} H \\ HF \end{pmatrix} = \begin{pmatrix} 1 & 0 \\ 0.258 & 0.612
+          \end{pmatrix} \\ \text{rank } 2 = \text{number of states} \end{gathered}
+        image:
+          fichier: 08-observable.webp
+          credit: originale
+          alt: "Title: one row per reading. A table with two columns, air and wall. H, now: 1 and 0. HF, 10 min later:
+            0.258 and 0.612. An arrow points at 0.612. At the bottom: 0.612 is not zero, rank 2, observable."
+        enSavoirPlus: >-
+          ## Why the rank?
+
+
+          Without noise, the readings, once the part due to Φ is removed, are H · x₀, then H · F · x₀. This is
+          a linear system with unknown x₀. It has a single solution if there are enough independent rows: this
+          is the rank from “Bases, rank and projections”.
+
+
+          With n states, it is enough to look at n rows, up to H · Fⁿ⁻¹. The following ones bring no new
+          direction: we accept this without proof.
+
+
+          ## A check that can fail
+
+
+          Cut the link between the air and the wall: the exchange is 0. Then 0.612 becomes 0, the second row
+          becomes [0.787 0], and the rank drops to 1. The wall no longer leaves a trace.
+
+
+          ## With NumPy
+
+
+          np.linalg.matrix_rank counts the independent rows, up to a tolerance.
+      - motCle: unobservable state
+        phrases:
+          - Cut the wall into two identical walls, facing each other. Each exchanges 100 W/K with the air. The
+            state now has three temperatures.
+          - "One wall at 22 °C and the other at 14 °C, or both at 18 °C: the air follows exactly the same
+            curve. It only feels the average of the two walls."
+          - The rank is 2 for 3 states. No reading of the air, however perfect, will tell which of the two
+            walls is cold.
+        formule: the air receives 100 · (T₁ − T_a) + 100 · (T₂ − T_a) = 200 · (average of the walls − T_a)
+        formuleTex: \begin{gathered} 100\,(T_1 - T_a) + 100\,(T_2 - T_a) \\ = 200\left(\frac{T_1 + T_2}{2} -
+          T_a\right) \end{gathered}
+        image:
+          fichier: 09-jumeaux.webp
+          credit: originale
+          alt: "Title: two identical walls, one thermometer. On the left, a room with one wall at 22 and one at 14. On
+            the right, the same room with two walls at 18. An equals sign between them. Text: the air follows
+            exactly the same curve; rank 2 for 3 states, not observable."
+        enSavoirPlus: >-
+          T₁ and T₂ are the temperatures of the two walls. Each stores 0.67 MJ/K, half of 1.34.
+
+
+          ## Why the average is enough for the air
+
+
+          The two walls have the same equation. So their average follows the equation of the single wall, and
+          their difference never touches the air.
+
+
+          ## Unobservable, but not everlasting
+
+
+          In the model, the difference dies out by itself, with a time constant of:
+
+
+          = 0.67 × 10⁶ / 100 = 6,700 s
+
+          6,700 / 3,600 = 1.86 h
+
+
+          After a night with no new kick, the two walls are therefore almost equal. But it is the model that
+          says so, not the readings. A difference that is kept up, such as sun on one wall only, would stay
+          invisible.
+
+
+          ## What to do?
+
+
+          Add a sensor on one wall, or report only the average.
+      - motCle: how observable?
+        phrases:
+          - "Make the two walls slightly different: one stores 5% more heat than the average, the other 5%
+            less. The rank goes up to 3: everything is observable."
+          - Yet after 24 h of readings, the standard deviation on the starting difference between the walls is
+            still 5.2 °C. The answer exists, but it is unusable.
+          - "The rank answers yes or no. To know whether it is useful, compute the doubt: add up the
+            information of each reading, then take the inverse. For our single wall, four readings already
+            give 0.17 °C."
+        formule: covariance of the start = inverse of the sum of (H·Fᵏ)ᵀ · (H·Fᵏ) / R
+        formuleTex: V = \left(\sum_{k} \frac{(HF^k)^{\mathsf T}(HF^k)}{R}\right)^{-1}
+        image:
+          fichier: 10-degre.webp
+          credit: originale
+          alt: "Title: rank 3 each time, is the answer useful? Three bars: standard deviation of the gap between the two
+            walls after 24 h of readings, against the difference in capacity. ± 5%: 5.2 °C. ± 10%: 2.6 °C. ±
+            33%: 0.8 °C. At the bottom: observable is not enough, compute the doubt."
+        enSavoirPlus: >-
+          V is the covariance of the starting state. The sum runs over the readings, numbered k = 0, 1, 2…
+
+
+          ## Seen before
+
+
+          This is the Fisher information from “Estimating, from likelihood to Bayes”, with a matrix instead of
+          a number. Control courses call the sum, without the R, the observability Gramian.
+
+
+          ## Our single wall
+
+
+          Standard deviation on the wall at the first reading, against the number of readings:
+
+
+          - 2 readings: 0.34 °C
+
+          - 4 readings: 0.17 °C
+
+          - 7 readings, one hour: 0.12 °C
+
+          - 13 readings, two hours: 0.08 °C
+
+
+          ## What this calculation assumes
+
+
+          An exact model, with no process noise, and no starting idea. So this is a very favourable case. If
+          the doubt is already too large here, process noise will not help. The filter in the next chapter
+          counts Q as well.
+    questions:
+      - question: A system has a position and a constant speed as its state. In one step, position ← position + speed.
+          We only measure the position. Is the speed observable?
+        reponse: "Yes. H = [1 0] and H · F = [1 1]. The two rows are independent: the rank is 2. Without noise, two
+          positions are enough to find the speed."
+      - question: Same system, but we only measure the speed. What about the position?
+        reponse: "H = [0 1] and H · F = [0 1]: the same row, so rank 1. The position is not observable. A car that
+          only knows its speed does not know where it started."
+      - question: "A colleague says: “The rank is full, so my sensor is enough.” What do you ask?"
+        reponse: The standard deviation obtained on each state, with the real sensor noise and the real duration. Two
+          walls that differ by ± 5% have full rank, and yet 5.2 °C of doubt after a day.
+  - titre: Predict and correct
+    introduction: The model predicts one temperature, the thermometer reads another. Neither is perfect, but we
+      know the doubt of each. How do we combine them, reading after reading, without keeping the whole past in
+      memory?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: prediction
+        phrases:
+          - "The filter remembers two things: an estimate x̂ of the state, and its covariance matrix P, that
+            is, its doubt."
+          - Before each reading, it moves one step forward. The estimate follows the model. The doubt also
+            goes through F, then grows by Q, because the model ignores doors and sun.
+          - The small sign ⁻ means “before reading the thermometer”.
+        formule: x̂⁻ = F · x̂ + b · Φ; P⁻ = F · P · Fᵀ + Q
+        formuleTex: \begin{gathered} \hat x^- = F\,\hat x + b\,\Phi \\ P^- = F\,P\,F^{\mathsf T} + Q \end{gathered}
+        image:
+          fichier: 11-predire.webp
+          credit: originale
+          alt: "Title: predict, the bell moves and widens. On the right, a narrow purple bell: before. An arrow goes
+            left, towards a wider and lower blue bell: 10 min later. At the bottom: F moves the centre and the
+            bell; Q widens it, the model is not perfect."
+        enSavoirPlus: >-
+          ## Where does F · P · Fᵀ come from?
+
+
+          If the error on the state is e, it becomes F · e one step later. Its covariance becomes F · P · Fᵀ:
+          this is the rule from “Propagating uncertainties in a simulation”, written with matrices. The kick w
+          is independent of e, so the covariances add up.
+
+
+          With a single number, the rule is easier to read:
+
+
+          = variance before the reading
+
+          = f² × u² + q
+
+
+          - u: the standard deviation now; the variance is its square
+
+          - f: what is left of the error after one step
+
+          - q: the variance of the kick
+
+
+          ## The doubt does not always grow
+
+
+          If f is smaller than 1, the first part shrinks: the room forgets. It is Q that keeps the doubt from
+          falling to zero.
+      - motCle: update and gain
+        phrases:
+          - Take the air alone. The model predicts 17.0 °C, standard deviation 0.3. The thermometer reads 17.5
+            °C, standard deviation 0.2. Bayes combines the two bells into one.
+          - "The centre starts from the prediction and goes towards the reading by a fraction K, the gain.
+            Here, K = 0.3² / (0.3² + 0.2²) = 0.69: we get to 17.35 °C."
+          - "The new standard deviation is 0.17 °C: less than either of the first two. Two imperfect,
+            independent opinions are better than one."
+        formule: K = P⁻ / (P⁻ + R); x̂ = x̂⁻ + K · (z − x̂⁻); P = (1 − K) · P⁻
+        formuleTex: \begin{gathered} K = \frac{P^-}{P^- + R} \\ \hat x = \hat x^- + K\,(z - \hat x^-) \\ P = (1 -
+          K)\,P^- \end{gathered}
+        image:
+          fichier: 12-corriger.webp
+          credit: originale
+          alt: "Title: correct, between the two, near the surer one. Blue bell, prediction: 17.0, std 0.3. Green bell,
+            reading: 17.5, std 0.2. Purple bell, taller and narrower, between the two: 17.35, std 0.17. At the
+            bottom: K = 0.09 / (0.09 + 0.04) = 0.69; std means standard deviation, in °C."
+        enSavoirPlus: >-
+          Here P⁻ is a single number, the variance of the prediction. R is the variance of the thermometer.
+
+
+          ## This is Bayes’ formula
+
+
+          “Estimating, from likelihood to Bayes” combines two bells like this: the precisions, 1/variance, add
+          up.
+
+
+          = 1/P = 1/P⁻ + 1/R
+
+
+          The prediction plays the role of the prior, m₀ and u₀, and the reading that of m₁ and u₁. We use a
+          common denominator:
+
+
+          = P = P⁻ · R / (P⁻ + R)
+
+          = (1 − K) · P⁻
+
+
+          The centre is the average weighted by the precisions:
+
+
+          = x̂ = P · (x̂⁻/P⁻ + z/R)
+
+          = (1 − K) · x̂⁻ + K · z
+
+
+          This is the same as x̂⁻ + K · (z − x̂⁻).
+
+
+          ## The two extremes
+
+
+          - R very small: K goes to 1, we follow the reading
+
+          - P⁻ very small: K goes to 0, we follow the model
+      - motCle: the covariance corrects the wall
+        phrases:
+          - "How does the air reading correct the wall? Through the covariance. In the prediction, a warmer
+            wall goes with warmer air: the cloud of possible states is tilted."
+          - At the first reading, the filter expected 16.2 °C in the air, and reads 17.9 °C. So the air is
+            warmer than expected. The wall must be too.
+          - Its estimate rises from 17.1 to 19.5 °C, and its standard deviation falls from 2.8 to 0.6 °C.
+            Without covariance between the air and the wall, the wall would not have moved.
+        formule: wall gain = covariance(air, wall) / (air variance + R)
+        formuleTex: K_{\text{wall}} = \dfrac{\operatorname{cov}(\text{air},
+          \text{wall})}{\operatorname{var}(\text{air}) + R}
+        image:
+          fichier: 13-covariance.webp
+          credit: originale
+          alt: "Title: the air speaks for the wall. Air on the horizontal axis, wall on the vertical axis, in °C. A long
+            tilted grey dashed ellipse: predicted. A vertical blue band: air read, 17.9 °C. An arrow goes up
+            to a small purple ellipse, where the band cuts the large one: corrected. At the bottom: warmer air
+            than expected, warmer wall too."
+        enSavoirPlus: >-
+          ## The numbers of the first reading
+
+
+          At the start, we give the filter a vague idea: air at 20 °C, standard deviation 1, and wall at 17
+          °C, standard deviation 3. After one step:
+
+
+          = P⁻ = [3.52 5.24 ;
+
+          5.24 8.09]
+
+
+          The wall gain is 5.24 / (3.52 + 0.04) = 1.47. So a gap of 1.65 °C on the air raises the wall by 1.47
+          × 1.65 = 2.4 °C.
+
+
+          This first reading counts as two: the starting idea about the air, 20 °C with a standard deviation
+          of 1 °C, plays the part of an earlier reading.
+
+
+          ## A gain greater than 1?
+
+
+          Yes, this is normal. In 10 minutes the air only takes up 61% of the wall. If the air exceeds the
+          prediction by 1 °C, the wall probably exceeds it by more than 1 °C.
+
+
+          ## In the picture
+
+
+          The ellipses, those from “From randomness to data”, are drawn at 1.5 and 2 standard deviations, to
+          stay readable.
+      - motCle: Kalman filter
+        phrases:
+          - With several states, the numbers become matrices, and nothing else changes. Two lines predict,
+            three lines correct. This is the Kalman filter.
+          - "H · P⁻ · Hᵀ is the doubt on the predicted air. We add R, the variance of the thermometer. K has
+            two numbers: a gain for the air, one for the wall."
+          - At each reading, we keep only x̂ and P. All of the useful past fits inside.
+        formule: x̂⁻ = F·x̂ + b·Φ; P⁻ = F·P·Fᵀ + Q; K = P⁻·Hᵀ·(H·P⁻·Hᵀ + R)⁻¹; x̂ = x̂⁻ + K·(z − H·x̂⁻); P = (I −
+          K·H)·P⁻
+        formuleTex: \begin{gathered} \hat x^- = F\,\hat x + b\,\Phi \\ P^- = F\,P\,F^{\mathsf T} + Q \\ K = P^-
+          H^{\mathsf T}(H P^- H^{\mathsf T} + R)^{-1} \\ \hat x = \hat x^- + K\,(z - H\,\hat x^-) \\ P = (I -
+          K H)\,P^- \end{gathered}
+        image:
+          fichier: 14-cinq-lignes.webp
+          credit: originale
+          alt: "Title: predict, correct, start again. Two boxes linked by two arrows. Predict: state, F x + b Φ; doubt,
+            grows, + Q. Correct: state, + K ν; doubt, shrinks. A green arrow, reading z, enters the correct
+            box. At the bottom: one turn for each reading."
+        enSavoirPlus: >-
+          I is the identity matrix. In the picture, ν (nu) is the gap between the reading and the prediction:
+          z − H · x̂⁻.
+
+
+          ## The same lines elsewhere
+
+
+          These are the formulas from “Tracking a defect in a video”, with the heating b · Φ added.
+          “Localisation and navigation” writes them with a single number.
+
+
+          ## Where does K come from?
+
+
+          We apply Bayes to the two-dimensional bells from “From randomness to data”. The mean of the state,
+          once the air is known, moves along the covariance: this is the card “the covariance corrects the
+          wall”. The book by Särkkä, cited at the bottom of the page, gives the full proof, theorem 4.2.
+
+
+          ## Do not compute the inverse
+
+
+          Call the bracket S. We solve the system S · Kᵀ = H · P⁻, with np.linalg.solve or a Cholesky
+          factorisation. Here, S is a single number: it is a division.
+      - motCle: a filtered day
+        phrases:
+          - The program makes a day, then filters it. The filter starts from a wrong idea, a wall at 17 °C
+            instead of 20 °C, with an honest doubt.
+          - "At the first reading, the wall is known to within ±1.21 °C, at 95%. After two hours: ±0.29 °C.
+            Then the margin settles at ±0.27 °C."
+          - "At 8 h, the filter says 12.79 °C for the wall. The true value, which it never sees, is 12.55 °C:
+            inside the band."
+          - Save this program as kalman.py, next to pas.py.
+        code: code/kalman.py
+        image:
+          fichier: 15-programme.webp
+          credit: originale
+          alt: "Title: 24 hours, the wall found from the air. In °C, from 10 to 20. Blue dots, the air readings, below
+            the wall until 8 h, then above it. The wall estimated by the filter, in purple with a thin band,
+            and the true wall, in dashed green, go down from 20 to about 13 °C at 8 h, then up towards 18. At
+            the bottom: heating off for 8 h, then 600 W."
+        enSavoirPlus: >-
+          ## Reading the program
+
+
+          - xp and Pp: the state and the doubt before the reading
+
+          - PHI: the heat Φ received by the air, at each step
+
+          - nu and S: the gap to the reading, and its variance
+
+          - J: I − K · H, written only once
+
+          - alpha: a multiplier of Q, used in chapter 4
+
+          - journee: the made-up day, with its seed
+
+          - mur, vrai: wall, true
+
+
+          The 95% margin is 1.96 standard deviations.
+
+
+          ## Why the margin settles
+
+
+          Each reading removes some doubt, and each step adds some, through Q. The two end up in balance. The
+          gain then freezes: 0.70 for the air and 0.13 for the wall.
+
+
+          P and K do not depend on the readings, only on the model. So we can compute them before buying the
+          thermometer.
+      - motCle: Joseph form
+        phrases:
+          - The short formula P = (I − K · H) · P⁻ is only right if K is exactly the best gain. With a rounded
+            or hand-set gain, it lies.
+          - "Example with a single state: P⁻ = 1 and R = 1. The best gain is 0.5. Force 0.9: the short formula
+            gives 0.10. The true variance is 0.82."
+          - "The Joseph form is right for any gain. It also stays symmetric and never negative: it is a square
+            plus a square. The program uses it."
+        formule: P = (I − K·H) · P⁻ · (I − K·H)ᵀ + K · R · Kᵀ
+        formuleTex: \begin{gathered} P = J\,P^-\,J^{\mathsf T} + K\,R\,K^{\mathsf T} \\ J = I - K H \end{gathered}
+        image:
+          fichier: 16-joseph.webp
+          credit: originale
+          alt: "Title: a gain set by hand to 0.9 instead of 0.5. Three bars, variance after the correction: short form
+            0.10; Joseph form 0.82; true value 0.82. Text: the short form is eight times too sure. At the
+            bottom: before, variance 1; thermometer, variance 1."
+        enSavoirPlus: >-
+          ## Do the calculation again
+
+
+          The error after the correction combines two independent errors: what is left of the prediction, and
+          what comes in from the thermometer.
+
+
+          = 0.1² × 1 + 0.9² × 1 = 0.82
+
+
+          With the best gain, 0.5, the two formulas agree: 0.25 + 0.25 = 0.50, and 1 − 0.5 = 0.50.
+
+
+          ## When to use it?
+
+
+          - frozen gain: we always keep the same K, to go faster
+
+          - limited gain: we reduce K to guard against an absurd reading
+
+          - rounding: P can lose its symmetry after millions of steps
+
+
+          A negative variance makes no sense, and the filter ends up diverging. Without Joseph, at least
+          replace P by the average of P and Pᵀ: this repairs the symmetry, not the sign.
+      - motCle: best filter, under conditions
+        phrases:
+          - People say the Kalman filter is optimal. This is true if the model is linear and right, if the
+            noises are zero on average, with no memory and no link between them, and if Q, R and the starting
+            doubt are known.
+          - Then no other linear filter makes a smaller mean squared error. If, in addition, the noises and
+            the start follow the normal distribution, no filter at all does better.
+          - If one condition fails, the formulas still run, without any warning. The next chapter teaches how
+            to watch them.
+        image:
+          fichier: 17-optimal.webp
+          credit: originale
+          alt: "Title: the best filter, under which conditions? Three ticks: linear model, zero-mean noise with no
+            memory, Q and R known. An arrow leads to two boxes: best linear one, any noise; best of all,
+            normal noise. At the bottom: smallest mean squared error."
+        enSavoirPlus: >-
+          “Without memory” is also called “white”: the noise of one step says nothing about the next.
+          “Linear”: the estimate is a weighted sum of the readings.
+
+
+          ## A non-linear filter that does better
+
+
+          In our tests, one reading in twenty is wrong by 3 °C, up or down. The noise is no longer normal.
+          Here is the typical error on the wall, over 2,000 days:
+
+
+          - R unchanged: 0.24 °C
+
+          - R enlarged, right variance: 0.21 °C
+
+          - limited gap: 0.18 °C
+
+
+          The second line is the best linear filter. The third cuts any gap beyond 1.5 times its standard
+          deviation: it is no longer a linear filter, and it wins. We chose this rule after a first failed
+          try: throwing away the readings beyond 3 standard deviations did worse.
+
+
+          For a non-linear model, other lessons will present other filters.
+    questions:
+      - question: The air prediction has a variance of 0.12 °C², and R = 0.04 °C². What is the gain? And the variance
+          after correction?
+        reponse: K = 0.12 / (0.12 + 0.04) = 0.75. The variance becomes (1 − 0.75) × 0.12 = 0.03 °C², that is, a
+          standard deviation of 0.17 °C.
+      - question: The thermometer fails for one hour. What does the filter do?
+        reponse: It predicts six times in a row, without correcting. The estimate follows the model, and the doubt on
+          the wall grows at each step. When the thermometer is back, the corrections resume with a larger
+          gain.
+      - question: At the first reading, we set to zero the covariance between air and wall in P⁻. What happens to the
+          wall correction?
+        reponse: Its gain is 0 / (air variance + R) = 0. The reading corrects the air, and the wall does not move.
+  - titre: Tuning the noises
+    introduction: "The filter asks for two doubts: R for the thermometer, Q for the model. A badly tuned filter
+      runs just as well as a good one, and gives a curve just as convincing. How do we choose them, and how do
+      we know we are wrong, without ever seeing the true wall?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: noise tuning
+        phrases:
+          - "R can be measured: leave the thermometer in a box at a fixed temperature, and compute the
+            variance of its readings. Q sums up our ignorance: no instrument measures it."
+          - In the trial, a window opens from 4 h to 5 h, and the filter does not know. For the filter, the
+            model alone predicts 20 °C all the time.
+          - You choose the two standard deviations reported to the filter, then watch whom it trusts. The
+            typical gap is the square root of the mean of the squared gaps.
+        simulation: modele-ou-mesure
+        image:
+          fichier: 18-essai.webp
+          credit: originale
+          alt: "Title: multiply both noises by ten, what happens? Two settings, with three positions each. Model noise:
+            ÷ 10, true, × 10. Thermometer: 0.02, 0.2 and 2 °C."
+        enSavoirPlus: >-
+          ## What the trial shows
+
+
+          - the room: heated by 600 W, settled at 20 °C
+
+          - the window: 800 W of extra losses, for one hour
+
+          - the readings: one every 10 minutes, standard deviation 0.2 °C
+
+          - the true model noise: that of chapter 1
+
+
+          The filter has been running for a long time when the trial starts: its gain is already steady. The
+          readings are the same for all settings.
+
+
+          ## R from calibration
+
+
+          “Calibrating and stating an uncertainty” shows how to do it. Space the readings far enough apart,
+          and think of the thermometer’s real place: a draught adds noise that the box does not show.
+
+
+          The box also gives the thermometer’s offset, if we know its temperature. Correct it before
+          filtering.
+      - motCle: the ratio of the noises
+        phrases:
+          - "Once the filter is under way, the estimate depends on the ratio of the two doubts, not on their
+            size. Multiply both standard deviations by ten: the gain stays at 0.70 for the air, and the curve
+            does not move."
+          - "If you report ten times less model noise only, the gain falls to 0.04: the estimate sticks to the
+            model. Ten times more: it rises to 0.995, and sticks to the readings."
+          - The size of the two doubts sets the reported band. Doubts ten times too large give a band ten
+            times too wide, around the same curve.
+        image:
+          fichier: 19-rapport.webp
+          credit: originale
+          alt: "Title: five model noises, one gain for each. Horizontal axis, the model noise alone, from ÷ 100 to ×
+            100, with the true one in the middle; vertical axis, the gain K for the air, from 0 to 1. Five
+            points: almost 0 at ÷ 100; 0.04 at ÷ 10; 0.70 at the true one; almost 1 at × 10 and × 100. Near 0:
+            model. Near 1: readings."
+        enSavoirPlus: >-
+          ## Why only the ratio?
+
+
+          Multiply Q and R by 100. Then P⁻ is multiplied by 100, and in the gain the factor cancels out:
+
+
+          = 100 P⁻ / (100 P⁻ + 100 R)
+
+          = P⁻ / (P⁻ + R)
+
+
+          The effect of the starting doubt must have been forgotten: this is the case after a few hours.
+
+
+          ## Practical consequence
+
+
+          The same curve can carry ±0.33 or ±3.27 °C. To decide, we compare the reported band with the real
+          gaps: this is the job of the innovations.
+
+
+          ## Why “ten times more” does better in the trial
+
+
+          Over these 12 h, the typical gap from the true air is 0.29 °C with the true noises, and 0.22 °C with
+          ten times more model noise. The window is the reason: it stays open for an hour, while Q only
+          describes unrelated kicks. Before 4 h, the true noises win: 0.13 against 0.17 °C.
+      - motCle: innovation
+        phrases:
+          - The innovation ν is the gap between the reading and what the filter expected. It is the only
+            surprise we can see, since the true wall stays hidden.
+          - "If the model and the noises are right, the innovations are zero on average, with variance S, and
+            unrelated from one to the next. Divide each by √S: about 95% of the points fall between −2 and 2."
+          - "Our day passes this check, but we chose it: the first two draws rang, with a model just as right.
+            It was a rare coincidence: over 2,000 other days, this check rings wrongly about one time in
+            twenty, as expected."
+        formule: ν = z − H · x̂⁻; S = H · P⁻ · Hᵀ + R
+        formuleTex: \begin{gathered} \nu = z - H\,\hat x^- \\ S = H\,P^-\,H^{\mathsf T} + R \end{gathered}
+        image:
+          fichier: 20-innovation.webp
+          credit: originale
+          alt: "Title: innovations, divided by their standard deviation. 144 black dots over 24 h, scattered at random
+            around 0. A green band goes from −2 to 2; only a few dots fall outside. Text: centred on 0, right
+            size, no pattern. At the bottom: green, about 95% of the points."
+        enSavoirPlus: >-
+          ## Three questions, three calculations
+
+
+          For 144 reduced innovations, that is, divided by √S:
+
+
+          - mean: between −0.16 and 0.16
+
+          - size: the card on the sum of squares
+
+          - link: correlation from one reading to the next, between −0.16 and 0.16
+
+
+          These bounds are 1.96/√144. Our day gives a correlation of −0.03.
+
+
+          ## What does a pattern mean?
+
+
+          - always on the same side: an offset, or forgotten heat
+
+          - runs of the same sign: Q too small, the filter lags
+
+          - Q too large: no clear pattern here; the sum of squares, too small, is what shows it
+
+
+          ## The draws we set aside
+
+
+          Seeds 2026 and 2027 gave correlations of 0.27 and 0.21. Two values that large in a row are rare. So
+          we looked for a mistake, and made the draws of the lesson’s program again with 2,000 seeds, from 0
+          to 1999: this check rings 5.6 times out of 100. The three checks together ring wrongly 14 times out
+          of 100.
+      - motCle: chi-squared test
+        phrases:
+          - To judge the size, add up the squares of the innovations, each divided by its variance S. If all
+            is right, each term is 1 on average.
+          - "With 144 readings from a single thermometer, we therefore expect 144. The chi-squared
+            distribution with 144 degrees of freedom gives the normal range: from 113 to 179, 95 times out of
+            100."
+          - "Our day gives 151.9. With Q divided by ten, 402.8: the filter is too sure of itself. With Q
+            multiplied by ten, 22.9: it is too careful."
+        formule: χ² = sum of ν² / S; degrees of freedom = readings × sensors
+        formuleTex: \begin{gathered} \chi^2 = \sum_{k=1}^{144} \frac{\nu_k^2}{S_k} \\ 144 \times 1 \text{ degrees of
+          freedom} \end{gathered}
+        image:
+          fichier: 21-khi-deux.webp
+          credit: originale
+          alt: "Title: add up the 144 squares. Expected: 144, one per reading. On an axis, a green zone from 113 to 179.
+            Three points: 22.9 for Q × 10, in red, left of the zone; 151.9 for the true Q, in green, inside;
+            402.8 for Q ÷ 10, in red, on the right. At the bottom: too small, too careful; too big, too sure."
+        enSavoirPlus: >-
+          ## Counting the degrees of freedom
+
+
+          We count what is read, not the states. Two states and one thermometer: one degree per reading, not
+          two. With two thermometers, we would count two, and each term would become νᵀ · S⁻¹ · ν.
+
+
+          A common mistake is to compare with 288, that is, 144 × 2 states. A right filter would then look too
+          careful by a factor of two.
+
+
+          ## Two sides
+
+
+          “From randomness to data” introduces this distribution. Here, both sides matter. A sum that is too
+          small is not good news: the reported band is too wide.
+
+
+          ## A caution
+
+
+          If we tune Q on one day, then test that same day, the result is too favourable. Tune on one day and
+          check on another.
+      - motCle: innovation likelihood
+        phrases:
+          - To tune Q without seeing the wall, ask which Q makes the readings most likely. We multiply Q by a
+            number α, run the filter again, and compute ln ℒ, the logarithm of the likelihood.
+          - In this sum, ν²/S punishes a filter that is too sure of itself, and ln S punishes one that is too
+            careful.
+          - On our day, ln ℒ is highest for α = 1, the true Q. Over 2,000 days, nine settings out of ten fall
+            between 0.7 and 1.4.
+          - Save this program as regler.py. It needs pas.py and kalman.py in the same folder.
+        formule: ln ℒ = −½ · sum of [ln(2πS) + ν² / S]
+        formuleTex: \ln \mathcal L = -\frac12 \sum_{k} \left[ \ln(2\pi S_k) + \frac{\nu_k^2}{S_k} \right]
+        code: code/regler.py
+        image:
+          fichier: 22-vraisemblance.webp
+          credit: originale
+          alt: "Title: turn the knob Q until ln ℒ is highest. A purple bell-shaped curve: −123 at Q ÷ 10, a peak at −65
+            for Q × 1, then −139 at Q × 10. In the centre: best, the true Q. At the bottom: one day of
+            readings, no need for the truth."
+        enSavoirPlus: >-
+          This is the likelihood from “Estimating, from likelihood to Bayes”. The filter provides it reading
+          by reading: each ν follows a normal distribution with variance S, given the whole past. So the
+          noises must be normal.
+
+
+          ## Reading the output
+
+
+          - lnL: the likelihood, to be made as large as possible
+
+          - khi2: the sum of squares, to compare with 113 and 179
+
+          - r1: the correlation from one reading to the next
+
+
+          ## What it does not settle
+
+
+          We turned a single knob: the shape of Q was right. If we tune the wall noise alone, one day pins it
+          down very poorly. One time in eight, it picks zero; almost always, less than 0.30 °C per square root
+          of an hour, for a true 0.15.
+
+
+          ## Is it serious?
+
+
+          Not very, here. With a Q ten times too small, the error on the wall goes from 0.14 to 0.16 °C. The
+          reported band, however, becomes misleading.
+      - motCle: blind spot of a single day
+        phrases:
+          - "One day of innovations can hide a large error. The thermometer reads 0.5 °C too high: the sum of
+            squares passes 95 days out of 100, as for a healthy filter. Yet the 95% band contains the true
+            wall only 3% of the time."
+          - "Another fault: the true exchange with the wall is 150 W/K, and the filter believes 200. The check
+            still passes on more than two days out of three. The true wall is in the band only 49% of the
+            time."
+          - "The innovations judge the predicted air, not the wall. Look at all three checks, mean, size and
+            link, for a week: if everything else is known exactly, these two faults almost always ring. But
+            the alarm does not say which one is to blame."
+        image:
+          fichier: 23-angle-mort.webp
+          credit: originale
+          alt: "Title: one day: happy check, wrong wall. Thermometer at +0.5 °C: green bar 95%, red bar 3%. Exchange of
+            150, not 200 W/K: green bar 68.5%, red bar 49%. Green: days that pass the sum of squares. Red:
+            true wall inside the 95% band."
+        enSavoirPlus: >-
+          ## At least one of the three checks rings
+
+
+          Out of 100 trials:
+
+
+          - right model: 13 in one day, 14 in a week
+
+          - +0.5 °C: 35 in one day, 98 in a week
+
+          - exchange 150: 48 in one day, 90 in three days, almost 100 in a week
+
+          - exchange 300: 24 in one day, 64 in a week
+
+
+          This is good to within about 2 points, at 95%. The losses and the outside temperature are assumed to
+          be known exactly. In real life, losses 20 W smaller than in the model would give the same sign as
+          the shifted thermometer.
+
+
+          ## Tuning Q hides the fault
+
+
+          With the exchange of 150, the likelihood often picks a larger Q, α of about 1.3. The sum of squares
+          then almost always passes, but the true wall is in the band only 54% of the time.
+      - motCle: contest with simple methods
+        phrases:
+          - "Is the filter worth its complexity? Let us compare the typical errors on the wall, over 2,000
+            days. The model alone, with no reading: 1.36 °C, because it starts from a poorly known wall."
+          - "Simple methods: get the wall from the heat balance of the air, on smoothed readings; at best,
+            0.28 °C. Or take only the starting wall from this balance, then step the wall equation, fed with
+            the air reading: 0.20 °C."
+          - "The filter: 0.14 °C. It gains mostly in the first hours: after 3 h, it is 0.14 against 0.16 °C.
+            It also gives its doubt, which the simple methods do not."
+        formule: wall ≈ (240 · air − 200 − heating) / 200; then next wall = 0.914 · wall + 0.086 · air read
+        formuleTex: \begin{gathered} T_m \approx \dfrac{240\,T_a - 200 - \text{heating}}{200} \\[4pt] T_m \leftarrow
+          0.914\,T_m + 0.086\,T_a \end{gathered}
+        image:
+          fichier: 24-duel.webp
+          credit: originale
+          alt: "Title: typical error on the wall. Four bars: model alone 1.36 °C; formula + line 0.28 °C; wall fed by
+            the air 0.20 °C; Kalman filter 0.14 °C. At the bottom: over 2,000 days, without the first hour."
+        enSavoirPlus: >-
+          Errors computed without the first hour. For the air, the filter makes 0.17 °C, and the raw reading
+          0.20 °C.
+
+
+          ## The balance of the air
+
+
+          The air has little mass: it loses almost what it receives.
+
+
+          = 200·(T_m − T_a) + heating
+
+          = 40·(T_a − 5)
+
+
+          Lengths chosen by looking at the truth:
+
+
+          - moving average, 30 min: 0.31 °C
+
+          - sliding line, 2.5 h: 0.28 °C
+
+
+          ## The wall equation
+
+
+          Start: average of the first three balances. “Air read”: average of the last two readings. From 1 to
+          3 h, its error is 0.43 °C, and the filter’s 0.15 °C.
+
+
+          ## When the filter loses
+
+
+          Here it has the right model and the right noises. If the exchange is 150 W/K, the wall equation does
+          better than the filter: 0.32 against 0.36 °C. If it is 300, it is the other way round: 0.445 against
+          0.379 °C.
+    questions:
+      - question: A filter receives two sensors, 100 times in a row. To which value do you compare the sum of the
+          reduced squares?
+        reponse: "To 200: 100 readings × 2 sensors. The number of states does not count."
+      - question: The innovations stay positive for several hours in a row. What do you suspect?
+        reponse: The air is warmer than expected, for a long time. Some heat is missing from the model, such as the
+          sun, or Q is too small and the filter lags. Add the heat if you know it, before increasing Q.
+      - question: A colleague tunes Q so that the wall curve “looks smooth”. What do you suggest?
+        reponse: To measure R by calibration, then choose Q with the likelihood of the innovations, and check on
+          another day. A smooth curve may simply stick to the model.
+      - question: All the checks on the innovations pass. Have you proved that the wall is well estimated?
+        reponse: No. They only judge the predicted air. A shifted thermometer or a wrong exchange can pass, especially
+          over a single day. You need a measurement of the wall, even a temporary one.
+  - titre: "Going back: smoothing"
+    introduction: The day is over, and all the readings are in. The filter estimated the wall at 8 h with the
+      readings before 8 h. But those that come after also speak about it. Can we go back and say better what
+      happened? And what is the reported band worth, in the end?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: smoothing
+        phrases:
+          - "The filter goes from the past to the present. Smoothing starts from the end and works back: at
+            each instant, it corrects the estimate with what the following readings have taught."
+          - "At the first reading, the 95% margin on the wall goes from ±1.21 to ±0.42 °C. In the middle of
+            the day, from ±0.27 to ±0.23 °C. At the last instant, nothing changes: there is no future."
+          - Smoothing uses the future. It helps us understand afterwards, never to control the heating live.
+          - Save this program as lisser.py. It needs pas.py and kalman.py in the same folder.
+        formule: smoothed estimate = x̂ + M · (smoothed at the next step − x̂⁻ at the next step); M = P · Fᵀ · (P⁻ at
+          the next step)⁻¹
+        formuleTex: \begin{gathered} \hat x^{s}_k = \hat x_k + M\,(\hat x^{s}_{k+1} - \hat x^-_{k+1}) \\ M =
+          P_k\,F^{\mathsf T}\,(P^-_{k+1})^{-1} \end{gathered}
+        code: code/lisser.py
+        image:
+          fichier: 25-lissage.webp
+          credit: originale
+          alt: "Title: the wall during the first three hours. In °C, from 20 to about 16.5. The filter, in purple, knows
+            only the past: a wide band at first, which narrows. The smoother, in red, knows the whole day: a
+            narrow band from the start, and closer to the true wall, in dashed green. At the bottom: later
+            readings correct the beginning."
+        enSavoirPlus: >-
+          The superscript s means “smoothed”, and k numbers the readings. M is the backward gain.
+
+
+          ## Reading the formula
+
+
+          The bracket measures the surprise: what the future says about the next step, minus what the filter
+          predicted for it. M carries this surprise one step back. The doubt follows the same path:
+
+
+          = Pˢₖ = Pₖ + M · D · Mᵀ
+
+          D = Pˢₖ₊₁ − P⁻ₖ₊₁
+
+
+          D is never positive: the doubt can only go down. This method bears the names of Rauch, Tung and
+          Striebel.
+
+
+          ## The cost
+
+
+          We must keep x̂, P, x̂⁻ and P⁻ in memory at each step. One trip there, one trip back: the work is
+          roughly doubled.
+
+
+          ## The benefit
+
+
+          Over 2,000 days, without the first hour, the typical error on the wall goes from 0.14 to 0.12 °C.
+
+
+          Each output line gives the filter, then the smoother, then the true wall (“vrai”).
+      - motCle: coverage
+        phrases:
+          - A “95%” band must contain the true value 95% of the time. We can count it, because in a simulation
+            we know the true wall.
+          - "With the right model, over 2,000 days, it keeps its promise: 95% for the filter and for the
+            smoother."
+          - "If the true exchange is 150 W/K and the filter believes 200, it falls to 49% for the filter and
+            44% for the smoother. Smoothing does not help: its band is narrower, around a wall that is just as
+            wrong."
+        image:
+          fichier: 26-couverture.webp
+          credit: originale
+          alt: "Title: does the 95% band hold the wall? Right model: 95% for the filter, 95% for the smoother. Exchange
+            of 150, not 200 W/K: 49% for the filter, 44% for the smoother. Top bar of each pair: filter;
+            bottom bar: smoother."
+        enSavoirPlus: >-
+          ## What the margin contains
+
+
+          The band is 1.96 standard deviations, taken from P. But P only knows the Q, R and model we gave it.
+          It does not contain the error of the model itself.
+
+
+          ## The four cases we tried
+
+
+          Share of the time when the filter’s band contains the true wall:
+
+
+          - right model: 95%
+
+          - true exchange 150: 49%
+
+          - true exchange 300: 44%
+
+          - thermometer at +0.5 °C: 3%
+
+
+          We count all the readings of the 2,000 days, except the first hour.
+
+
+          ## Yet the fault is small
+
+
+          With an exchange of 150, the estimated wall is too cold by 0.36 °C on average at 8 h. To control a
+          heating system, this is little. It is the confidence that is wrong: 0.36 °C is more than the
+          reported margin, ±0.27 °C.
+      - motCle: knowing the wall from the air?
+        phrases:
+          - Can we know the temperature of the wall by measuring only the air? Yes, if the wall leaves a trace
+            in the air and if we already know the exchange, the masses and the noises. In our made-up room, we
+            find it to within ±0.27 °C, at 95%, after about four hours of readings.
+          - We must also know the heating, the losses and the outside temperature, and have a calibrated
+            thermometer. We get an average temperature of the wall, not that of its surface.
+          - "Otherwise, the filter gives a wrong wall with the same confidence: the band contains it only 49%
+            or 3% of the time in our tests. Checks over several days may ring, without naming the culprit. To
+            settle it, put a thermometer on the wall for one day."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Title: the wall, from the air alone? In a green box: yes, ± 0.27 °C, at 95%. After about four hours, in
+            our made-up room. Four ticks: the air reacts to the wall; heating and outside are known; the
+            exchange, 200 W/K, is right; the thermometer is not shifted. At the bottom: one condition fails,
+            sure, but wrong."
+        enSavoirPlus: >-
+          ## The method, for another system
+
+
+          - write: the state, F, H, at the chosen time step
+
+          - check: the rank, then the doubt after a few readings
+
+          - measure: R, and the offset of the sensor
+
+          - tune: Q, with the likelihood of the innovations
+
+          - monitor: mean, size and sequence of the innovations, over several other days
+
+          - validate: a direct measurement of the hidden state, at least once
+
+
+          ## What if the exchange is unknown?
+
+
+          We can estimate it too, from the readings, but it then gets mixed up with the wall: part of the
+          doubt moves elsewhere. In “Calibrating a model with its defect”, twenty air readings over one night
+          leave it very poorly known. So an error of 50 W/K is nothing unusual. Other lessons will teach how
+          to find these numbers.
+
+
+          ## What about the real wall?
+
+
+          “Heat, heat transfer and diffusion” cuts it into layers; each layer would add a state, harder to see
+          from the air.
+    questions:
+      - question: You want to switch off the heating as soon as the wall reaches 18 °C. Filter or smoother?
+        reponse: The filter. The decision is taken now, with the readings already received. Smoothing would need
+          tomorrow’s readings.
+      - question: Why does smoothing gain a lot at the start of the day, and nothing at the end?
+        reponse: "At the start, the filter has few readings, and smoothing brings a whole day of them. At the end, no
+          reading follows: both have the same data."
+      - question: A filter reports a wall at 16.0 °C, ± 0.27 °C at 95%. A thermometer placed on the wall reads 16.9
+          °C. What do you do?
+        reponse: "The gap, 0.9 °C, is far beyond the margin. First check both thermometers, and that the sensor
+          touches the wall and not the air. Then doubt the model: the exchange, the masses. Do not increase Q
+          to silence the alarm."

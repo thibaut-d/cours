@@ -1,0 +1,1418 @@
+# Leçon en brouillon (vague 6, leçon K3).
+# Public : supérieur, spécialisation. Frontière : EKF, UKF, particules, identification et assimilation sont dans d’autres leçons.
+# Cas : la pièce à deux nœuds de « Systèmes raides et méthodes implicites » (air 0,10 MJ/K, mur 1,34 MJ/K, 40 et 200 W/K, dehors 5 °C) ; chauffage
+# coupé de 0 à 8 h, puis 600 W ; un relevé de l’air toutes les 10 min, σ = 0,2 °C ; bruit de modèle inventé, 1,2 et 0,15 °C par racine d’heure.
+# Journée montrée : graine 2028 (2026 et 2027 écartées, dit sur la carte des innovations). Statistiques : 2 000 journées.
+# Lettres : x̂ état estimé, F passage d’un pas, b effet d’un watt, Φ chaleur reçue par l’air en watts, w secousse, H ligne de mesure, z relevé, v erreur de lecture,
+# ⁻ avant le relevé, P covariance de l’erreur, Q covariance du bruit de modèle, R variance du thermomètre, K gain, ν innovation, S sa variance,
+# α multiplicateur de Q, M gain du lissage, V covariance du départ (observabilité).
+# Nombres : scripts/simulation/filtre-de-kalman.py, code/ et le simulateur.
+titre: Observabilité et filtre de Kalman
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 75
+langue: fr
+statut: brouillon
+resume: Un thermomètre lit l’air d’une pièce ; le mur reste caché. Écris le modèle, vérifie que le mur est
+  observable, retrouve-le avec un filtre de Kalman, puis juge ce filtre par ses innovations.
+sources:
+  - libelle: "Särkkä · Bayesian Filtering and Smoothing, 2013 (PDF) : filtre de Kalman (théorème 4.2), meilleur
+      filtre linéaire, lissage de Rauch, Tung et Striebel (théorème 8.2), vraisemblance (chapitre 12)"
+    url: https://users.aalto.fi/~ssarkka/pub/cup_book_online_20131111.pdf
+  - libelle: "Särkkä et Solin · Applied Stochastic Differential Equations, 2019 (PDF) : passage au pas de temps, Q
+      par une exponentielle de matrice (section 6.3)"
+    url: https://users.aalto.fi/~ssarkka/pub/sde_book.pdf
+  - libelle: "Stanford, cours EE363 · Observability and state estimation (PDF) : rang, et covariance de l’état de
+      départ"
+    url: https://ee363.stanford.edu/lectures/011_observ.pdf
+  - libelle: "Welch et Bishop · An Introduction to the Kalman Filter (PDF) : mesurer R à part, difficulté de
+      choisir Q"
+    url: https://techreports.cs.unc.edu/papers/95-041.pdf
+  - libelle: "Matsinos · The Kalman Filter: a didactical overview, 2016 : forme de Joseph pour tout gain,
+      conditions d’optimalité"
+    url: https://arxiv.org/abs/1607.05590
+  - libelle: "Chen et collègues · Kalman Filter Auto-tuning, 2023 : somme des carrés des innovations, khi-deux et
+      degrés de liberté"
+    url: https://arxiv.org/abs/2306.07225
+  - libelle: "Pathak et collègues · Estimating Buildings’ Parameters over Time Including Prior Knowledge, 2019 :
+      maisons où seul l’air intérieur est mesuré, enveloppe cachée"
+    url: https://arxiv.org/abs/1901.07469
+introduction: >-
+  Un soir d’hiver, on coupe le chauffage. Un thermomètre lit l’air de la pièce toutes les dix minutes. Le mur,
+  lui, garde presque toute la chaleur, et personne ne le mesure. Peut-on connaître la température du mur en ne
+  mesurant que l’air ?
+
+
+  Un filtre de Kalman répond en deux temps : il prévoit avec un modèle, puis il corrige avec le relevé. Mais
+  il faut d’abord savoir si le mur laisse une trace dans l’air, et ensuite savoir quand se méfier de la
+  réponse.
+
+
+  Il te faut la pièce à deux températures de « Systèmes raides et méthodes implicites », l’exponentielle de
+  matrice de « Valeurs propres et directions privilégiées », la covariance et la loi du khi-deux de « Du
+  hasard aux données », et la réunion de deux cloches de « Estimer, de la vraisemblance à Bayes ». Les quatre
+  programmes, en Python avec NumPy et SciPy, sont facultatifs ; enregistre-les dans le même dossier, sous le
+  nom donné, dans l’ordre des cartes.
+
+
+  À la fin, tu sauras écrire un filtre de Kalman à plusieurs états et le juger par ses innovations. La pièce,
+  ses bruits et ses relevés sont inventés ou fabriqués par un programme.
+chapitres:
+  - titre: Un état caché
+    introduction: Le chauffage vient d’être coupé. L’air refroidit vite, le mur lentement, et un seul thermomètre
+      lit l’air. Avant de deviner le mur, il faut écrire ce que l’on sait de la pièce, et avouer ce que l’on
+      ignore.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: état caché (hidden state)
+        phrases:
+          - Un thermomètre lit la température de l’air, toutes les 10 minutes. Personne ne mesure le mur.
+          - Pourtant, c’est surtout le mur qui garde la chaleur. S’il est froid, la pièce refroidira vite
+            cette nuit, même si l’air est encore bon.
+          - "Une grandeur dont dépend la suite, et qu’on ne mesure pas, s’appelle un état caché. Le but de la
+            leçon : l’estimer, et dire avec quel doute."
+        image:
+          fichier: 01-cache.webp
+          credit: originale
+          alt: "Titre : un thermomètre, deux températures. Une pièce : à gauche, un mur en rouge avec un point
+            d’interrogation ; au milieu, un thermomètre. Texte : air, 17,9 °C, lu toutes les 10 minutes. En
+            bas : personne ne mesure le mur."
+        enSavoirPlus: >-
+          ## Notre journée d’essai
+
+
+          - au départ: on coupe le chauffage, air et mur à 20 °C
+
+          - de 0 à 8 h: chauffage coupé
+
+          - de 8 à 24 h: 600 W
+
+          - dehors: 5 °C, tout le temps
+
+
+          Le programme fabrique cette journée. Le filtre, lui, ne reçoit que les relevés de l’air, le
+          chauffage et la température dehors.
+
+
+          ## D’autres états cachés
+
+
+          - une batterie: sa charge, alors qu’on mesure une tension
+
+          - un robot: sa vitesse, alors qu’on mesure une position
+
+
+          « Suivre un défaut dans une vidéo » estime déjà une vitesse avec des positions seules.
+
+
+          ## Avec de vraies maisons
+
+
+          L’article de 2019 cité en bas de page suit ainsi l’enveloppe d’une maison. Elle est cachée ; seul
+          l’air intérieur est mesuré.
+      - motCle: modèle d’espace d’état (state-space model)
+        phrases:
+          - "L’état réunit les nombres qui suffisent pour prévoir la suite. Ici, il y en a deux : T_a, la
+            température de l’air, et T_m, celle du mur, en °C."
+          - L’air perd 40 W par degré d’écart avec les 5 °C du dehors. Il échange 200 W par degré avec le mur,
+            et reçoit le chauffage. Le mur, lui, ne touche que l’air.
+          - C_a = 0,10 MJ/K et C_m = 1,34 MJ/K sont les chaleurs gardées par degré. T_a′ et T_m′ sont les
+            pentes dans le temps.
+        formule: C_a · T_a′ = 40 · (5 − T_a) + 200 · (T_m − T_a) + chauffage ; C_m · T_m′ = 200 · (T_a − T_m)
+        formuleTex: \begin{gathered} C_a\,T_a' = 40\,(5 - T_a) \\ {} + 200\,(T_m - T_a) + \text{chauffage} \\
+          C_m\,T_m' = 200\,(T_a - T_m) \end{gathered}
+        image:
+          fichier: 02-modele.webp
+          credit: originale
+          alt: "Titre : deux états, trois flux de chaleur. Une case mur, 1,34 MJ/K, reliée à une case air, 0,10 MJ/K,
+            par 200 W/K dans les deux sens. L’air est relié au dehors par 40 W/K. Une flèche violette entre
+            dans l’air : chauffage, 0 ou 600 W. En bas : le mur ne touche que l’air."
+        enSavoirPlus: >-
+          C’est la pièce de « Systèmes raides et méthodes implicites », avec les mêmes valeurs. « Mur » y veut
+          dire « murs et meubles, tous à la même température ». Ce n’est donc pas la surface du mur que l’on
+          touche.
+
+
+          ## Pas le même mur que dans le projet
+
+
+          Dans « Thermique d’un bâtiment », le béton perd aussi de la chaleur directement vers dehors, et les
+          meubles ont leur propre nœud. Ici, toutes les pertes passent par l’air. Le total reste celui de la
+          pièce suivie : 40 W/K et 1,44 MJ/K.
+
+
+          ## Pourquoi « il suffit » ?
+
+
+          Si l’on connaît T_a et T_m maintenant, le passé n’apprend rien de plus sur la suite. C’est la
+          propriété de « Marches aléatoires et chaînes de Markov ». Avec T_a seule, ce serait faux : la suite
+          dépend aussi du mur.
+      - motCle: passage au pas de temps (discretisation)
+        phrases:
+          - "Les relevés tombent toutes les 10 minutes. On saute donc d’un relevé au suivant, sans
+            approximation, grâce à l’exponentielle de matrice : F = e^(Ah). A réunit les coefficients des deux
+            équations, par heure, et h est le pas de temps."
+          - "Φ est la chaleur reçue par l’air, en watts : 40 × 5 venus du terme du dehors, plus le chauffage.
+            Le vecteur b dit ce que chaque watt ajoute en un pas de temps."
+          - "Exemple : air et mur à 20 °C, chauffage coupé, donc Φ = 200 W. b · Φ ajoute 0,65 °C à l’air et
+            0,03 °C au mur. Dix minutes plus tard, le modèle prévoit 18,1 °C pour l’air et 19,9 °C pour le
+            mur."
+          - Enregistre ce programme sous le nom pas.py.
+        formule: état suivant = F · état + b · Φ ; F = [0,258 0,612 ; 0,046 0,947] pour 10 minutes
+        formuleTex: \begin{gathered} x_{k+1} = F\,x_k + b\,\Phi_k \\ F = e^{Ah} = \begin{pmatrix} 0{,}258 & 0{,}612 \\
+          0{,}046 & 0{,}947 \end{pmatrix} \end{gathered}
+        code: code/pas.py
+        image:
+          fichier: 03-pas.webp
+          credit: originale
+          alt: "Titre : sauter d’un relevé au suivant. Pendant une heure, l’air, en bleu, passe de 20 à un peu plus de
+            16 °C, vite puis lentement. Le mur, en rouge, descend à peine sous 20. Un point sur chaque courbe
+            toutes les 10 minutes. En bas : à chaque saut, nouvel état = F × état + chaleur."
+        enSavoirPlus: >-
+          x_k est l’état au relevé numéro k : le vecteur (T_a ; T_m). Dans « Modèles de substitution et
+          processus gaussiens », Φ désigne autre chose : une aire sous la cloche.
+
+
+          ## Lire F
+
+
+          Première ligne : l’air de dans 10 minutes garde 26 % de sa valeur, et prend 61 % de celle du mur.
+
+
+          = 0,258 × 20 = 5,16
+
+          0,612 × 20 = 12,24
+
+          5,16 + 12,24 = 17,4
+
+
+          Avec b · Φ, on trouve 18,1 °C.
+
+
+          ## La condition
+
+
+          Φ doit rester constante pendant le pas de temps. Si le chauffage change entre deux relevés, on fait
+          deux pas plus courts.
+
+
+          ## Lire le programme
+
+
+          - a et m: °C par heure pour 1 W, dans l’air et dans le mur
+
+          - E: l’exponentielle qui donne F et Q ensemble
+
+          - Q: le bruit de modèle, sur la carte suivante
+      - motCle: bruit de modèle (process noise)
+        phrases:
+          - Une porte s’ouvre, quelqu’un entre, le soleil tourne. Le modèle ignore ces chaleurs. On les résume
+            par une secousse au hasard à chaque pas, notée w.
+          - "On suppose ces secousses nulles en moyenne, et sans lien d’un pas au suivant. Leur matrice de
+            covariance s’appelle Q : c’est le bruit de modèle."
+          - Dans notre pièce inventée, en 10 minutes, w a un écart type de 0,28 °C sur l’air et de 0,06 °C sur
+            le mur.
+        formule: état suivant = F · état + b · Φ + w, avec w de moyenne 0 et de covariance Q
+        formuleTex: "\\begin{gathered} x_{k+1} = F\\,x_k + b\\,\\Phi_k + w_k \\\\ w_k : \\text{moyenne } 0,\\
+          \\text{covariance } Q \\end{gathered}"
+        image:
+          fichier: 04-bruit.webp
+          credit: originale
+          alt: "Titre : même départ, dix minutes plus tard. D’un point, une flèche F mène à un nuage de neuf points
+            étalés le long d’une cloche. Texte : écart type, √Q ; air, 0,28 °C ; mur, 0,06 °C. En bas :
+            portes, gens, soleil, la chaleur que le modèle ignore ; une secousse au hasard à chaque pas."
+        enSavoirPlus: >-
+          La matrice Q pour 10 minutes, en °C² :
+
+
+          = Q = [0,0810 0,0044 ;
+
+          0,0044 0,0038]
+
+
+          Sur la diagonale, les variances : √0,0810 = 0,28 °C pour l’air, √0,0038 = 0,06 °C pour le mur. À
+          côté, la covariance de « Du hasard aux données » : une secousse sur l’air passe en partie dans le
+          mur.
+
+
+          ## Une hypothèse commode
+
+
+          Une vraie fenêtre reste ouverte plusieurs pas de suite : l’hypothèse est alors fausse. Une chaleur
+          qui dure se décrit mieux par un état de plus.
+
+
+          ## Des lettres qui servent ailleurs
+
+
+          - Q: une chaleur
+
+          - K, le gain du chapitre 3: un noyau
+
+          - H: une fonction de transfert, ou l’échange avec le mur dans « Calibrer un modèle avec son défaut »
+
+          - S: une somme de carrés, ici la variance de l’innovation
+
+
+          Ici, Q, R et P sont des variances ou des covariances, comme dans « Localisation et navigation ».
+      - motCle: bruit de modèle et pas de temps
+        phrases:
+          - "Q dépend du pas de temps. En une heure au lieu de 10 minutes, l’écart type du mur passe de 0,06 à
+            0,15 °C : ses secousses s’ajoutent, et le mur les garde."
+          - "Celui de l’air passe seulement de 0,28 à 0,32 °C. L’air oublie : le mur le ramène vers lui en
+            quelques minutes."
+          - Si tu changes le pas de temps, recalcule donc Q. La formule additionne toutes les petites
+            secousses du pas, chacune en partie oubliée.
+        formule: "Q = intégrale, de 0 à h, de e^(As) · Q_c · e^(Aᵀs) ; Q_c : variances reçues par heure"
+        formuleTex: "\\begin{gathered} Q = \\int_0^h e^{As}\\,Q_c\\,e^{A^{\\mathsf T}s}\\,ds \\\\ Q_c :
+          \\text{variances par heure} \\end{gathered}"
+        image:
+          fichier: 05-q-du-pas.webp
+          credit: originale
+          alt: "Titre : le bruit ajouté en un pas. Écart type selon le pas, de 0 à 60 min. L’air, en bleu, monte vite
+            puis plafonne à 0,32 °C. Le mur, en rouge, monte lentement jusqu’à 0,15 °C. En tirets gris, si
+            l’air n’oubliait rien, la courbe en √h sort du cadre."
+        enSavoirPlus: >-
+          ## Le raccourci, et son erreur
+
+
+          On lit souvent Q = Q_c · h : la variance grandit comme le pas. Essayons avec nos valeurs inventées,
+          1,44 °C² par heure pour l’air et 0,0225 pour le mur. Pour une heure :
+
+
+          - mur: √0,0225 = 0,15 °C, presque exact
+
+          - air: √1,44 = 1,2 °C, au lieu de 0,32
+
+
+          Pour l’air, le raccourci se trompe donc d’un facteur 4 environ. Même à 10 minutes, il donne 0,49 au
+          lieu de 0,28 °C. Il ne vaut que si le pas est court devant la durée de réaction, ici 7 minutes
+          environ.
+
+
+          ## Sans calculer l’intégrale
+
+
+          Le programme pas.py met A, Q_c et Aᵀ dans une matrice 4 × 4, et prend une seule exponentielle. Le
+          livre de Särkkä et Solin démontre cette méthode, section 6.3.
+      - motCle: équation de mesure (measurement equation)
+        phrases:
+          - "Le relevé z est ce que voit le thermomètre. La ligne H = [1 0] choisit l’air dans l’état : 1 fois
+            l’air, 0 fois le mur."
+          - "S’y ajoute l’erreur du thermomètre, notée v. Elle est au hasard, nulle en moyenne, d’écart type
+            0,2 °C. Sa variance s’appelle R : 0,2² = 0,04 °C²."
+          - "Le modèle est complet : F et Q disent comment la pièce avance, H et R disent ce qu’on en voit."
+        formule: "z = H · état + v ; H = [1 0] ; variance de v : R = 0,04 °C²"
+        formuleTex: \begin{gathered} z_k = H\,x_k + v_k \\ H = \begin{pmatrix} 1 & 0 \end{pmatrix},\quad R = 0{,}04\
+          \text{°C}^2 \end{gathered}
+        image:
+          fichier: 06-mesure.webp
+          credit: originale
+          alt: "Titre : ce que voit le thermomètre. La case air mène au relevé z, avec × 1. La case mur n’y mène pas : ×
+            0, et une croix. Du bruit entre aussi dans z, d’écart type 0,2 °C. En bas : H = [1 0], R = 0,2² =
+            0,04 °C²."
+        enSavoirPlus: >-
+          ## Deux bruits à ne pas confondre
+
+
+          - w, de covariance Q: il change vraiment la pièce
+
+          - v, de variance R: il change seulement ce qu’on lit
+
+
+          Une porte ouverte refroidit l’air pour de bon : la secousse reste dans l’état. Une erreur de lecture
+          disparaît au relevé suivant.
+
+
+          ## Avec deux thermomètres
+
+
+          Un second thermomètre collé au mur ajouterait une ligne à H :
+
+
+          = H = [1 0 ; 0 1]
+
+
+          R deviendrait une matrice 2 × 2, avec une variance par capteur.
+
+
+          ## Ce que v ne contient pas
+
+
+          Un thermomètre qui lit toujours 0,5 °C trop haut n’a pas une erreur nulle en moyenne. R ne décrit
+          pas ce défaut. On le corrige par un étalonnage, comme dans « Étalonner et exprimer une incertitude
+          ». Le chapitre 4 montre ce qu’il coûte si on l’oublie.
+    questions:
+      - question: Air à 16 °C, mur à 18 °C, chauffage coupé. Avec F et b · Φ = 0,65 °C pour l’air, que prévoit le
+          modèle pour l’air dans 10 minutes ?
+        reponse: "0,258 × 16 + 0,612 × 18 + 0,65 = 15,8 °C. L’air continue de descendre un peu : il perd plus vers
+          dehors qu’il ne reçoit du mur."
+      - question: Tu passes à un relevé par heure, et tu gardes le Q calculé pour 10 minutes. Quelle erreur fais-tu
+          sur le mur ?
+        reponse: "Tu annonces 0,06 °C de secousses au lieu de 0,15 °C : le filtre croira trop son modèle. Il faut
+          recalculer F, b et Q pour le nouveau pas."
+      - question: Un chat dort une nuit sur deux contre le thermomètre et le réchauffe. Est-ce du bruit de modèle ou
+          du bruit de mesure ?
+        reponse: "Il change surtout ce qu’on lit, pas la pièce : cela touche la mesure. Mais l’erreur dure des heures
+          et va toujours dans le même sens. Ce n’est donc pas le bruit v du modèle : il faut déplacer le
+          capteur, ou décrire ce décalage."
+  - titre: Est-il observable ?
+    introduction: "Le thermomètre ne voit pas le mur. Aucun calcul ne peut inventer ce que les relevés ne
+      contiennent pas. Avant d’écrire un filtre, on pose donc la question : le mur laisse-t-il une trace dans
+      l’air ? Et cette trace est-elle assez nette ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: trace du mur dans l’air
+        phrases:
+          - L’air est à 20 °C et l’on coupe le chauffage. Si le mur est à 14 °C, l’air tombe à 14,4 °C en 10
+            minutes. Si le mur est à 18 °C, l’air ne tombe qu’à 16,8 °C.
+          - Les deux courbes s’écartent de 2,4 °C. Le thermomètre, avec son erreur de 0,2 °C, voit très bien
+            la différence.
+          - Un relevé seul ne dit rien du mur. C’est le mouvement de l’air, avec le modèle, qui le trahit.
+        image:
+          fichier: 07-deviner.webp
+          credit: originale
+          alt: "Titre : deux murs, deux courbes de l’air. En abscisse, de 0 à 60 min ; en ordonnée, l’air, de 12 à 20
+            °C. Les deux courbes partent de 20 °C. Mur à 18 °C, en rouge : 16,8 °C à 10 min, puis 15,2 à une
+            heure. Mur à 14 °C, en violet : 14,4 puis 12,3. En bas : air en °C, départ à 20, chauffage coupé."
+        enSavoirPlus: >-
+          ## D’où viennent 2,4 °C ?
+
+
+          Les deux murs diffèrent de 4 °C. Dans F, le mur compte pour 0,612 dans l’air de dans 10 minutes :
+
+
+          = 0,612 × 4 = 2,45
+
+
+          ## Retrouver le mur à la main
+
+
+          Sans aucun bruit, une division suffit. L’air part de 20 et arrive à 16,84 °C ; 0,258 × 20 = 5,16, et
+          b · Φ vaut 0,65 °C :
+
+
+          = 16,84 − 5,16 − 0,65 = 11,03
+
+          11,03 / 0,612 = 18,0 °C
+
+
+          Avec le bruit du thermomètre, cette division amplifie l’erreur. Le filtre fera mieux en réunissant
+          tous les relevés.
+
+
+          ## Ce qui est supposé
+
+
+          On connaît l’échange de 200 W/K entre l’air et le mur. S’il est faux, la division donne un autre
+          mur, sans prévenir. Cette condition reviendra jusqu’à la dernière carte.
+      - motCle: observabilité (observability)
+        phrases:
+          - Un état est observable si deux départs différents donnent forcément des relevés différents, quand
+            il n’y a ni bruit ni erreur dans le modèle.
+          - "Pour le savoir, écris une ligne par relevé. Maintenant, on voit H. Un pas plus tard, on voit H ·
+            F. Le nombre de lignes indépendantes est le rang : il doit égaler le nombre d’états."
+          - "Ici, la seconde ligne est [0,258 0,612]. Le 0,612 montre le mur : les deux lignes sont
+            indépendantes. Le rang vaut 2, donc le mur est observable."
+        formule: rang de [H ; H · F] = 2 = nombre d’états
+        formuleTex: \begin{gathered} \begin{pmatrix} H \\ HF \end{pmatrix} = \begin{pmatrix} 1 & 0 \\ 0{,}258 &
+          0{,}612 \end{pmatrix} \\ \text{rang } 2 = \text{nombre d’états} \end{gathered}
+        image:
+          fichier: 08-observable.webp
+          credit: originale
+          alt: "Titre : une ligne par relevé. Un tableau à deux colonnes, air et mur. H, maintenant : 1 et 0. HF, 10 min
+            plus tard : 0,258 et 0,612. Une flèche montre 0,612. En bas : 0,612 n’est pas nul, rang 2,
+            observable."
+        enSavoirPlus: >-
+          ## Pourquoi le rang ?
+
+
+          Sans bruit, les relevés, une fois retirée la part de Φ, valent H · x₀, puis H · F · x₀. C’est un
+          système linéaire d’inconnue x₀. Il a une seule solution si les lignes sont assez nombreuses et
+          indépendantes : c’est le rang de « Bases, rang et projections ».
+
+
+          Avec n états, il suffit de regarder n lignes, jusqu’à H · Fⁿ⁻¹. Les suivantes n’apportent aucune
+          direction nouvelle : on l’admet ici.
+
+
+          ## Un contrôle qui peut échouer
+
+
+          Coupe le lien entre l’air et le mur : l’échange vaut 0. Alors 0,612 devient 0, la seconde ligne
+          devient [0,787 0], et le rang tombe à 1. Le mur ne laisse plus de trace.
+
+
+          ## Avec NumPy
+
+
+          np.linalg.matrix_rank compte les lignes indépendantes, à une tolérance près.
+      - motCle: état non observable (unobservable state)
+        phrases:
+          - Coupe le mur en deux murs identiques, face à face. Chacun échange 100 W/K avec l’air. L’état
+            compte maintenant trois températures.
+          - "Un mur à 22 °C et l’autre à 14 °C, ou les deux à 18 °C : l’air suit exactement la même courbe. Il
+            ne sent que la moyenne des deux murs."
+          - Le rang vaut 2 pour 3 états. Aucun relevé de l’air, même parfait, ne dira lequel des deux murs est
+            froid.
+        formule: l’air reçoit 100 · (T₁ − T_a) + 100 · (T₂ − T_a) = 200 · (moyenne des murs − T_a)
+        formuleTex: \begin{gathered} 100\,(T_1 - T_a) + 100\,(T_2 - T_a) \\ = 200\left(\frac{T_1 + T_2}{2} -
+          T_a\right) \end{gathered}
+        image:
+          fichier: 09-jumeaux.webp
+          credit: originale
+          alt: "Titre : deux murs identiques, un thermomètre. À gauche, une pièce avec un mur à 22 et un mur à 14. À
+            droite, la même avec deux murs à 18. Un signe égal entre les deux. Texte : l’air suit exactement
+            la même courbe ; rang 2 pour 3 états, non observable."
+        enSavoirPlus: >-
+          T₁ et T₂ sont les températures des deux murs. Chacun garde 0,67 MJ/K, la moitié de 1,34.
+
+
+          ## Pourquoi la moyenne suffit à l’air
+
+
+          Les deux murs ont la même équation. Leur moyenne suit donc l’équation du mur unique, et leur
+          différence ne touche jamais l’air.
+
+
+          ## Non observable, mais pas éternel
+
+
+          Dans le modèle, la différence s’éteint toute seule, avec une constante de temps de :
+
+
+          = 0,67 × 10⁶ / 100 = 6 700 s
+
+          6 700 / 3 600 = 1,86 h
+
+
+          Après une nuit sans nouvelle secousse, les deux murs sont donc presque égaux. Mais c’est le modèle
+          qui le dit, pas les relevés. Une différence entretenue, comme le soleil sur un seul mur, resterait
+          invisible.
+
+
+          ## Quoi faire ?
+
+
+          Ajoute un capteur sur un mur, ou n’annonce que la moyenne.
+      - motCle: à quel point observable ?
+        phrases:
+          - "Rends les deux murs un peu différents : l’un garde 5 % de chaleur en plus que la moyenne, l’autre
+            5 % en moins. Le rang passe à 3 : tout est observable."
+          - Pourtant, après 24 h de relevés, l’écart type sur la différence de départ entre les murs vaut
+            encore 5,2 °C. La réponse existe, mais elle est inutilisable.
+          - "Le rang répond par oui ou non. Pour savoir si c’est utile, calcule le doute : additionne
+            l’information de chaque relevé, puis prends l’inverse. Pour notre mur unique, quatre relevés
+            donnent déjà 0,17 °C."
+        formule: covariance du départ = inverse de la somme des (H·Fᵏ)ᵀ · (H·Fᵏ) / R
+        formuleTex: V = \left(\sum_{k} \frac{(HF^k)^{\mathsf T}(HF^k)}{R}\right)^{-1}
+        image:
+          fichier: 10-degre.webp
+          credit: originale
+          alt: "Titre : rang 3 chaque fois, la réponse est-elle utile ? Trois barres : écart type sur l’écart entre les
+            deux murs après 24 h de relevés, selon la différence de capacité. ± 5 % : 5,2 °C. ± 10 % : 2,6 °C.
+            ± 33 % : 0,8 °C. En bas : observable ne suffit pas, calcule le doute."
+        enSavoirPlus: >-
+          V est la covariance de l’état de départ. La somme porte sur les relevés, numérotés k = 0, 1, 2…
+
+
+          ## Déjà vu
+
+
+          C’est l’information de Fisher de « Estimer, de la vraisemblance à Bayes », avec une matrice à la
+          place d’un nombre. Les cours d’automatique appellent la somme, sans le R, le gramien
+          d’observabilité.
+
+
+          ## Notre mur unique
+
+
+          Écart type sur le mur au premier relevé, selon le nombre de relevés :
+
+
+          - 2 relevés: 0,34 °C
+
+          - 4 relevés: 0,17 °C
+
+          - 7 relevés, une heure: 0,12 °C
+
+          - 13 relevés, deux heures: 0,08 °C
+
+
+          ## Ce que ce calcul suppose
+
+
+          Un modèle exact, sans bruit de modèle, et aucune idée de départ. C’est donc un cas très favorable.
+          Si le doute est déjà trop grand ici, le bruit de modèle n’arrangera rien. Le filtre du chapitre
+          suivant compte aussi Q.
+    questions:
+      - question: Un système a pour état une position et une vitesse constante. En un pas, position ← position +
+          vitesse. On mesure seulement la position. La vitesse est-elle observable ?
+        reponse: "Oui. H = [1 0] et H · F = [1 1]. Les deux lignes sont indépendantes : le rang vaut 2. Deux positions
+          suffisent, sans bruit, pour trouver la vitesse."
+      - question: Même système, mais on mesure seulement la vitesse. Et la position ?
+        reponse: "H = [0 1] et H · F = [0 1] : la même ligne, donc rang 1. La position n’est pas observable. Une
+          voiture qui ne connaît que sa vitesse ignore d’où elle est partie."
+      - question: "Un collègue annonce : « Le rang est plein, donc mon capteur suffit. » Que lui demandes-tu ?"
+        reponse: L’écart type obtenu sur chaque état, avec le vrai bruit du capteur et la vraie durée. Deux murs
+          différents de ± 5 % ont un rang plein, et pourtant 5,2 °C de doute après une journée.
+  - titre: Prédire et corriger
+    introduction: Le modèle prévoit une température, le thermomètre en lit une autre. Aucun des deux n’est
+      parfait, mais on connaît le doute de chacun. Comment les réunir, relevé après relevé, sans garder tout
+      le passé en mémoire ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: prédiction (prediction)
+        phrases:
+          - "Le filtre retient deux choses : une estimation x̂ de l’état, et sa matrice de covariance P,
+            c’est-à-dire son doute."
+          - Avant chaque relevé, il avance d’un pas. L’estimation suit le modèle. Le doute passe lui aussi par
+            F, puis grandit de Q, car le modèle ignore les portes et le soleil.
+          - Le petit signe ⁻ veut dire « avant d’avoir lu le thermomètre ».
+        formule: x̂⁻ = F · x̂ + b · Φ ; P⁻ = F · P · Fᵀ + Q
+        formuleTex: \begin{gathered} \hat x^- = F\,\hat x + b\,\Phi \\ P^- = F\,P\,F^{\mathsf T} + Q \end{gathered}
+        image:
+          fichier: 11-predire.webp
+          credit: originale
+          alt: "Titre : prédire, la cloche avance et s’élargit. À droite, une cloche violette étroite : avant. Une
+            flèche va vers la gauche, vers une cloche bleue plus large et plus basse : 10 min plus tard. En
+            bas : F déplace le centre et la cloche ; Q l’élargit, le modèle n’est pas parfait."
+        enSavoirPlus: >-
+          ## D’où vient F · P · Fᵀ ?
+
+
+          Si l’erreur sur l’état est e, elle devient F · e un pas plus tard. Sa covariance devient F · P · Fᵀ
+          : c’est la règle de « Propager des incertitudes dans une simulation », écrite avec des matrices. La
+          secousse w est indépendante de e, donc les covariances s’ajoutent.
+
+
+          Avec un seul nombre, la règle se lit mieux :
+
+
+          = variance avant relevé
+
+          = f² × u² + q
+
+
+          - u: l’écart type maintenant ; la variance est son carré
+
+          - f: ce qui reste de l’erreur après un pas
+
+          - q: la variance de la secousse
+
+
+          ## Le doute ne grandit pas toujours
+
+
+          Si f est plus petit que 1, la première partie rétrécit : la pièce oublie. C’est Q qui empêche le
+          doute de tomber à zéro.
+      - motCle: correction et gain (update, gain)
+        phrases:
+          - Prenons l’air seul. Le modèle prévoit 17,0 °C, écart type 0,3. Le thermomètre lit 17,5 °C, écart
+            type 0,2. Bayes réunit les deux cloches en une seule.
+          - "Le centre part de la prédiction et va vers le relevé d’une fraction K, le gain. Ici, K = 0,3² /
+            (0,3² + 0,2²) = 0,69 : on arrive à 17,35 °C."
+          - "Le nouvel écart type vaut 0,17 °C : moins que les deux premiers. Deux avis imparfaits et
+            indépendants valent mieux qu’un."
+        formule: K = P⁻ / (P⁻ + R) ; x̂ = x̂⁻ + K · (z − x̂⁻) ; P = (1 − K) · P⁻
+        formuleTex: \begin{gathered} K = \frac{P^-}{P^- + R} \\ \hat x = \hat x^- + K\,(z - \hat x^-) \\ P = (1 -
+          K)\,P^- \end{gathered}
+        image:
+          fichier: 12-corriger.webp
+          credit: originale
+          alt: "Titre : corriger, entre les deux, près du plus sûr. Cloche bleue, prédiction : 17,0, écart type 0,3.
+            Cloche verte, relevé : 17,5, écart type 0,2. Cloche violette, plus haute et plus étroite, entre
+            les deux : 17,35, écart type 0,17. En bas : K = 0,09 / (0,09 + 0,04) = 0,69 ; écarts types en °C."
+        enSavoirPlus: >-
+          P⁻ est ici un seul nombre, la variance de la prédiction. R est la variance du thermomètre.
+
+
+          ## C’est la formule de Bayes
+
+
+          « Estimer, de la vraisemblance à Bayes » réunit deux cloches ainsi : les précisions, 1/variance,
+          s’ajoutent.
+
+
+          = 1/P = 1/P⁻ + 1/R
+
+
+          La prédiction joue le rôle de l’a priori, m₀ et u₀, et le relevé celui de m₁ et u₁. On met au même
+          dénominateur :
+
+
+          = P = P⁻ · R / (P⁻ + R)
+
+          = (1 − K) · P⁻
+
+
+          Le centre est la moyenne pondérée par les précisions :
+
+
+          = x̂ = P · (x̂⁻/P⁻ + z/R)
+
+          = (1 − K) · x̂⁻ + K · z
+
+
+          C’est la même chose que x̂⁻ + K · (z − x̂⁻).
+
+
+          ## Les deux extrêmes
+
+
+          - R très petit: K va vers 1, on suit le relevé
+
+          - P⁻ très petit: K va vers 0, on suit le modèle
+      - motCle: la covariance corrige le mur
+        phrases:
+          - "Comment le relevé de l’air corrige-t-il le mur ? Par la covariance. Dans la prédiction, un mur
+            plus chaud va avec un air plus chaud : le nuage des états possibles est penché."
+          - Au premier relevé, le filtre attendait 16,2 °C dans l’air, et lit 17,9 °C. L’air est donc plus
+            chaud que prévu. Le mur doit l’être aussi.
+          - Son estimation monte de 17,1 à 19,5 °C, et son écart type tombe de 2,8 à 0,6 °C. Sans covariance
+            entre l’air et le mur, le mur n’aurait pas bougé.
+        formule: gain du mur = covariance(air, mur) / (variance de l’air + R)
+        formuleTex: K_{\text{mur}} = \dfrac{\operatorname{cov}(\text{air}, \text{mur})}{\operatorname{var}(\text{air})
+          + R}
+        image:
+          fichier: 13-covariance.webp
+          credit: originale
+          alt: "Titre : l’air parle pour le mur. Air en abscisse, mur en ordonnée, en °C. Une longue ellipse grise
+            penchée, en tirets : prédit. Une bande bleue verticale : air lu, 17,9 °C. Une flèche monte vers
+            une petite ellipse violette, là où la bande coupe la grande : corrigé. En bas : air plus chaud que
+            prévu, mur plus chaud aussi."
+        enSavoirPlus: >-
+          ## Les nombres du premier relevé
+
+
+          Au départ, on donne au filtre une idée vague : air à 20 °C, écart type 1, et mur à 17 °C, écart type
+          3. Après un pas :
+
+
+          = P⁻ = [3,52 5,24 ;
+
+          5,24 8,09]
+
+
+          Le gain du mur vaut 5,24 / (3,52 + 0,04) = 1,47. Un écart de 1,65 °C sur l’air monte donc le mur de
+          1,47 × 1,65 = 2,4 °C.
+
+
+          Ce premier relevé en vaut deux : l’idée de départ sur l’air, 20 °C avec un écart type de 1 °C, joue
+          le rôle d’un relevé précédent.
+
+
+          ## Un gain plus grand que 1 ?
+
+
+          Oui, c’est normal. L’air ne reprend en 10 minutes que 61 % du mur. Si l’air dépasse la prévision de
+          1 °C, le mur la dépasse sans doute de plus de 1 °C.
+
+
+          ## Sur l’image
+
+
+          Les ellipses, celles de « Du hasard aux données », sont tracées à 1,5 et 2 écarts types, pour rester
+          lisibles.
+      - motCle: filtre de Kalman (Kalman filter)
+        phrases:
+          - Avec plusieurs états, les nombres deviennent des matrices, et rien d’autre ne change. Deux lignes
+            prédisent, trois lignes corrigent. C’est le filtre de Kalman.
+          - "H · P⁻ · Hᵀ est le doute sur l’air prévu. On y ajoute R, la variance du thermomètre. K a deux
+            nombres : un gain pour l’air, un pour le mur."
+          - À chaque relevé, on garde seulement x̂ et P. Tout le passé utile tient dedans.
+        formule: x̂⁻ = F·x̂ + b·Φ ; P⁻ = F·P·Fᵀ + Q ; K = P⁻·Hᵀ·(H·P⁻·Hᵀ + R)⁻¹ ; x̂ = x̂⁻ + K·(z − H·x̂⁻) ; P = (I −
+          K·H)·P⁻
+        formuleTex: \begin{gathered} \hat x^- = F\,\hat x + b\,\Phi \\ P^- = F\,P\,F^{\mathsf T} + Q \\ K = P^-
+          H^{\mathsf T}(H P^- H^{\mathsf T} + R)^{-1} \\ \hat x = \hat x^- + K\,(z - H\,\hat x^-) \\ P = (I -
+          K H)\,P^- \end{gathered}
+        image:
+          fichier: 14-cinq-lignes.webp
+          credit: originale
+          alt: "Titre : prédire, corriger, recommencer. Deux cases reliées par deux flèches. Prédire : état, F x + b Φ ;
+            doute, il grandit, + Q. Corriger : état, + K ν ; doute, il diminue. Une flèche verte, relevé z,
+            entre dans la case corriger. En bas : un tour par relevé."
+        enSavoirPlus: >-
+          I est la matrice identité. Sur l’image, ν (nu) est l’écart entre le relevé et la prévision : z − H ·
+          x̂⁻.
+
+
+          ## Les mêmes lignes ailleurs
+
+
+          Ce sont les formules de « Suivre un défaut dans une vidéo », avec le chauffage b · Φ en plus. «
+          Localisation et navigation » les écrit avec un seul nombre.
+
+
+          ## D’où vient K ?
+
+
+          On applique Bayes aux cloches à deux dimensions de « Du hasard aux données ». La moyenne de l’état,
+          une fois l’air connu, se déplace le long de la covariance : c’est la carte « la covariance corrige
+          le mur ». Le livre de Särkkä, cité en bas de page, donne la démonstration complète, théorème 4.2.
+
+
+          ## Ne calcule pas l’inverse
+
+
+          Appelle S la parenthèse. On résout le système S · Kᵀ = H · P⁻, avec np.linalg.solve ou une
+          factorisation de Cholesky. Ici, S est un seul nombre : c’est une division.
+      - motCle: une journée filtrée
+        phrases:
+          - Le programme fabrique une journée, puis la filtre. Le filtre part d’une idée fausse, un mur à 17
+            °C au lieu de 20 °C, avec un doute honnête.
+          - "Au premier relevé, le mur est connu à ±1,21 °C près, à 95 %. Après deux heures : ±0,29 °C.
+            Ensuite, la marge se stabilise à ±0,27 °C."
+          - "À 8 h, le filtre dit 12,79 °C pour le mur. La vraie valeur, que lui ne voit jamais, est 12,55 °C
+            : dans la bande."
+          - Enregistre ce programme sous le nom kalman.py, à côté de pas.py.
+        code: code/kalman.py
+        image:
+          fichier: 15-programme.webp
+          credit: originale
+          alt: "Titre : 24 heures, le mur trouvé depuis l’air. En °C, de 10 à 20. Des points bleus, les relevés de
+            l’air, sous le mur jusqu’à 8 h, puis au-dessus. Le mur estimé par le filtre, en violet avec une
+            fine bande, et le vrai mur, en tirets verts, descendent de 20 à 13 °C environ à 8 h, puis
+            remontent vers 18. En bas : chauffage coupé pendant 8 h, puis 600 W."
+        enSavoirPlus: >-
+          ## Lire le programme
+
+
+          - xp et Pp: l’état et le doute avant le relevé
+
+          - PHI: la chaleur Φ reçue par l’air, à chaque pas
+
+          - nu et S: l’écart au relevé, et sa variance
+
+          - J: I − K · H, écrit une seule fois
+
+          - alpha: un multiplicateur de Q, qui sert au chapitre 4
+
+          - journee: la fausse journée, avec sa graine
+
+
+          La marge à 95 % vaut 1,96 écart type.
+
+
+          ## Pourquoi la marge se stabilise
+
+
+          Chaque relevé retire du doute, et chaque pas en ajoute, par Q. Les deux finissent par s’équilibrer.
+          Le gain se fige alors : 0,70 pour l’air et 0,13 pour le mur.
+
+
+          P et K ne dépendent pas des relevés, seulement du modèle. On peut donc les calculer avant d’acheter
+          le thermomètre.
+      - motCle: forme de Joseph (Joseph form)
+        phrases:
+          - La formule courte P = (I − K · H) · P⁻ n’est juste que si K est exactement le meilleur gain. Avec
+            un gain arrondi ou réglé à la main, elle ment.
+          - "Exemple avec un seul état : P⁻ = 1 et R = 1. Le meilleur gain est 0,5. Force 0,9 : la formule
+            courte donne 0,10. La vraie variance est 0,82."
+          - "La forme de Joseph est juste pour tout gain. Elle reste aussi symétrique et jamais négative :
+            c’est un carré plus un carré. Le programme l’utilise."
+        formule: P = (I − K·H) · P⁻ · (I − K·H)ᵀ + K · R · Kᵀ
+        formuleTex: \begin{gathered} P = J\,P^-\,J^{\mathsf T} + K\,R\,K^{\mathsf T} \\ J = I - K H \end{gathered}
+        image:
+          fichier: 16-joseph.webp
+          credit: originale
+          alt: "Titre : un gain réglé à la main à 0,9 au lieu de 0,5. Trois barres, variance après la correction : forme
+            courte 0,10 ; forme de Joseph 0,82 ; vraie valeur 0,82. Texte : la forme courte est huit fois trop
+            sûre. En bas : avant, variance 1 ; thermomètre, variance 1."
+        enSavoirPlus: >-
+          ## Refais le calcul
+
+
+          L’erreur après correction réunit deux erreurs indépendantes : ce qui reste de la prédiction, et ce
+          qui entre du thermomètre.
+
+
+          = 0,1² × 1 + 0,9² × 1 = 0,82
+
+
+          Avec le meilleur gain, 0,5, les deux formules se rejoignent : 0,25 + 0,25 = 0,50, et 1 − 0,5 = 0,50.
+
+
+          ## Quand s’en servir ?
+
+
+          - gain figé: on garde toujours le même K, pour aller plus vite
+
+          - gain limité: on réduit K pour se protéger d’un relevé absurde
+
+          - arrondis: P peut perdre sa symétrie après des millions de pas
+
+
+          Une variance négative n’a aucun sens, et le filtre finit par diverger. À défaut de Joseph, on
+          remplace au moins P par la moyenne de P et de Pᵀ : cela répare la symétrie, pas le signe.
+      - motCle: meilleur filtre, sous conditions
+        phrases:
+          - On dit que le filtre de Kalman est optimal. C’est vrai si le modèle est linéaire et juste, si les
+            bruits sont nuls en moyenne, sans mémoire et sans lien entre eux, et si Q, R et le doute de départ
+            sont connus.
+          - Alors aucun autre filtre linéaire ne fait une erreur quadratique moyenne plus petite. Si, en plus,
+            les bruits et le départ suivent la loi normale, aucun filtre du tout ne fait mieux.
+          - Si une condition tombe, les formules tournent quand même, sans prévenir. Le chapitre suivant
+            apprend à les surveiller.
+        image:
+          fichier: 17-optimal.webp
+          credit: originale
+          alt: "Titre : le meilleur filtre, à quelles conditions ? Trois coches : modèle linéaire, bruit nul en moyenne
+            et sans mémoire, Q et R connus. Une flèche mène à deux cases : le meilleur des filtres linéaires,
+            avec n’importe quel bruit ; le meilleur de tous, avec un bruit normal. En bas : plus petite erreur
+            quadratique moyenne."
+        enSavoirPlus: >-
+          « Sans mémoire » se dit aussi « blanc » : le bruit d’un pas n’apprend rien sur le suivant. «
+          Linéaire » : l’estimation est une somme pondérée des relevés.
+
+
+          ## Un filtre non linéaire qui fait mieux
+
+
+          Dans nos essais, un relevé sur vingt est faux de 3 °C, en plus ou en moins. Le bruit n’est plus
+          normal. Voici l’erreur typique sur le mur, sur 2 000 journées :
+
+
+          - R inchangé: 0,24 °C
+
+          - R agrandi, variance juste: 0,21 °C
+
+          - écart limité: 0,18 °C
+
+
+          La deuxième ligne est le meilleur filtre linéaire. La troisième coupe tout écart au-delà de 1,5 fois
+          son écart type : ce n’est plus un filtre linéaire, et il gagne. On a choisi cette règle après un
+          premier essai raté : jeter les relevés à plus de 3 écarts types faisait moins bien.
+
+
+          Pour un modèle non linéaire, d’autres leçons présenteront d’autres filtres.
+    questions:
+      - question: La prédiction de l’air a une variance de 0,12 °C², et R = 0,04 °C². Que vaut le gain ? Et la
+          variance après correction ?
+        reponse: K = 0,12 / (0,12 + 0,04) = 0,75. La variance devient (1 − 0,75) × 0,12 = 0,03 °C², soit un écart type
+          de 0,17 °C.
+      - question: Le thermomètre tombe en panne pendant une heure. Que fait le filtre ?
+        reponse: Il prédit six fois de suite, sans corriger. L’estimation suit le modèle, et le doute sur le mur
+          grandit à chaque pas. Au retour du thermomètre, les corrections reprennent avec un gain plus fort.
+      - question: Au premier relevé, on met à zéro la covariance entre l’air et le mur dans P⁻. Que devient la
+          correction du mur ?
+        reponse: Son gain vaut 0 / (variance de l’air + R) = 0. Le relevé corrige l’air, et le mur ne bouge pas.
+  - titre: Régler les bruits
+    introduction: "Le filtre demande deux doutes : R pour le thermomètre, Q pour le modèle. Un filtre mal réglé
+      tourne aussi bien qu’un bon, et donne une courbe tout aussi convaincante. Comment les choisir, et
+      comment savoir qu’on s’est trompé, sans jamais voir le vrai mur ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: régler Q et R (noise tuning)
+        phrases:
+          - "R se mesure : laisse le thermomètre dans une boîte à température fixe, et calcule la variance de
+            ses relevés. Q résume notre ignorance : aucun appareil ne le mesure."
+          - Dans l’essai, une fenêtre s’ouvre de 4 h à 5 h, et le filtre ne le sait pas. Pour lui, le modèle
+            seul prévoit 20 °C tout le temps.
+          - Tu choisis les deux écarts types annoncés au filtre, puis tu regardes à qui il fait confiance.
+            L’écart typique est la racine de la moyenne des carrés des écarts.
+        simulation: modele-ou-mesure
+        image:
+          fichier: 18-essai.webp
+          credit: originale
+          alt: "Titre : multiplier les deux bruits par dix, que se passe-t-il ? Deux réglages, à trois crans chacun.
+            Bruit du modèle : ÷ 10, le vrai, × 10. Thermomètre : 0,02, 0,2 et 2 °C."
+        enSavoirPlus: >-
+          ## Ce que montre l’essai
+
+
+          - la pièce: chauffée par 600 W, à l’équilibre à 20 °C
+
+          - la fenêtre: 800 W de pertes en plus, pendant une heure
+
+          - les relevés: un toutes les 10 minutes, écart type 0,2 °C
+
+          - le vrai bruit du modèle: celui du chapitre 1
+
+
+          Le filtre tourne depuis longtemps quand l’essai commence : son gain est déjà stable. Les relevés
+          sont les mêmes pour tous les réglages.
+
+
+          ## R à l’étalonnage
+
+
+          « Étalonner et exprimer une incertitude » montre comment faire. Prends les relevés assez espacés, et
+          pense à la vraie place du thermomètre : un courant d’air ajoute du bruit que la boîte ne montre pas.
+
+
+          La boîte donne aussi le décalage du thermomètre, si l’on connaît sa température. Corrige-le avant de
+          filtrer.
+      - motCle: le rapport des bruits
+        phrases:
+          - "Une fois le filtre lancé, l’estimation dépend du rapport des deux doutes, pas de leur taille.
+            Multiplie les deux écarts types par dix : le gain reste 0,70 pour l’air, et la courbe ne bouge
+            pas."
+          - "Si tu annonces dix fois moins de bruit de modèle seulement, le gain tombe à 0,04 : l’estimation
+            colle au modèle. Dix fois plus : il monte à 0,995, et elle colle aux relevés."
+          - La taille des deux doutes fixe la bande annoncée. Des doutes dix fois trop grands donnent une
+            bande dix fois trop large, autour de la même courbe.
+        image:
+          fichier: 19-rapport.webp
+          credit: originale
+          alt: "Titre : cinq bruits de modèle, un gain pour chacun. En abscisse, le bruit du modèle seul, de ÷ 100 à ×
+            100, avec le vrai au milieu ; en ordonnée, le gain K de l’air, de 0 à 1. Cinq points : presque 0 à
+            ÷ 100 ; 0,04 à ÷ 10 ; 0,70 au vrai ; presque 1 à × 10 et × 100. Près de 0 : le modèle. Près de 1 :
+            les relevés."
+        enSavoirPlus: >-
+          ## Pourquoi seulement le rapport ?
+
+
+          Multiplie Q et R par 100. Alors P⁻ est multiplié par 100, et dans le gain le facteur se simplifie :
+
+
+          = 100 P⁻ / (100 P⁻ + 100 R)
+
+          = P⁻ / (P⁻ + R)
+
+
+          L’effet du doute de départ doit être oublié : c’est le cas après quelques heures.
+
+
+          ## Conséquence pratique
+
+
+          La même courbe peut porter ±0,33 ou ±3,27 °C. Pour trancher, on compare la bande annoncée aux écarts
+          réels : c’est le travail des innovations.
+
+
+          ## Pourquoi « dix fois plus » fait mieux dans l’essai
+
+
+          Sur ces 12 h, l’écart typique avec le vrai air vaut 0,29 °C avec les vrais bruits, et 0,22 °C avec
+          dix fois plus de bruit du modèle. C’est la fenêtre : elle dure une heure, et Q ne décrit que des
+          secousses sans suite. Avant 4 h, les vrais bruits gagnent : 0,13 contre 0,17 °C.
+      - motCle: innovation
+        phrases:
+          - L’innovation ν est l’écart entre le relevé et ce que le filtre attendait. C’est la seule surprise
+            qu’on puisse voir, puisque le vrai mur reste caché.
+          - "Si le modèle et les bruits sont justes, les innovations sont nulles en moyenne, de variance S, et
+            sans lien de l’une à la suivante. Divise chacune par √S : environ 95 % des points tombent entre −2
+            et 2."
+          - "Notre journée passe ce contrôle, mais on l’a choisie : les deux premiers tirages sonnaient, avec
+            un modèle tout aussi juste. C’était un hasard rare : sur 2 000 autres journées, ce contrôle sonne
+            à tort environ une fois sur vingt, comme prévu."
+        formule: ν = z − H · x̂⁻ ; S = H · P⁻ · Hᵀ + R
+        formuleTex: \begin{gathered} \nu = z - H\,\hat x^- \\ S = H\,P^-\,H^{\mathsf T} + R \end{gathered}
+        image:
+          fichier: 20-innovation.webp
+          credit: originale
+          alt: "Titre : innovations divisées par leur écart type. 144 points noirs sur 24 h, répartis au hasard autour
+            de 0. Une bande verte va de −2 à 2 ; quelques points seulement en sortent. Texte : centrées sur 0,
+            bonne taille, aucun motif. En bas : vert, environ 95 % des points."
+        enSavoirPlus: >-
+          ## Trois questions, trois calculs
+
+
+          Pour 144 innovations réduites, c’est-à-dire divisées par √S :
+
+
+          - moyenne: entre −0,16 et 0,16
+
+          - taille: la carte sur la somme des carrés
+
+          - lien: corrélation d’un relevé au suivant, entre −0,16 et 0,16
+
+
+          Ces bornes valent 1,96/√144. Notre journée donne une corrélation de −0,03.
+
+
+          ## Que veut dire un motif ?
+
+
+          - toujours du même côté: un décalage, ou une chaleur oubliée
+
+          - des suites de même signe: Q trop petit, le filtre traîne
+
+          - Q trop grand: aucun motif net ici ; c’est la somme des carrés, trop petite, qui le montre
+
+
+          ## Les tirages écartés
+
+
+          Les graines 2026 et 2027 donnaient des corrélations de 0,27 et 0,21. Deux valeurs aussi fortes de
+          suite, c’est rare. On a donc cherché une erreur, et refait les tirages du programme de la leçon avec
+          2 000 graines, de 0 à 1999 : ce contrôle sonne 5,6 fois sur 100. Les trois contrôles réunis sonnent
+          à tort 14 fois sur 100.
+      - motCle: test du khi-deux (chi-squared test)
+        phrases:
+          - Pour juger la taille, additionne les carrés des innovations, chacun divisé par sa variance S. Si
+            tout est juste, chaque terme vaut 1 en moyenne.
+          - "Avec 144 relevés d’un seul thermomètre, on attend donc 144. La loi du khi-deux à 144 degrés de
+            liberté donne la zone normale : de 113 à 179, 95 fois sur 100."
+          - "Notre journée donne 151,9. Avec Q divisé par dix, 402,8 : le filtre est trop sûr de lui. Avec Q
+            multiplié par dix, 22,9 : il est trop prudent."
+        formule: χ² = somme des ν² / S ; degrés de liberté = relevés × capteurs
+        formuleTex: \begin{gathered} \chi^2 = \sum_{k=1}^{144} \frac{\nu_k^2}{S_k} \\ 144 \times 1 \text{ degrés de
+          liberté} \end{gathered}
+        image:
+          fichier: 21-khi-deux.webp
+          credit: originale
+          alt: "Titre : additionne les 144 carrés. Attendu : 144, un par relevé. Sur un axe, une zone verte de 113 à
+            179. Trois points : 22,9 pour Q × 10, en rouge, à gauche de la zone ; 151,9 pour le vrai Q, en
+            vert, dedans ; 402,8 pour Q ÷ 10, en rouge, à droite. En bas : trop petit, trop prudent ; trop
+            grand, trop sûr."
+        enSavoirPlus: >-
+          ## Compter les degrés de liberté
+
+
+          On compte ce qui est lu, pas les états. Deux états et un thermomètre : un degré par relevé, pas
+          deux. Avec deux thermomètres, on en compterait deux, et chaque terme deviendrait νᵀ · S⁻¹ · ν.
+
+
+          Une erreur fréquente est de comparer à 288, soit 144 × 2 états. Un filtre juste paraîtrait alors
+          deux fois trop prudent.
+
+
+          ## Deux bords
+
+
+          « Du hasard aux données » présente cette loi. Ici, les deux bords comptent. Une somme trop petite
+          n’est pas une bonne nouvelle : la bande annoncée est trop large.
+
+
+          ## Une réserve
+
+
+          Si l’on règle Q sur une journée, puis qu’on la teste, le résultat est trop favorable. Règle sur une
+          journée et vérifie sur une autre.
+      - motCle: vraisemblance des innovations (innovation likelihood)
+        phrases:
+          - Pour régler Q sans voir le mur, demande quel Q rend les relevés les plus vraisemblables. On
+            multiplie Q par un nombre α, on relance le filtre, et on calcule ln ℒ, le logarithme de la
+            vraisemblance.
+          - Dans cette somme, ν²/S punit un filtre trop sûr de lui, et ln S punit un filtre trop prudent.
+          - Sur notre journée, ln ℒ est au plus haut pour α = 1, le vrai Q. Sur 2 000 journées, neuf réglages
+            sur dix tombent entre 0,7 et 1,4.
+          - Enregistre ce programme sous le nom regler.py. Il lui faut pas.py et kalman.py dans le même
+            dossier.
+        formule: ln ℒ = −½ · somme de [ln(2πS) + ν² / S]
+        formuleTex: \ln \mathcal L = -\frac12 \sum_{k} \left[ \ln(2\pi S_k) + \frac{\nu_k^2}{S_k} \right]
+        code: code/regler.py
+        image:
+          fichier: 22-vraisemblance.webp
+          credit: originale
+          alt: "Titre : tourne le bouton Q jusqu’au ln ℒ le plus haut. Une courbe violette en cloche : −123 à Q ÷ 10, un
+            sommet à −65 pour Q × 1, puis −139 à Q × 10. Au centre : le meilleur, le vrai Q. En bas : une
+            journée de relevés, pas besoin de la vérité."
+        enSavoirPlus: >-
+          C’est la vraisemblance de « Estimer, de la vraisemblance à Bayes ». Le filtre la fournit relevé par
+          relevé : chaque ν suit une loi normale de variance S, sachant tout le passé. Il faut donc des bruits
+          normaux.
+
+
+          ## Lire la sortie
+
+
+          - lnL: la vraisemblance, à rendre maximale
+
+          - khi2: la somme des carrés, à comparer à 113 et 179
+
+          - r1: la corrélation d’un relevé au suivant
+
+
+          ## Ce que ça ne règle pas
+
+
+          On a tourné un seul bouton : la forme de Q était juste. Si l’on règle le bruit du mur seul, une
+          journée le connaît très mal. Une fois sur huit, elle choisit zéro ; presque toujours, moins de 0,30
+          °C par racine d’heure, pour un vrai 0,15.
+
+
+          ## Est-ce grave ?
+
+
+          Peu, ici. Avec un Q dix fois trop petit, l’erreur sur le mur passe de 0,14 à 0,16 °C. La bande
+          annoncée, elle, devient trompeuse.
+      - motCle: angle mort d’une journée
+        phrases:
+          - "Une journée d’innovations peut cacher une grosse erreur. Le thermomètre lit 0,5 °C trop haut : la
+            somme des carrés passe 95 jours sur 100, comme pour un filtre sain. Pourtant, la bande à 95 % ne
+            contient le vrai mur que 3 % du temps."
+          - "Autre défaut : le véritable échange avec le mur est de 150 W/K, et le filtre croit 200. Le
+            contrôle passe encore plus de deux jours sur trois. Le vrai mur n’est dans la bande que 49 % du
+            temps."
+          - "Les innovations jugent l’air prévu, pas le mur. Regarde les trois contrôles, moyenne, taille et
+            suite, pendant une semaine : si tout le reste est exactement connu, ces deux défauts sonnent
+            presque toujours. Mais l’alerte ne dit pas lequel est en cause."
+        image:
+          fichier: 23-angle-mort.webp
+          credit: originale
+          alt: "Titre : un jour : contrôle content, mur faux. Thermomètre à +0,5 °C : barre verte 95 %, barre rouge 3 %.
+            Échange de 150 au lieu de 200 W/K : barre verte 68,5 %, barre rouge 49 %. Vert : journées qui
+            passent la somme des carrés. Rouge : vrai mur dans la bande à 95 %."
+        enSavoirPlus: >-
+          ## Au moins un des trois contrôles sonne
+
+
+          Sur 100 essais :
+
+
+          - modèle juste: 13 en un jour, 14 en une semaine
+
+          - +0,5 °C: 35 en un jour, 98 en une semaine
+
+          - échange 150: 48 en un jour, 90 en trois jours, presque 100 en une semaine
+
+          - échange 300: 24 en un jour, 64 en une semaine
+
+
+          C’est sûr à 2 points près environ, à 95 %. Les pertes et la température dehors sont supposées
+          exactement connues. En vrai, des pertes plus faibles de 20 W que dans le modèle donneraient le même
+          signe que le thermomètre décalé.
+
+
+          ## Régler Q cache le défaut
+
+
+          Avec l’échange de 150, la vraisemblance choisit souvent un Q plus grand, α = 1,3 environ. La somme
+          des carrés passe alors presque toujours, mais le vrai mur n’est dans la bande que 54 % du temps.
+      - motCle: duel avec des méthodes simples
+        phrases:
+          - "Le filtre mérite-t-il sa complication ? Comparons les erreurs typiques sur le mur, sur 2 000
+            journées. Le modèle seul, sans relevé : 1,36 °C, car il part d’un mur mal connu."
+          - "Méthodes simples : tirer le mur du bilan de chaleur de l’air, sur des relevés lissés ; au mieux,
+            0,28 °C. Ou tirer de ce bilan le mur de départ seulement, puis avancer l’équation du mur avec
+            l’air lu : 0,20 °C."
+          - "Le filtre : 0,14 °C. Il gagne surtout dans les premières heures : après 3 h, c’est 0,14 contre
+            0,16 °C. Il donne aussi son doute, ce que les méthodes simples ne font pas."
+        formule: mur ≈ (240 · air − 200 − chauffage) / 200 ; puis mur suivant = 0,914 · mur + 0,086 · air lu
+        formuleTex: \begin{gathered} T_m \approx \dfrac{240\,T_a - 200 - \text{chauffage}}{200} \\[4pt] T_m \leftarrow
+          0{,}914\,T_m + 0{,}086\,T_a \end{gathered}
+        image:
+          fichier: 24-duel.webp
+          credit: originale
+          alt: "Titre : erreur typique sur le mur. Quatre barres : modèle seul 1,36 °C ; formule + droite 0,28 °C ; mur
+            mené par l’air lu 0,20 °C ; filtre de Kalman 0,14 °C. En bas : sur 2 000 journées, sans la
+            première heure."
+        enSavoirPlus: >-
+          Erreurs calculées sans la première heure. Pour l’air, le filtre fait 0,17 °C, et le relevé brut 0,20
+          °C.
+
+
+          ## Le bilan de l’air
+
+
+          L’air a peu de masse : il perd presque ce qu’il reçoit.
+
+
+          = 200·(T_m − T_a) + chauffage
+
+          = 40·(T_a − 5)
+
+
+          Durées choisies en voyant la vérité :
+
+
+          - moyenne glissante, 30 min: 0,31 °C
+
+          - droite glissante, 2 h 30: 0,28 °C
+
+
+          ## L’équation du mur
+
+
+          Départ : moyenne des trois premiers bilans. « Air lu » : moyenne des deux derniers relevés. De 1 à 3
+          h, cette méthode se trompe de 0,43 °C, et le filtre de 0,15 °C.
+
+
+          ## Quand le filtre perd
+
+
+          Ici, il a le bon modèle et les bons bruits. Si l’échange vaut 150 W/K, l’équation du mur fait mieux
+          que le filtre : 0,32 contre 0,36 °C. S’il vaut 300, c’est l’inverse : 0,445 contre 0,379 °C.
+    questions:
+      - question: Un filtre reçoit deux capteurs, 100 fois de suite. À quelle valeur compares-tu la somme des carrés
+          réduits ?
+        reponse: "À 200 : 100 relevés × 2 capteurs. Le nombre d’états ne compte pas."
+      - question: Les innovations restent positives plusieurs heures de suite. Que soupçonnes-tu ?
+        reponse: L’air est plus chaud que prévu, longtemps. Une chaleur manque dans le modèle, comme le soleil, ou
+          bien Q est trop petit et le filtre traîne. Ajoute la chaleur si tu la connais, avant d’augmenter Q.
+      - question: Un collègue règle Q pour que la courbe du mur « ait l’air lisse ». Que lui proposes-tu ?
+        reponse: De mesurer R à l’étalonnage, puis de choisir Q par la vraisemblance des innovations, et de vérifier
+          sur une autre journée. Une courbe lisse peut simplement coller au modèle.
+      - question: Toutes les vérifications des innovations passent. As-tu prouvé que le mur est bien estimé ?
+        reponse: Non. Elles jugent seulement l’air prévu. Un thermomètre décalé ou un échange faux peuvent passer,
+          surtout sur une seule journée. Il faut une mesure du mur, même provisoire.
+  - titre: Revenir en arrière, le lissage
+    introduction: La journée est finie, et tous les relevés sont là. Le filtre estimait le mur de 8 h avec les
+      relevés d’avant 8 h. Mais ceux d’après en parlent aussi. Peut-on revenir en arrière et mieux dire ce qui
+      s’est passé ? Et que vaut, au bout du compte, la bande annoncée ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: lissage (smoothing)
+        phrases:
+          - "Le filtre va du passé vers le présent. Le lissage repart de la fin et remonte : à chaque instant,
+            il corrige l’estimation avec ce que les relevés suivants ont appris."
+          - "Au premier relevé, la marge à 95 % sur le mur passe de ±1,21 à ±0,42 °C. Au milieu de la journée,
+            de ±0,27 à ±0,23 °C. Au dernier instant, rien ne change : il n’y a pas d’avenir."
+          - Le lissage utilise l’avenir. Il sert à comprendre après coup, jamais à piloter le chauffage en
+            direct.
+          - Enregistre ce programme sous le nom lisser.py. Il lui faut pas.py et kalman.py dans le même
+            dossier.
+        formule: estimation lissée = x̂ + M · (lissée du pas suivant − x̂⁻ du pas suivant) ; M = P · Fᵀ · (P⁻ du pas
+          suivant)⁻¹
+        formuleTex: \begin{gathered} \hat x^{s}_k = \hat x_k + M\,(\hat x^{s}_{k+1} - \hat x^-_{k+1}) \\ M =
+          P_k\,F^{\mathsf T}\,(P^-_{k+1})^{-1} \end{gathered}
+        code: code/lisser.py
+        image:
+          fichier: 25-lissage.webp
+          credit: originale
+          alt: "Titre : le mur pendant les trois premières heures. En °C, de 20 à 16,5 environ. Le filtre, en violet, ne
+            connaît que le passé : bande large au début, qui se resserre. Le lissage, en rouge, connaît la
+            journée entière : bande étroite dès le début, et plus près du vrai mur, en tirets verts. En bas :
+            les relevés suivants corrigent le début."
+        enSavoirPlus: >-
+          L’exposant s veut dire « lissé », et k numérote les relevés. M est le gain de retour.
+
+
+          ## Lire la formule
+
+
+          La parenthèse mesure la surprise : ce que l’avenir dit du pas suivant, moins ce que le filtre en
+          prévoyait. M ramène cette surprise un pas en arrière. Le doute suit la même route :
+
+
+          = Pˢₖ = Pₖ + M · D · Mᵀ
+
+          D = Pˢₖ₊₁ − P⁻ₖ₊₁
+
+
+          D n’est jamais positif : le doute ne peut que baisser. Cette méthode porte les noms de Rauch, Tung
+          et Striebel.
+
+
+          ## Le coût
+
+
+          Il faut garder en mémoire x̂, P, x̂⁻ et P⁻ à chaque pas. Un aller, un retour : le travail est
+          environ doublé.
+
+
+          ## Le bénéfice
+
+
+          Sur 2 000 journées, sans la première heure, l’erreur typique sur le mur passe de 0,14 à 0,12 °C.
+
+
+          Chaque ligne de sortie donne le filtre, puis le lissage, puis le vrai mur.
+      - motCle: couverture de la bande (coverage)
+        phrases:
+          - Une bande « à 95 % » doit contenir la vraie valeur 95 % du temps. On peut le compter, car dans une
+            simulation on connaît le vrai mur.
+          - "Avec le bon modèle, sur 2 000 journées, elle tient sa promesse : 95 % pour le filtre comme pour
+            le lissage."
+          - "Si le véritable échange est de 150 W/K et que le filtre croit 200, elle tombe à 49 % pour le
+            filtre et à 44 % pour le lissage. Le lissage n’aide pas : sa bande est plus étroite, autour d’un
+            mur tout aussi faux."
+        image:
+          fichier: 26-couverture.webp
+          credit: originale
+          alt: "Titre : la bande à 95 % contient-elle le mur ? Modèle juste : 95 % pour le filtre, 95 % pour le lissage.
+            Échange de 150 au lieu de 200 W/K : 49 % pour le filtre, 44 % pour le lissage. En haut de chaque
+            paire, le filtre ; en bas, le lissage."
+        enSavoirPlus: >-
+          ## Ce que contient la marge
+
+
+          La bande vaut 1,96 écart type, tiré de P. Or P ne connaît que Q, R et le modèle qu’on lui a donnés.
+          Il ne contient pas l’erreur du modèle lui-même.
+
+
+          ## Les quatre cas essayés
+
+
+          Part du temps où la bande du filtre contient le vrai mur :
+
+
+          - modèle juste: 95 %
+
+          - véritable échange 150: 49 %
+
+          - véritable échange 300: 44 %
+
+          - thermomètre à +0,5 °C: 3 %
+
+
+          On compte tous les relevés des 2 000 journées, sauf la première heure.
+
+
+          ## La faute est petite, pourtant
+
+
+          Avec un échange de 150, le mur estimé est trop froid de 0,36 °C en moyenne à 8 h. Pour régler un
+          chauffage, c’est peu. C’est la confiance qui est fausse : 0,36 °C dépasse la marge annoncée, ±0,27
+          °C.
+      - motCle: connaître le mur par l’air ?
+        phrases:
+          - Peut-on connaître la température du mur en ne mesurant que l’air ? Oui, si le mur laisse une trace
+            dans l’air et si l’on connaît déjà l’échange, les masses et les bruits. Dans notre pièce inventée,
+            on le trouve à ±0,27 °C près, à 95 %, après quatre heures de relevés environ.
+          - Il faut aussi connaître le chauffage, les pertes et la température dehors, et un thermomètre
+            étalonné. On obtient une température moyenne du mur, pas celle de sa surface.
+          - "Sinon, le filtre donne un mur faux avec la même assurance : la bande ne le contient plus que 49 %
+            ou 3 % du temps dans nos essais. Des contrôles sur plusieurs jours peuvent sonner, sans dire le
+            coupable. Pour trancher, pose un thermomètre sur le mur pendant une journée."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Titre : le mur, par l’air seul ? Dans un cadre vert : oui, à ± 0,27 °C, à 95 %. Après quatre heures
+            environ, dans notre pièce inventée. Quatre coches : l’air réagit au mur ; le chauffage et le
+            dehors sont connus ; l’échange, 200 W/K, est juste ; le thermomètre n’est pas décalé. En bas : une
+            condition manque, sûr de lui, mais faux."
+        enSavoirPlus: >-
+          ## La démarche, pour un autre système
+
+
+          - écrire: l’état, F, H, au pas de temps choisi
+
+          - vérifier: le rang, puis le doute après quelques relevés
+
+          - mesurer: R, et le décalage du capteur
+
+          - régler: Q, par la vraisemblance des innovations
+
+          - contrôler: moyenne, taille et suite des innovations, sur plusieurs autres jours
+
+          - valider: une mesure directe de l’état caché, au moins une fois
+
+
+          ## Et si l’échange est inconnu ?
+
+
+          On peut l’estimer aussi, avec les relevés, mais il se mélange alors au mur : une part du doute
+          change de place. Dans « Calibrer un modèle avec son défaut », vingt relevés de l’air, sur une nuit,
+          le laissent très mal connu. Une erreur de 50 W/K n’a donc rien d’exceptionnel. D’autres leçons
+          apprendront à trouver ces nombres.
+
+
+          ## Et le vrai mur ?
+
+
+          « Chaleur, échanges et diffusion » le découpe en couches ; chaque couche ajouterait un état, plus
+          difficile à voir depuis l’air.
+    questions:
+      - question: Tu veux couper le chauffage dès que le mur atteint 18 °C. Filtre ou lissage ?
+        reponse: Le filtre. La décision se prend maintenant, avec les relevés déjà reçus. Le lissage aurait besoin des
+          relevés de demain.
+      - question: Pourquoi le lissage gagne-t-il beaucoup au début de la journée, et rien à la fin ?
+        reponse: "Au début, le filtre a peu de relevés, et le lissage lui en apporte toute une journée. À la fin,
+          aucun relevé ne suit : les deux ont les mêmes données."
+      - question: Un filtre annonce un mur à 16,0 °C, ± 0,27 °C à 95 %. Un thermomètre posé sur le mur lit 16,9 °C.
+          Que fais-tu ?
+        reponse: "L’écart, 0,9 °C, dépasse de loin la marge. Vérifie d’abord les deux thermomètres, et que le capteur
+          touche bien le mur et non l’air. Puis doute du modèle : l’échange, les masses. N’augmente pas Q pour
+          faire taire l’alerte."
