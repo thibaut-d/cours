@@ -102,7 +102,7 @@ pic = 1 / np.polyval([1, 2, 100], 1j * w[g.argmax()])
 sortie["pic"] = {"w": r(w[g.argmax()], 2), "dB": r(g.max(), 1), "phase": r(np.degrees(np.angle(pic)), 1)}
 # Énergie de l’oscillation, 1 N : ressort au plus lent, vitesse à 100 rad/s.
 A = abs(1 / np.polyval([1, 2, 100], 100j))
-sortie["energie"] = r((K * 0.01**2 / 2) / (M * (100 * A) ** 2 / 2), 1)
+sortie["energie"] = r((K * 0.01**2 / 2) / (M * (100 * A) ** 2 / 2), 2)
 # Force au sol, (2s + 100)/(s² + 2s + 100) : pente loin après le zéro.
 g = signal.bode(([2, 100], [1, 2, 100]), [1e4, 1e5])[1]
 sortie["pente_sol"] = r(g[1] - g[0], 1)

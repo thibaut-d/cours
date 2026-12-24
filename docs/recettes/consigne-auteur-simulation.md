@@ -193,7 +193,8 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
 - Deux séries tirées avec la même graine partagent le même hasard : une graine par série dite indépendante. Un tirage écarté se dit
   sur la carte.
 - Une méthode conseillée à la fin de la leçon a sa condition d’emploi sur la carte.
-- Une sortie qui tombe juste entre deux arrondis (0,125 avec deux décimales) prend une décimale de plus.
+- Une sortie qui tombe juste entre deux arrondis (0,125 avec deux décimales) prend une décimale de plus. Le cas se cache dans un rapport
+  de nombres ronds : 98,05 a bloqué une publication. Un tirage chaotique, lui, ne laisse dans le JSON que des conclusions.
 - Une marge d’erreur annoncée au lecteur se calcule avec ce qu’il possède, pas avec la valeur exacte.
 - Des mesures fabriquées avec l’équation du modèle ne prouvent rien sur ce modèle : la carte le dit.
 - Une image qui montre des tirages montre ceux du programme.
