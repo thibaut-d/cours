@@ -1,0 +1,1382 @@
+# Leçon en brouillon (vague 7, leçon E5, spécialisation).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Frontière : l’élasticité, les fluides et le multigrille ont chacun leur leçon.
+# Inventés, et dits comme tels : la dalle chauffante, le mur d’angle et sa gaine.
+# Repris : λ = 1,6 W/(m·K), mur de 20 cm (« Chaleur, échanges et diffusion ») ; 4 et −1 (« Grandes matrices creuses et méthodes itératives »).
+# Lettres : T température, u = T − 20 °C dans la dalle, v fonction de pesée, φᵢ tente, U valeurs aux nœuds, K raideur, M masse,
+# b second membre, h taille d’une maille, p source de chaleur, g flux imposé, ℓ longueur d’un côté, η indice d’erreur.
+# Nombres : programmes de code/ et scripts/simulation/elements-finis.py, qui les écrit dans les références.
+titre: Éléments finis
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 89
+langue: fr
+statut: brouillon
+resume: Une grille carrée épouse mal une pièce ronde ou coudée. Apprends à la découper en triangles, à y
+  écrire l’équation de la chaleur sous une forme plus souple, à assembler le système, puis à estimer l’erreur
+  et à raffiner au bon endroit.
+sources:
+  - libelle: "Süli · Lecture Notes on Finite Element Methods for Partial Differential Equations, Oxford : forme
+      faible, meilleure approximation, assemblage, matrice de masse, ordres"
+    url: https://people.maths.ox.ac.uk/suli/fem.pdf
+  - libelle: "Verfürth · Adaptive Finite Element Methods, Bochum : indices d’erreur par résidu, choix des
+      triangles à couper, nœuds pendants, domaine en L"
+    url: https://www.ruhr-uni-bochum.de/num1/files/lectures/AdaptiveFEM.pdf
+  - libelle: "Falk · Math 575, Rutgers, leçon 10 : boucle de raffinement adaptatif, sauts de flux"
+    url: https://ow3.math.rutgers.edu/~falk/math575/lecture10.pdf
+  - libelle: "Chen · iFEM, Adaptive Finite Element Methods : résoudre, estimer, marquer, raffiner ; solution près
+      d’un coin rentrant"
+    url: https://www.math.uci.edu/~chenlong/ifemdoc/afemdoc.html
+  - libelle: "Shewchuk · What Is a Good Linear Element? : effet des grands et des petits angles"
+    url: https://people.eecs.berkeley.edu/~jrs/papers/elemj.pdf
+  - libelle: "Dokken · The FEniCSx tutorial : mesurer l’ordre avec une solution fabriquée"
+    url: https://jsdokken.com/dolfinx-tutorial/stable/chapter4/convergence.html
+  - libelle: "Lienhard et Lienhard · A Heat Transfer Textbook, section 5.7 : facteur de forme, quart de cylindre"
+    url: https://ahtt.mit.edu/wp-content/uploads/2024/04/AHTTv600.pdf
+  - libelle: "SciPy 1.16 · spatial.Delaunay : triangles d’un nuage de points"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/generated/scipy.spatial.Delaunay.html
+introduction: >-
+  Comment calculer dans une pièce de forme quelconque ? Prends un mur d’angle traversé par une gaine ronde. Tu
+  veux la chaleur qu’il laisse passer. Aucune formule simple ne la donne, et une grille carrée suit mal un
+  cercle.
+
+
+  La méthode des éléments finis découpe la pièce en petits morceaux, souvent des triangles. Sur chacun, la
+  température est une fonction très simple. Tout le travail consiste à bien raccorder ces morceaux. On
+  commence par une dalle, en une dimension et à la main. On passe ensuite au plan.
+
+
+  Il te faut l’équation de la chaleur de « Comprendre une équation aux dérivées partielles », l’intégration
+  par parties de « Dériver et intégrer », les projections de « Bases, rang et projections » et les matrices de
+  « Grandes matrices creuses et méthodes itératives ». Les quatre programmes utilisent Python, NumPy et SciPy.
+  Tu peux les sauter.
+
+
+  À la fin, tu sauras passer d’une équation à un système linéaire, sur une forme quelconque, et dire à quel
+  point le résultat est sûr. La dalle, le mur et la gaine sont inventés. La déformation des solides est le
+  sujet d’une autre leçon.
+chapitres:
+  - titre: Demander moins que l’égalité partout
+    introduction: L’équation de la chaleur demande une égalité en chaque point. C’est beaucoup. Peut-on demander
+      moins, sans perdre la bonne réponse ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: une pièce sans grille
+        phrases:
+          - Voici un mur d’angle vu de dessus, épais de 20 cm. La face intérieure est tenue à 20 °C, celle du
+            dehors à 5 °C. Une gaine ronde de 10 cm le traverse.
+          - On coupe chaque branche à 40 cm du coin intérieur. Les deux coupes et la gaine ne laissent passer
+            aucune chaleur.
+          - Combien de watts sortent, par mètre de hauteur ? Sur une grille carrée, les points tombent à côté
+            du cercle. Il faut des morceaux qui suivent la forme.
+        image:
+          fichier: 01-piece.webp
+          credit: originale
+          alt: "Titre : un mur d’angle avec une gaine ronde. Un mur en L vu de dessus. Les faces intérieures sont
+            rouges, à 20 °C. Les faces du dehors sont bleues, à 5 °C. Un cercle dans la branche droite :
+            gaine, 10 cm. Texte : aucune grille carrée ne suit le cercle."
+        enSavoirPlus: >-
+          Le mur conduit λ = 1,6 W/(m·K), comme le béton de « Chaleur, échanges et diffusion ». Il est haut :
+          la température ne dépend pas de la hauteur, donc un calcul dans le plan suffit.
+
+
+          ## Les mesures
+
+
+          - Coin intérieur: point (0 ; 0)
+
+          - Centre de la gaine: (20 ; −10) cm
+
+          - Rayon de la gaine: 5 cm
+
+
+          ## Ce qui est simplifié
+
+
+          En vrai, l’air touche les faces, et leur température n’est pas connue d’avance. La gaine échange
+          aussi un peu de chaleur. On tient ici les faces à 20 °C et 5 °C pour garder un problème simple. La
+          dernière carte dit ce que cela change.
+      - motCle: l’équation refuse la ligne brisée
+        phrases:
+          - Commençons par une dalle chauffante, épaisse de 20 cm. Elle reçoit p = 1 280 W dans chaque mètre
+            cube. Ses deux faces restent à 20 °C. On note u l’écart à 20 °C.
+          - "L’équation demande une courbure précise en chaque point : ici u″ = −800 °C/m²."
+          - On voudrait approcher u par une ligne brisée, facile à décrire. Mais sa courbure est nulle sur
+            chaque segment, et n’existe pas aux cassures. L’équation la refuse donc partout.
+        formule: −λ · u″ = p
+        formuleTex: -\lambda\,u'' = p
+        image:
+          fichier: 02-ligne-brisee.webp
+          credit: originale
+          alt: "Titre : une ligne brisée n’a pas de courbure. Entre 0 et 20 cm, une courbe verte en pointillé, la
+            température exacte, et une ligne brisée bleue de quatre segments qui la touche à 5, 10 et 15 cm.
+            Textes : segments droits, zéro ; aux cassures, non définie ; pointillé, température exacte."
+        enSavoirPlus: >-
+          Cette équation est celle de « Comprendre une équation aux dérivées partielles », en régime établi.
+          En une dimension, la chaleur produite doit sortir par les faces.
+
+
+          La dalle a une solution exacte. Avec L = 0,20 m :
+
+
+          = u = p · x · (L − x) / (2λ)
+
+
+          Au milieu, x = 0,10 m :
+
+
+          = 1 280 × 0,10 × 0,10 / 3,2
+
+          = 4 °C
+
+
+          Le milieu de la dalle est donc à 24 °C. On garde cette valeur : elle servira à juger la méthode.
+
+
+          ## Pourquoi une ligne brisée ?
+
+
+          Quelques nombres suffisent à la décrire : ses hauteurs aux cassures. La même idée marchera avec des
+          triangles.
+
+
+          Ici, p est la source de chaleur, comme dans « Des bilans aux équations locales ». Ailleurs, p est
+          une pression.
+      - motCle: peser l’équation avec une fonction
+        phrases:
+          - Au lieu de comparer point par point, compare des moyennes. Choisis une fonction v, multiplie les
+            deux côtés par v, puis additionne sur toute la dalle.
+          - "v dit quels endroits comptent. On l’appelle fonction test. Ici, v est une tente : 1 au milieu, 0
+            avant 5 cm et après 15 cm."
+          - "La source pesée vaut p fois l’aire sous v : 1 280 × 0,05 = 64 W/m². Une seule fonction v dit peu
+            de chose. On demandera l’égalité pour beaucoup de v."
+        formule: ∫ −λ · u″ · v dx = ∫ p · v dx
+        formuleTex: \int -\lambda\,u''\,v\,dx = \int p\,v\,dx
+        image:
+          fichier: 03-peser.webp
+          credit: originale
+          alt: "Titre : pèse l’équation avec v. En haut, un rectangle rouge : source p = 1 280 W/m³. En bas, une tente
+            violette v, de hauteur 1, entre 5 cm et 15 cm. Texte : source pesée, 64 W/m²."
+        enSavoirPlus: >-
+          L’aire sous la tente est celle d’un triangle, de base 10 cm et de hauteur 1 :
+
+
+          = 0,10 × 1 / 2 = 0,05 m
+
+
+          ## Perd-on quelque chose ?
+
+
+          Si l’équation est vraie partout, l’égalité pesée est vraie pour tout v. Dans l’autre sens, suppose
+          que l’équation soit fausse autour d’un point. Une tente assez étroite, posée là, donnerait deux
+          nombres différents. Donc, quand tout est continu, demander l’égalité pour toutes les tentes revient
+          à demander l’équation partout.
+
+
+          ## Un bilan que tu connais
+
+
+          Avec v = 1 sur une tranche et 0 ailleurs, on retrouve le bilan de « Des bilans aux équations locales
+          ». La tente est une version plus douce de cette tranche.
+
+
+          Dans d’autres leçons, v est une vitesse. Ici, c’est toujours une fonction test.
+      - motCle: l’intégration par parties
+        phrases:
+          - Il reste u″, que la ligne brisée ne sait pas fournir. L’intégration par parties fait passer une
+            dérivée de u vers v.
+          - Elle laisse un terme aux deux bouts, λ · u′ · v. Si v vaut 0 sur les deux faces, ce terme
+            disparaît.
+          - Il ne reste que des dérivées premières, une sur chaque fonction. Or la pente d’une ligne brisée
+            existe sur chaque segment. La ligne brisée est maintenant admise.
+        formule: ∫ −λ · u″ · v dx = ∫ λ · u′ · v′ dx
+        formuleTex: \int -\lambda\,u''\,v\,dx = \int \lambda\,u'\,v'\,dx
+        image:
+          fichier: 04-parties.webp
+          credit: originale
+          alt: "Titre : déplace une dérivée vers v. Un cadre rouge, −λ u″ · v, deux dérivées sur u, aucune sur v. Une
+            flèche. Un cadre vert, λ u′ · v′, une sur chacun. Dessous, une tente v nulle aux deux bouts.
+            Textes : v = 0 sur les deux faces, donc le crochet disparaît."
+        enSavoirPlus: >-
+          La règle vient de la dérivée d’un produit, vue dans « Dériver et intégrer ». Avec λ constant :
+
+
+          = (λ · u′ · v)′
+
+          = λ · u″ · v + λ · u′ · v′
+
+
+          On intègre sur la dalle. À gauche, il ne reste que les valeurs aux deux bouts : c’est le crochet,
+          nul quand v est nulle sur les faces.
+
+
+          ## Vérifions sur la tente
+
+
+          Prends la vraie solution u et la tente de la carte précédente. Sa pente v′ vaut 20 par mètre à la
+          montée, puis −20 à la descente. De 5 à 10 cm, u monte de 3 à 4 °C. De 10 à 15 cm, elle redescend de
+          4 à 3 °C.
+
+
+          = 1,6 × 20 × 1 = 32
+
+          1,6 × (−20) × (−1) = 32
+
+
+          La somme vaut 64 W/m² : c’est bien la source pesée.
+      - motCle: forme faible (weak form)
+        phrases:
+          - Voici la nouvelle question. Trouve u, permise, telle que l’égalité ci-dessous soit vraie pour
+            toute fonction v permise. C’est la forme faible, ou formulation faible.
+          - Une fonction est permise si elle est continue, faite d’un nombre fini de morceaux lisses, et nulle
+            sur les faces tenues. Les cassures passent, les sauts non.
+          - "Additionne deux fonctions permises, ou multiplie-en une par un nombre : le résultat est permis.
+            Elles forment un espace de fonctions."
+        formule: ∫ λ · u′ · v′ dx = ∫ p · v dx
+        formuleTex: \int \lambda\,u'\,v'\,dx = \int p\,v\,dx
+        image:
+          fichier: 05-forme-faible.webp
+          credit: originale
+          alt: "Titre : quelles fonctions v sont permises ? Quatre petits dessins. Permises, en vert : une courbe lisse
+            et une ligne avec des cassures. Refusées, en rouge : une ligne avec un saut, et une ligne non
+            nulle sur une face tenue. Texte : les deux faces sont tenues à 20 °C ici."
+        enSavoirPlus: >-
+          Pourquoi refuser un saut ? Remplace-le par une montée de 1 sur une largeur a. Sa pente est 1/a.
+          Alors ∫ λ · v′² dx vaut :
+
+
+          = λ · (1/a)² · a
+
+          = λ / a
+
+
+          Plus a est petit, plus ce nombre est grand. Pour un vrai saut, il serait infini. Une cassure, elle,
+          garde une pente finie des deux côtés.
+
+
+          ## « Faible » ne veut pas dire approché
+
+
+          Rien n’est encore approché. Quand la solution de l’équation de départ est lisse, elle est aussi
+          celle de la forme faible.
+
+
+          ## Dans les livres
+
+
+          On y lit souvent « espace de Sobolev », noté H¹. Il réunit les fonctions dont le nombre ∫ (v² + v′²)
+          dx est fini, même avec une infinité de morceaux. Nos fonctions en font partie, et elles suffisent
+          pour calculer.
+      - motCle: valeur tenue ou flux donné
+        phrases:
+          - "Température tenue : on l’écrit dans u, et v vaut 0 à cet endroit."
+          - "Flux donné : v reste libre, donc le terme du bout ne disparaît pas. S’il entre g watts par mètre
+            carré, on ajoute g · v(bout) à droite."
+          - "Face isolée : g = 0, il n’y a rien à ajouter. Attention donc : une face que tu oublies devient
+            une face isolée, sans aucun message d’erreur."
+        formule: ∫ λ · u′ · v′ dx = ∫ p · v dx + g · v(bout)
+        formuleTex: \int \lambda\,u'\,v'\,dx = \int p\,v\,dx + g\,v(\text{bout})
+        image:
+          fichier: 06-bords.webp
+          credit: originale
+          alt: "Titre : deux sortes de bords. À gauche, cadre violet, valeur tenue : la ligne brisée part de 0 sur le
+            bord, v = 0 là. À droite, cadre vert, flux donné : une flèche g entre par le bord droit, v reste
+            libre là. Texte : isolé, g = 0, donc rien à ajouter."
+        enSavoirPlus: >-
+          Coupe la dalle au milieu. Par symétrie, aucune chaleur ne traverse cette coupe : c’est une face
+          isolée. Garde les nœuds à 0, 5 et 10 cm. Au bout, prends pour v une demi-tente, de 5 à 10 cm.
+
+
+          Sa pente vaut 20 par mètre, et l’aire sous elle 0,025 m. La forme faible donne :
+
+
+          = 1,6 × 20 = 32
+
+          1 280 × 0,025 = 32
+
+          32 × (u₂ − u₁) = 32
+
+          u₂ − u₁ = 1
+
+
+          Avec u₁ = 3 et u₂ = 4, c’est juste. On n’a pourtant jamais écrit « pente nulle ».
+
+
+          ## Deux noms
+
+
+          Les livres appellent « essentielle » la condition mise dans u, et « naturelle » celle qui sort toute
+          seule de la forme faible. Ailleurs, g est souvent la pesanteur. Ici, c’est un flux de chaleur.
+    questions:
+      - question: La fonction v = 1 sur toute la dalle est-elle permise quand les deux faces sont tenues ?
+        reponse: Non. Elle n’est pas nulle sur les faces, donc le terme λ · u′ · v des bouts resterait, avec une pente
+          u′ inconnue.
+      - question: Une face de la dalle reçoit 50 W/m². Que changes-tu dans la forme faible ?
+        reponse: v reste libre sur cette face, et j’ajoute 50 · v(bout) à droite. Je n’impose aucune température à cet
+          endroit.
+      - question: Pourquoi la ligne brisée est-elle refusée par l’équation, mais admise par la forme faible ?
+        reponse: L’équation demande sa dérivée seconde, qui n’existe pas aux cassures. La forme faible ne demande que
+          sa pente, connue sur chaque segment.
+  - titre: De petites fonctions en tente
+    introduction: La forme faible accepte les lignes brisées. Il reste à trouver la bonne. Combien d’équations
+      faut-il pour cela, et que vaut la réponse ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: tente, ou fonction de forme
+        phrases:
+          - Coupe la dalle en quatre segments de longueur h = 5 cm. Les points de coupe s’appellent des nœuds.
+          - À chaque nœud intérieur, attache une petite fonction en forme de tente, φᵢ. Elle vaut 1 à son nœud
+            et 0 à tous les autres. Entre deux nœuds, elle est droite.
+          - "φᵢ est une fonction de forme. Elle ne touche que deux segments : partout ailleurs, elle est
+            nulle. C’est ce qui donnera une matrice presque vide."
+        image:
+          fichier: 07-tente.webp
+          credit: originale
+          alt: "Titre : trois nœuds, trois tentes. Entre 0 et 20 cm, cinq nœuds et trois tentes de hauteur 1, φ₁, φ₂ et
+            φ₃, posées à 5, 10 et 15 cm. Textes : 1 à son nœud, 0 aux autres ; espacement h = 5 cm."
+        enSavoirPlus: >-
+          Sur le segment qui monte vers son nœud, la tente a pour pente 1/h. Sur celui qui descend, −1/h. Avec
+          h = 0,05 m :
+
+
+          = 1 / 0,05 = 20 par mètre
+
+
+          ## Toutes les tentes ensemble
+
+
+          Ajoute aussi les deux demi-tentes des faces. En chaque point, la somme des cinq fonctions vaut 1. À
+          6 cm, par exemple, φ₁ vaut 0,8 et φ₂ vaut 0,2. Cette propriété servira à vérifier la matrice.
+
+
+          ## Un segment, un élément
+
+
+          Un « élément fini » est un morceau de la pièce avec ses petites fonctions. Ici, c’est un segment et
+          les deux tentes qui le touchent.
+
+
+          Dans d’autres leçons, φ est une phase ou un angle, et h un pas de temps ou un coefficient d’échange.
+          Ici, φᵢ est une tente et h la taille d’une maille.
+      - motCle: une base de lignes brisées
+        phrases:
+          - Étire chaque tente à la hauteur voulue, puis additionne. Tu obtiens une ligne brisée. Toute ligne
+            brisée nulle aux faces, avec ces nœuds, s’obtient ainsi, d’une seule façon.
+          - Les trois tentes forment donc une base, et cet espace de fonctions est de dimension 3.
+          - "Les coefficients sont faciles à lire : Uᵢ est la hauteur au nœud i, en °C. Chercher une fonction,
+            c’est maintenant chercher trois nombres."
+        formule: uₕ = U₁ · φ₁ + U₂ · φ₂ + U₃ · φ₃
+        formuleTex: u_h = U_1\,\varphi_1 + U_2\,\varphi_2 + U_3\,\varphi_3
+        image:
+          fichier: 08-somme.webp
+          credit: originale
+          alt: "Titre : étire les tentes, puis additionne. Trois tentes de hauteurs 3, 4 et 3. Leur somme est la ligne
+            brisée noire, qui passe par ces trois hauteurs. Textes : u = 3 φ₁ + 4 φ₂ + 3 φ₃ ; les hauteurs
+            sont les valeurs aux nœuds, en °C."
+        enSavoirPlus: >-
+          Vérifions un point entre deux nœuds, avec les hauteurs de l’image. À x = 7,5 cm, on est à mi-chemin
+          entre les deux premiers nœuds. φ₁ et φ₂ y valent 0,5, et φ₃ vaut 0 :
+
+
+          = 3 × 0,5 + 4 × 0,5 = 3,5 °C
+
+
+          C’est bien la valeur au milieu du segment.
+
+
+          ## Deux mots déjà vus
+
+
+          « Bases, rang et projections » parle de vecteurs. Ici, les objets sont des fonctions, mais les
+          règles sont les mêmes : on les additionne, on les multiplie par un nombre, et une base donne à
+          chacune ses coordonnées.
+
+
+          ## Pourquoi le petit h ?
+
+
+          uₕ désigne la fonction calculée sur un maillage de taille h. u désigne la vraie solution. On garde
+          les deux noms, car on va mesurer leur écart.
+      - motCle: méthode de Galerkin
+        phrases:
+          - "Trois inconnues demandent trois équations. L’idée de Galerkin : prendre pour v les tentes
+            elles-mêmes, l’une après l’autre."
+          - "Chaque tente pèse la source : b = p · h = 64. À gauche, une tente face à elle-même donne 2λ/h =
+            64. Face à sa voisine, −λ/h = −32."
+          - "Cela fait K · U = b. La solution est 3, 4 et 3 °C. Contrôle la première ligne : 64 × 3 − 32 × 4 =
+            64."
+        formule: Kᵢⱼ = ∫ λ · φᵢ′ · φⱼ′ dx, bᵢ = ∫ p · φᵢ dx
+        formuleTex: \begin{gathered} K_{ij} = \int \lambda\,\varphi_i'\,\varphi_j'\,dx \\ b_i = \int p\,\varphi_i\,dx
+          \end{gathered}
+        image:
+          fichier: 09-galerkin.webp
+          credit: originale
+          alt: "Titre : une tente, une équation. La matrice K, [64 −32 0 ; −32 64 −32 ; 0 −32 64], multipliée par U =
+            (3, 4, 3), donne b = (64, 64, 64). Texte : contrôle, 64 × 3 − 32 × 4 = 64."
+        enSavoirPlus: >-
+          D’où vient 64 sur la diagonale ? La tente φ₂ a deux segments, avec des pentes de 20 et −20 par
+          mètre. On multiplie la pente par elle-même, puis par λ et par la longueur :
+
+
+          = 1,6 × 20² × 0,05 = 32
+
+          32 + 32 = 64
+
+
+          Avec sa voisine, φ₂ ne partage qu’un segment. L’une y monte, l’autre y descend :
+
+
+          = 1,6 × 20 × (−20) × 0,05
+
+          = −32
+
+
+          ## Résoudre à la main
+
+
+          Par symétrie, U₁ = U₃. La première ligne donne 2U₁ − U₂ = 2, et la deuxième U₂ − U₁ = 1. En ajoutant
+          ces deux équations, U₁ = 3, puis U₂ = 4.
+
+
+          Divise K par 32 : le motif −1, 2, −1 est celui de « Différences finies pour la diffusion ». Sur
+          cette dalle, les deux méthodes donnent les mêmes équations.
+      - motCle: la meilleure ligne brisée possible
+        phrases:
+          - "Mesure l’écart entre deux températures par leurs différences de pente : c’est la norme de
+            l’énergie, écrite ci-dessous."
+          - "Dans cette norme, uₕ est la ligne brisée du maillage la plus proche de la vraie solution. C’est
+            une projection : l’erreur est perpendiculaire à toutes les lignes brisées."
+          - "Conditions : le problème est symétrique, λ est strictement positif, une température au moins est
+            tenue, et les intégrales sont exactes. Aucune autre ligne brisée ne fait mieux."
+        formule: ‖e‖² = ∫ λ · e′² dx, avec e = u − uₕ
+        formuleTex: \lVert e \rVert^2 = \int \lambda\,(e')^2\,dx, \quad e = u - u_h
+        image:
+          fichier: 10-meilleure.webp
+          credit: originale
+          alt: "Titre : la fonction la plus proche. Un plan bleu représente toutes les lignes brisées du maillage. La
+            vraie solution u est un point au-dessus. À sa verticale, dans le plan, uₕ. Le segment rouge entre
+            les deux, l’erreur, est perpendiculaire au plan. Une autre ligne brisée w est plus loin. Texte :
+            longueur, la norme de l’énergie."
+        enSavoirPlus: >-
+          u vérifie la forme faible pour toute fonction permise, donc aussi pour les lignes brisées. uₕ la
+          vérifie pour les lignes brisées. On soustrait :
+
+
+          = ∫ λ · e′ · v′ dx = 0
+
+
+          C’est vrai pour toute ligne brisée v. Ce nombre joue le rôle d’un produit scalaire, et e est
+          perpendiculaire à v. Le théorème de Pythagore donne alors, pour une autre ligne brisée w :
+
+
+          = ‖u − w‖² = ‖e‖² + ‖uₕ − w‖²
+
+
+          L’écart de w est donc au moins aussi grand que celui de uₕ.
+
+
+          ## Quand la garantie tombe
+
+
+          Si un fluide emporte la chaleur, le problème n’est plus symétrique. uₕ n’est plus forcément la
+          meilleure. Elle reste proche à un facteur près, mais ce facteur devient grand quand le courant
+          domine. Il faut alors une autre méthode.
+      - motCle: une erreur divisée par deux
+        phrases:
+          - Sur notre dalle, uₕ est exacte aux nœuds. Entre eux, elle passe sous la vraie courbe, de 0,25 °C
+            au plus.
+          - Les pentes sont moins bonnes. En norme de l’énergie, l’erreur vaut 25 % avec 4 segments, puis 12,5
+            % avec 8 et 6,25 % avec 16. Quand h est divisé par 2, elle est divisée par 2.
+          - "Attention : la valeur exacte aux nœuds est une chance de ce cas, à une dimension et avec λ
+            constant. Elle disparaît dans le plan."
+        image:
+          fichier: 11-moitie.webp
+          credit: originale
+          alt: "Titre : exacte aux nœuds, pas entre eux. La courbe exacte verte et la ligne brisée bleue se touchent aux
+            cinq nœuds ; de fines lentilles les séparent. Textes : plus grand écart, 0,25 °C ; erreur relative
+            en norme de l’énergie, 25 %, puis 12,5 %, puis 6,25 %."
+        enSavoirPlus: >-
+          La vraie courbe est une parabole. Au milieu d’un segment, elle dépasse la corde de :
+
+
+          = p · h² / (8λ)
+
+          1 280 × 0,0025 / 12,8
+
+          = 0,25 °C
+
+
+          Cet écart contient h² : avec 8 segments, il est divisé par 4.
+
+
+          ## L’erreur sur les pentes
+
+
+          Le carré de la norme se calcule ici des deux côtés. Pour la vraie solution, ‖u‖² vaut p · p · L³ /
+          (12λ), soit 682,67. Pour uₕ, ‖uₕ‖² vaut b · U :
+
+
+          = 64 × (3 + 4 + 3) = 640
+
+
+          L’erreur relative au carré est 1 − 640/682,67 = 0,0625. Sa racine vaut 0,25, soit 25 %.
+
+
+          Retiens les deux vitesses : les valeurs s’améliorent comme h², les pentes comme h. On les retrouvera
+          dans le plan.
+    questions:
+      - question: Avec deux segments de 10 cm, il reste un seul nœud intérieur. Écris son équation et résous-la.
+        reponse: K = 2λ/h = 2 × 1,6 / 0,10 = 32 et b = p · h = 128. Donc U = 128 / 32 = 4 °C, la valeur exacte au
+          milieu.
+      - question: Combien vaut uₕ à 12 cm, avec les hauteurs 3, 4 et 3 ?
+        reponse: Entre 10 et 15 cm, φ₂ vaut 0,6 et φ₃ vaut 0,4. Donc uₕ = 4 × 0,6 + 3 × 0,4 = 3,6 °C. La vraie valeur
+          est 3,84 °C.
+      - question: Un collègue te montre une ligne brisée plus proche de u aux milieux des segments. Contredit-elle
+          Galerkin ?
+        reponse: Non. uₕ est la meilleure dans la norme de l’énergie, qui compare les pentes. Avec une autre mesure de
+          l’écart, une autre ligne peut gagner.
+  - titre: Assembler
+    introduction: Calculer K tente par tente devient pénible dès que les morceaux ont des formes variées. Comment
+      laisser chaque morceau faire sa part, puis tout réunir ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: un segment, quatre nombres
+        phrases:
+          - Oublie les tentes entières. Regarde un seul segment, avec son nœud de gauche et son nœud de droite.
+          - "Deux morceaux de tentes y vivent : l’un descend, l’autre monte. Leurs pentes sont −1/h et 1/h.
+            Leurs produits donnent quatre nombres, rangés dans un bloc de 2 × 2."
+          - Ce bloc est la matrice de l’élément. Pour nos segments de 5 cm, λ/h = 32 W/(m²·K). Il ne dépend
+            pas de l’endroit où se trouve le segment.
+        formule: Kₑ = (λ/h) · [1 −1 ; −1 1]
+        formuleTex: K_e = \dfrac{\lambda}{h} \begin{bmatrix} 1 & -1 \\ -1 & 1 \end{bmatrix}
+        image:
+          fichier: 12-element.webp
+          credit: originale
+          alt: "Titre : un segment, quatre nombres. Un segment bleu entre un nœud gauche et un nœud droit, h = 5 cm.
+            Dessous, λ / h multiplié par le bloc [1 −1 ; −1 1]. Texte : ici λ / h = 32 W/(m²·K)."
+        enSavoirPlus: >-
+          Prends la case en haut à gauche. La pente est −1/h, multipliée par elle-même, par λ et par la
+          longueur h :
+
+
+          = λ · (1/h)² · h = λ/h
+
+
+          Hors de la diagonale, les pentes ont des signes contraires : on trouve −λ/h.
+
+
+          ## Ce que dit ce bloc
+
+
+          Multiplie-le par les deux températures du segment. La première ligne donne (λ/h) · (U gauche − U
+          droite) : c’est la chaleur qui part du nœud de gauche vers celui de droite. La seconde donne
+          l’opposé. Le bloc décrit donc un échange entre deux nœuds.
+
+
+          ## Des matières différentes
+
+
+          Chaque segment a son propre λ et son propre h. Un mur en plusieurs couches ne demande rien de plus,
+          si une coupe tombe sur chaque changement de matière.
+      - motCle: assemblage (assembly)
+        phrases:
+          - Pars d’une matrice pleine de zéros, avec une ligne par nœud. Pour chaque segment, ajoute son bloc
+            aux lignes et aux colonnes de ses deux nœuds.
+          - "Un nœud partagé reçoit deux contributions : 1 + 1 = 2. Assembler, c’est donc additionner au bon
+            endroit."
+          - Le programme tentes.py le fait en deux lignes. Il impose ensuite les températures des faces, puis
+            retrouve 3, 4 et 3 °C, et les erreurs de 25 %, 12,5 % et 6,25 %.
+        code: code/tentes.py
+        image:
+          fichier: 13-assemblage.webp
+          credit: originale
+          alt: "Titre : ajoute chaque bloc aux numéros de ses nœuds. Une matrice 5 × 5 avec quatre blocs 2 × 2 colorés,
+            qui se recouvrent sur la diagonale. La diagonale vaut 1, 2, 2, 2, 1. Textes : 4 segments, 4 blocs
+            ; recouvrement, 1 + 1 = 2 ; diagonale en unités de λ / h."
+        enSavoirPlus: >-
+          Dans le programme, s est le numéro du segment. Ses deux nœuds sont s et s + 1. Les deux lignes avec
+          += ajoutent son bloc à K et sa part de chaleur à b.
+
+
+          ## Pourquoi cela marche
+
+
+          Une intégrale sur la dalle est la somme des intégrales sur les segments. L’assemblage est cette
+          somme, écrite dans un tableau.
+
+
+          ## Imposer les faces
+
+
+          Les deux températures des faces sont connues : 0 °C d’écart. On garde donc seulement les lignes et
+          les colonnes des nœuds libres. C’est le rôle de [1:-1] dans le programme. Si la face valait 10, il
+          faudrait aussi passer K · 10 à droite.
+
+
+          ## Les noms du programme
+
+
+          « dalle » rend les hauteurs U et l’énergie U · (K · U). « exacte » est l’énergie de la vraie
+          solution, 682,67.
+      - motCle: matrice de raideur (stiffness matrix)
+        phrases:
+          - "K s’appelle la matrice de raideur. Le nom vient de la mécanique : Uᵢ y est un déplacement, et K
+            dit combien la pièce résiste."
+          - "Elle est symétrique. Elle est creuse : un nœud ne parle qu’à ses voisins. Avant d’imposer une
+            température, la somme de chaque ligne vaut 0."
+          - Dès qu’une température est tenue dans une pièce d’un seul tenant, avec λ strictement positif, K
+            est définie positive. On peut alors utiliser Cholesky ou le gradient conjugué.
+        image:
+          fichier: 14-raideur.webp
+          credit: originale
+          alt: "Titre : la matrice de raideur K. Quatre bandes. Symétrique : Kᵢⱼ = Kⱼᵢ. Creuse : voisins seulement.
+            Somme des lignes nulle : avant les bords. Définie positive : dès qu’une valeur est tenue."
+        enSavoirPlus: >-
+          La somme d’une ligne, c’est la forme faible avec u = 1 partout. Une température uniforme n’a pas de
+          pente : elle ne fait passer aucune chaleur. D’où le 0.
+
+
+          ## Pourquoi définie positive ?
+
+
+          Le nombre U · (K · U) est le carré de la norme de l’énergie :
+
+
+          = U · (K · U) = ∫ λ · uₕ′² dx
+
+
+          Il est positif, et ne vaut 0 que si la pente est nulle partout. Si une face est tenue à 0, uₕ est
+          alors nulle.
+
+
+          Sans aucune température tenue, une constante quelconque peut s’ajouter à la solution. K n’a pas
+          d’inverse, et le calcul échoue ou donne n’importe quoi.
+
+
+          ## Deux conflits de lettres
+
+
+          Ailleurs, K peut désigner un noyau ou un gain. Dans « Grandes matrices creuses et méthodes
+          itératives », la matrice du système s’appelait A.
+      - motCle: le second membre, par morceaux
+        phrases:
+          - b s’assemble de la même façon. Chaque segment reçoit p · h = 64 W/m², et en donne la moitié à
+            chacun de ses nœuds.
+          - "Si p varie, on ne sait pas toujours intégrer à la main. On utilise alors la quadrature de Gauss :
+            quelques points bien placés dans chaque morceau. Ici, un seul point au milieu suffit, car p est
+            constant."
+          - "Contrôle simple : la somme de tous les bᵢ, nœuds des faces compris, doit redonner la chaleur
+            totale."
+        formule: bₑ = (p · h / 2) · [1 ; 1]
+        formuleTex: b_e = \dfrac{p\,h}{2} \begin{bmatrix} 1 \\ 1 \end{bmatrix}
+        image:
+          fichier: 15-second-membre.webp
+          credit: originale
+          alt: "Titre : partage la chaleur d’un segment. Un rectangle rouge de 64 W/m² au-dessus d’un segment ; la
+            source p est lue au point de Gauss, au milieu. Deux flèches envoient 32 à chaque nœud. Texte : la
+            moitié à chaque nœud, rien n’est perdu."
+        enSavoirPlus: >-
+          Sur la dalle entière, avec les faces :
+
+
+          = 32 + 64 + 64 + 64 + 32 = 256
+
+          1 280 × 0,20 = 256 W/m²
+
+
+          ## Pourquoi un point suffit ici
+
+
+          Sur un segment, φᵢ est une droite. Avec p constant, p · φᵢ est aussi une droite. Un point de Gauss
+          est exact pour les droites, comme on l’a vu dans « Intégrer numériquement ».
+
+
+          Si p varie, le produit est plus courbe. On prend plus de points, assez pour que cette erreur reste
+          petite devant celle du maillage. Mais une source très étroite peut passer entre les points : regarde
+          alors si la somme des bᵢ est juste.
+
+
+          ## Sur un triangle
+
+
+          Le principe est le même. Avec p constant, chacun des trois sommets reçoit un tiers de la chaleur du
+          triangle.
+      - motCle: matrice de masse (mass matrix)
+        phrases:
+          - "Coupe le chauffage : la dalle refroidit. Il faut alors compter la chaleur stockée, ρc joules par
+            mètre cube et par degré. Peser ce terme donne une seconde matrice, M."
+          - M multiplie la vitesse de variation U′, et K · U la chaleur qui sort. M s’assemble comme K.
+          - Avec 4 segments, l’écart met 80,2 min à perdre 63 % ; la valeur exacte est 84,4 min. En regroupant
+            M sur sa diagonale, on trouve 88,9 min.
+        formule: M · U′ + K · U = 0, Mₑ = (ρc · h / 6) · [2 1 ; 1 2]
+        formuleTex: \begin{gathered} M\,U' + K\,U = 0 \\ M_e = \dfrac{\rho c\,h}{6} \begin{bmatrix} 2 & 1 \\ 1 & 2
+          \end{bmatrix} \end{gathered}
+        image:
+          fichier: 16-masse.webp
+          credit: originale
+          alt: "Titre : la matrice de masse stocke la chaleur. ρc h / 6 multiplié par [2 1 ; 1 2]. Dessous, le temps de
+            refroidissement de la dalle, en minutes : M complète 80,2 ; exact 84,4 ; M regroupée 88,9. Texte :
+            4 segments ; les barres partent de 60."
+        enSavoirPlus: >-
+          On prend ρc = 2 000 000 J/(m³·K). Le temps donné est celui du profil le plus lent, une seule bosse
+          entre les deux faces. Il vaut exactement L²/(π² · α), avec la diffusivité α = λ/(ρc) :
+
+
+          = 0,04 / (9,87 × 0,000 000 8)
+
+          ≈ 5 066 s, soit 84,4 min
+
+
+          Avec 8 segments, on trouve 83,4 min avec M complète et 85,5 min avec M regroupée : les deux se
+          rapprochent de la valeur exacte.
+
+
+          ## Pourquoi regrouper ?
+
+
+          On ajoute chaque ligne sur sa case diagonale. La chaleur totale ne change pas : 2 + 1 = 3. M devient
+          facile à inverser, ce qui aide les méthodes explicites de « Différences finies pour la diffusion ».
+
+
+          Les unités : K en W/(m²·K), M en J/(m²·K). Le quotient M/K est un temps.
+
+
+          Ailleurs, M est un préconditionneur. Ici, c’est la masse.
+    questions:
+      - question: Deux segments de 10 cm ont λ = 1,6, puis λ = 0,4 W/(m·K). Écris la case du nœud du milieu.
+        reponse: Le premier apporte 1,6 / 0,10 = 16, le second 0,4 / 0,10 = 4. La case vaut 20 W/(m²·K).
+      - question: Ton programme signale une matrice sans inverse. Que vérifies-tu d’abord dans le problème ?
+        reponse: Qu’une température au moins est tenue. Sinon, on peut ajouter n’importe quelle constante à la
+          solution, et K n’a pas d’inverse.
+      - question: Un segment de 5 cm a ρc = 2 000 000 J/(m³·K). Combien de chaleur stocke-t-il par degré, et comment
+          le vois-tu dans Mₑ ?
+        reponse: ρc · h = 100 000 J/(m²·K). La somme des quatre cases, 2 + 1 + 1 + 2 = 6, multipliée par ρc · h / 6,
+          redonne ce nombre.
+  - titre: Triangles et géométries réelles
+    introduction: "Les segments deviennent des triangles. La recette ne change pas : peser, calculer un petit
+      bloc, assembler. Mais comment découper, et tous les triangles se valent-ils ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: maillage non structuré
+        phrases:
+          - "Un maillage découpe la pièce en triangles. Il est non structuré quand les nœuds ne suivent aucune
+            grille : on peut alors longer un cercle, et serrer les nœuds où l’on veut."
+          - "Comme il n’y a plus de rangées, on garde deux listes : la position des nœuds, et les trois
+            numéros de chaque triangle."
+          - "Une règle : deux triangles voisins partagent un côté entier. Un nœud posé au milieu du côté d’un
+            autre triangle est un nœud pendant. Ici, on n’en veut pas."
+        image:
+          fichier: 17-maillage.webp
+          credit: originale
+          alt: "Titre : des triangles qui s’ajustent. À gauche, six triangles autour d’un nœud, coche verte : les côtés
+            entiers coïncident. À droite, un grand triangle dont le grand côté touche deux petits triangles ;
+            un point rouge au milieu du côté, croix rouge. Textes : nœud pendant sur un côté ; interdit ici."
+        enSavoirPlus: >-
+          Pourquoi pas de nœud pendant ? Le grand triangle a une température droite le long de son côté. Les
+          deux petits peuvent y faire une cassure. La température aurait alors deux valeurs au même endroit :
+          un saut, donc une fonction refusée. Certains programmes les acceptent, avec une équation de plus.
+
+
+          ## Qui dessine les triangles ?
+
+
+          On place les nœuds, puis un algorithme les relie. SciPy propose celui de Delaunay : aucun nœud ne se
+          trouve dans le cercle qui passe par les trois sommets d’un triangle.
+
+
+          Quatre nœuds sur un même cercle laissent deux choix possibles, et la machine peut hésiter. Notre
+          programme déplace donc un peu les nœuds intérieurs, toujours de la même façon. Près des angles du
+          mur, quelques choix restent ouverts. Ils ne changent pas les nombres affichés.
+      - motCle: la tente devient une pyramide
+        phrases:
+          - Dans le plan, φᵢ vaut encore 1 à son nœud et 0 aux autres. Elle ressemble à une pyramide posée sur
+            les triangles qui entourent ce nœud.
+          - "Sur chaque triangle, la température est un plan incliné : trois hauteurs suffisent à le fixer. Sa
+            pente, le gradient, est donc la même dans tout le triangle."
+          - Retiens cette limite. Une pente par triangle, pas deux. Là où la vraie pente change vite, il faut
+            de petits triangles.
+        formule: T = a₀ + a₁ · x + a₂ · y sur un triangle
+        formuleTex: T = a_0 + a_1\,x + a_2\,y
+        image:
+          fichier: 18-pyramide.webp
+          credit: originale
+          alt: "Titre : dans le plan, la tente est une pyramide. Une pyramide violette à six faces, de hauteur 1 à son
+            sommet et 0 sur son contour. Une face est colorée. Texte : chaque face est plate, une pente
+            constante par triangle."
+        enSavoirPlus: >-
+          Prends le triangle de sommets (0 ; 0), (1 ; 0) et (0 ; 1) cm, avec 10, 12 et 13 °C. Les coefficients
+          a₀, a₁ et a₂ se lisent directement :
+
+
+          = a₀ = 10
+
+          a₁ = 12 − 10 = 2
+
+          a₂ = 13 − 10 = 3
+
+
+          La température est T = 10 + 2x + 3y, et le gradient (2 ; 3) °C/cm, partout dans le triangle.
+
+
+          ## Le raccord entre triangles
+
+
+          Le long d’un côté commun, les deux plans passent par les deux mêmes hauteurs. Ils coïncident donc
+          sur tout le côté : la température est continue. Le gradient, lui, saute souvent d’un triangle à
+          l’autre. Ce saut n’est pas physique. Il dira plus tard où le calcul est trop grossier.
+
+
+          ## Des éléments plus riches
+
+
+          On peut aussi ajouter des nœuds au milieu des côtés, et prendre des surfaces courbes. Cette leçon
+          reste avec des plans.
+      - motCle: la matrice d’un triangle
+        phrases:
+          - Un triangle a trois nœuds, donc un bloc de 3 × 3. Chaque case multiplie deux gradients, puis λ et
+            l’aire.
+          - Le programme elements.py calcule ce bloc pour n’importe quel triangle, assemble, puis résout. Il
+            affiche ici celui d’un triangle rectangle à deux côtés égaux, de 1 cm.
+          - Avec 10 cm, le bloc serait le même. Les pentes sont 10 fois plus faibles, donc leurs produits 100
+            fois. L’aire est 100 fois plus grande. Dans le plan, seule la forme compte.
+        formule: Kᵢⱼ = λ · aire · (∇φᵢ · ∇φⱼ)
+        formuleTex: K_{ij} = \lambda \cdot \text{aire} \cdot (\nabla\varphi_i \cdot \nabla\varphi_j)
+        code: code/elements.py
+        image:
+          fichier: 19-triangle.webp
+          credit: originale
+          alt: "Titre : un triangle, neuf nombres. Deux triangles rectangles de même forme, de 1 cm et de 10 cm, aux
+            sommets numérotés 1, 2 et 3. Texte : même K, quelle que soit la taille. Dessous, K = λ fois [1 −½
+            −½ ; −½ ½ 0 ; −½ 0 ½]."
+        enSavoirPlus: >-
+          On peut tout calculer sur un seul triangle, dit de référence, de sommets (0 ; 0), (1 ; 0) et (0 ;
+          1). Un point (s ; t) de ce triangle va au point réel :
+
+
+          = P₁ + s · A + t · B
+
+          A = P₂ − P₁
+
+          B = P₃ − P₁
+
+
+          C’est le changement de variables de « Dériver avec plusieurs variables ». Son déterminant vaut deux
+          fois l’aire. Il sert aussi à placer les points de Gauss.
+
+
+          ## À la main
+
+
+          Pour des côtés égaux à c, les gradients sont (−1 ; −1)/c, (1 ; 0)/c et (0 ; 1)/c, et l’aire c²/2. La
+          case (1, 1) vaut λ · (2/c²) · (c²/2) = λ.
+
+
+          Sur une grille carrée coupée en triangles rectangles, l’assemblage donne 4λ au centre et −λ pour
+          quatre voisins : c’est le motif de « Grandes matrices creuses et méthodes itératives ».
+
+
+          Les unités : K en W/(m·K), par mètre de hauteur.
+      - motCle: trois essais avant de croire
+        phrases:
+          - "Lignes : avant les bords, chaque ligne de K doit avoir une somme nulle."
+          - "Plan : tiens tout le bord à 5 + 15x + 10y. Avec λ constant et sans source, on doit retrouver ce
+            plan au nœud intérieur, sur tout maillage. Ici, 15,500 °C."
+          - "Le programme essais.py fausse une case du nœud intérieur : les deux essais la voient. Mais si
+            tout K est doublé, ils ne voient rien ! Il faut un troisième essai, dont on connaît la réponse,
+            avec une source ou un flux."
+        code: code/essais.py
+        image:
+          fichier: 20-essais.webp
+          credit: originale
+          alt: "Titre : quel essai voit quelle faute ? Un tableau. Colonnes : lignes, plan, source. K correcte passe les
+            trois essais. Une case fausse n’en passe aucun. K deux fois trop grande passe les deux premiers et
+            échoue au troisième. Textes : coche, l’essai passe ; une source, ou un flux connu, la révèle."
+        enSavoirPlus: >-
+          Pourquoi le plan est-il exact ? Parce qu’il fait partie des fonctions du maillage. La méthode
+          choisit la plus proche de la vraie solution : elle la trouve donc, aux arrondis près.
+
+
+          ## L’angle mort
+
+
+          Sans source, le nœud intérieur vérifie K · U = 0. Doubler K ne change pas les solutions de cette
+          équation. Avec la source de la dalle, K doublée donnerait 1,5 ; 2 ; 1,5 °C au lieu de 3, 4 et 3.
+
+
+          Un K doublé donne aussi un flux doublé. Comparer un flux à une valeur connue le verrait également.
+
+
+          ## Dans le programme
+
+
+          - somme: plus grande somme de ligne
+
+          - faux: une case multipliée par 1,1
+
+          - 2 K: toute la matrice doublée
+
+
+          La case fausse donne 15,740 °C au lieu de 15,500. « Vérifier et valider une simulation » montre
+          d’autres essais de ce genre.
+      - motCle: les bords dans le plan
+        phrases:
+          - Dans le plan, le théorème de la divergence remplace l’intégration par parties. Le terme des bouts
+            devient une somme le long du contour.
+          - "Faces à 20 °C et à 5 °C : on impose les valeurs aux nœuds, et v y vaut 0. Les deux coupes et la
+            gaine sont isolées : il n’y a rien à écrire."
+          - Si un flux g entrait par un côté de longueur ℓ, on ajouterait g · ℓ / 2 à chacun de ses deux nœuds.
+        formule: ∫ λ · ∇T · ∇v = ∫ p · v + ∮ g · v
+        formuleTex: \int \lambda\,\nabla T \cdot \nabla v = \int p\,v + \oint g\,v
+        image:
+          fichier: 21-bords-plan.webp
+          credit: originale
+          alt: "Titre : ce qu’ajoute chaque côté. Le mur en L avec sa gaine. En rouge, tenu à 20 °C, valeurs imposées.
+            En bleu, tenu à 5 °C, valeurs imposées. En vert, les coupes et la gaine : pas de flux, rien à
+            écrire. Texte : flux donné g, g × longueur / 2 à chaque bout."
+        enSavoirPlus: >-
+          Les deux intégrales sans cercle portent sur la surface de la pièce, celle avec un cercle sur son
+          contour. Pour notre mur, p = 0 et g = 0 : le second membre ne contient que les températures tenues.
+
+
+          ## D’où vient le terme du contour ?
+
+
+          « Champs, divergence, rotationnel et laplacien » donne la règle : la divergence additionnée sur une
+          surface est le flux qui sort par le contour. On l’applique au champ v · λ · ∇T.
+
+
+          ## Une température tenue non nulle
+
+
+          T vaut 20 ou 5 sur les faces, pas 0. Ces valeurs sont connues : leur produit par K passe à droite.
+          Dans elements.py, c’est b − K @ U.
+
+
+          ## Le contact de l’air
+
+
+          Un échange 8 W/(m²·K) × (T de l’air − T), par exemple, ajoute un terme à K et un autre à b, sur les
+          côtés touchés.
+      - motCle: la chaleur perdue par l’angle
+        phrases:
+          - "Essaie d’abord le mur sans sa gaine : sa réponse exacte est connue, 109,41 W par mètre de
+            hauteur."
+          - "Le flux se lit sur les nœuds tenus à 20 °C : additionne leurs lignes de K · U. Avec 40, 160 puis
+            640 triangles, on trouve 113,07 ; 110,78 ; 109,94 W."
+          - "Le calcul se rapproche, toujours par excès. C’est normal ici : seules des températures sont
+            tenues, sans source, et la meilleure approximation a encore trop d’énergie."
+        formule: flux = somme des (K · U)ᵢ à 20 °C
+        formuleTex: \text{flux} = \sum_{T_i = 20} (K\,U)_i
+        image:
+          fichier: 22-angle.webp
+          credit: originale
+          alt: "Titre : chaleur perdue par l’angle. Le mur en L sans gaine, maillé en triangles rectangles, 20 °C à
+            l’intérieur, 5 °C dehors. Un tableau : 40 triangles, 113,07 W/m ; 160, 110,78 ; 640, 109,94 ;
+            exact, 109,41. Texte : plus de triangles, plus proche, toujours par excès."
+        enSavoirPlus: >-
+          Un carré de mur laisse passer 1,6 × 15 = 24 W, quelle que soit sa taille. La valeur exacte est
+          connue pour des branches infinies, grâce aux nombres complexes. On l’admet ici :
+
+
+          = 24 × (5 − (2/π) · ln 2)
+
+          = 109,41 W
+
+
+          Nos branches de 40 cm donnent le même nombre à mieux que 0,001 W.
+
+
+          ## Énergie et flux
+
+
+          Sans source, l’énergie U · (K · U) vaut le flux multiplié par l’écart de 15 °C. L’écart de flux est
+          donc le carré de l’erreur en énergie, divisé par 15 : il est positif, si le maillage couvre
+          exactement le mur.
+
+
+          ## Et par la pente ?
+
+
+          On pourrait aussi multiplier λ par la pente des triangles qui touchent la face. Avec 640 triangles,
+          on trouve 106,93 W : près de 5 fois plus loin. La somme des lignes de K · U est meilleure, car elle
+          vient de l’énergie.
+      - motCle: les triangles aplatis
+        phrases:
+          - Un essai sur un carré de 20 cm, avec une solution connue et lisse. On garde 8 colonnes, et on
+            empile de plus en plus de rangées, de 8 à 128. Les triangles s’aplatissent.
+          - "Triangles rectangles : l’erreur en énergie descend de 19,4 % à 13,9 %, puis stagne, car leur
+            largeur ne change pas."
+          - "Triangles décalés d’une rangée à l’autre : leur grand angle atteint 173°, et l’erreur monte à
+            49,1 %, malgré 18 fois plus d’inconnues. Évite les angles proches de 180°."
+        image:
+          fichier: 23-aplatis.webp
+          credit: originale
+          alt: "Titre : plus de triangles, plus d’erreur. L’erreur en % selon le nombre de rangées, de 8 à 128. Courbe
+            rouge, angle jusqu’à 173° : elle descend un peu puis monte vers 50. Courbe bleue, angle droit :
+            elle descend puis reste à plat vers 14. Texte : plat, ça va ; un très grand angle, non."
+        enSavoirPlus: >-
+          Un exemple à la main. Le triangle a sa base de (0 ; 0) à (1 ; 0) et son sommet en (0,5 ; a), avec a
+          très petit. On y copie la fonction x², qui ne dépend pas de y.
+
+
+          Les hauteurs sont 0, 1 et 0,25. Au milieu de la base, le plan vaut 0,5. Au sommet, juste au-dessus,
+          il vaut 0,25. Il a donc une pente verticale :
+
+
+          = (0,25 − 0,5) / a = −0,25 / a
+
+
+          La vraie pente verticale est 0. Avec a = 0,01, on lit −25 : plus le triangle est plat, plus la faute
+          grandit.
+
+
+          Avec le sommet au-dessus de (0 ; 0), les deux hauteurs superposées sont égales : aucune fausse
+          pente.
+
+
+          ## Les petits angles
+
+
+          Un angle très petit ne gâche pas forcément la précision. Il peut en revanche rendre K mal
+          conditionnée, donc le gradient conjugué plus lent.
+      - motCle: où l’erreur se cache-t-elle ?
+        phrases:
+          - "Reprends le mur sans gaine. L’écart entre le flux calculé et le flux exact est une somme : chaque
+            triangle y apporte sa part, d’autant plus grande que sa pente est fausse."
+          - Le simulateur colorie le plus petit groupe de triangles qui porte la moitié de cet écart. Tu
+            règles leur nombre et la forme du maillage.
+          - Prédis d’abord où sera ce groupe, puis essaie. Compare ensuite les trois formes de maillage, à
+            nombre de triangles égal.
+        simulation: maillage-du-mur-d-angle
+        image:
+          fichier: 24-ou.webp
+          credit: originale
+          alt: "Titre : 640 triangles, où est l’erreur ? Le mur en L maillé en petits triangles rectangles réguliers,
+            intérieur à 20 °C, dehors à 5 °C. Trois points d’interrogation autour du mur. Texte : prédis, puis
+            essaie."
+        enSavoirPlus: >-
+          La part d’un triangle se calcule avec e, l’écart entre la vraie température et la température
+          calculée :
+
+
+          = part = ∫ λ · |∇e|² / 15 °C
+
+
+          Le résultat est en watts par mètre de hauteur. L’outil connaît la vraie pente partout, car ce mur a
+          une solution exacte. Dans un vrai projet, on ne l’a pas : le chapitre suivant dira comment s’en
+          passer.
+
+
+          ## Les trois formes
+
+
+          - régulier: triangles tous égaux
+
+          - étiré: 4 fois plus hauts que larges
+
+          - resserré: tailles différentes d’un endroit à l’autre
+
+
+          Les triangles ont tous un angle droit, sauf dans le maillage resserré.
+
+
+          Regarde deux nombres : le flux, avec « le maillage », et la taille de la zone colorée, avec «
+          l’erreur ».
+    questions:
+      - question: Un triangle a les sommets (0 ; 0), (2 ; 0) et (0 ; 1) cm, à 20, 16 et 20 °C. Quel est le gradient ?
+        reponse: (16 − 20) / 2 = −2 °C/cm selon x, et 0 selon y. Le gradient est (−2 ; 0) °C/cm dans tout le triangle.
+      - question: Ton programme réussit l’essai du plan. Peux-tu croire ses flux ?
+        reponse: Pas encore. Un facteur oublié dans tout K laisse passer cet essai, mais fausse tous les flux. Il faut
+          aussi un essai avec une source ou un flux connu.
+      - question: "Un mailleur te donne deux triangles : l’un avec un angle de 90° et un de 3°, l’autre avec un angle
+          de 170°. Lequel corriges-tu d’abord ?"
+        reponse: "Celui de 170° : un grand angle peut fausser la pente. Le petit angle de 3° gêne surtout la
+          résolution du système."
+  - titre: Estimer l’erreur et raffiner
+    introduction: Dans un vrai projet, la réponse exacte manque. Comment savoir si le calcul est assez bon ? Et où
+      ajouter des triangles, quand on ne peut pas en mettre partout ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: estimation a priori
+        phrases:
+          - "Avant tout calcul, la théorie donne le rythme : côtés divisés par 2, erreur en énergie divisée
+            par 2, erreur des valeurs par 4. C’est l’estimation a priori ; on l’admet ici."
+          - "On la teste avec une solution fabriquée : on choisit T, puis on calcule sa source. Après quatre
+            divisions : de 38 % à 2,6 % en énergie, de 16 % à 0,075 % pour les valeurs."
+          - "Conditions : solution lisse, aucun coin de plus de 180° (coin rentrant), aucun angle de triangle
+            proche de 180°."
+        formule: ‖e‖ ≤ C · h, avec C inconnu
+        formuleTex: \lVert e \rVert \le C\,h, \quad C \text{ inconnu}
+        image:
+          fichier: 25-ordre.webp
+          credit: originale
+          alt: "Titre : côtés divisés par deux, quatre fois. Deux droites qui descendent, l’erreur en % sur une échelle
+            de 10 en 10. Rouge, énergie, ÷ 2 à chaque fois : de 38 % à 2,6 %. Bleue, valeurs, ÷ 4 : de 16 % à
+            0,075 %. Texte : solution lisse, pas de très grand angle."
+        enSavoirPlus: >-
+          L’angle d’un coin se mesure dans la matière. La carte suivante montre un coin rentrant.
+
+
+          La pièce est un carré de 20 cm, et la solution T = 4 · sin(πx/L) · sin(πy/L). Les nœuds intérieurs
+          sont déplacés au hasard, pour que le maillage n’ait rien de spécial. Les côtés passent de 5 cm à
+          environ 3 mm.
+
+
+          - énergie: 38,2 ; 19,9 ; 10,2 ; 5,10 ; 2,56 %
+
+          - valeurs: 16,3 ; 4,43 ; 1,18 ; 0,296 ; 0,075 %
+
+
+          Sur la dernière division, l’ordre mesuré est 0,99 pour l’énergie et 1,99 pour les valeurs. « Valeurs
+          » veut dire ici la moyenne quadratique de l’écart, sur toute la pièce.
+
+
+          ## À quoi cela sert
+
+
+          Un ordre mesuré trop bas signale une faute dans le programme, ou une solution moins lisse que prévu.
+          « Erreur, ordre et convergence » montre comment le lire.
+      - motCle: le coin rentrant
+        phrases:
+          - Au coin intérieur, on mesure 270° de mur. Les faces y sont tenues à une température, et la pente
+            devient infinie en approchant du coin.
+          - "L’estimation précédente tombe. L’erreur de flux suit le carré de l’erreur en énergie : elle
+            devrait être divisée par 4 quand les côtés le sont par 2. On ne trouve que 2,5."
+          - "La température reste finie. En vrai, un coin est un peu arrondi : la pente y est forte, pas
+            infinie."
+        formule: 20 − T ≈ C · d^(2/3), près du coin
+        formuleTex: 20 - T \approx C\,d^{\,2/3}
+        image:
+          fichier: 26-coin.webp
+          credit: originale
+          alt: "Titre : un coin qui entre dans le mur. Un disque de mur auquel il manque un quart, l’intérieur chauffé ;
+            270° de matière. Les courbes d’égale température se serrent près du coin. À droite, la pente de T
+            selon la distance au coin : elle monte sans limite. Texte : côtés divisés par deux, erreur de flux
+            ÷ 2,5, pas ÷ 4."
+        enSavoirPlus: >-
+          d est la distance au coin, et C un nombre qui dépend de la direction. La pente varie alors comme
+          d^(−1/3). Si tu t’approches 8 fois plus près, elle double.
+
+
+          ## D’où vient 2/3 ?
+
+
+          Pour un coin d’angle ω entre deux faces à la même température, l’exposant est 180/ω, avec ω en
+          degrés. On l’admet ici.
+
+
+          = 180 / 270 = 2/3
+
+
+          Avec 90° ou 180°, l’exposant dépasse ou atteint 1 : la pente reste finie.
+
+
+          ## Mesuré sur notre mur
+
+
+          L’écart de flux, pour des côtés de 10 cm jusqu’à 6 mm environ, vaut 3,66 ; 1,37 ; 0,53 ; 0,21 ; 0,08
+          W. La théorie prévoit une division par 2 à la puissance 4/3, soit 2,52. La dernière mesure donne
+          2,55.
+
+
+          Le flux au coin même n’a donc pas de valeur à lire : elle grandit à chaque raffinement. Le flux
+          total, lui, converge.
+      - motCle: estimation a posteriori
+        phrases:
+          - Après le calcul, regarde les côtés communs à deux triangles. La chaleur qui sort de l’un devrait
+            entrer dans l’autre.
+          - "Dans le calcul, les deux flux diffèrent un peu : c’est un saut. Un grand saut sur un long côté
+            trahit une grande erreur. Chaque triangle reçoit ainsi un indice η."
+          - "L’indice total est une estimation : sur nos maillages du mur, il vaut de 2,4 à 5,5 fois la vraie
+            erreur en énergie. Il dit bien où raffiner, moins bien combien il reste d’erreur."
+        formule: η² = somme des ℓ² · saut² / (2λ)
+        formuleTex: \eta^2 = \sum \dfrac{\ell^2 \cdot \text{saut}^2}{2\lambda}
+        image:
+          fichier: 27-indice.webp
+          credit: originale
+          alt: "Titre : regarde le saut à travers un côté. Deux triangles ont un côté commun rouge. Le flux qui le
+            traverse vaut 30 W/m² à gauche et 45 W/m² à droite. Texte : saut, 15 W/m² ; dans la vraie
+            solution, 0."
+        enSavoirPlus: >-
+          ℓ est la longueur du côté. On additionne sur les trois côtés du triangle. Le 2 partage chaque saut
+          entre les deux voisins.
+
+
+          ## Les bords
+
+
+          Sur un côté isolé, tout flux calculé est une faute : on le compte en entier, sans le 2. Sur un côté
+          tenu à une température, on ne compte rien.
+
+
+          ## Avec une source
+
+
+          Il faut ajouter un terme : la chaleur que le triangle n’explique pas.
+
+
+          ## De 2,4 à 5,5 ?
+
+
+          - Réguliers: 3,2 à 3,3
+
+          - Étirés: 5,0 à 5,5
+
+          - Resserrés: 4,0 à 4,5
+
+          - Adaptés, sans gaine: 2,9 à 3,5
+
+          - Adaptés, avec gaine: 2,4 à 3,3 environ
+
+
+          La théorie garantit seulement deux bornes, qui dépendent de la forme des triangles. η n’est donc pas
+          une marge d’erreur.
+
+
+          Dans d’autres leçons, η est une viscosité ou un rendement. Ici, c’est un indice d’erreur.
+      - motCle: raffinement adaptatif
+        phrases:
+          - "Quatre gestes, en boucle : résoudre, estimer, choisir, couper. On coupe les triangles dont
+            l’indice dépasse la moitié du plus grand, puis quelques voisins, pour éviter les nœuds pendants."
+          - Sur le mur, avec 287 inconnues dans les deux cas, l’écart de flux tombe de 0,53 à 0,09 W. Pour
+            atteindre 0,08 W, il en faut 308 au lieu de 4 991, ou 1 445 en comptant les 14 calculs de la
+            boucle.
+          - Le gain vient du coin. Si la solution est lisse, couper partout suffit souvent.
+        image:
+          fichier: 28-adapter.webp
+          credit: originale
+          alt: "Titre : couper seulement où l’indice est grand. Le mur en L, avec de très petits triangles près du coin
+            intérieur et de grands triangles aux deux bouts : 287 inconnues. À droite, inconnues du dernier
+            maillage pour la même erreur de flux, 0,08 W/m : 4 991 en coupant partout, 308 en coupant où il
+            faut. Boucle entière, 14 maillages : 1 445."
+        enSavoirPlus: >-
+          La comparaison est-elle honnête ? La boucle résout plusieurs systèmes. Pour arriver à 308 inconnues,
+          elle en résout 14, de 11 à 308 inconnues. Leur total fait 1 445 inconnues : c’est encore 3 fois
+          moins que 4 991. Mais elle demande plus de programme.
+
+
+          ## Et si on connaît le coin d’avance ?
+
+
+          On peut serrer les triangles près de lui dès le départ, comme le maillage « resserré » du
+          simulateur. Avec 287 inconnues, l’écart vaut alors 0,34 W : mieux que 0,53, moins bien que 0,09. Un
+          autre réglage du resserrement ferait peut-être mieux.
+
+
+          ## Quand s’arrêter ?
+
+
+          On fixe d’avance l’erreur acceptable sur le résultat utile, ici le flux. On s’arrête quand il ne
+          bouge presque plus et que l’indice total continue de baisser. Un résultat qui ne bouge plus, seul,
+          ne prouve rien : les nouveaux triangles sont peut-être au mauvais endroit.
+      - motCle: et les différences finies ?
+        phrases:
+          - Sur le mur sans gaine, des triangles rectangles réguliers redonnent les équations des différences
+            finies aux nœuds intérieurs. Pour un rectangle, une grille suffit, et elle est plus simple. Au
+            coin rentrant, elle garde la même erreur que ces triangles.
+          - "Sur un quart d’anneau, une grille qui tient compte des vraies distances au bord se trompe de
+            0,0015 °C. Des triangles quelconques, de 0,01 à 0,02 °C : c’est moins bon."
+          - "Leur avantage est la souplesse : toute forme, sans formule spéciale au bord, et des triangles
+            serrés où il faut."
+        image:
+          fichier: 29-comparer.webp
+          credit: originale
+          alt: "Titre : un mur courbe, plus grande erreur. Deux quarts d’anneau maillés. À gauche, triangles quelconques
+            : 0,01 à 0,02 °C. À droite, triangles rangés sur des cercles : 0,0003 °C. Dessous : grille, vraies
+            distances, 0,0015 °C ; grille, face en escalier, 1,3 °C."
+        enSavoirPlus: >-
+          L’anneau a des rayons de 40 et 60 cm, 20 °C dedans et 5 °C dehors. On compare la plus grande erreur
+          aux nœuds, avec environ 250 inconnues.
+
+
+          - Quelconques: 8 tirages, comme dans mailler.py
+
+          - En escalier: un voisin hors du mur prend la température de la face, comme s’il était dessus
+
+
+          L’escalier se trompe de 1,3 °C. Une grille sur un bord courbe demande donc une formule spéciale.
+
+
+          ## Et un maillage sur mesure ?
+
+
+          Des triangles rangés le long des cercles descendent à 0,0003 °C. Mais la température est constante
+          sur ces cercles : ce maillage est fait pour cette solution. Dans un vrai projet, on ne la connaît
+          pas.
+
+
+          ## Et le coin rentrant ?
+
+
+          Avec 287 inconnues, la grille et les triangles réguliers ont le même écart de flux : 0,53 W. Le gain
+          de la carte précédente vient du raffinement local, facile avec des triangles.
+      - motCle: la réponse pour notre pièce
+        phrases:
+          - Comment calculer dans une pièce quelconque ? On la découpe en triangles, on pèse avec des tentes,
+            on assemble, on résout, puis on raffine où l’indice est grand.
+          - "Avec la gaine, mailler.py donne 103,64 ; 102,28 ; 101,82 W. Notre boucle de raffinement, dont le
+            programme n’est pas montré, descend à 101,65. Réponse : environ 101,6 W par mètre de hauteur, à
+            0,1 près. C’est une estimation, pas une garantie."
+          - "Conditions : faces à 20 et 5 °C, λ = 1,6 partout, régime établi, coupes et gaine isolées."
+        code: code/mailler.py
+        image:
+          fichier: 30-reponse.webp
+          credit: originale
+          alt: "Titre : la réponse pour notre pièce. Le mur en L maillé en triangles, avec le trou de la gaine. Textes :
+            101,6 W/m, à environ 0,1 près, par mètre de hauteur ; faces tenues à 20 et 5 °C ; avec de l’air
+            sur les deux faces, 35,5 W/m."
+        enSavoirPlus: >-
+          Sans gaine, le mur laisse passer 109,4 W : la gaine en retire environ 7 %.
+
+
+          ## D’où vient 0,1 ?
+
+
+          Ici, le flux calculé est trop grand. Le dernier maillage a 2 191 inconnues. Son indice total, au
+          carré et divisé par 15, vaut 0,49 W. L’indice vaut au moins 2,4 fois l’erreur sur nos maillages.
+          L’excès serait donc au plus :
+
+
+          = 0,49 / 2,4² ≈ 0,09 W
+
+
+          En poussant la boucle à 13 693 inconnues, on trouve 101,60 W : c’est compatible.
+
+
+          ## Ce qui changerait la réponse
+
+
+          Mets de l’air à 20 °C et à 5 °C contre les faces, avec un coefficient d’échange de 8 W/(m²·K). On
+          trouve 35,5 W, presque 3 fois moins. Cette hypothèse compte bien plus que le maillage.
+
+
+          ## Dans le programme
+
+
+          - dedans: garde les points du mur
+
+          - mailler: place les nœuds et les relie
+
+          - chaud, froid: nœuds tenus à 20 et 5 °C
+    questions:
+      - question: Tu divises les côtés par 2 partout, et l’erreur de flux n’est divisée que par 2,5. Ton programme
+          est-il faux ?
+        reponse: "Pas forcément. Je cherche un coin rentrant ou une autre pente très forte. Je teste aussi le
+          programme sur une solution fabriquée et lisse : là, il doit retrouver 4."
+      - question: Deux côtés ont le même saut, 15 W/m². L’un mesure 1 cm, l’autre 4 cm. Lequel pèse le plus dans
+          l’indice, et de combien ?
+        reponse: Celui de 4 cm. η² contient ℓ², donc il pèse 4² = 16 fois plus dans η².
+      - question: Tu dois calculer la chaleur dans une plaque rectangulaire d’une seule matière. Éléments finis ou
+          différences finies ?
+        reponse: "Les différences finies suffisent : la grille suit les bords, et les équations sont les mêmes qu’avec
+          des triangles rectangles réguliers. Je changerais d’avis pour un trou rond ou des matières aux
+          contours variés."

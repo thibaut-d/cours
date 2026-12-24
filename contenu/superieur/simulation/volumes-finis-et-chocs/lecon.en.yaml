@@ -1,0 +1,1180 @@
+# Leçon en brouillon (vague 7, leçon E4 du parcours « Simulation et calcul scientifique »).
+# Source : docs/superpowers/specs/2026-12-22-simulation/programme.yaml. Faits : références de sources.
+# Public : licence et école d’ingénieurs. Frontière : une équation, une dimension ; ni éléments finis, ni fluides, ni multigrille.
+# Cas suivi : une route à une file, v = 120 − 0,9 ρ (km/h, voitures/km), loi inventée ; 133,3 voitures/km à l’arrêt comme
+# dans « Simuler une foule d’agents », mais sommet du flux plus haut (66,7/km et 4 000/h) : l’écart est dit.
+# Lettres : ρ, Q, w comme dans cette leçon ; F flux à l’interface ; a vitesse d’onde de Rusanov ; Co avec Q′ ; g et d = gauche, droite.
+# Nombres : programmes de code/, scripts/simulation/volumes-finis-et-chocs.py et src/lib/simulateurs/lecons/volumes-finis-et-chocs.ts.
+titre: Finite volumes, conservation laws and shocks
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 88
+langue: en
+statut: brouillon
+resume: Write an exact balance for each cell, choose a flux, compute the speed of a shock and limit the
+  slopes, on a road where a jam forms.
+sources:
+  - libelle: "LeVeque · University of Washington, Nonlinear Scalar Conservation Laws: traffic, shocks,
+      rarefactions, multiple solutions, red and green lights"
+    url: https://faculty.washington.edu/rjl/slides/fvmhp/fvmhp13_nonlinscalar2.pdf
+  - libelle: "LeVeque · AMath 574, lecture 14: conservative form and shock speed, Lax-Wendroff theorem, entropy
+      condition, Godunov flux"
+    url: https://faculty.washington.edu/rjl/classes/am574w2011/slides/am574lecture14nup3.pdf
+  - libelle: "LeVeque · TVD Methods and Limiters: slopes in the cells, minmod"
+    url: https://faculty.washington.edu/rjl/slides/fvmhp/fvmhp11_tvd.pdf
+  - libelle: "Mishra, Fjordholm and Abgrall · University of Oslo, lecture notes: Lax-Friedrichs, Rusanov, Roe and
+      Godunov fluxes, monotone schemes, order 2, measured order at a shock"
+    url: https://uio.no/studier/emner/matnat/math/MAT4301/h23/numcl_notes.pdf
+  - libelle: "TU Delft · Shock wave analysis: speed of a shock from a balance, blocked road"
+    url: https://ocw.tudelft.nl/wp-content/uploads/Chapter-8.-Shock-wave-analysis.pdf
+  - libelle: "TU Delft · Macroscopic traffic flow models: one-equation model, demand and supply of a cell"
+    url: https://ocw.tudelft.nl/wp-content/uploads/Chapter-9.-Macroscopic-traffic-flow-models.pdf
+  - libelle: "Ramadan, Rosales and Seibold · arXiv (2019), introduction: the one-equation model does not turn a
+      small disturbance into a jam; Greenshields’ law"
+    url: https://arxiv.org/pdf/1912.04416
+introduction: >-
+  On a motorway, traffic is flowing freely. Ten minutes later, a jam blocks the same road, and its rear is
+  moving back towards you. How is a jam born on a free-flowing road?
+
+
+  To answer, we no longer follow each car: we follow the density, in cars per kilometre. We cut the road into
+  cells, count what passes from one to the next, and discover jumps that the usual equation cannot describe.
+  At the end, we shall see what this equation explains, and what it cannot explain.
+
+
+  You need the balance from “From balances to local equations”, the grid and the stability from “Finite
+  differences for diffusion”, and the Courant number and upwind scheme from “Transport and propagation”.
+  “Simulating a crowd of agents” treats the same question car by car: reading it first helps, but is not
+  required.
+
+
+  By the end, you will be able to write a calculation that loses no car, predict the speed of a shock and spot
+  a scheme that goes wrong. The speed law and the traffic data are invented for the example.
+chapitres:
+  - titre: Conserving cell by cell
+    introduction: A computer cannot follow the density at every point of the road. What should we keep, and how do
+      we move forward in time without losing a single car?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: cell average
+        phrases:
+          - "Cut the road into cells of length Δx, here 100 m. In each cell we keep a single number: the
+            average density ρ, in cars per kilometre."
+          - Four cars in 0.1 km make 40 cars per km. We forget their exact place inside the cell.
+          - "So we lose details, but no cars: ρ × Δx gives back their number."
+        image:
+          fichier: 01-moyenne.webp
+          credit: originale
+          alt: "A road of four 100 m cells with 2, 4, 6 and 3 cars. Below, one step per cell: 20, 40, 60 and 30. At the
+            bottom: 4 cars in 0.1 km: 40 cars per km."
+        enSavoirPlus: >-
+          In “Finite differences for diffusion”, a number was a value at a point. Here it is an average over a
+          cell. The difference matters when the density jumps: a value at a point may fall on one side of the
+          jump or the other, whereas an average counts what is really there.
+
+
+          ## Words already met
+
+
+          In “Simulating a crowd of agents”, a cell was 7.5 m long and held one car at most. Here a cell is
+          100 m long and holds up to 13.3.
+
+
+          The letter ρ was a mass per cubic metre in “From balances to local equations”. Here it counts cars
+          per kilometre, as in the lesson on agents.
+
+
+          A number such as 4.3 cars is no problem: it is an average, not a head count.
+      - motCle: balance of a cell
+        phrases:
+          - The flow q is the number of cars passing a point in one hour. During a time step Δt, the cell
+            gains what comes in and loses what goes out.
+          - Here Δt = 2.5 s. At 3,600 cars per hour, 2.5 come in. At 2,880, 2 go out. In the formula, Δt is in
+            hours and Δx in km.
+          - The cell gains half a car, which is 5 cars per km. This balance is exact if we know the two
+            average flows.
+        formule: new ρ = ρ + (Δt/Δx) (q in − q out)
+        formuleTex: \rho^{\text{new}} = \rho + \frac{\Delta t}{\Delta x}\left(q_{\text{in}} - q_{\text{out}}\right)
+        image:
+          fichier: 02-bilan.webp
+          credit: originale
+          alt: A 100 m cell. On the left, 3,600 cars per hour, 2.5 cars come in. On the right, 2,880 per hour, 2 cars go
+            out. The cell gains 0.5 car, so 5 cars per km, during one step of 2.5 s.
+        enSavoirPlus: >-
+          First put the time in hours, because the flow is in cars per hour:
+
+
+          = 2.5 s = 2.5/3,600 h
+
+          3,600 × 2.5/3,600 = 2.5
+
+          2,880 × 2.5/3,600 = 2
+
+
+          The difference, 0.5 car, is shared over 0.1 km:
+
+
+          = 0.5 / 0.1 = 5 cars/km
+
+
+          ## Really exact?
+
+
+          Yes, because no derivative has been replaced by a difference. We have only counted. The error will
+          come from elsewhere: the program does not know the flow at the entrance and at the exit. It knows
+          only cell averages, and will have to guess it.
+
+
+          This is the same balance as in “From balances to local equations”, with cars in place of heat.
+      - motCle: finite volumes
+        phrases:
+          - Between two cells there is a single border, called an interface. The flux F computed there is
+            taken from the cell on the left and added to the one on the right.
+          - "Add up all the cells: each inner flux appears once with a minus sign and once with a plus sign.
+            Only the entrance and the exit of the road remain."
+          - This is the finite volume method. Even with large cells or a badly guessed flux, no car disappears.
+        image:
+          fichier: 03-telescope.webp
+          credit: originale
+          alt: "Three cells side by side and four arrows. At the two inner interfaces: minus F, plus F. Below: inside,
+            everything cancels; total change = in minus out; no car lost, even with large cells."
+        enSavoirPlus: >-
+          Take three cells, numbered 1, 2 and 3. Write what each one gains, in cars per hour:
+
+
+          - cell 1: entrance − F₁₂
+
+          - cell 2: F₁₂ − F₂₃
+
+          - cell 3: F₂₃ − exit
+
+
+          The sum is entrance − exit, whatever the values of F₁₂ and F₂₃.
+
+
+          ## A letter to watch
+
+
+          Here F is a flux, in cars per hour. In the lessons on mechanics, F was a force.
+
+
+          ## Conserving is not enough
+
+
+          This property does not say that the cars are in the right place. An absurd flux conserves too. It
+          rules out a single fault: creating or erasing matter. The rest depends on the choice of F, the
+          subject of the next chapter.
+      - motCle: nonlinear conservation law
+        phrases:
+          - "We still need a link between flow and density. Our choice: the denser the road, the slower the
+            driving. The speed v, in km/h, is 120 − 0.9 ρ."
+          - "The flow is Q(ρ) = ρ v. At 40 cars per km: 84 km/h and 3,360 cars per hour. At 133.3, everything
+            has stopped."
+          - "Twice as many cars do not give twice the flow: the law is nonlinear. It is invented and generous:
+            4,000 cars per hour at most, against about 1,700 in “Simulating a crowd of agents”."
+        formule: ∂ρ/∂t + ∂Q(ρ)/∂x = 0, with Q(ρ) = ρ (120 − 0.9 ρ)
+        formuleTex: \begin{gathered} \frac{\partial \rho}{\partial t} + \frac{\partial Q(\rho)}{\partial x} = 0 \\
+          Q(\rho) = \rho\,(120 - 0.9\,\rho) \end{gathered}
+        image:
+          fichier: 04-loi.webp
+          credit: originale
+          alt: "Curve of flow against density, shaped like a hill. Top: 66.7 cars per km and 4,000 per hour. At 40, 84
+            km/h. At 133, stopped. Below: real roads carry less, this law is generous."
+        enSavoirPlus: >-
+          The road has a single lane. When full, it holds 133.3 cars per km, one every 7.5 m, as in the lesson
+          on agents. The equation with this assumption bears the names of Lighthill, Whitham and Richards. The
+          straight-line speed law comes from Greenshields.
+
+
+          ## What differs from the agents
+
+
+          - top here: 66.7 per km, 4,000 per h
+
+          - top with agents: 14 per km, 1,700 per h
+
+
+          So the agents, with 30% of random slowing down, drive less smoothly. We keep the simple law: every
+          calculation can be done by hand. The speeds in this lesson are not those of a real road.
+
+
+          The equation also assumes that each driver takes at once the speed that matches the density. This
+          assumption will matter at the end.
+      - motCle: speed of information
+        phrases:
+          - Add a few cars somewhere. This small change in density does not travel at the speed of the cars.
+            It moves at the speed Q′(ρ), the slope of the flow curve.
+          - At 40 cars per km, the cars drive at 84 km/h and the change moves forward at 48 km/h. At 100, they
+            drive at 30 km/h and it moves backward at 60 km/h.
+          - With this law, information never overtakes the cars. Above 66.7 cars per km, it travels back up
+            the queue.
+        formule: Q′(ρ) = 120 − 1.8 ρ (km/h)
+        formuleTex: Q'(\rho) = 120 - 1.8\,\rho \ \ (\text{km/h})
+        image:
+          fichier: 05-onde.webp
+          credit: originale
+          alt: "Two cases. At 40 cars per km, the car moves forward at 84 km/h and the change at 48 km/h. At 100 cars
+            per km, the car moves forward at 30 km/h and the change moves backward at 60 km/h. Blue: the cars;
+            purple: a small change in density."
+        enSavoirPlus: >-
+          Compare two stretches of road that are almost alike, at 40 and 41 cars per km:
+
+
+          = Q(40) = 40 × 84 = 3,360
+
+          Q(41) = 41 × 83.1 = 3,407.1
+
+
+          There are 47.1 more cars per hour, for 1 more car per km. Dividing gives a speed:
+
+
+          = 47.1 / 1 = 47.1 km/h
+
+
+          With a smaller and smaller gap, we get the derivative, 120 − 1.8 × 40 = 48 km/h.
+
+
+          ## Compared with “Transport and propagation”
+
+
+          There, the speed was the same everywhere. A shape moved without changing. Here, each density has its
+          own speed. The light parts move faster than the dense parts, so the shape is distorted.
+    questions:
+      - question: A 0.2 km cell contains 8 cars. During one step, 3 cars come in and 2 go out. What is the new density?
+        reponse: 8 + 3 − 2 = 9 cars in 0.2 km, which is 9 / 0.2 = 45 cars per km. It was 40.
+      - question: A program makes a mistake and takes a flux twice too large at an inner interface. Does the total
+          number of cars change?
+        reponse: No. This flux is taken away on the left and added on the right, with the same error. The cars are in
+          the wrong place, but their total is right.
+      - question: At which density does a small change stay in place? Have the cars stopped?
+        reponse: "We need 120 − 1.8 ρ = 0, so ρ = 66.7 cars per km: the top of the curve. The cars drive at 120 − 0.9
+          × 66.7 = 60 km/h."
+  - titre: The flux at the interface
+    introduction: The balance needs a flux at each interface. But an interface touches two cells, hence two
+      densities. Which one should we believe?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: numerical flux
+        phrases:
+          - Left of the interface, 40 cars per km, hence 3,360 per hour. On the right, 100, hence 3,000. The
+            numerical flux is the rule that gives a single F from the two densities.
+          - "One requirement: if both densities equal ρ, F must equal Q(ρ)."
+          - The average, 3,180, seems natural. With the simple time step of this lesson, it makes the
+            calculation blow up in our test.
+        image:
+          fichier: 06-interface.webp
+          credit: originale
+          alt: "Two cells, 40 on the left and 100 on the right, separated by an interface where F is unknown. Below,
+            3,360 and 3,000 per hour. At the bottom: the average, 3,180 /h, looks natural, but it blows up."
+        enSavoirPlus: >-
+          The test: 20 cars per km on the left, a stopped queue on the right, 100 m cells and steps of 1.25 s.
+          With the average of the two flows, the computed density goes above 1,000 cars per km before 85 s. A
+          full road holds 133.
+
+
+          ## Why?
+
+
+          The balance of a cell uses the fluxes on its left and on its right. With the average, the density of
+          the cell itself cancels out: only its two neighbours remain. So a cell that is too full is not
+          corrected. This is the fault of the centred scheme with an Euler step, already met in “Transport and
+          propagation”.
+
+
+          We therefore need a flux that knows which side the information comes from, or one that mixes the two
+          cells a little.
+      - motCle: Rusanov and Lax-Friedrichs fluxes
+        phrases:
+          - "Start from the average and correct it: if the right is denser, let fewer cars through. Call ρg
+            and ρd the densities on the left and on the right."
+          - Rusanov sets the correction with a, the largest wave speed |Q′| of the two sides. Here a = 60
+            km/h, and F = 1,380 cars per hour.
+          - "Lax-Friedrichs takes a = Δx/Δt, the same everywhere. Here 133 km/h, for 100 m and 2.7 s, and F =
+            −820: this negative flux is artificial, no car drives backward."
+        formule: F = (Q(ρg) + Q(ρd))/2 − (a/2)(ρd − ρg)
+        formuleTex: F = \frac{Q(\rho_g) + Q(\rho_d)}{2} - \frac{a}{2}\,(\rho_d - \rho_g)
+        image:
+          fichier: 07-rusanov.webp
+          credit: originale
+          alt: "Three bars for the same interface, 40 on the left and 100 on the right, in cars per hour: average 3,180,
+            Rusanov 1,380, Lax-Friedrichs −820. Δx = 100 m, Δt = 2.7 s."
+        enSavoirPlus: >-
+          The wave speeds are 48 km/h on the left and −60 on the right. Without the sign, the largest is a =
+          60:
+
+
+          = (3,360 + 3,000)/2 = 3,180
+
+          60/2 × (100 − 40) = 1,800
+
+          3,180 − 1,800 = 1,380
+
+
+          For Lax-Friedrichs, a step of 2.7 s is 0.00075 h:
+
+
+          = a = 0.1/0.00075 = 133.3
+
+          3,180 − 66.7 × 60 = −820
+
+
+          ## What the correction does
+
+
+          It pushes cars from the dense side to the light side, like diffusion. It is what prevents the
+          blow-up, and it is also what spreads. The larger a is, the more we spread.
+
+
+          The subscripts g and d stand for left and right, from the French “gauche” and “droite”, as in
+          “Transport and propagation”. In the lesson on agents, d counted empty cells.
+      - motCle: CFL condition, with the waves
+        phrases:
+          - During one step, information must not cross more than one cell. So the Courant number Co is
+            computed with the largest wave speed present on the road, not with the speed of the cars.
+          - Near a stopped queue, the cars drive at 30 km/h or less, but information travels back at 120 km/h.
+            With 100 m, Δt must not exceed 3 s.
+          - "The program 08-pas.py tries 2.4 s, then 12 s, with Rusanov. At 12 s, the density becomes absurd,
+            but the count is right: 700 cars at the start, 20 came in, 720 at the end."
+        formule: Co = max|Q′(ρ)| Δt/Δx ≤ 1
+        formuleTex: Co = \max|Q'(\rho)|\,\frac{\Delta t}{\Delta x} \le 1
+        code: code/08-pas.py
+        image:
+          fichier: 08-pas.webp
+          credit: originale
+          alt: "A full queue: cars at 0 km/h, information at −120 km/h. In 2.4 s it covers 80 m, less than one cell:
+            accepted. In 12 s, 400 m, 4 cells away: rejected. For cells of 100 m, 3 s at most. 12 s gives
+            −737.5 and 945.8 cars per km."
+        enSavoirPlus: >-
+          A single step is enough to see the problem. On the left, 100 cars per km; on the right, the stopped
+          queue, 133.3. At the interface, a = 120:
+
+
+          = 3,000/2 − 60 × 33.3 = −500
+
+
+          The last cell at 100 receives 3,000 cars per hour and “loses” −500. Its balance is +3,500 per hour.
+          In 12 s it gains 11.7 cars, which is 116.7 per km:
+
+
+          = 100 + 116.7 = 216.7
+
+
+          That is more than a full road. With 2.4 s it reaches 123.3, which is possible.
+
+
+          ## The trap
+
+
+          A step of 12 s obeys the rule for cars at 30 km/h: they cover exactly 100 m. But they are not what
+          carries the information.
+
+
+          The card “Godunov’s scheme” explains why Co ≤ 1 is enough for that scheme.
+      - motCle: price of stability
+        phrases:
+          - Here is a sharp edge between 30 and 110 cars per km, two minutes later. Same 100 m grid, same
+            steps of 4.6 s, the largest allowed here (Co = 1).
+          - "We count the cars in the wrong place: the gap between calculation and exact solution, added up
+            over the whole road. Lax-Friedrichs: 4.8. Rusanov: 3.2."
+          - Both spread the edge, like the upwind scheme in “Transport and propagation”. Lax-Friedrichs
+            spreads more, because its correction is stronger. With a smaller step, the gap widens.
+        image:
+          fichier: 09-prix.webp
+          credit: originale
+          alt: "Density along 3 km after two minutes. Dashed, an exact vertical edge. In green, Rusanov, slightly
+            spread: 3.2 cars in the wrong place. In red, Lax-Friedrichs, more spread: 4.8. Cells of 100 m,
+            steps of 4.6 s."
+        enSavoirPlus: >-
+          A car that is too far along counts twice: one too many here, one too few there. So this is not a
+          number of drivers but a measure of error, the same for every scheme.
+
+
+          Another measure: the length over which the density goes from 10 to 90% of the jump.
+
+
+          - Lax-Friedrichs: 0.37 km
+
+          - Rusanov: 0.20 km
+
+          - exact solution: 0 km
+
+
+          ## A smaller step does not always help
+
+
+          Here the largest wave speed is 78 km/h: 100 m in 4.6 s. With a step half as long (Co = 1/2), Rusanov
+          gives 3.8 and Lax-Friedrichs 11.4. Its correction, Δx/Δt, has doubled. For Lax-Friedrichs, it is
+          better to keep Co close to 1.
+
+
+          These numbers depend on the case chosen. Others follow in the card “comparing fairly”.
+    questions:
+      - question: Both cells are at 60 cars per km. What does the Rusanov flux give? And the Lax-Friedrichs flux?
+        reponse: "The correction is zero, because ρd − ρg = 0. What remains is the average of two equal numbers: Q(60)
+          = 60 × 66 = 3,960 cars per hour, in both cases."
+      - question: We switch to 50 m cells, with a stopped queue on the road. What is the largest time step allowed?
+        reponse: "Information travels at 120 km/h. For 0.05 km: 0.05/120 h = 1.5 s. Twice as many cells and twice as
+          many steps: the calculation costs four times as much."
+      - question: A program conserves every car. Can we conclude that its time step is right?
+        reponse: No. With 12 s, 08-pas.py counts correctly, 700 + 20 = 720 cars, while giving negative densities. One
+          must also check that the density stays between 0 and 133.3.
+  - titre: When the solution breaks
+    introduction: "Each density moves at its own speed. What happens when light traffic comes up behind dense
+      traffic? The equation then gives a surprising answer: the slope becomes infinite."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: steepening
+        phrases:
+          - The density rises in a straight line from 30 to 110 cars per km, over 2 km. At the rear,
+            information moves forward at 66 km/h. At the front, it moves backward at 78 km/h.
+          - The two ends approach each other at 66 + 78 = 144 km/h. For 2 km, that takes 2/144 h, or 50 s.
+          - At that moment, the whole slope has become a wall. If the rise were not straight, its steepest
+            part would break earlier. This holds here because the density increases ahead and Q′ falls when ρ
+            rises.
+        image:
+          fichier: 10-raidir.webp
+          credit: originale
+          alt: Place across, time upward, from 0 to 60 s. Lines start from a 2 km ramp where the density rises in a
+            straight line from 30 to 110 cars per km. The 30 line goes at +66 km/h, the 110 line at −78 km/h.
+            All meet at the same place at 50 s.
+        enSavoirPlus: >-
+          A line in the picture follows one value of the density over time. It is called a characteristic.
+          When two lines cross, the equation would need two densities at the same place: this is impossible,
+          and the smooth solution ends there.
+
+
+          ## The general rule
+
+
+          The steepest part breaks first. If the density rises there by k cars per km, for each kilometre, the
+          wall forms after 1/(1.8 k) hour.
+
+
+          - straight rise: k = 40, so 50 s
+
+          - sine-shaped rise: k = 62.8, so 32 s
+
+
+          Both rises go from 30 to 110 over 2 km.
+
+
+          ## A condition to remember
+
+
+          If the flow curve falls in a straight line, all the densities in that zone have the same speed.
+          Nothing steepens there. This is almost the case for the agents in “Simulating a crowd of agents”.
+      - motCle: experiment
+        phrases:
+          - Put one density on the left and another on the right. The cars drive to the right. A boundary
+            separates the two zones at the start.
+          - "Before you run it, predict: will it move forward, move backward or stay in place? Will it remain
+            sharp?"
+          - The solid line is the calculation, with 100 m cells. The dashes give the exact solution of the
+            model, for this speed law and a single-lane road.
+        simulation: deux-densites
+        image:
+          fichier: 11-essai.webp
+          credit: originale
+          alt: "A road: two widely spaced cars on the left, five closely packed cars on the right. In the middle, the
+            boundary, with an arrow each way and a question mark. The cars drive to the right."
+        enSavoirPlus: >-
+          To predict, do not look at the speed of the cars. Ask instead how many cars reach the boundary in
+          one hour, and how many leave it. You can compute both with Q(ρ) = ρ (120 − 0.9 ρ).
+
+
+          ## What to look at
+
+
+          - the direction: does the boundary move?
+
+          - the sharpness: a jump or a slope?
+
+          - the dashes: is the calculation close?
+
+
+          Also try two equal densities, then an empty road on the right: this is a light turning green.
+
+
+          The road shown is 8 km long. At both ends, the chosen densities go on for ever. The next cards
+          explain what you are about to see.
+      - motCle: jump condition
+        phrases:
+          - "A shock wave is a jump in density that moves. Its speed w comes from a balance: flow on the right
+            minus flow on the left, divided by density on the right minus density on the left."
+          - "With 60 on the left and 120 on the right: 3,960 cars per hour arrive, 1,440 leave. The dense zone
+            grows backward, at 42 km/h."
+          - With our law, w = 120 − 0.9 (ρg + ρd). The shock moves backward if the sum exceeds 133.3.
+        formule: w = (Q(ρd) − Q(ρg)) / (ρd − ρg)
+        formuleTex: w = \frac{Q(\rho_d) - Q(\rho_g)}{\rho_d - \rho_g}
+        image:
+          fichier: 12-saut.webp
+          credit: originale
+          alt: "Curve of flow against density. A line joins the left point, 60 and 3,960 /h, to the right point, 120 and
+            1,440 /h. Its slope is the speed of the jump: (1,440 − 3,960)/(120 − 60) = −42 km/h."
+        enSavoirPlus: >-
+          This is the Rankine-Hugoniot condition. Let us prove it by counting for one minute, on a stretch of
+          road that contains the jump.
+
+
+          66 cars come in and 24 go out: the stretch gains 42.
+
+
+          Moreover, the jump has moved back by a length L. Over that length, the density has gone from 60 to
+          120: it has gained 60 × L cars. So:
+
+
+          = 60 × L = 42
+
+          L = 0.7 km
+
+
+          In one minute, that is −42 km/h.
+
+
+          The same count, with letters, per unit of time:
+
+
+          = (ρg − ρd) w = Qg − Qd
+
+
+          Divide, and there is the formula. No assumption about the law Q was used. If the two densities are
+          equal, there is no jump, and the formula has no meaning.
+
+
+          In “Transport and propagation”, w was the width of a bump.
+      - motCle: weak solution
+        phrases:
+          - "At a jump, the slope does not exist: the equation with its derivatives no longer means anything.
+            The balance, however, remains clear."
+          - "So we ask for less: between any two points of the road, the number of cars must change by what
+            comes in minus what goes out."
+          - A density that obeys all these balances, jumps included, is a weak solution. Finite volumes work
+            with the same balance, cell by cell.
+        image:
+          fichier: 13-faible.webp
+          credit: originale
+          alt: "A density that jumps. A frame surrounds the stretch of road between two points: on the left, cars come
+            in; on the right, they go out. At the jump, no slope. Below: change in the count = in − out, jump
+            or no jump."
+        enSavoirPlus: >-
+          “Weak” does not mean “approximate”. The condition is weaker, so more functions meet it: smooth
+          solutions, and also some solutions with jumps.
+
+
+          - where it is smooth: the usual equation
+
+          - at a jump: the jump condition
+
+
+          ## In real life
+
+
+          A real queue has no perfect jump. Drivers brake over a few tens of metres. The jump is a simplified
+          picture, good when we look at kilometres.
+
+
+          ## Be careful
+
+
+          For the same start, several weak solutions may exist. The balance alone does not say which one to
+          choose. The card “entropy condition” gives the missing rule.
+      - motCle: conservative form
+        phrases:
+          - For a smooth density, ∂Q/∂x equals Q′(ρ) ∂ρ/∂x. So we could program the second form, without
+            fluxes. At a jump, it goes wrong.
+          - The program 14-vitesse.py tries both, from 20 to 60 cars per km, for 3 min. The true shock moves
+            at 48 km/h.
+          - "With fluxes: 48.0 on all three grids. With the slope: about 31 km/h, even with 25 m cells.
+            Without an exact balance, the shock speed is wrong in this test."
+        code: code/14-vitesse.py
+        image:
+          fichier: 14-vitesse.webp
+          credit: originale
+          alt: "Density after 3 min, 25 m cells. The blue jump, which counts the flux, lies on the exact solution: 48
+            km/h. The red jump, which counts the slope, lags behind: about 31 km/h. Finer cells do not repair
+            it."
+        enSavoirPlus: >-
+          Both schemes read the cell on the left, because Q′ is positive from 20 to 60. Only the quantity
+          removed differs:
+
+
+          - with fluxes: Q(ρ) − Q(left)
+
+          - with the slope: Q′(ρ) (ρ − left)
+
+
+          The first cancels from one cell to the next when we add up. The second does not: the road loses or
+          gains cars at the jump.
+
+
+          ## Other tests
+
+
+          There is nothing special about 31: with a smaller step, we find up to 36 km/h, never 48. From 10 to
+          50, we find 52 instead of 66. From 30 to 110, reading the right-hand cell where Q′ is negative, the
+          jump stays still instead of moving backward at 6 km/h.
+
+
+          If a conservative scheme approaches a limit as the cells shrink, that limit is a weak solution. This
+          is the Lax-Wendroff theorem, which we accept without proof.
+      - motCle: entropy condition
+        phrases:
+          - A jump from 30 to 110 and a jump from 110 to 30 have the same speed, −6 km/h. Both obey the
+            balance. Only one is kept.
+          - "In a true shock, information arrives from both sides and is lost there. If it comes out of the
+            jump, we cannot tell where it came from: we reject that jump."
+          - With our law, a shock therefore needs more cars ahead than behind. The weak solution that obeys
+            this rule is called the entropy solution.
+        formule: Q′(ρg) > w > Q′(ρd)
+        formuleTex: Q'(\rho_g) > w > Q'(\rho_d)
+        image:
+          fichier: 15-entropie.webp
+          credit: originale
+          alt: "Two drawings, time going up. On the left, from 30 to 110: the lines enter the jump, it is a shock. On
+            the right, from 110 to 30: the lines leave the jump, rejected. Both jumps satisfy the balance."
+        enSavoirPlus: >-
+          Let us check with the wave speeds, 66 km/h at 30 and −78 km/h at 110:
+
+
+          - from 30 to 110: 66 > −6 > −78, true
+
+          - from 110 to 30: −78 > −6 > 66, false
+
+
+          ## Why this choice?
+
+
+          Imagine that drivers look a little way ahead. This adds a small diffusion to the equation. A jump
+          from 30 to 110 becomes a steep slope that holds. A jump from 110 to 30 opens at once: the cars at
+          the head drive off. When the diffusion tends to zero, the entropy solution remains. We accept this
+          result without proof.
+
+
+          The word “entropy” comes from thermodynamics, where shocks in a gas also have only one permitted
+          direction. Here, no heat is involved.
+
+
+          With a curve Q of another shape, the general rule is longer.
+    questions:
+      - question: Behind, 20 cars per km; ahead, 80. The edge between the two is sharp. What will it do?
+        reponse: "It is a shock, because the density is higher ahead. w = 120 − 0.9 × 100 = 30 km/h: it moves forward.
+          Check: (3,840 − 2,040)/(80 − 20) = 30."
+      - question: A stopped queue is waiting at a red light. Traffic arrives at 20 cars per km. How fast does the tail
+          of the queue move back?
+        reponse: "Q(133.3) = 0 and Q(20) = 2,040. So w = (0 − 2,040)/(133.3 − 20) = −18 km/h: the tail moves back 300
+          m per minute."
+      - question: The same straight ramp, from 30 to 110, is spread over 4 km instead of 2. When does the slope become
+          a wall?
+        reponse: "The two ends still approach each other at 144 km/h. For 4 km: 4/144 h, or 100 s. A slope half as
+          steep takes twice as long."
+  - titre: The Riemann problem
+    introduction: On our grid, each interface separates two constant densities. If we can solve this small problem
+      exactly, we have a flux that no longer guesses. What does it give?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: Riemann problem
+        phrases:
+          - "A constant density on the left, another on the right, and nothing else: this is a Riemann
+            problem. You have already solved some with the simulator."
+          - "With our law, there are three cases. Denser on the right: a shock. Denser on the left: a
+            rarefaction, where the density falls in a gentle slope. Equal densities: nothing changes."
+          - "The shape grows with time but stays the same: the density depends only on x/t, the distance
+            divided by the duration."
+        image:
+          fichier: 16-riemann.webp
+          credit: originale
+          alt: "Three drawings; dashed for the start, full line for later. Left below right: a shock, the jump has
+            moved. Left above right: a rarefaction, a slope. Equal: nothing."
+        enSavoirPlus: >-
+          To solve by hand, follow this order:
+
+
+          - compare: ρg and ρd
+
+          - if ρg < ρd: shock, compute w
+
+          - if ρg > ρd: rarefaction, compute Q′(ρg) and Q′(ρd)
+
+          - if ρg = ρd: nothing to do
+
+
+          Example: 100 on the left, 20 on the right. This is a rarefaction. Its two edges move at Q′(100) =
+          −60 and Q′(20) = 84 km/h. After one minute, the slope runs from −1 km to +1.4 km.
+
+
+          ## Why only x/t?
+
+
+          The start contains no length: just a jump at one point. Twice as late, the picture is therefore
+          twice as wide, and nothing else changes.
+
+
+          This list assumes a hill-shaped curve Q, bending downward everywhere.
+      - motCle: rarefaction
+        phrases:
+          - "A light turns green. Behind it, a stopped queue; ahead, nothing. The density does not jump: it
+            falls in a straight line, over a length that grows."
+          - "In the rarefaction, each density moves at its own speed: x/t = 120 − 1.8 ρ. We only need to turn
+            the equality round to find ρ."
+          - "At the light, x = 0, so ρ = 66.7 cars per km and 4,000 cars per hour go through: the maximum of
+            our law. It assumes that cars start without delay."
+        formule: ρ = (120 − x/t) / 1.8
+        formuleTex: \rho = \frac{120 - x/t}{1.8}
+        image:
+          fichier: 17-feu-vert.webp
+          credit: originale
+          alt: Density around the light, from −2 to 2 km. At the start, a dashed jump. After 30 s, a slope from −1 to 1
+            km; after 60 s, from −2 to 2 km. At the light, always 66.7 per km and 4,000 cars per hour.
+        enSavoirPlus: >-
+          One minute after the green, 1 km beyond the light, x/t is 1 km divided by 1/60 h, or 60 km/h:
+
+
+          = ρ = (120 − 60)/1.8 = 33.3
+
+
+          The formula holds between the two edges, which move at −120 and +120 km/h. Further back, the queue
+          is still stopped. Further ahead, the road is still empty.
+
+
+          ## Counting the cars that went through
+
+
+          At the light, the flow stays at 4,000 per hour. In one minute, 4,000/60 = 66.7 cars go through.
+
+
+          ## What the model forgets
+
+
+          Here the first car drives off at 120 km/h as soon as the light is green. A real car takes time to
+          react and accelerate: at a real light, fewer cars go through. The number 4,000 belongs to our law,
+          not to a street.
+      - motCle: Godunov’s scheme
+        phrases:
+          - "Godunov’s idea: at each interface, solve the Riemann problem, then take the exact flow that goes
+            through."
+          - "For traffic, the result is easy to read. The cell on the left wants to send cars out: this is the
+            demand. The one on the right can let cars in: this is the supply. The flux is the smaller of the
+            two."
+          - "With 40 on the left and 100 on the right: demand 3,360, supply 3,000, so F = 3,000. This needs Co
+            ≤ 1."
+        formule: F = min(demand(ρg), supply(ρd))
+        formuleTex: F = \min\left(\text{demand}(\rho_g),\ \text{supply}(\rho_d)\right)
+        image:
+          fichier: 18-godunov.webp
+          credit: originale
+          alt: "Two curves. The demand of the left cell rises then stays at the maximum; at 40, it is 3,360: what wants
+            to leave. The supply of the right cell stays at the maximum then falls; at 100, it is 3,000: what
+            can get in. F = min(3,360, 3,000) = 3,000 /h."
+        enSavoirPlus: >-
+          Demand and supply follow the curve Q, with a ceiling of 4,000:
+
+
+          - demand: Q(ρ) up to 66.7, then 4,000
+
+          - supply: 4,000 up to 66.7, then Q(ρ)
+
+
+          A very dense cell would like to send out 4,000 cars per hour: nothing holds it back, except the next
+          cell.
+
+
+          ## Let us check two cases
+
+
+          - shock 40 | 100: w = −6, it moves back, and at the interface we find the right side, Q(100) = 3,000
+
+          - green light 133 | 0: demand 4,000, supply 4,000, so F = 4,000
+
+
+          This is indeed what the exact solutions give.
+
+
+          ## Why Co ≤ 1?
+
+
+          The flux at the interface stays constant as long as no wave from the next interface reaches it. That
+          wave has one cell to cross: this is the CFL condition.
+      - motCle: false shock
+        phrases:
+          - "Imagine a flux that always sees a jump, never a rarefaction. At the green light, the jump from
+            133.3 to 0 has zero speed. The flow on both sides is zero: nobody leaves."
+          - "The program 19-feu-vert.py compares. After 1 min, then 2 min, Godunov lets 66.7 then 133.3 cars
+            through, the exact value. The other flux: 0 and 0."
+          - Yet it is conservative and obeys the CFL condition. What it lacks is the entropy condition.
+        code: code/19-feu-vert.py
+        image:
+          fichier: 19-faux-choc.webp
+          credit: originale
+          alt: "Density one minute after green. Top, Godunov: a slope, 66.7 cars have left. Bottom, “always a jump”: the
+            queue has not moved, 0 cars. Both conserve every car."
+        enSavoirPlus: >-
+          This flux is named after Roe, in its simplest version. It computes the speed of the jump, w, then
+          takes the side the information comes from:
+
+
+          - if w ≥ 0: F = Q(ρg)
+
+          - if w < 0: F = Q(ρd)
+
+
+          At a true shock, it is right. At the green light, w = 120 − 0.9 × 133.3 = 0, so F = Q(133.3) = 0. A
+          false shock stays stuck at the light.
+
+
+          ## When the fault shows
+
+
+          Only when a rarefaction has one edge moving back and one edge moving forward, as here. Refining the
+          grid changes nothing: the flux stays at zero.
+
+
+          It is repaired by adding a little diffusion there. Rusanov does not have this problem, but it lets
+          137.4 cars through in 2 min: slightly too many.
+      - motCle: comparing fairly
+        phrases:
+          - Three fluxes, three starts, one 100 m grid, 2 min of traffic. We take the largest step allowed, Co
+            = 1, the same for all three fluxes.
+          - "Godunov places the cars best. On the shock 30 | 110: 0.1 against 3.2 and 4.8 cars in the wrong
+            place. On the shock 20 | 60: 1.3 against 2.4 and 4.0."
+          - "On the rarefaction 110 | 30, the gap is slim: 6.2 against 7.3 for Rusanov. With a step half as
+            long, Rusanov takes the lead, 8.9 against 9.6. So the ranking depends on the start and on the
+            step."
+        image:
+          fichier: 20-comparer.webp
+          credit: originale
+          alt: "Cars in the wrong place after 2 min, for Lax-Friedrichs, Rusanov and Godunov. Shock 30 | 110: 4.8, 3.2
+            and 0.1. Shock 20 | 60: 4.0, 2.4 and 1.3. Rarefaction 110 | 30: 12.9, 7.3 and 6.2. Same 100 m
+            grid, largest step allowed, Co = 1."
+        enSavoirPlus: >-
+          Each scheme evaluates one flux per interface and per step: the work is almost the same. Computing
+          time was not measured. A smaller step spreads more: every step averages again inside the cell.
+
+
+          ## Why the shock 30 | 110 is so easy
+
+
+          Information arrives there quickly from both sides, at 66 and −78 km/h: it keeps packing the edge.
+          For 20 | 60, it catches up with the shock less quickly.
+
+
+          ## With 50 m cells
+
+
+          - shock 30 | 110, Godunov: 0.04
+
+          - shock 20 | 60, Godunov: 0.7
+
+          - rarefaction, Godunov: 3.8
+
+
+          For the shocks, the error is halved. For the rarefaction, it is divided by only 1.6: its two corners
+          spread more.
+
+
+          Godunov requires us to solve the Riemann problem. Rusanov only requires a wave speed: this is its
+          advantage for more complicated equations.
+    questions:
+      - question: On the left 80 cars per km, on the right 20. Shock or rarefaction? Where are the edges after one
+          minute?
+        reponse: "Denser on the left: a rarefaction. Q′(80) = −24 km/h and Q′(20) = 84 km/h. In one minute, the edges
+          are at −0.4 km and +1.4 km."
+      - question: Compute Godunov’s flux for 20 on the left and 100 on the right, then for 100 on the left and 20 on
+          the right.
+        reponse: "20 | 100: demand Q(20) = 2,040, supply Q(100) = 3,000, so F = 2,040. 100 | 20: demand 4,000, supply
+          4,000, so F = 4,000: the rarefaction lets the maximum through."
+      - question: For the start 20 | 100, does the “always a jump” flux give the right answer?
+        reponse: "Yes. The density rises ahead: it is a true shock. w = 12 km/h, positive, so F = Q(20) = 2,040, like
+          Godunov. The fault appears only in some rarefactions."
+  - titre: Higher order without ripples
+    introduction: A single value per cell spreads the details. Can we be more accurate without creating false
+      bumps near shocks? And with this good tool, what can we finally answer about the jam?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: slope in the cell
+        phrases:
+          - Instead of a flat step, draw a slanted segment in each cell. The average does not change, so no
+            car is created. At the interface, the two sides are closer, and the flux is better.
+          - The slope p is the change in density from one edge of the cell to the other. We can read it from
+            the two neighbours.
+          - But next to a stopped queue, the segment overshoots. With 20 on the left and 133.3 on the right,
+            our test climbs to 162 cars per km.
+        image:
+          fichier: 21-pente.webp
+          credit: originale
+          alt: "The same averages, marked by dots. On the left, one level per cell: big gaps at the edges. On the right,
+            one line per cell: small gaps, better flux. Below: but near a stopped queue, 162 cars per km!"
+        enSavoirPlus: >-
+          For averages 40, 44 and 52, the centred slope of the middle cell is half the gap between its
+          neighbours:
+
+
+          = p = (52 − 40)/2 = 6
+
+
+          Its edges are 44 − 3 = 41 and 44 + 3 = 47. We give these values to Godunov’s flux, in place of the
+          averages. In the lesson on agents, p was a probability.
+
+
+          ## The overshoot
+
+
+          In the test, the density should stay between 20 and 133.3. It climbs to 162.1 and drops to −1.9. A
+          negative density has no meaning.
+
+
+          “Transport and propagation” had warned us: a scheme of order 2 that applies the same rule everywhere
+          makes ripples near a front. This is Godunov’s theorem. So we need a rule that changes from place to
+          place.
+      - motCle: slope limiter
+        phrases:
+          - "Look at the two gaps, with the neighbour on the left and with the one on the right. If they have
+            the same sign, take the smaller one, ignoring the sign: between −6 and −4, that is −4. Otherwise
+            the cell is a peak or a trough: zero slope."
+          - "For 40, 44, 60, the gaps are +4 and +16: the slope is 4. For 40, 60, 50, they are +20 and −10: it
+            is 0."
+          - This limiter is called minmod. An edge of a cell then never goes beyond the average of the
+            neighbouring cell.
+        image:
+          fichier: 22-limiteur.webp
+          credit: originale
+          alt: "Two cases. On the left, same direction: 40, 44, 60, gaps +4 then +16, slope 4. On the right, a peak: 40,
+            60, 50, gaps +20 then −10, slope 0. Below: no new peak, no new trough."
+        enSavoirPlus: >-
+          In the first case, the edges of the middle cell are 42 and 46. On the left, 42 stays between 40 and
+          44. On the right, 46 stays between 44 and 60.
+
+
+          ## The scheme adapts
+
+
+          Where the density is smooth, the two gaps are almost equal: the limited slope is almost the right
+          one. Near a shock, one of the gaps is small or changes sign: the cell becomes flat again, and we are
+          back to Godunov.
+
+
+          In the test with the stopped queue, the density now stays between 20.0 and 133.3.
+
+
+          ## The price
+
+
+          A true smooth peak is flattened as well, a little at each step. Other limiters, less cautious,
+          damage it less. Minmod is the simplest to write.
+      - motCle: time step of order 2
+        phrases:
+          - "Slopes alone are not enough: time must also be of order 2. Heun’s method takes two steps forward,
+            then the average between the start and the end."
+          - So the fluxes are computed twice per step. With Co ≤ 1/2, the density is sure to stay between 0
+            and 133.3.
+          - With Co = 1/2, this costs four times as many fluxes as Godunov with Co = 1, on the same grid.
+        formule: new ρ = (start + two steps later)/2
+        formuleTex: \rho^{\text{new}} = \tfrac12\left(\rho^{\text{start}} + \rho^{\text{2 steps}}\right)
+        image:
+          fichier: 23-heun.webp
+          credit: originale
+          alt: "A diagram: start, then 1 step, then 2 steps, with slopes and flux computed before each. One half of the
+            start and one half of the state after two steps give the average: this is the state one step
+            later."
+        enSavoirPlus: >-
+          Why does the average give one step, and not two? Halfway between now and two steps from now is one
+          step from now.
+
+
+          Without Heun, with slopes and an Euler step, the error on 80 cells is 0.59 instead of 0.13, and the
+          order falls back to 1.
+
+
+          ## Why 1/2?
+
+
+          Cut each cell into two flat halves, at the value of their edge: ρ − p/2 and ρ + p/2. Their average
+          is ρ. One step of the scheme amounts to applying Godunov to these half-cells, then averaging. But a
+          half-cell measures Δx/2: a step half as long is therefore enough to respect its limit.
+
+
+          Godunov keeps the bounds, and so does an average. So the whole scheme keeps them. Over 100 random
+          starts, we saw no value leave the bounds, apart from rounding.
+      - motCle: measured order
+        phrases:
+          - The program 24-ordre.py follows a smooth density for 60 s, before any shock. Each time the number
+            of cells doubles, Godunov’s error is divided by 2, that of limited slopes by about 3.6.
+          - Perfect order 2 would give 4. Minmod flattens the peaks and loses a little.
+          - At the shock 30 | 110, both errors are only divided by 2. At equal cost, Godunov on a grid twice
+            as fine even does better there.
+        code: code/24-ordre.py
+        image:
+          fichier: 24-ordre.webp
+          credit: originale
+          alt: "Error against the number of cells, 40, 80, 160 and 320, in cars in the wrong place. Constant cells:
+            divided by 2 each time. Limited slopes: lower, and divided by 3.6."
+        enSavoirPlus: >-
+          The program starts from a 4 km ring road, between 30 and 50 cars per km. Each line gives the number
+          of cells, then the error without slopes (Co = 1) and with limited slopes (Co = 1/2).
+
+
+          ## At equal cost
+
+
+          Slopes with Heun need four times as many fluxes. So does Godunov with twice as many cells, since it
+          takes twice as many steps. In cars in the wrong place:
+
+
+          - smooth, 80 cells: 0.13 against 0.20
+
+          - rarefaction 110 | 30: 3.4 against 3.8
+
+          - shock 30 | 110: 0.38 against 0.04
+
+
+          The first number is for slopes, the second for Godunov. Slopes win where the density varies gently,
+          and their lead grows as the grid is refined. At this shock, the error sits in a few cells: a smaller
+          cell reduces it better. Computing time was not measured.
+      - motCle: what the equation does not create
+        phrases:
+          - "Put a bump on a quiet road: 40 cars per km at the top, 20 around it. The equation moves it,
+            steepens its rear and spreads its front. Once the rear, now a shock, catches up with the top, the
+            top goes down: 39.8 after 1 min, 31.1 after 5 min in the exact solution."
+          - It never goes back up. As for a perfectly uniform road, it stays uniform.
+          - So this model does not turn a small disturbance into a jam, on a road without obstacles, whichever
+            sound scheme is used.
+        image:
+          fichier: 25-bosse.webp
+          credit: originale
+          alt: "Three bumps side by side on a road at 20 cars per km: 40 at the start, 39.8 after 1 min, 31.1 after 5
+            min. This is the exact solution. The rear becomes steep, then the bump gets lower and wider.
+            Below: in this equation, no jam grows from a bump."
+        enSavoirPlus: >-
+          “Simulating a crowd of agents” accepted this result without proof. Here is the argument, for Godunov
+          with Co ≤ 1. The new density of a cell depends on three old ones: its own and those of its
+          neighbours. If one increases, the new one cannot fall.
+
+
+          - more on the left: more come in, or as many
+
+          - more on the right: fewer go out, or as many
+
+          - more in the cell: it keeps more, if Co ≤ 1
+
+
+          Let M be the largest density at the start. Replace the three old ones by M: the result can only
+          rise, and it equals M. So the new density is at most M.
+
+
+          As the cells shrink, the exact solution keeps this property: we accept this.
+
+
+          ## What the calculation adds
+
+
+          With 50 m cells and minmod, we find 36.8, then 29.8: the limiter also shaves the top.
+      - motCle: bottleneck
+        phrases:
+          - "Now add an outside cause: a narrow place that lets through 3,000 cars per hour at most. 3,360
+            arrive, at 40 cars per km."
+          - "A zone at 100 cars per km forms just before it. Its rear is a shock that moves backward at 6
+            km/h: 0.5 km of dense traffic after 5 min."
+          - If only 2,790 per hour arrived, nothing would form. Here the jam comes from the obstacle and the
+            heavy traffic, not from a uniform road.
+        image:
+          fichier: 26-goulot.webp
+          credit: originale
+          alt: "Density around a narrow place, after 5 min, distance in km. 3,360 cars per hour come in, 3,000 at most
+            get through. Before it: 0.5 km at 100 cars per km. After it: 33.3. Dashed, the start: 40
+            everywhere."
+        enSavoirPlus: >-
+          Why 100? Just before the obstacle, 3,000 cars per hour must go through. Two densities give this
+          flow:
+
+
+          = 33.3 × 90 = 3,000
+
+          100 × 30 = 3,000
+
+
+          Before it we find the denser one; after it, the lighter one. The shock between 40 and 100 has the
+          speed:
+
+
+          = 120 − 0.9 × 140 = −6 km/h
+
+
+          In 5 min, 6 × 5/60 = 0.5 km.
+
+
+          ## In the program
+
+
+          A single interface changes: its flux becomes the smallest of three numbers, the demand, the supply
+          and 3,000. This is the strength of this formulation.
+
+
+          ## Check with a count
+
+
+          360 cars per hour too many arrive, which is 30 in 5 min. The dense zone holds (100 − 40) × 0.5 = 30
+          more. The count is right.
+      - motCle: answer
+        phrases:
+          - "How is a jam born on a free-flowing road? Here are two ways. An obstacle lets through fewer cars
+            than arrive: our equation sees this."
+          - "Or the uniform road becomes unstable: above a certain density, small braking events grow. Our
+            equation, even solved exactly, never sees this; the agents in “Simulating a crowd of agents” show
+            it."
+          - "Then, a density that increases ahead steepens into a shock: this moves a jam without creating it.
+            Our numbers hold for one lane and v = 120 − 0.9 ρ; “never” holds for any flow that depends only on
+            the density at that point."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Three frames. A narrow place: the equation sees it, a queue grows. An unstable road: this equation
+            misses it, the agents show it. Then a sharp edge: rising density steepens into a shock. Below:
+            uniform road, no obstacle: here, nothing ever happens."
+        enSavoirPlus: >-
+          Three statements not to be confused:
+
+
+          - steepening: 30 to 110 over 2 km, shock in 50 s
+
+          - born of an obstacle: 3,360 arrive, 3,000 pass
+
+          - born of nothing: impossible in this equation
+
+
+          In the lesson on agents, with 20 cars per km on a 3 km ring and 30% of random slowing down, a jam
+          appears within 30 min on all 100 roads tried. At 10 cars per km, on none.
+
+
+          ## Why this difference?
+
+
+          Our equation gives each car at once the speed that goes with the density. The agents brake too much,
+          at random, and set off again later. Equations with a reaction time can also make a uniform road
+          unstable. They follow the speed as well as the density.
+
+
+          The thresholds depend on the model: they are not those of a real motorway.
+    questions:
+      - question: Three cells are at 50, 44 and 40 cars per km. Which slope does minmod give the middle one? What are
+          its edge values?
+        reponse: "The gaps are −6 and −4: same sign, so we keep the smaller in size, −4. The edges are 46 on the left
+          and 42 on the right. The average is still 44."
+      - question: "Your traffic contains a single shock and long smooth zones. What do you choose: limited slopes, or
+          Godunov on a finer grid?"
+        reponse: It depends on what you measure. In the smooth zones, slopes win at equal cost. For the position of a
+          shock such as 30 | 110, the fine grid wins. Try both on your own case.
+      - question: A finite volume program, with this equation, shows a bump growing from 40 to 60 cars per km on a
+          road without obstacles. What do you think of the result?
+        reponse: It is wrong. In this equation, the density never exceeds its starting maximum. Look for a time step
+          that is too large, a slope without a limiter or a mistake in the flux.
+      - question: The narrow place lets 3,000 cars per hour through. Now 2,040 arrive, at 20 cars per km. Will the
+          dense zone already formed, at 100 per km, grow?
+        reponse: "No, it shrinks. More cars leave than arrive. Its rear is a shock with w = 120 − 0.9 × 120 = +12
+          km/h: it moves forward, towards the narrow place."

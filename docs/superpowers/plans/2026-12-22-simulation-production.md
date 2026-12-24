@@ -2,7 +2,7 @@
 
 [Conception](../specs/2026-12-22-simulation/README.md) · [Suivi](../../../todo/2026-12-22-parcours-simulation.md).
 Architecture validée par l’auteur le 22 décembre 2026. Pilote validé le même jour, vague 1 le 23 décembre.
-Vagues 2 et 3 faites. Suite en autonomie à la demande de l’auteur, sans validation entre les vagues ; vagues 4 et 5 faites, vague 6 en cours.
+Vagues 2 et 3 faites. Suite en autonomie à la demande de l’auteur, sans validation entre les vagues ; vagues 4 et 5 faites, vagues 6 et 7 en cours.
 
 ## Vagues
 
@@ -250,6 +250,10 @@ ce que le modèle suppose (V4), des réglages choisis en connaissant la vérité
 | 2 | X1, apprendre à partir de données scientifiques | 28 | 4 | 1 | 13 |
 | 2 | K4, EKF, UKF et filtres particulaires | 27 | 4 | 1 | 18 |
 | 2 | K5, identifier un système | 26 | 4 | 1 | 17 |
+| 3 | R2, parcimonie et variation totale | 27 | 3 | 1 | 19 |
+| 3 | R3, déconvolution et restauration | 25 | 4 | 1 | 21 |
+| 3 | R4, tomographie | 27 | 4 | 1 | 17 |
+| 3 | J6, projet de localisation d’un robot | 27 | 6 | 1 | 15 |
 
 Lot 1 : une médiane chaotique qui pouvait s’afficher 21 ou 22 selon la machine (S4), une durée typique présentée comme une garantie (S4),
 une marge de ± 1,3 ms trop étroite, tirée de 200 essais seulement (F5), une méthode simple meilleure, citée seulement dans un volet (F5),
@@ -259,6 +263,20 @@ qui s’importent entre eux sans que la page donne leur nom (K3).
 Lot 2 : un réseau de neurones gagnant contre un rival mal réglé (X1), un duel dit « à armes égales » où certains filtres connaissaient déjà
 les deux couloirs (K4), un réglage courant de l’UKF qui donne une variance négative dès quatre nombres (K4), une victoire attribuée à la
 physique alors qu’elle venait de la façon d’ajuster (K5), un essai dit sans danger qui passait à 0,03 °C de la limite (K5).
+
+Lot 3 : une méthode qui connaissait le signe des valeurs alors que ses rivales l’ignoraient, ce qui changeait le gagnant (R4), un anneau
+annoncé là où un demi-tour ne dessine qu’un demi-anneau (R4), un essai du détail inventé présenté comme sûr, alors qu’il se trompe dans
+les deux sens quand le flou est mal connu (R3), une promesse « jamais au-delà » contredite par la seule positivité (R3), le grand
+filtre classique absent du duel (J6).
+
+### Mesures de la vague 7
+
+| Lot | Leçon | Cartes | Programmes | Simulateurs | Points relevés |
+| --- | --- | --- | --- | --- | --- |
+| 1 | E4, volumes finis, lois de conservation et chocs | 27 | 4 | 1 | 15 |
+| 1 | E5, éléments finis | 30 | 4 | 1 | 18 |
+
+Lot 1 : un schéma où une bosse de voitures semblait grossir (E4), une comparaison flattée par un maillage taillé pour la solution (E5).
 
 ## Circuit d’une leçon
 

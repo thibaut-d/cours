@@ -220,6 +220,10 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
 - « Le contrôle ne voit pas la faute » dit la durée observée et les contrôles essayés.
 - Quand un programme en importe un autre, le nom de chaque fichier à enregistrer se lit sur la carte.
 - Dans un duel, chaque concurrent part avec la même information. Sinon, la carte et l’image le disent.
+  Une condition comme « x ≥ 0 » donnée à un seul camp peut changer le gagnant.
+- Un duel compte aussi « ne rien faire » et la méthode classique que le lecteur connaît déjà.
+- Un maillage ou une grille taillés pour la solution flattent la méthode : essayer aussi un découpage quelconque.
+- Après chaque changement de schéma, relancer `svg-en-webp` : la page montre l’image, pas le SVG.
 - Quand deux méthodes diffèrent par deux choses, un troisième essai n’en change qu’une avant de dire laquelle fait gagner.
 - Un réglage courant se teste sur la taille de problème où la leçon le conseille.
 - Un essai qui respecte une limite de peu le dit, avec ce qui la ferait dépasser.
