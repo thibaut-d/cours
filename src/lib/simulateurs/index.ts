@@ -71,6 +71,20 @@ import processusGaussiensEtSubstituts from './lecons/processus-gaussiens-et-subs
 import analyseDeSensibilite from './lecons/analyse-de-sensibilite';
 import calibrerUnModele from './lecons/calibrer-un-modele';
 import projetControleDimensionnel from './lecons/projet-controle-dimensionnel';
+import bifurcationsEtChaos from './lecons/bifurcations-et-chaos';
+import tempsFrequenceEtOndelettes from './lecons/temps-frequence-et-ondelettes';
+import systemesMultiAgents from './lecons/systemes-multi-agents';
+import filtreDeKalman from './lecons/filtre-de-kalman';
+import apprendrePourLaScience from './lecons/apprendre-pour-la-science';
+import filtresNonLineaires from './lecons/filtres-non-lineaires';
+import identifierUnSysteme from './lecons/identifier-un-systeme';
+import assimilationDeDonnees from './lecons/assimilation-de-donnees';
+import parcimonieEtVariationTotale from './lecons/parcimonie-et-variation-totale';
+import deconvolutionEtRestauration from './lecons/deconvolution-et-restauration';
+import tomographie from './lecons/tomographie';
+import imagerieComputationnelle from './lecons/imagerie-computationnelle';
+import projetLocalisationRobot from './lecons/projet-localisation-robot';
+import projetTomographie from './lecons/projet-tomographie';
 import type { Definition, Valeurs } from './types';
 
 export const parLecon: Record<string, Record<string, Definition>> = {
@@ -145,6 +159,20 @@ export const parLecon: Record<string, Record<string, Definition>> = {
   'calibrer-un-modele': calibrerUnModele,
   'projet-controle-dimensionnel': projetControleDimensionnel,
   'differences-finies-et-diffusion': differencesFinies,
+  'bifurcations-et-chaos': bifurcationsEtChaos,
+  'temps-frequence-et-ondelettes': tempsFrequenceEtOndelettes,
+  'systemes-multi-agents': systemesMultiAgents,
+  'filtre-de-kalman': filtreDeKalman,
+  'apprendre-pour-la-science': apprendrePourLaScience,
+  'filtres-non-lineaires': filtresNonLineaires,
+  'identifier-un-systeme': identifierUnSysteme,
+  'assimilation-de-donnees': assimilationDeDonnees,
+  'parcimonie-et-variation-totale': parcimonieEtVariationTotale,
+  'deconvolution-et-restauration': deconvolutionEtRestauration,
+  'tomographie': tomographie,
+  'imagerie-computationnelle': imagerieComputationnelle,
+  'projet-localisation-robot': projetLocalisationRobot,
+  'projet-tomographie': projetTomographie,
 };
 export const definitions: Record<string, Definition> = Object.assign({}, ...Object.values(parLecon));
 export const simulateurs = Object.keys(definitions);
