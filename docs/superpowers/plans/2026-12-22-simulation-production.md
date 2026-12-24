@@ -292,6 +292,9 @@ final dont la raison n’était pas dite alors qu’une autre méthode fait auss
 | 3 | L5, calculer des valeurs propres | 27 | 4 | 1 | 15 |
 | 3 | E9, coupler plusieurs physiques | 28 | 4 | 1 | 19 |
 | 3 | E11, méthodes spectrales | 27 | 4 | 1 | 14 |
+| 4 | E8, simuler des particules | 28 | 4 | 1 | 19 |
+| 4 | E10, multigrille et sous-domaines | 27 | 4 | 1 | 17 |
+| 4 | J11, projet : astronomie | 28 | 5 | 1 | 13 |
 
 Lot 1 : un schéma où une bosse de voitures semblait grossir (E4), une comparaison flattée par un maillage taillé pour la solution (E5).
 
@@ -302,6 +305,10 @@ cité de mémoire et dépassé (E7).
 Lot 3 : une méthode conseillée qui peut oublier une valeur double sans prévenir (L5), un effet physique oublié qui déplace la réponse de
 69 à 55 °C, bien au-delà de la marge annoncée (E9), un gain de dix chiffres tiré d’un exemple choisi, contre deux d’habitude (E11), une
 explosion attribuée au repliement seul alors qu’elle dépend de la place de la vague entre les points (E11).
+
+Lot 4 : un conseil de contrôle donné sans avoir été essayé tel quel (E8), un temps de calcul annoncé sans la préparation et sans la méthode
+plus simple qui gagne dans ce cas (E10), une marge de dix ans présentée comme calculée alors qu’elle était choisie (J11), une extrapolation
+montrée au-delà de la limite où la règle cesse de valoir (J11).
 
 ## Circuit d’une leçon
 

@@ -1,0 +1,1304 @@
+# Leçon en brouillon (vague 7, leçon E10).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : licence avancée. Frontière : Jacobi, le gradient conjugué et les préconditionneurs sont en L4 ; les éléments finis en E5.
+# Inventés, et dits comme tels : la plaque chauffée, la tige, la réponse choisie T = 500 x(1 − x) y(1 − y) eˣ.
+# Repris de L4 : 4xᵢ − Sᵢ = bᵢ (en watts, 1 W/K entre voisins), 19 opérations par point et par tour, 16 milliards d’opérations pour Cholesky.
+# Lettres : A, x, b, r = b − A · x comme en L4 ; e erreur à corriger, E la même sur la grille grossière ; ω part appliquée ; θ angle entre
+# deux points voisins d’une onde ; h et H mailles fine et grossière ; a et b (carte « Schwarz ») bouts des morceaux.
+# Nombres : programmes de code/ et scripts/simulation/multigrille-et-sous-domaines.py, qui les écrit dans les références :
+# - « lecon » : recalculés à chaque contrôle ; - « grands » : un million d’inconnues, notés, recalculés par l’option --complet.
+# Durées : mesurées une fois, à part, le 24 décembre 2026 ; elles ne sont dans aucune sortie contrôlée.
+titre: Multigrid and subdomains
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 94
+langue: en
+statut: brouillon
+resume: A wide error resists Jacobi, but it becomes easy on a coarse grid. Send the residual down, program a
+  V-cycle, cut a plate into pieces, then compare solvers at equal error on a million unknowns.
+sources:
+  - libelle: "MIT, course 18.086 · Strang, section 6.3 Multigrid Methods: ω = 2/3, transfers, V-cycle, full
+      multigrid, costs"
+    url: https://math.mit.edu/classes/18.086/2006/am63.pdf
+  - libelle: "Briggs and Henson · A Multigrid Tutorial: smoothing, stopping at the grid error, conduction that
+      depends on direction"
+    url: https://www.sci.utah.edu/~beiwang/teaching/cs6210-fall-2016/mgtut.pdf
+  - libelle: "UC Irvine · Chen, Introduction to Multigrid Methods: wide and tight waves, Jacobi without damping"
+    url: https://webapps.math.uci.edu/~chenlong/226/Ch6MG.pdf
+  - libelle: "Dolean, Jolivet, Nataf and Tournier · A Guided Tour of Modern Domain Decomposition: overlap, number
+      of pieces, coarse grid, parallel computing"
+    url: https://arxiv.org/pdf/2605.24982
+  - libelle: "Dolean · Two-level domain decomposition methods, 2021 lecture hosted by Université Laval (same team
+      as the Guided Tour): effect of the coarse grid, limits with contrasting materials"
+    url: https://giref.ulaval.ca/~fkwok/crm2021/DDM-Lecture2.pdf
+  - libelle: "University of Geneva · Gander, Seven Things I Would Have Liked to Know…: factor of the alternating
+      Schwarz method"
+    url: https://unige.ch/~gander/Preprints/7Things.pdf
+introduction: >-
+  A heated steel plate, a million points, one temperature to find at each. You refine the grid: four times as
+  many points. Will the calculation take four times as long, or much longer?
+
+
+  With the conjugate gradient it takes much longer, because the number of rounds grows too. This lesson looks
+  for a method whose number of rounds does not move. The idea fits in one sentence: what is wide on a fine
+  grid becomes tight on a coarse grid.
+
+
+  You need the plate, Jacobi, the residual, the conjugate gradient and the preconditioner from “Large sparse
+  matrices and iterative methods”, and interpolation from “Interpolation and approximation”. The four programs
+  use NumPy, and one of them SciPy. You can skip them.
+
+
+  By the end, you will be able to write a multigrid cycle, solve piece by piece, and compare solvers fairly.
+  The rod, the plate and their heating are made up. The run times come from a single computer.
+chapitres:
+  - titre: Smooth error resists
+    introduction: The number of rounds grows as the grid gets finer. Why? To find out, look at the error itself,
+      wave by wave. Some waves disappear in a few sweeps. Others hardly move.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: linear time
+        phrases:
+          - "The plate has 1,023 × 1,023 points: a million unknowns. You halve the spacing between the points.
+            There are four times as many points, so at least four times as much work."
+          - With the conjugate gradient, each round costs four times as much, and you need slightly more than
+            twice as many rounds. The work is multiplied by more than eight.
+          - Linear time would mean only four. Is it possible?
+        image:
+          fichier: 01-question.webp
+          credit: originale
+          alt: "Title: four times the points, how much work? Two straight lines rise with the number of points, on
+            logarithmic scales. In red, the conjugate gradient, multiplied by about 8 at each step. In green,
+            the goal, multiplied by 4. Note: each step to the right, 4 times the points."
+        enSavoirPlus: >-
+          Here are the conjugate gradient rounds for one plate, cut more and more finely. We stop when the
+          error of the calculation drops below a quarter of the error due to the grid. The last chapter
+          explains this choice.
+
+
+          - 127 points per side: 218 rounds
+
+          - 255 points: 468 rounds
+
+          - 1,023 points: 2,177 rounds
+
+
+          From 127 to 255, the ratio is 2.15. So the work is multiplied by:
+
+
+          = 4 × 2.15
+
+          8.6
+
+
+          “Large sparse matrices and iterative methods” counts 2,547 rounds for a million points: the heating
+          and the stopping rule are not the same there.
+
+
+          ## A term to remember
+
+
+          A solver whose work is proportional to the number of unknowns is called an optimal solver.
+      - motCle: damped Jacobi
+        phrases:
+          - Take a rod with 31 points, held at 0 at both ends, with 1 W/K between neighbours. The residual r =
+            b − A · x tells how many watts are missing at each point.
+          - "Jacobi corrects all the points at once: it adds r/2, because each point gives away 2 W per
+            degree. This is one sweep."
+          - "But a zigzag error changes sign and keeps almost all its size. So apply only a share ω of the
+            correction: the zigzag shrinks."
+        formule: x ← x + ω · r / 2
+        formuleTex: x \leftarrow x + \omega\,\dfrac{r}{2}
+        image:
+          fichier: 02-amorti.webp
+          credit: originale
+          alt: "Title: the tightest wave, one sweep. Three zigzags. Before, in blue. With the full step, ω = 1, in red:
+            it flips over and keeps its size. With the damped step, ω = 2/3, in green: it shrinks to a third."
+        enSavoirPlus: >-
+          Take a point at 1 °C with neighbours at −1 °C on both sides, and b = 0. Its residual is:
+
+
+          = 0 − (2·1 + 1 + 1)
+
+          −4 W
+
+
+          - full correction: −4/2 = −2, so 1 becomes −1
+
+          - with ω = 2/3: −4/3, so 1 becomes −1/3
+
+
+          The error is flipped in both cases, but the second one is three times smaller.
+
+
+          ## On the plate
+
+
+          Each point has four neighbours: it gives away 4 W per degree. So we add ω · r/4.
+
+
+          ## One letter, several meanings
+
+
+          Here, ω is a share of a correction, with no unit. Elsewhere in the course, it is the angular
+          frequency of an oscillation, in rad/s. In the program it is called w; in “Large sparse matrices”, w
+          stood for A · p.
+      - motCle: wide wave, tight wave
+        phrases:
+          - "Any error on the rod is a sum of waves: one bump, two bumps, and so on up to 31. Follow two of
+            them through four sweeps with ω = 2/3."
+          - Of 24 tight bumps, 0.04% is left. Of the wide bump, 98.7% is left.
+          - The program ondes.py shows this for five waves. It writes w for ω. The column w = 1, without
+            damping, leaves 98% of the zigzag. The wide error, also called smooth, resists in both columns.
+        code: code/ondes.py
+        image:
+          fichier: 03-deux-ondes.webp
+          credit: originale
+          alt: "Title: four sweeps, two errors. Top, one wide bump: the curve after four sweeps covers the one before,
+            98.7% is left. Bottom, 24 tight bumps in dashes: after four sweeps the curve is flat, 0.04% is
+            left. Note: dashes, before; blue, after four sweeps."
+        enSavoirPlus: >-
+          Why does the bump move so little? A sweep only looks at the two neighbours. At the top of a wide
+          bump, they are worth almost as much as the point. The residual is tiny there, so the correction is
+          too.
+
+
+          ## Reading the program
+
+
+          - k: number of bumps in the wave
+
+          - e: the error
+
+          - residu: the residual, b − A · x on the rod
+
+          - passes: number of sweeps
+
+          - reste: what is left, in % of the starting size
+
+
+          We take b = 0. The right answer is then 0, and x is the error, up to its sign.
+
+
+          ## In the table
+
+
+          The wave k = 16 disappears in one sweep if w = 1. It is the only one of the five to do so. With 2/3,
+          the three tight waves all drop to 1.2% or less.
+      - motCle: smoothing factor
+        phrases:
+          - "One sweep multiplies each wave by a number. It depends on θ, the angle by which the wave advances
+            between two points: almost 0° for the bump, almost 180° for the zigzag."
+          - Call “tight” the waves for which θ goes from 90° to 180°. For them, 1 − cos θ goes from 1 to 2.
+          - With ω = 2/3, the factor therefore goes from 1/3 to −1/3. Each sweep divides the tight waves by at
+            least three. For the worst of them, no other ω does better.
+        formule: factor = 1 − ω(1 − cos θ)
+        formuleTex: 1 - \omega\,(1 - \cos\theta)
+        image:
+          fichier: 04-facteur.webp
+          credit: originale
+          alt: "Title: what one sweep leaves of each wave. Two curves against the number of bumps, from 1 to 31. In red,
+            ω = 1 falls from 1 to −1. In blue, ω = 2/3 falls from 1 to −1/3. In the tight half, in green, the
+            blue curve stays between 1/3 and −1/3."
+        enSavoirPlus: >-
+          With k bumps and 31 points, θ = k · 180°/32.
+
+
+          ## Where the formula comes from
+
+
+          The two neighbours in a wave sin(iθ) add up to 2 cos θ · sin(iθ). So the residual is −2(1 − cos θ)
+          times the wave. We add ω/2 of it: hence the factor.
+
+
+          ## Where 2/3 comes from
+
+
+          At the two ends of the tight half, the factor is 1 − ω and 1 − 2ω. The worse of the two is as small
+          as possible when they are opposite:
+
+
+          = 1 − ω = 2ω − 1
+
+          ω = 2/3
+
+
+          ## A familiar tune
+
+
+          “Finite differences for diffusion” writes 1 − 4r sin²(θ/2). It is the same formula, with r = ω/2:
+          one sweep of damped Jacobi is like one time step of diffusion. It spreads the error out.
+      - motCle: ω = 4/5 on the plate
+        phrases:
+          - "On the plate, a wave has two angles: θₓ from one point to the next going right, θᵧ going up. The
+            number s sums up the two."
+          - "A wave is tight if at least one of the two angles is over 90°. Then s goes from 1/2 to 2: a wider
+            range than on the rod."
+          - The best ω becomes 4/5, and each sweep now guarantees only 3/5. So the right setting depends on
+            the dimension.
+        formule: factor = 1 − ω·s; s = (2 − cos θₓ − cos θᵧ)/2
+        formuleTex: \begin{gathered} \text{factor} = 1 - \omega\,s \\ s = \dfrac{2 - \cos\theta_x - \cos\theta_y}{2}
+          \end{gathered}
+        image:
+          fichier: 05-plaque.webp
+          credit: originale
+          alt: "Title: on the plate, the tight waves spread more. A blue line, ω = 4/5, falls from 1 to −3/5 as s goes
+            from 0 to 2, from smooth to tight. The green zone, from ½ to 2, holds the waves that are tight in
+            at least one way. There the line stays between 3/5 and −3/5."
+        enSavoirPlus: >-
+          ## The two ends
+
+
+          - s = 1/2: wide one way (0°), on the limit the other way (90°)
+
+          - s = 2: a zigzag both ways
+
+
+          ## The best ω
+
+
+          We want opposite factors at the two ends:
+
+
+          = 1 − ω/2 = 2ω − 1
+
+          ω = 4/5
+
+
+          The factor is then 1 − 0.4 = 0.6.
+
+
+          ## What if you keep 2/3?
+
+
+          The worst factor is 1 − 1/3, about 0.67 instead of 0.6. That is not serious: the method still works,
+          a little more slowly. We tried every ω from 0.2 to 1.1, in steps of a thousandth: none goes below
+          0.6.
+      - motCle: smoother
+        phrases:
+          - Start from a random error on a plate of 127 × 127 points. After four sweeps with ω = 4/5, the
+            residual falls to 5% of its starting size. The error still keeps 22%.
+          - "What is left is smooth: the residual sees it badly, and each new sweep reduces it less and less."
+          - "So damped Jacobi is a poor solver but a good smoother. From now on we ask nothing else of it: a
+            few sweeps, then something different."
+        image:
+          fichier: 06-lisse.webp
+          credit: originale
+          alt: "Title: small residual, error still there. Two curves over four sweeps, logarithmic scale. The error, in
+            blue, goes from 1 to 22%, more and more slowly. The residual, in red, falls to 5%."
+        enSavoirPlus: >-
+          ## Sweep by sweep
+
+
+          - after 1 sweep: error 44.7%, residual 33.5%
+
+          - after 2: 31.4% and 16.0%
+
+          - after 3: 25.5% and 8.6%
+
+          - after 4: 22.2% and 5.1%
+
+
+          The size is the norm: the square root of the sum of the squares.
+
+
+          ## Why the residual misleads
+
+
+          On the rod, an error wave of size 1 gives a residual of size 2(1 − cos θ):
+
+
+          - zigzag, 31 bumps: 3.99 W
+
+          - a single bump: 0.0096 W
+
+
+          At equal error, the bump shows up 400 times less in the residual. So a small residual says that the
+          error is small or that it is smooth.
+    questions:
+      - question: On the rod with 31 points, an error has 8 bumps. What does one sweep with ω = 2/3 leave? (cos 45° ≈
+          0.71)
+        reponse: The angle is 8 × 180°/32 = 45°. The factor is 1 − 2/3 × (1 − 0.71) ≈ 0.81. About 81% of the wave is
+          left. It is not in the tight half, and it resists.
+      - question: On the rod, you choose ω = 1/2 to be careful. What happens to the tight waves?
+        reponse: For them, 1 − cos θ goes from 1 to 2. So the factor goes from 1/2 to 0. The zigzag almost disappears,
+          but the wave on the limit, at 90°, keeps half its size. With 2/3, the worst is 1/3.
+      - question: "In four sweeps, the residual was divided by 20. Your colleague concludes: “So was the error.” Is
+          that right?"
+        reponse: No. On the “smoother” card, the residual falls to 5%, so 20 times less, and the error only to 22%, so
+          4.5 times less. The residual sees smooth things badly.
+  - titre: Going down to a coarse grid
+    introduction: A smooth error is left, and sweeps can do no more about it. But a smooth curve does not need
+      many points. What happens if you keep every other one? And what should you send to this smaller grid?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: coarse grid
+        phrases:
+          - Take a wave with 8 bumps on the rod with 31 points. One sweep with ω = 2/3 leaves 80% of it.
+          - "Keep every other point: 15 are left. The curve is the same, but it advances twice as far from one
+            point to the next. Its angle goes from 45° to 90°: now it is tight. One sweep leaves only 33% of
+            it."
+          - So a smooth error becomes easier to reduce on a coarser grid. And each sweep costs less there.
+        image:
+          fichier: 07-plus-serree.webp
+          credit: originale
+          alt: "Title: fewer points, same wave, it looks tighter. Top, 8 bumps on the fine grid of 31 points, in blue:
+            one sweep leaves 80%. Bottom, the same wave seen by every other point, 15 points, in purple: one
+            sweep leaves 33%."
+        enSavoirPlus: >-
+          The distance between two points is called the grid spacing. We write h for the fine grid and H = 2h
+          for the coarse grid. In other lessons of the course, h is a time step or a heat transfer
+          coefficient.
+
+
+          ## Why 31 points?
+
+
+          = 31 = 2 × 15 + 1
+
+          15 = 2 × 7 + 1
+
+
+          Each point of the coarse grid is also a point of the fine grid: these are nested grids.
+
+
+          ## Do not go down too early
+
+
+          A wave that is already tight does not survive the trip. With every other point, 24 bumps look like 8
+          bumps upside down: this is the aliasing of “Sampling, the DFT and the FFT”. So you must smooth
+          before going down.
+      - motCle: correct the error, not the solution
+        phrases:
+          - The solution may have details too fine for the small grid. The error, once smoothed, has almost
+            none left. So that is what we send.
+          - "You do not know the error e, the gap between the solution and your x. But you know its equation:
+            A · e = r, where r is the residual."
+          - "Solve this equation on the coarse grid, bring e back up, add it to x. If r = 0, the correction is
+            zero: a correct solution is never spoilt."
+        formule: A · e = r, then x ← x + e
+        formuleTex: A\,e = r, \quad x \leftarrow x + e
+        image:
+          fichier: 08-residu.webp
+          credit: originale
+          alt: "Title: send down the residual, not the answer. Four boxes in a loop: x, then r = b − A·x. An arrow goes
+            down to the coarse grid, where A·e = r is solved. This gives e. An arrow goes up and adds it to x.
+            Below: if r = 0, nothing is changed."
+        enSavoirPlus: >-
+          ## Where A · e = r comes from
+
+
+          Call the solution x*. Then e = x* − x, and:
+
+
+          = A·e = A·x* − A·x
+
+          A·e = b − A·x = r
+
+
+          On the coarse grid, we solve a smaller copy of this equation. So its answer is only a good
+          approximation of e.
+
+
+          ## What if we sent the solution down?
+
+
+          We tried, on 127 × 127 points and a very smooth answer chosen in advance. We solve the whole problem
+          on 63 × 63 points, then bring the answer up by interpolation. The error is 53 times that of the fine
+          grid. The small grid cannot do better than its own accuracy. With the residual, it only helps: the
+          fine grid decides when the answer is right.
+      - motCle: prolongation
+        phrases:
+          - "The small grid has found a correction: 2, 3 and 1 °C at three points. The fine grid has seven.
+            What do you put in the other four?"
+          - Draw straight segments. A shared point keeps its value. A point between two others takes their
+            average. The ends of the rod are at 0.
+          - This gives 1, 2, 2.5, 3, 2, 1 and 0.5. This way up is called prolongation. It works well because
+            the correction is smooth.
+        image:
+          fichier: 09-monter.webp
+          credit: originale
+          alt: "Title: going up, draw straight lines. Top, the coarse grid carries 2, 3 and 1, in purple. Bottom, the
+            fine grid carries 1, 2, 2.5, 3, 2, 1 and 0.5 on a broken line. Note: between two points, the
+            average."
+        enSavoirPlus: >-
+          This is the linear interpolation of “Interpolation and approximation”. We write the way up as a
+          matrix P: here, 7 rows and 3 columns. Each column is a small tent, ½, 1, ½.
+
+
+          ## On the plate
+
+
+          We go up in one direction, then in the other:
+
+
+          - shared point: its own value
+
+          - middle of a side: average of 2 points
+
+          - centre of a square: average of 4 points
+
+
+          ## A flaw, and its cure
+
+
+          The broken line has kinks at the points of the coarse grid. Added to x, it leaves a small tight
+          error there. A few smoothing sweeps after going up remove it.
+      - motCle: restriction
+        phrases:
+          - "In the other direction, we send the residual down. These are watts: none should be lost on the
+            way."
+          - "A point shared by both grids gives everything to the point that replaces it. A point between two
+            others shares: half to the left, half to the right."
+          - With 1 W at each of the seven points, each coarse point therefore receives 1 + ½ + ½ = 2 W. The
+            last two half-watts go to the ends, held at 0. This way down is called restriction.
+        image:
+          fichier: 10-descendre.webp
+          credit: originale
+          alt: "Title: going down, share out the watts. Seven points of the fine grid carry 1 W each, in blue. The
+            shared points send everything down, the others half to the left and half to the right. Each of the
+            three coarse points, in purple, receives 2 W. Note: all of one point, half of each neighbour."
+        enSavoirPlus: >-
+          The weights ½, 1, ½ are those of prolongation, read the other way: this is the matrix Pᵀ.
+
+
+          ## On the plate
+
+
+          - shared point: everything
+
+          - 4 side neighbours: half
+
+          - 4 diagonal neighbours: a quarter
+
+
+          With 1 W everywhere, a coarse point receives:
+
+
+          = 1 + 4 · ½ + 4 · ¼
+
+          4 W
+
+
+          This makes sense: it stands for four times as much surface.
+
+
+          ## Beware of textbooks
+
+
+          Many write the equation divided by h². There the residual is a power per unit of surface: so they
+          take its average, which is our weights divided by 4 (by 2 on the rod). Mixing the two conventions
+          makes the correction wrong, and nothing warns you.
+      - motCle: one correction by hand
+        phrases:
+          - "A rod with three points receives 1 W at each. Start from x = 0: the residual is 1, 1, 1. Going
+            down, the only coarse point receives 2 W."
+          - "It is twice as far from the ends: the link is now worth only ½ W/K on each side. Call E the error
+            we want at this point: (½ + ½) · E = 2, so E = 2 °C."
+          - "Going up: 1, 2, 1. The solution is 1.5, 2, 1.5. A zigzag is left, which smoothing knows how to
+            reduce."
+        image:
+          fichier: 11-a-la-main.webp
+          credit: originale
+          alt: "Title: three points, by hand. From left to right: the residual 1, 1, 1; on the coarse grid, 2 W then E =
+            2; going up, 1, 2, 1; the answer, 1.5, 2, 1.5. Below: error left 0.5, 0, 0.5, a zigzag, one more
+            sweep. Largest error: 2, then 0.5, then 0.33."
+        enSavoirPlus: >-
+          ## Check the solution
+
+
+          In the middle, then at one end:
+
+
+          - 2 · 2 − 1.5 − 1.5: 1 W, correct
+
+          - 2 · 1.5 − 2 − 0: 1 W, correct
+
+
+          ## One more sweep
+
+
+          With x = 1, 2, 1, the residual is 1, −1, 1. One sweep with ω = 2/3 adds r/3:
+
+
+          - ends: 1 + 1/3 = 4/3
+
+          - middle: 2 − 1/3 = 5/3
+
+
+          What is missing is 1/6 at the ends and 1/3 in the middle. The largest error goes from 0.5 to 0.33.
+
+
+          ## The ½ link
+
+
+          Two links of 1 W/K end to end make a single one of ½ W/K. On the plate, the strip of metal is twice
+          as long but also twice as wide: the link stays at 1 W/K, and A keeps its 4s and −1s.
+      - motCle: going down again
+        phrases:
+          - "For a large rod, the coarse grid is still too big to be solved in one go. But it is the same
+            problem, only smaller. So do it again: 31 points, then 15, 7, 3 and 1."
+          - In this experiment, a cycle makes two sweeps before each way down, two after each way up, and four
+            on the last grid, whatever its size.
+          - How many grids does it take to remove a wide bump? Make your prediction, then try.
+        simulation: grilles-du-cycle
+        image:
+          fichier: 12-grilles.webp
+          credit: originale
+          alt: "Title: why stop at two grids? Five rows of points, from top to bottom: 31, 15, 7, 3 and 1. Note: each
+            grid keeps every other point."
+        enSavoirPlus: >-
+          ## How the work is counted
+
+
+          A sweep over 15 points costs 15/31 of a sweep on the fine grid. With three grids, and four sweeps on
+          each:
+
+
+          = 4 · (31 + 15 + 7)/31
+
+          about 6.8 sweeps
+
+
+          The transfers are not counted. They cost something too, but their number follows the same sum.
+
+
+          ## What you are looking at
+
+
+          We take b = 0: the right answer is 0 everywhere. So the curve shows the error itself, up to its
+          sign. The percentage compares the largest error before and after one cycle.
+
+
+          ## What you can change
+
+
+          The starting error is one wide bump, tight ripples (24 bumps), or the bump plus half of the ripples.
+    questions:
+      - question: The rod with three points receives 4 W in the middle and nothing elsewhere. What does the coarse
+          grid correction give, starting from 0?
+        reponse: "The residual is 0, 4, 0. The coarse point receives 4 W, so E = 4/(½ + ½) = 4 °C. Going up: 2, 4, 2.
+          This is the exact solution: 2 × 4 − 2 − 2 = 4 W in the middle, 2 × 2 − 4 = 0 W at the ends. The
+          answer is already made of straight segments."
+      - question: You send down only the residual of the shared point, without the neighbours’ share. What happens to
+          the example done by hand?
+        reponse: "The coarse point receives 1 W instead of 2, so E = 1 °C. Going up: 0.5, 1, 0.5. The correction is
+          half what it should be: half of the watts were lost on the way."
+      - question: Your x is already the exact solution of the equations on the fine grid. What does a coarse grid
+          correction do?
+        reponse: Nothing. The residual is zero, so we send down zeros, find e = 0 and add 0. Sending the solution
+          itself would have replaced it with a less accurate version.
+  - titre: The V-cycle
+    introduction: Smooth, go down, go up, smooth. Each part is simple, but what are they worth together? You need
+      to check that the effect does not weaken as the grid gets finer, and to count what all these grids cost.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: two halves of one method
+        phrases:
+          - Go back to two grids, with the second one solved exactly. On the rod with 31 points, repeat the
+            same cycle, and note by how much it multiplies the error, at worst.
+          - "Four smoothing sweeps alone: 0.99. The coarse grid alone: 1, because there are errors it does not
+            see at all. Both together: 0.06."
+          - Smoothing removes what is tight, the coarse grid what is wide. Neither is enough on its own.
+        image:
+          fichier: 13-deux-grilles.webp
+          credit: originale
+          alt: "Title: the error left by one cycle, at worst. Three bars. Smoothing only: 0.99. Coarse grid only: 1.
+            Both: 0.06, a tiny bar. Note: rod of 31 points."
+        enSavoirPlus: >-
+          With 15, 31 or 63 points, the number is the same: 0.06. “At worst” here means the spectral radius:
+          the factor you approach by repeating the cycle.
+
+
+          ## The coarse grid alone
+
+
+          - wide bump: 0.5% is left
+
+          - 24 tight bumps: they grow, 121%
+
+
+          The second line shows why you must smooth first.
+
+
+          ## A scaling mistake
+
+
+          Multiply the correction by a wrong number, on 31 points:
+
+
+          - correction divided by 2: factor 0.49
+
+          - correction multiplied by 2: factor 0.98
+
+
+          The program still runs and the error still falls, but slowly. This mistake hides: only the measured
+          factor shows it.
+      - motCle: V-cycle
+        phrases:
+          - A V-cycle goes down through all the grids, then back up.
+          - "Going down: two smoothing sweeps, then the residual leaves for the next grid. At the very bottom,
+            a single point, so a simple division. Going up: we add the correction, then two sweeps remove the
+            tight part it left behind."
+          - Each grid deals with the waves that are tight for it. Together, they cover every width. This is
+            the multigrid method.
+        image:
+          fichier: 14-cycle-v.webp
+          credit: originale
+          alt: "Title: the V-cycle. Four levels, from 31 to 3 points. Red arrows carry the residual down, purple arrows
+            carry the correction up. Green dots mark smoothing at each stop."
+        enSavoirPlus: >-
+          The picture stops at 3 points to stay readable. The program on the “recursion” card goes down to a
+          single point.
+
+
+          ## At the start of each way down
+
+
+          On each coarse grid, the unknown is a correction. We know nothing about it yet: so we start from 0.
+
+
+          ## How many sweeps?
+
+
+          Two before and two after is a common choice. With only one before and one after, the factor of a
+          cycle goes from 0.19 to 0.37 on 127 × 127 points. The cycle costs just over a third less, but you
+          need 1.7 times as many. Here the two settings are about as good as each other.
+
+
+          ## Other shapes
+
+
+          You can also go down several times before coming back up: this is the W-cycle.
+      - motCle: recursion
+        phrases:
+          - "On the coarse grid, we do the same thing again. The program cycle.py says just that: the function
+            cycle calls itself, on a problem four times smaller. It stops when only one point is left."
+          - The output gives the average residual factor over eight cycles, for a plate with one quarter
+            heated. From 225 to 65,025 unknowns, it goes from 0.17 to 0.19.
+          - So at these five sizes, a cycle divides the residual by more than five on average.
+        code: code/cycle.py
+        image:
+          fichier: 15-recursif.webp
+          credit: originale
+          alt: "Title: cycle calls cycle. Nested boxes, one per call. 255 × 255: smooth, go down. Inside, 127 × 127:
+            smooth, go down. Inside, 63 × 63. In the centre: one point, divide. At the bottom of each box: go
+            up, smooth."
+        enSavoirPlus: >-
+          ## Reading the program
+
+
+          - residu: the residual, b − A · x on the plate
+
+          - lisser: smooth, two sweeps with ω = 4/5
+
+          - descendre: go down, share the watts one way
+
+          - monter: go up, interpolate one way
+
+          - cote: number of intervals per side
+
+          - moyen: the average factor of a cycle
+
+
+          The array carries a row of zeros along each edge: they hold the edge temperature. With 16 intervals,
+          there are 15 points to find per side.
+
+
+          descendre and monter return the array turned round (.T). So calling them twice deals with both
+          directions.
+
+
+          ## A useful check
+
+
+          Send down an average instead of a share, four times too small, and the factor rises to 0.98 on 63 ×
+          63 points. The program does not crash. Always measure the factor, at two sizes.
+      - motCle: a factor that does not grow
+        phrases:
+          - Now start from a random error, and repeat the cycles. The factor ends up settling at 0.19, for 15
+            to 255 points per side.
+          - "With four smoothing sweeps alone, it gets closer to 1 as the grid gets finer: this is what ails
+            Jacobi."
+          - So on this uniform plate, nine cycles divide the error by a million, at all five sizes. This is
+            the stable number of rounds we were looking for.
+        image:
+          fichier: 16-facteur.webp
+          credit: originale
+          alt: "Title: error left after one cycle. Against the points per side, 15, 31, 63, 127, 255. In red, four
+            sweeps alone: the curve climbs towards 1. In green, the V-cycle: it stays flat, at about 0.19."
+        enSavoirPlus: >-
+          Nine cycles, with this factor:
+
+
+          = 0.19⁹
+
+          3.2 × 10⁻⁷
+
+
+          That is well under a millionth. With eight, we would still be above: 1.7 × 10⁻⁶.
+
+
+          ## On the rod
+
+
+          The factor is 0.088 to 0.089, from 15 to 127 points. Smoothing is better there: 1/3 per sweep
+          instead of 3/5.
+
+
+          ## Proof or measurement?
+
+
+          Five sizes prove nothing about the next ones. But there is a theorem: for a problem of this kind,
+          with smoothly varying coefficients, the factor stays under a limit smaller than 1, whatever the
+          size. We accept this without proof. The measurement gives the value.
+      - motCle: a sum that stays bounded
+        phrases:
+          - Do all these grids not cost too much? On the plate, each grid has a quarter as many points as the
+            one before. So its work is four times smaller.
+          - The sum 1 + 1/4 + 1/16 + … stays below 4/3. All the coarse grids together add less than a third to
+            the work of the fine grid.
+          - In a cube, each grid has an eighth as many points, and the sum stays below 8/7. On a rod, it stays
+            below 2.
+        formule: 1 + 1/4 + 1/16 + … < 4/3
+        formuleTex: 1 + \tfrac14 + \tfrac1{16} + \dots < \tfrac43
+        image:
+          fichier: 17-cout.webp
+          credit: originale
+          alt: "Title: all the coarse grids, one third more. A large blue square marked 1, then smaller and smaller
+            purple squares, the first marked ¼. Below: 1 + ¼ + 1/16 + … < 4/3. Rod: less than 2; cube: less
+            than 8/7."
+        enSavoirPlus: >-
+          Call the endless sum S. It is 1, plus a quarter of itself:
+
+
+          = S = 1 + S/4
+
+          S = 4/3
+
+
+          With a finite number of grids, we stay below.
+
+
+          ## In sweeps
+
+
+          Four sweeps per grid: a cycle costs less than 4 × 4/3 ≈ 5.3 sweeps on the fine grid, transfers not
+          counted.
+
+
+          ## In operations, with everything counted
+
+
+          For a million points:
+
+
+          - one V-cycle: 85 operations per point
+
+          - one conjugate gradient round: 19
+
+
+          So a cycle is worth between four and five conjugate gradient rounds. What changes everything is that
+          you need about ten, not two thousand.
+      - motCle: anisotropy
+        phrases:
+          - A fibrous material conducts 100 times better up and down than left and right. To divide the
+            residual by a million, you then need 343 cycles instead of 9.
+          - A sweep now evens things out only vertically. A horizontal zigzag escapes it, and the coarse grid
+            cannot see it.
+          - "One cure: as long as the vertical conducts more than twice as well, remove points only in that
+            direction. After three grids, the ordinary cycle takes over. We are back to 9. Correcting each
+            column as one block also works: 5 cycles."
+        image:
+          fichier: 18-sens.webp
+          credit: originale
+          alt: "Title: better one way, the cycle slows down. Cycles to divide the residual by a million, four bars. Same
+            conduction both ways: 9. 100 times better vertically: 343. Same, coarsened vertically first: 9.
+            Same, each column in one block: 5. Note: plate of 127 × 127 points."
+        enSavoirPlus: >-
+          A point gives away 202 W per degree: 2 × 100 up and down, 2 × 1 to the sides. Take a horizontal
+          zigzag, constant from top to bottom. Only the sides react, with 4 W. One sweep multiplies it by:
+
+
+          = 1 − 0.8 × 4/202
+
+          0.98
+
+
+          ## Depending on the conduction ratio
+
+
+          - ratio 1: 9 cycles
+
+          - ratio 10: 42 cycles
+
+          - ratio 100: 343 cycles
+
+
+          Each vertical step down divides this ratio by 4: 100, 25, 6.3, then 1.6. This is semi-coarsening.
+          Going on vertically would create the opposite flaw.
+
+
+          ## Another cure
+
+
+          Correcting each column as a single block is called line relaxation. With the ordinary grids and ω =
+          2/3, it takes 9, 6 and 5 cycles for ratios of 1, 10 and 100.
+
+
+          As a preconditioner for the conjugate gradient, the ordinary cycle needs 39 rounds.
+    questions:
+      - question: A cycle multiplies the error by 0.19. How many cycles does it take to divide it by 1,000?
+        reponse: "After four cycles: 0.19⁴ ≈ 0.0013, slightly over a thousandth. So you need five: 0.19⁵ ≈ 0.00025."
+      - question: On the fibrous plate, you first remove points only vertically. How much do all the grids cost
+          together, at most?
+        reponse: While you go down vertically, each grid has about half as many points as the one before. After that,
+          a quarter as many. So the sum stays below 1 + 1/2 + 1/4 + … = 2. Here it is 1.9. That is more than
+          4/3, but still bounded.
+      - question: Your multigrid gives the right answer, but its factor is 0.98. What do you suspect?
+        reponse: "A mistake in the transfers, for example a residual four times too small on the way down. Smoothing
+          keeps lowering the error, so the answer ends up right. Or else a material that conducts better one
+          way. Try a uniform plate first: there you should find a factor close to 0.2."
+  - titre: Cutting up the domain
+    introduction: "Another idea: instead of changing grids, cut the plate into pieces. Each one is small, so easy
+      to solve. But the temperature of a piece depends on that of its neighbours, which you do not know yet.
+      How do you make them agree?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: Schwarz method
+        phrases:
+          - Cut the rod into two pieces that overlap. The first goes from the left end to the fraction b of
+            the length, the second from the fraction a to the right end. (Here, b is not the heating.)
+          - Solve the first, with the present value of the second at its cut. Then the second, with the new
+            value of the first. These two calculations make one round. Repeat.
+          - "With a = 3/8 and b = 5/8, one round leaves 36% of the error. Without overlap, a = b: the factor
+            is 1, and nothing moves forward."
+        formule: factor = a(1 − b) / (b(1 − a))
+        formuleTex: \dfrac{a\,(1-b)}{b\,(1-a)}
+        image:
+          fichier: 19-alterne.webp
+          credit: originale
+          alt: "Title: each piece uses its neighbour’s value. In dashes, the starting error, a bump. In blue, piece 1: a
+            straight line from 0 up to the bump, at its cut. In purple, piece 2: a straight line that starts
+            on the blue one and falls to 0. Between the two cuts, the overlap. One round leaves 36% of the
+            error."
+        enSavoirPlus: >-
+          ## Where the formula comes from
+
+
+          When a piece is solved exactly, its error is a straight line: zero at the end of the rod, right or
+          wrong at the cut.
+
+
+          - piece 1: of the error at cut b, a/b is left at point a
+
+          - piece 2: of the error at cut a, (1 − b)/(1 − a) is left at point b
+
+
+          So one round multiplies by the product of the two:
+
+
+          = (3/8)/(5/8) × (3/8)/(5/8)
+
+          9/25 = 0.36
+
+
+          ## Less overlap
+
+
+          With a = 7/16 and b = 9/16, the overlap is half as wide, and 60% of the error is left (49/81).
+      - motCle: all the pieces at once
+        phrases:
+          - On the plate, solve all the pieces at the same time, from the same residual, and add up their
+            corrections. This sum serves as a preconditioner for the conjugate gradient.
+          - The pieces keep the same size; the plate grows with their number. With a single shared row, it
+            takes 15, 34, then 62 rounds for 4, 16 and 64 pieces.
+          - "With seven shared rows: 12, 19 and 32. More overlap helps, but the rounds still go up."
+        image:
+          fichier: 20-ensemble.webp
+          credit: originale
+          alt: "Title: more pieces, more rounds. Bars in pairs, for 2 × 2, 4 × 4 and 8 × 8 pieces. In red, 1 row shared:
+            15, 34, 62. In blue, 7 rows shared: 12, 19, 32. Note: conjugate gradient, pieces of about 15 × 15
+            points."
+        enSavoirPlus: >-
+          We stop when the residual drops below a millionth of b. One quarter of the plate is heated.
+
+
+          ## The sizes
+
+
+          Each piece has 15 × 15 points, plus 1 or 4 rows taken on each side. Two neighbours then share 1 or 7
+          rows. The plates have 31, 63 and 127 points per side.
+
+
+          ## Why the rounds go up
+
+
+          In each round, a piece hears only its neighbours. Heat placed in one corner must be passed from
+          piece to piece to reach the opposite corner. The more pieces there are, the longer the way.
+
+
+          ## A name
+
+
+          This simultaneous version is called additive Schwarz. The version that takes turns is alternating
+          Schwarz.
+      - motCle: coarse grid of the pieces
+        phrases:
+          - Add a tiny grid, with one point at each corner shared by four pieces. It links distant pieces in
+            one go, and corrects what is wide.
+          - The program morceaux.py compares. With one shared row, it takes 15, 22 and 22 rounds, instead of
+            15, 34 and 62.
+          - "We went up to 256 pieces: still 22 rounds, against 118 without the tiny grid, on this uniform
+            plate. It is the idea of multigrid: local work, plus an overall view."
+        code: code/morceaux.py
+        image:
+          fichier: 21-grossiere.webp
+          credit: originale
+          alt: "Title: a few points that see everything. Left, a plate cut into 4 × 4 pieces, with 9 coarse points at
+            the shared corners. Right, the rounds: 2 × 2 pieces, 15 alone and 15 with the coarse grid; 4 × 4,
+            34 and 22; 8 × 8, 62 and 22. Note: 1 row shared."
+        enSavoirPlus: >-
+          ## Reading the output
+
+
+          One line per number of pieces. The first bracket is without the coarse grid, the second with it. In
+          each: one shared row, then seven.
+
+
+          - J: pieces per side
+
+          - d: rows added on each side
+
+          - seuls, aides: alone, helped by the coarse grid
+
+          - coupes, morceaux: where to cut, point numbers
+
+          - tente, P: tent, the way up, as in chapter 2
+
+          - petite: the inverse of the small matrix
+
+          - corriger: the preconditioner
+
+
+          ## The limits
+
+
+          With two very different materials, or badly placed pieces, this simple grid may no longer be enough:
+          the sources of this lesson show it, and suggest coarse grids built on purpose. We have not tried it
+          here.
+      - motCle: parallel computing
+        phrases:
+          - Why cut things up when multigrid works? Because several processors can work together. Each
+            receives a piece and solves it without waiting for the others.
+          - "Between two rounds, neighbours swap only their shared rows: few numbers compared with the whole
+            piece."
+          - The coarse grid, however, needs everyone. So the time saved depends on the machine and on its
+            exchanges. We have not measured it here.
+        image:
+          fichier: 22-parallele.webp
+          credit: originale
+          alt: "Title: one piece per processor. Four boxes, pieces 1 to 4, exchange arrows with their neighbours. Text:
+            neighbours swap only their shared rows. Purple lines link them all to one box, the coarse grid. In
+            red: everyone waits for this one."
+        enSavoirPlus: >-
+          ## An order of magnitude
+
+
+          A piece of 512 × 512 points, one row swapped per side:
+
+
+          - points to calculate: 262,144
+
+          - numbers swapped: 4 × 512 = 2,048
+
+
+          That is 128 times fewer. With a piece half as wide, it would be only 64 times.
+
+
+          ## What about multigrid?
+
+
+          It can be shared among processors too: each keeps a piece of every grid. But at the very bottom,
+          there are fewer points than processors. Most of them wait.
+
+
+          ## Counting is not timing
+
+
+          Fewer rounds does not always mean less time: with a large overlap, each round costs more. And
+          numbers to exchange often cost more than calculations. Only a measurement, on the intended machine,
+          settles it.
+    questions:
+      - question: "Two pieces of the rod: from 0 to 3/4 and from 1/4 to 1. What does one round of the Schwarz method
+          leave?"
+        reponse: "a = 1/4 and b = 3/4. The factor is (1/4 × 1/4)/(3/4 × 3/4) = 1/9, or 11%. The overlap covers half of
+          the rod: it is fast, but each piece makes up three quarters of it."
+      - question: A piece of 15 × 15 points takes 4 extra rows on each side. How many points must it solve? Is that
+          free?
+        reponse: "It has 15 + 8 = 23 points per side, so 529 instead of 225: 2.4 times as many. With 64 pieces, we go
+          from 62 to 32 rounds, but each round costs more. Fewer rounds is not enough to conclude."
+      - question: Why does the coarse grid bring almost nothing with 2 × 2 pieces?
+        reponse: With 2 × 2 pieces, each one already touches all the others, at least at the corner. The information
+          has no long way to go. The coarse grid then has only one point, and our test, with one quarter
+          heated, gives 15 rounds with or without it.
+  - titre: Comparing fairly
+    introduction: A solver can look fast because it stops too early, or slow because it is asked for useless
+      digits. So before timing anything, you must decide when to stop. Only then can we answer the opening
+      question.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: stop at the grid error
+        phrases:
+          - "Even when solved completely, the grid equations do not give the true temperature: this is the
+            grid error. To know it, we choose a smooth answer in advance, of 55 °C at most."
+          - On a million points, it is 0.000013 °C. Eleven cycles bring the total error to 1.05 times that
+            value. The next ones gain almost nothing.
+          - "Our rule: stop when the error of the calculation drops below a quarter of the grid error."
+        image:
+          fichier: 23-arret.webp
+          credit: originale
+          alt: "Title: after cycle 11, nothing more to gain. The total error in °C, on a logarithmic scale, falls in a
+            straight line over the V-cycles, then flattens around the eleventh onto a dashed red line: the
+            error of the grid, about 10⁻⁵."
+        enSavoirPlus: >-
+          When the points get twice as close, the grid error is divided by 4. So it takes one more cycle each
+          time:
+
+
+          - 127 per side: 0.00085 °C, 8 cycles
+
+          - 255: 0.00021 °C, 9 cycles
+
+          - 511: 0.000053 °C, 10 cycles
+
+          - 1,023: 0.000013 °C, 11 cycles
+
+
+          Starting from zero, the V-cycle is therefore not quite linear. The “full multigrid” card settles
+          this detail.
+
+
+          ## Without knowing the answer
+
+
+          In a real calculation, you estimate the grid error by comparing two grids, as in “Error, order and
+          convergence”. The error of the calculation is estimated by the difference between two cycles.
+
+
+          The chosen answer is T = 500 · x(1 − x) · y(1 − y) · eˣ, in °C, on a square of side 1 m.
+      - motCle: full multigrid
+        phrases:
+          - "Why start from zero? Send the heating b down to the smallest grid and solve there: it is almost
+            free. Bring that solution up: it is a good start for the next grid. Do three cycles there, then go
+            up again."
+          - The program complet.py tries this from 961 to 65,025 unknowns. The total error stays at 1.2 times
+            the grid error.
+          - "Three was found by trial, knowing the answer. It meets our rule at every size tried. The work
+            becomes proportional to the number of points: this is an optimal solver."
+        code: code/complet.py
+        image:
+          fichier: 24-complet.webp
+          credit: originale
+          alt: "Title: full multigrid, start from the bottom. Four levels: 1, 3, 7 and 15 points. The path starts at the
+            bottom. At each climb to a new grid, a green line: a good start for the finer grid. Then three
+            V-cycles, in purple, taller and taller."
+        enSavoirPlus: >-
+          ## The cost
+
+
+          Three cycles on the fine grid, three on the next one, four times smaller, and so on:
+
+
+          = 3 × (1 + 1/4 + 1/16 + …)
+
+          less than 4 cycles
+
+
+          The transfers come on top. It took eleven when starting from zero, for a million points.
+
+
+          ## Why three?
+
+
+          On 255 × 255 points, here are the error of the calculation, then the total error, divided by the
+          grid error:
+
+
+          - 1 cycle per grid: 20, then 21
+
+          - 2 cycles: 1.3, then 2.3
+
+          - 3 cycles: 0.22, then 1.2
+
+
+          Our rule asks for less than 0.25. Three cycles manage it, only just.
+
+
+          ## Reading the program
+
+
+          complet.py imports cycle.py: save both in the same folder. The function complet (full) calls itself,
+          like cycle. T is the chosen answer; grille (grid) is very nearly the exact solution of the
+          equations.
+      - motCle: at equal error
+        phrases:
+          - "A million points, the same plate, the same stopping rule. Conjugate gradient: 2,177 rounds. With
+            incomplete Cholesky: 677, but they still double when the grid is twice as fine. With one V-cycle
+            as a preconditioner: 5."
+          - Here only the sine transform beats full multigrid. But it needs a rectangle and the same
+            conduction everywhere.
+          - "Median times, on one computer and a single thread. Preparing the matrices is not counted: 0.5 s
+            for multigrid. The order may change elsewhere."
+        image:
+          fichier: 25-comparer.webp
+          credit: originale
+          alt: "Title: one million points, same error. A table: rounds, billion operations, seconds. Conjugate gradient:
+            2,177, 43, 55. With incomplete Cholesky: 677, 21, 75. With one V-cycle: 5, 0.50, 1.0. Direct, good
+            order: 32 billion, 9.5. V-cycles: 11, 0.98, 1.5. Full multigrid: 0.37 and 0.6. Sine transform:
+            0.07 s. Note: median times, one computer, one thread."
+        enSavoirPlus: >-
+          2021 Intel processor, 8 cores, a single thread; Python 3.13, NumPy 2.3.5, SciPy 1.16.3. The methods
+          took turns: five runs for the three longest, nine for the others. Other programs were running: load
+          of 24 to 96%.
+
+
+          ## From shortest to longest
+
+
+          - conjugate gradient: 48 to 63 s
+
+          - with incomplete Cholesky: 66 to 99 s
+
+          - with one V-cycle: 0.7 to 1.6 s
+
+          - direct: 7.7 to 12.8 s
+
+          - V-cycles: 1.3 to 1.9 s
+
+          - full multigrid: 0.44 to 0.88 s
+
+          - sine: 0.06 to 0.12 s
+
+
+          ## What is not counted
+
+
+          - multigrid matrices: 0.5 s
+
+          - incomplete Cholesky: 0.8 s
+
+          - checking when to stop: the numbers of rounds are fixed in advance
+
+
+          The direct method is splu. It ignores symmetry, hence 32 billion operations instead of the 16 of
+          Cholesky. A second heating costs it almost nothing.
+      - motCle: algorithm or program?
+        phrases:
+          - "Here are two programs for the same full multigrid. One shifts NumPy arrays, like complet.py: 1.6
+            s. The other uses sparse matrices and their compiled products: 0.6 s, once the matrices are
+            ready."
+          - Same rounds, same answer. Only the writing changes, and the time is divided by almost three.
+          - So a stopwatch measures the algorithm and the program together. To judge the algorithm, count the
+            rounds and the operations, and look at how the time grows with the size.
+        image:
+          fichier: 26-programme.webp
+          credit: originale
+          alt: "Title: same algorithm, two programs. Shifted NumPy arrays, easy to read: 1.6 s. Sparse matrices,
+            compiled products: 0.6 s. Below: same rounds, same answer, only the program changed."
+        enSavoirPlus: >-
+          Both were measured in the same series, a million points, nine runs: 1.2 to 3.6 s for the first, 0.44
+          to 0.88 s for the second, after 0.5 s of preparation.
+
+
+          ## Why such a gap?
+
+
+          We have not broken it down. The shifted arrays create many temporary copies: that may have played a
+          part. “Measuring performance and understanding memory” shows how to look into it.
+
+
+          ## Fewer operations, more time
+
+
+          With incomplete Cholesky, the conjugate gradient does half as many operations, yet takes longer
+          here: 75 s instead of 55. In each round it solves two triangular systems, which we hand over to
+          splu. A purpose-built program could change the order.
+
+
+          ## The sine transform
+
+
+          It is a cousin of the FFT. It gives the exact solution of the equations, without any rounds.
+      - motCle: yes, under conditions
+        phrases:
+          - "Can we solve a million unknowns in linear time? Yes, with full multigrid: 0.6 s on our computer,
+            1.3 s with the preparation of the matrices included. The error is 0.000016 °C, or 1.2 times the
+            grid error."
+          - For four times as many points, it does four times as many operations. The total time is multiplied
+            by 3.5 to 4.6.
+          - "Conditions: diffusion at equilibrium, a smooth answer, a conduction that varies gently and is the
+            same in all directions, nested grids, and stopping at the grid error. Otherwise, first measure the
+            factor of a cycle at two sizes."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Title: four times the points, about 4 times longer. Four sizes, from 65,000 to 4 million points, on
+            logarithmic scales. In green, solving only. In blue, a little higher, all included, with
+            preparation. Both roughly follow the slope of the dashes: linear time. Note: smooth uniform
+            plate."
+        enSavoirPlus: >-
+          ## Solving, then counting everything
+
+
+          - 65,025 points: 0.021 s, then 0.066 s
+
+          - 261,121 points: 0.12 s, then 0.28 s
+
+          - 1,046,529 points: 0.59 s, then 1.3 s
+
+          - 4,190,209 points: 2.4 s, then 4.4 s
+
+
+          Median times of seven to nine runs. Preparation builds A and the transfers for all the grids. If
+          only the heating changes, it is not done again. At a million points, the total time ranges from 1.0
+          to 2.0 s.
+
+
+          ## A conduction that varies
+
+
+          Factor of the cycle, from 31 to 127 points per side:
+
+
+          - from 1 to 7 across the plate: 0.20 to 0.21
+
+          - slanted jump, 1 to 1,000: the error grows
+
+
+          For such jumps, holes or fibres, there are variants. They have to be tuned and checked case by case.
+    questions:
+      - question: You go from 1,023 to 2,047 points per side. Estimate the work of the conjugate gradient, then that
+          of full multigrid. (Allow for 2.1 times as many rounds.)
+        reponse: "Four times as many points. Conjugate gradient: 4 × 2.1 = 8.4 times as much, or about 43 × 8.4 ≈ 360
+          billion operations. Full multigrid: 4 times as much, or 0.37 × 4 ≈ 1.5 billion. The gap widens with
+          the size."
+      - question: An article compares two solvers. The first stops at the grid error, the second when the residual has
+          been divided by 10¹². The first wins. What do you reply?
+        reponse: "The comparison is not fair: the second worked for digits that the grid does not guarantee. Both need
+          the same stopping rule, at equal error; then compare the times on the same machine, with several
+          runs."
+      - question: You have to calculate the temperature of a composite plate, with fibres. What do you do before
+          running a calculation with ten million points?
+        reponse: Try the cycle on two small grids and measure its factor. If it is close to 0.2 on both, go on. If it
+          gets close to 1, first remove points in the direction that conducts well, or correct the points
+          along that direction as a single block. Then measure again.

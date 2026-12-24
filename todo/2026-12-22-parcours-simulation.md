@@ -10,7 +10,7 @@ par l’auteur le même jour. Vague 2 écrite et relue (14 leçons en brouillon)
 écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 4
 écrite et relue (13 leçons en brouillon), à lire par l’auteur : le tronc commun est complet, 59 leçons. Vague 5
 écrite et relue (12 leçons en brouillon), à lire par l’auteur. Vague 6
-écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 7 en cours, 8 leçons sur 14 en brouillon. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
+écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 7 en cours, 11 leçons sur 14 en brouillon. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
 
 - [Une première simulation, de bout en bout](../contenu/superieur/simulation/premiere-simulation/lecon.yaml) (D1)
 - [Différences finies pour la diffusion](../contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml) (E2)
@@ -78,9 +78,9 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 7, lot 1 : E4, E5
 - [x] Vague 7, lot 2 : P7, E6, E7
 - [x] Vague 7, lot 3 : L5, E9, E11
-- [ ] Vague 7, suite : E8, E10, J11
+- [x] Vague 7, lot 4 : E8, E10, J11
 - [ ] Vague 7, fin : H2, puis H3, puis J4 (H2 attend un compilateur C++ sur le poste, question posée à l’auteur)
-- [ ] Vague 8 : S6, T5, A6 en cours d’écriture, puis T6, T7, A5, J9, J10
+- [ ] Vague 8 : S6, A6 en correction, T5 en relecture, A5, T6 en cours d’écriture, puis T7, J9, J10
 - [ ] Vagues 9 et 10 : suite des spécialisations
 
 ## Décisions

@@ -1,0 +1,1330 @@
+# Leçon en brouillon (vague 7, leçon E10).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : licence avancée. Frontière : Jacobi, le gradient conjugué et les préconditionneurs sont en L4 ; les éléments finis en E5.
+# Inventés, et dits comme tels : la plaque chauffée, la tige, la réponse choisie T = 500 x(1 − x) y(1 − y) eˣ.
+# Repris de L4 : 4xᵢ − Sᵢ = bᵢ (en watts, 1 W/K entre voisins), 19 opérations par point et par tour, 16 milliards d’opérations pour Cholesky.
+# Lettres : A, x, b, r = b − A · x comme en L4 ; e erreur à corriger, E la même sur la grille grossière ; ω part appliquée ; θ angle entre
+# deux points voisins d’une onde ; h et H mailles fine et grossière ; a et b (carte « Schwarz ») bouts des morceaux.
+# Nombres : programmes de code/ et scripts/simulation/multigrille-et-sous-domaines.py, qui les écrit dans les références :
+# - « lecon » : recalculés à chaque contrôle ; - « grands » : un million d’inconnues, notés, recalculés par l’option --complet.
+# Durées : mesurées une fois, à part, le 24 décembre 2026 ; elles ne sont dans aucune sortie contrôlée.
+titre: Multigrille et sous-domaines
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 94
+langue: fr
+statut: brouillon
+resume: Une erreur large résiste à Jacobi, mais elle devient facile sur une grille grossière. Descends le
+  résidu, programme un cycle en V, découpe une plaque en morceaux, puis compare les solveurs à erreur égale
+  sur un million d’inconnues.
+sources:
+  - libelle: "MIT, cours 18.086 · Strang, section 6.3 Multigrid Methods : ω = 2/3, transferts, cycle en V,
+      multigrille complet, coûts"
+    url: https://math.mit.edu/classes/18.086/2006/am63.pdf
+  - libelle: "Briggs et Henson · A Multigrid Tutorial : lissage, arrêt à l’erreur de la grille, conduction
+      différente selon la direction"
+    url: https://www.sci.utah.edu/~beiwang/teaching/cs6210-fall-2016/mgtut.pdf
+  - libelle: "UC Irvine · Chen, Introduction to Multigrid Methods : ondes larges et serrées, Jacobi sans
+      amortissement"
+    url: https://webapps.math.uci.edu/~chenlong/226/Ch6MG.pdf
+  - libelle: "Dolean, Jolivet, Nataf et Tournier · A Guided Tour of Modern Domain Decomposition : recouvrement,
+      nombre de morceaux, grille grossière, calcul parallèle"
+    url: https://arxiv.org/pdf/2605.24982
+  - libelle: "Dolean · Two-level domain decomposition methods, cours de 2021 déposé à l’Université Laval (même
+      équipe que le Guided Tour) : effet de la grille grossière, limites avec des matières contrastées"
+    url: https://giref.ulaval.ca/~fkwok/crm2021/DDM-Lecture2.pdf
+  - libelle: "Université de Genève · Gander, Seven Things I Would Have Liked to Know… : facteur de la méthode de
+      Schwarz alternée"
+    url: https://unige.ch/~gander/Preprints/7Things.pdf
+introduction: >-
+  Une plaque d’acier chauffée, un million de points, une température à trouver en chacun. Tu affines la grille
+  : quatre fois plus de points. Le calcul prendra-t-il quatre fois plus de temps, ou bien plus ?
+
+
+  Avec le gradient conjugué, c’est bien plus, car le nombre de tours augmente aussi. Cette leçon cherche une
+  méthode dont le nombre de tours ne bouge pas. L’idée tient en une phrase : ce qui est large sur une grille
+  fine devient serré sur une grille grossière.
+
+
+  Il te faut la plaque, Jacobi, le résidu, le gradient conjugué et le préconditionneur de « Grandes matrices
+  creuses et méthodes itératives », et l’interpolation de « Interpoler et approcher ». Les quatre programmes
+  utilisent NumPy, et l’un d’eux SciPy. Tu peux les sauter.
+
+
+  À la fin, tu sauras écrire un cycle multigrille, résoudre par morceaux, et comparer des solveurs sans
+  tricher. La tige, la plaque et leurs chauffages sont inventés. Les durées viennent d’un seul ordinateur.
+chapitres:
+  - titre: L’erreur lisse résiste
+    introduction: Le nombre de tours augmente quand la grille s’affine. Pourquoi ? Pour le savoir, regarde
+      l’erreur elle-même, onde par onde. Certaines ondes disparaissent en quelques passes. D’autres bougent à
+      peine.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: temps proportionnel (linear time)
+        phrases:
+          - "La plaque a 1 023 × 1 023 points : un million d’inconnues. Tu divises l’écart entre les points
+            par deux. Il y a quatre fois plus de points, donc au moins quatre fois plus de travail."
+          - Avec le gradient conjugué, chaque tour coûte quatre fois plus, et il faut un peu plus de deux fois
+            plus de tours. Le travail est multiplié par plus de huit.
+          - Un temps proportionnel, ce serait seulement quatre. Est-ce possible ?
+        image:
+          fichier: 01-question.webp
+          credit: originale
+          alt: "Titre : quatre fois plus de points, combien de travail ? Deux droites montent selon le nombre de points,
+            sur des échelles logarithmiques. En rouge, le gradient conjugué, multiplié par 8 environ à chaque
+            cran. En vert, le but, multiplié par 4. Note : chaque cran vers la droite, 4 fois plus de points."
+        enSavoirPlus: >-
+          Voici les tours du gradient conjugué, pour une même plaque de plus en plus finement découpée. On
+          s’arrête quand l’erreur du calcul passe sous le quart de l’erreur due à la grille. Le dernier
+          chapitre explique ce choix.
+
+
+          - 127 points par côté: 218 tours
+
+          - 255 points: 468 tours
+
+          - 1 023 points: 2 177 tours
+
+
+          De 127 à 255, le rapport est de 2,15. Le travail est donc multiplié par :
+
+
+          = 4 × 2,15
+
+          8,6
+
+
+          « Grandes matrices creuses et méthodes itératives » compte 2 547 tours pour un million de points :
+          le chauffage et la règle d’arrêt n’y sont pas les mêmes.
+
+
+          ## Un mot à retenir
+
+
+          Un solveur dont le travail est proportionnel au nombre d’inconnues s’appelle un solveur optimal
+          (optimal solver).
+      - motCle: Jacobi amorti (damped Jacobi)
+        phrases:
+          - Prends une tige de 31 points, tenue à 0 aux deux bouts, avec 1 W/K entre voisins. Le résidu r = b
+            − A · x dit combien de watts manquent en chaque point.
+          - "Jacobi corrige tous les points à la fois : il ajoute r/2, car chaque point cède 2 W par degré.
+            C’est une passe (sweep)."
+          - "Mais une erreur en zigzag change de signe et garde presque sa taille. N’applique donc qu’une part
+            ω de la correction : le zigzag rétrécit."
+        formule: x ← x + ω · r / 2
+        formuleTex: x \leftarrow x + \omega\,\dfrac{r}{2}
+        image:
+          fichier: 02-amorti.webp
+          credit: originale
+          alt: "Titre : l’onde la plus serrée, une passe. Trois zigzags. Avant, en bleu. Avec la correction entière, ω =
+            1, en rouge : il se retourne et garde sa taille. Avec ω = 2/3, en vert : il rétrécit à un tiers."
+        enSavoirPlus: >-
+          Prends un point à 1 °C, entre deux voisins à −1 °C, avec b = 0. Son résidu :
+
+
+          = 0 − (2·1 + 1 + 1)
+
+          −4 W
+
+
+          - correction entière: −4/2 = −2, donc 1 devient −1
+
+          - avec ω = 2/3: −4/3, donc 1 devient −1/3
+
+
+          L’erreur est retournée dans les deux cas, mais la seconde est trois fois plus petite.
+
+
+          ## Sur la plaque
+
+
+          Chaque point a quatre voisins : il cède 4 W par degré. On ajoute alors ω · r/4.
+
+
+          ## Une lettre, plusieurs sens
+
+
+          Ici, ω est une part de correction, sans unité. Ailleurs dans le parcours, c’est la pulsation d’une
+          oscillation, en rad/s. Dans le programme, elle s’appelle w ; dans « Grandes matrices creuses », w
+          désignait A · p.
+      - motCle: onde large, onde serrée
+        phrases:
+          - "Toute erreur sur la tige est une somme d’ondes : une bosse, deux bosses, et ainsi de suite
+            jusqu’à 31. Suis-en deux, pendant quatre passes avec ω = 2/3."
+          - De 24 bosses serrées, il reste 0,04 %. De la bosse large, il reste 98,7 %.
+          - Le programme ondes.py le montre pour cinq ondes. Il écrit w pour ω. La colonne w = 1, sans
+            amortissement, laisse 98 % du zigzag. L’erreur large, qu’on appelle aussi lisse, résiste dans les
+            deux colonnes.
+        code: code/ondes.py
+        image:
+          fichier: 03-deux-ondes.webp
+          credit: originale
+          alt: "Titre : quatre passes, deux erreurs. En haut, une bosse large : la courbe après quatre passes recouvre
+            celle d’avant, il en reste 98,7 %. En bas, 24 bosses serrées en tirets : après quatre passes la
+            courbe est plate, il en reste 0,04 %. Note : tirets, avant ; bleu, après quatre passes."
+        enSavoirPlus: >-
+          Pourquoi la bosse bouge-t-elle si peu ? Une passe ne regarde que les deux voisins. Au sommet d’une
+          bosse large, ils valent presque autant que le point. Le résidu y est minuscule, donc la correction
+          aussi.
+
+
+          ## Lire le programme
+
+
+          - k: nombre de bosses de l’onde
+
+          - e: l’erreur
+
+          - residu: b − A · x sur la tige
+
+          - passes: nombre de passes
+
+          - reste: taille finale, en % de la taille de départ
+
+
+          On prend b = 0. La bonne réponse est alors 0, et x est l’erreur, au signe près.
+
+
+          ## Dans le tableau
+
+
+          L’onde k = 16 disparaît en une passe si w = 1. C’est la seule des cinq dans ce cas. Avec 2/3, les
+          trois ondes serrées tombent toutes à 1,2 % ou moins.
+      - motCle: facteur de lissage (smoothing factor)
+        phrases:
+          - "Une passe multiplie chaque onde par un nombre. Il dépend de θ, l’angle dont l’onde avance entre
+            deux points : presque 0° pour la bosse, presque 180° pour le zigzag."
+          - Appelle « serrées » les ondes où θ va de 90° à 180°. Pour elles, 1 − cos θ va de 1 à 2.
+          - Avec ω = 2/3, le facteur va donc de 1/3 à −1/3. Chaque passe divise les ondes serrées par trois au
+            moins. Pour la pire d’entre elles, aucun autre ω ne fait mieux.
+        formule: facteur = 1 − ω(1 − cos θ)
+        formuleTex: 1 - \omega\,(1 - \cos\theta)
+        image:
+          fichier: 04-facteur.webp
+          credit: originale
+          alt: "Titre : ce qu’une passe laisse de chaque onde. Deux courbes selon le nombre de bosses, de 1 à 31. En
+            rouge, ω = 1 descend de 1 à −1. En bleu, ω = 2/3 descend de 1 à −1/3. Dans la moitié serrée, en
+            vert, la courbe bleue reste entre 1/3 et −1/3."
+        enSavoirPlus: >-
+          Avec k bosses et 31 points, θ = k · 180°/32.
+
+
+          ## D’où vient la formule
+
+
+          Les deux voisins d’une onde sin(iθ) ont pour somme 2 cos θ · sin(iθ). Le résidu vaut donc −2(1 − cos
+          θ) fois l’onde. On en ajoute ω/2 : d’où le facteur.
+
+
+          ## D’où vient 2/3
+
+
+          Aux deux bouts de la moitié serrée, le facteur vaut 1 − ω et 1 − 2ω. Le pire des deux est le plus
+          petit possible quand ils sont opposés :
+
+
+          = 1 − ω = 2ω − 1
+
+          ω = 2/3
+
+
+          ## Un air connu
+
+
+          « Différences finies pour la diffusion » écrit 1 − 4r sin²(θ/2). C’est la même formule, avec r = ω/2
+          : une passe de Jacobi amorti ressemble à un pas de temps de la diffusion. Elle étale l’erreur.
+      - motCle: ω = 4/5 sur la plaque
+        phrases:
+          - "Sur la plaque, une onde a deux angles : θₓ d’un point au suivant vers la droite, θᵧ vers le haut.
+            Le nombre s résume les deux."
+          - "Une onde est serrée si l’un des deux angles au moins dépasse 90°. Alors s va de 1/2 à 2 :
+            l’intervalle est plus large que sur la tige."
+          - Le meilleur ω devient 4/5, et chaque passe ne garantit plus que 3/5. Le bon réglage dépend donc de
+            la dimension.
+        formule: facteur = 1 − ω·s ; s = (2 − cos θₓ − cos θᵧ)/2
+        formuleTex: \begin{gathered} \text{facteur} = 1 - \omega\,s \\ s = \dfrac{2 - \cos\theta_x - \cos\theta_y}{2}
+          \end{gathered}
+        image:
+          fichier: 05-plaque.webp
+          credit: originale
+          alt: "Titre : sur la plaque, les ondes serrées s’étalent davantage. Une droite bleue, ω = 4/5, descend de 1 à
+            −3/5 quand s va de 0 à 2, du lisse au serré. La zone verte, de ½ à 2, regroupe les ondes serrées
+            dans au moins une direction. La droite y reste entre 3/5 et −3/5."
+        enSavoirPlus: >-
+          ## Les deux bouts
+
+
+          - s = 1/2: large dans un sens (0°), à la limite dans l’autre (90°)
+
+          - s = 2: zigzag dans les deux sens
+
+
+          ## Le meilleur ω
+
+
+          On veut des facteurs opposés aux deux bouts :
+
+
+          = 1 − ω/2 = 2ω − 1
+
+          ω = 4/5
+
+
+          Le facteur vaut alors 1 − 0,4 = 0,6.
+
+
+          ## Et si tu gardes 2/3 ?
+
+
+          Le pire facteur est 1 − 1/3, soit environ 0,67 au lieu de 0,6. Ce n’est pas grave : la méthode
+          marche encore, un peu moins vite. Nous avons essayé tous les ω de 0,2 à 1,1, de millième en millième
+          : aucun ne passe sous 0,6.
+      - motCle: lisseur (smoother)
+        phrases:
+          - Pars d’une erreur au hasard sur une plaque de 127 × 127 points. Après quatre passes avec ω = 4/5,
+            le résidu tombe à 5 % de sa taille de départ. L’erreur, elle, en garde 22 %.
+          - "Ce qui reste est lisse : le résidu le voit mal, et chaque nouvelle passe le réduit de moins en
+            moins."
+          - "Jacobi amorti est donc un mauvais solveur, mais un bon lisseur. On ne lui demandera plus que cela
+            : quelques passes, puis autre chose."
+        image:
+          fichier: 06-lisse.webp
+          credit: originale
+          alt: "Titre : petit résidu, erreur toujours là. Deux courbes sur quatre passes, échelle logarithmique.
+            L’erreur, en bleu, passe de 1 à 22 %, de moins en moins vite. Le résidu, en rouge, descend jusqu’à
+            5 %."
+        enSavoirPlus: >-
+          ## Passe par passe
+
+
+          - après 1 passe: erreur 44,7 %, résidu 33,5 %
+
+          - après 2: 31,4 % et 16,0 %
+
+          - après 3: 25,5 % et 8,6 %
+
+          - après 4: 22,2 % et 5,1 %
+
+
+          La taille est la norme : la racine de la somme des carrés.
+
+
+          ## Pourquoi le résidu trompe
+
+
+          Sur la tige, une onde d’erreur de taille 1 donne un résidu de taille 2(1 − cos θ) :
+
+
+          - zigzag, 31 bosses: 3,99 W
+
+          - une seule bosse: 0,0096 W
+
+
+          À erreur égale, la bosse se voit 400 fois moins dans le résidu. Un petit résidu dit donc que
+          l’erreur est petite ou qu’elle est lisse.
+    questions:
+      - question: Sur la tige de 31 points, une erreur a 8 bosses. Que laisse une passe avec ω = 2/3 ? (cos 45° ≈ 0,71)
+        reponse: L’angle vaut 8 × 180°/32 = 45°. Le facteur est 1 − 2/3 × (1 − 0,71) ≈ 0,81. Il reste environ 81 % de
+          l’onde. Elle n’est pas dans la moitié serrée, et elle résiste.
+      - question: Sur la tige, tu choisis ω = 1/2 par prudence. Que deviennent les ondes serrées ?
+        reponse: Pour elles, 1 − cos θ va de 1 à 2. Le facteur va donc de 1/2 à 0. Le zigzag disparaît presque, mais
+          l’onde à la limite, à 90°, garde la moitié de sa taille. Avec 2/3, le pire est 1/3.
+      - question: "En quatre passes, le résidu a été divisé par 20. Ton collègue conclut : « L’erreur aussi. » A-t-il
+          raison ?"
+        reponse: Non. Sur la carte « lisseur », le résidu tombe à 5 %, donc 20 fois moins, et l’erreur seulement à 22
+          %, donc 4,5 fois moins. Le résidu voit mal ce qui est lisse.
+  - titre: Descendre sur une grille grossière
+    introduction: Il reste une erreur lisse, et les passes n’y peuvent plus rien. Mais une courbe lisse n’a pas
+      besoin de beaucoup de points. Que se passe-t-il si tu en gardes un sur deux ? Et que faut-il envoyer sur
+      cette petite grille ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: grille grossière (coarse grid)
+        phrases:
+          - Prends une onde de 8 bosses sur la tige de 31 points. Une passe avec ω = 2/3 en laisse 80 %.
+          - "Garde un point sur deux : il en reste 15. La courbe est la même, mais elle avance deux fois plus
+            d’un point au suivant. Son angle passe de 45° à 90° : la voilà serrée. Une passe n’en laisse plus
+            que 33 %."
+          - Une erreur lisse devient donc plus facile à réduire sur une grille plus grossière. Et chaque passe
+            y coûte moins cher.
+        image:
+          fichier: 07-plus-serree.webp
+          credit: originale
+          alt: "Titre : moins de points, même onde, elle paraît plus serrée. En haut, 8 bosses sur la grille fine de 31
+            points, en bleu : une passe en laisse 80 %. En bas, la même onde vue par un point sur deux, 15
+            points, en violet : une passe en laisse 33 %."
+        enSavoirPlus: >-
+          L’écart entre deux points s’appelle la maille (grid spacing). On note h celle de la grille fine et H
+          = 2h celle de la grille grossière. Dans d’autres leçons du parcours, h est un pas de temps ou un
+          coefficient d’échange.
+
+
+          ## Pourquoi 31 points ?
+
+
+          = 31 = 2 × 15 + 1
+
+          15 = 2 × 7 + 1
+
+
+          Chaque point de la grille grossière est aussi un point de la grille fine : les grilles sont
+          emboîtées (nested grids).
+
+
+          ## Ne descends pas trop tôt
+
+
+          Une onde déjà serrée ne survit pas au voyage. Avec un point sur deux, 24 bosses ressemblent à 8
+          bosses retournées : c’est le repliement de « Échantillonnage, TFD et FFT ». Il faut donc lisser
+          avant de descendre.
+      - motCle: corriger l’erreur, pas la solution
+        phrases:
+          - La solution peut avoir des détails trop fins pour la petite grille. L’erreur, une fois lissée,
+            n’en a presque plus. C’est donc elle qu’on envoie.
+          - "Tu ne connais pas l’erreur e, l’écart entre la solution et ton x. Mais tu connais son équation :
+            A · e = r, où r est le résidu."
+          - "Résous cette équation sur la grille grossière, remonte e, ajoute-le à x. Si r = 0, la correction
+            est nulle : une solution juste n’est jamais abîmée."
+        formule: A · e = r, puis x ← x + e
+        formuleTex: A\,e = r, \quad x \leftarrow x + e
+        image:
+          fichier: 08-residu.webp
+          credit: originale
+          alt: "Titre : descends le résidu, pas la réponse. Quatre boîtes en boucle : x, puis r = b − A·x. Une flèche
+            descend vers la grille grossière, où l’on résout A·e = r. On obtient e. Une flèche remonte et
+            l’ajoute à x. En bas : si r = 0, rien ne change."
+        enSavoirPlus: >-
+          ## D’où vient A · e = r
+
+
+          Appelle x* la solution. Alors e = x* − x, et :
+
+
+          = A·e = A·x* − A·x
+
+          A·e = b − A·x = r
+
+
+          Sur la grille grossière, on résout une copie plus petite de cette équation. Sa réponse n’est donc
+          qu’une bonne approximation de e.
+
+
+          ## Et si on descendait la solution ?
+
+
+          Nous l’avons essayé, sur 127 × 127 points et une réponse très lisse, choisie d’avance. On résout
+          tout le problème sur 63 × 63 points, puis on remonte la réponse par interpolation. L’erreur est 53
+          fois celle de la grille fine. La petite grille ne peut pas donner mieux que sa propre précision.
+          Avec le résidu, elle ne fait qu’aider : c’est la grille fine qui décide quand c’est juste.
+      - motCle: prolongement (prolongation)
+        phrases:
+          - "La petite grille a trouvé une correction : 2, 3 et 1 °C en trois points. La grille fine en a
+            sept. Que mettre dans les quatre autres ?"
+          - Trace des segments de droite. Un point commun garde sa valeur. Un point entre deux autres prend
+            leur moyenne. Les bouts de la tige valent 0.
+          - Cela donne 1, 2, 2,5, 3, 2, 1 et 0,5. Cette remontée s’appelle le prolongement. Elle convient
+            parce que la correction est lisse.
+        image:
+          fichier: 09-monter.webp
+          credit: originale
+          alt: "Titre : remonter, c’est tracer des droites. En haut, la grille grossière porte 2, 3 et 1, en violet. En
+            bas, la grille fine porte 1, 2, 2,5, 3, 2, 1 et 0,5 sur une ligne brisée. Note : entre deux
+            points, la moyenne."
+        enSavoirPlus: >-
+          C’est l’interpolation linéaire de « Interpoler et approcher ». On écrit la remontée comme une
+          matrice P : ici, 7 lignes et 3 colonnes. Chaque colonne est une petite tente, ½, 1, ½.
+
+
+          ## Sur la plaque
+
+
+          On remonte dans un sens, puis dans l’autre :
+
+
+          - point commun: sa valeur
+
+          - milieu d’un côté: moyenne de 2 points
+
+          - centre d’un carreau: moyenne de 4 points
+
+
+          ## Un défaut, et son remède
+
+
+          La ligne brisée a des cassures aux points de la grille grossière. Ajoutée à x, elle y laisse une
+          petite erreur serrée. Quelques passes de lissage après la remontée l’effacent.
+      - motCle: restriction
+        phrases:
+          - "Dans l’autre sens, on descend le résidu. Ce sont des watts : il ne faut pas en perdre en route."
+          - "Un point commun aux deux grilles donne tout au point qui le remplace. Un point entre deux autres
+            partage : la moitié à gauche, la moitié à droite."
+          - Avec 1 W dans chacun des sept points, chaque point grossier reçoit donc 1 + ½ + ½ = 2 W. Les deux
+            derniers demi-watts vont aux bouts, tenus à 0. Cette descente s’appelle la restriction.
+        image:
+          fichier: 10-descendre.webp
+          credit: originale
+          alt: "Titre : descendre, c’est partager les watts. Sept points de la grille fine portent 1 W chacun, en bleu.
+            Les points communs envoient tout vers le bas, les autres la moitié à gauche et la moitié à droite.
+            Chacun des trois points grossiers, en violet, reçoit 2 W. Note : tout d’un point, la moitié de
+            chaque voisin."
+        enSavoirPlus: >-
+          Les poids ½, 1, ½ sont ceux du prolongement, lus dans l’autre sens : c’est la matrice Pᵀ.
+
+
+          ## Sur la plaque
+
+
+          - point commun: tout
+
+          - 4 voisins de côté: la moitié
+
+          - 4 voisins en diagonale: le quart
+
+
+          Avec 1 W partout, un point grossier reçoit :
+
+
+          = 1 + 4 · ½ + 4 · ¼
+
+          4 W
+
+
+          C’est normal : il représente quatre fois plus de surface.
+
+
+          ## Attention aux livres
+
+
+          Beaucoup écrivent l’équation divisée par h². Le résidu y est une puissance par unité de surface : on
+          en fait alors la moyenne, soit nos poids divisés par 4 (par 2 sur la tige). Mélanger les deux
+          conventions fausse la correction, et rien ne le signale.
+      - motCle: une correction à la main
+        phrases:
+          - "Une tige de trois points reçoit 1 W en chacun. Pars de x = 0 : le résidu vaut 1, 1, 1. En
+            descendant, le seul point grossier reçoit 2 W."
+          - "Il est deux fois plus loin des bouts : la liaison ne vaut plus que ½ W/K de chaque côté. Appelle
+            E l’erreur cherchée en ce point : (½ + ½) · E = 2, donc E = 2 °C."
+          - "En remontant : 1, 2, 1. La solution est 1,5, 2, 1,5. Il reste un zigzag, que le lissage sait
+            réduire."
+        image:
+          fichier: 11-a-la-main.webp
+          credit: originale
+          alt: "Titre : trois points, à la main. De gauche à droite : le résidu 1, 1, 1 ; sur la grille grossière, 2 W
+            puis E = 2 ; en remontant, 1, 2, 1 ; la réponse, 1,5, 2, 1,5. Dessous : erreur restante 0,5, 0,
+            0,5, un zigzag, encore une passe. Plus grande erreur : 2, puis 0,5, puis 0,33."
+        enSavoirPlus: >-
+          ## Vérifie la solution
+
+
+          Au milieu, puis à un bout :
+
+
+          - 2 · 2 − 1,5 − 1,5: 1 W, juste
+
+          - 2 · 1,5 − 2 − 0: 1 W, juste
+
+
+          ## Une passe de plus
+
+
+          Avec x = 1, 2, 1, le résidu vaut 1, −1, 1. Une passe avec ω = 2/3 ajoute r/3 :
+
+
+          - bouts: 1 + 1/3 = 4/3
+
+          - milieu: 2 − 1/3 = 5/3
+
+
+          Il manque 1/6 aux bouts et 1/3 au milieu. La plus grande erreur passe de 0,5 à 0,33.
+
+
+          ## La liaison ½
+
+
+          Deux liaisons de 1 W/K bout à bout n’en font qu’une, de ½ W/K. Sur la plaque, la bande de métal est
+          deux fois plus longue mais aussi deux fois plus large : la liaison reste à 1 W/K, et A garde ses 4
+          et ses −1.
+      - motCle: descendre encore
+        phrases:
+          - "Pour une grande tige, la grille grossière est encore trop grande pour être résolue d’un coup.
+            Mais c’est le même problème, en plus petit. Alors recommence : 31 points, puis 15, 7, 3 et 1."
+          - Dans l’essai, un cycle fait deux passes avant chaque descente, deux après chaque remontée, et
+            quatre sur la dernière grille, quelle que soit sa taille.
+          - Combien de grilles faut-il pour effacer une bosse large ? Donne ta prédiction, puis essaie.
+        simulation: grilles-du-cycle
+        image:
+          fichier: 12-grilles.webp
+          credit: originale
+          alt: "Titre : pourquoi s’arrêter à deux grilles ? Cinq lignes de points, de haut en bas : 31, 15, 7, 3 et 1.
+            Note : chaque grille garde un point sur deux."
+        enSavoirPlus: >-
+          ## Comment le travail est compté
+
+
+          Une passe sur 15 points coûte 15/31 d’une passe sur la grille fine. Avec trois grilles, et quatre
+          passes sur chacune :
+
+
+          = 4 · (31 + 15 + 7)/31
+
+          6,8 passes environ
+
+
+          Les transferts ne sont pas comptés. Ils coûtent aussi quelque chose, mais leur nombre suit la même
+          somme.
+
+
+          ## Ce que tu regardes
+
+
+          On prend b = 0 : la bonne réponse est 0 partout. La courbe montre donc l’erreur elle-même, au signe
+          près. Le pourcentage compare la plus grande erreur avant et après un cycle.
+
+
+          ## Ce que tu peux varier
+
+
+          L’erreur de départ est une bosse large, des ondulations serrées (24 bosses), ou la somme de la bosse
+          et de la moitié des ondulations.
+    questions:
+      - question: La tige de trois points reçoit 4 W au milieu, et rien ailleurs. Que donne la correction par la
+          grille grossière, en partant de 0 ?
+        reponse: "Le résidu vaut 0, 4, 0. Le point grossier reçoit 4 W, donc E = 4/(½ + ½) = 4 °C. En remontant : 2,
+          4, 2. C’est la solution exacte : 2 × 4 − 2 − 2 = 4 W au milieu, 2 × 2 − 4 = 0 W aux bouts. La
+          réponse est déjà faite de segments de droite."
+      - question: Tu descends seulement le résidu du point commun, sans la part des voisins. Que devient l’exemple
+          fait à la main ?
+        reponse: "Le point grossier reçoit 1 W au lieu de 2, donc E = 1 °C. En remontant : 0,5, 1, 0,5. La correction
+          est deux fois trop petite : la moitié des watts a été perdue en route."
+      - question: Ton x est déjà la solution exacte des équations de la grille fine. Que fait une correction par la
+          grille grossière ?
+        reponse: Rien. Le résidu est nul, donc on descend des zéros, on trouve e = 0 et on ajoute 0. Envoyer la
+          solution elle-même l’aurait remplacée par une version moins précise.
+  - titre: Le cycle en V
+    introduction: Lisser, descendre, remonter, lisser. Chaque morceau est simple, mais ensemble, que valent-ils ?
+      Il faut vérifier que l’effet ne faiblit pas quand la grille s’affine, et compter ce que coûtent toutes
+      ces grilles.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: deux moitiés d’une méthode
+        phrases:
+          - Reviens à deux grilles, la seconde résolue exactement. Sur la tige de 31 points, répète un même
+            cycle, et note par combien il multiplie l’erreur, au pire.
+          - "Quatre passes de lissage seules : 0,99. La grille grossière seule : 1, car il y a des erreurs
+            qu’elle ne voit pas du tout. Les deux ensemble : 0,06."
+          - Le lissage efface ce qui est serré, la grille grossière ce qui est large. Aucune des deux ne
+            suffit.
+        image:
+          fichier: 13-deux-grilles.webp
+          credit: originale
+          alt: "Titre : l’erreur que laisse un cycle, au pire. Trois barres. Lissage seul : 0,99. Grille grossière seule
+            : 1. Les deux : 0,06, une barre minuscule. Note : tige de 31 points."
+        enSavoirPlus: >-
+          Avec 15, 31 ou 63 points, le nombre est le même : 0,06. « Au pire » désigne ici le rayon spectral :
+          le facteur vers lequel on tend en répétant le cycle.
+
+
+          ## La grille grossière seule
+
+
+          - bosse large: il en reste 0,5 %
+
+          - 24 bosses serrées: elles grandissent, 121 %
+
+
+          La seconde ligne montre pourquoi il faut lisser d’abord.
+
+
+          ## Une faute d’échelle
+
+
+          Multiplie la correction par un mauvais nombre, sur 31 points :
+
+
+          - correction divisée par 2: facteur 0,49
+
+          - correction multipliée par 2: facteur 0,98
+
+
+          Le programme tourne toujours et l’erreur baisse encore, mais lentement. C’est une faute qui se cache
+          : seul le facteur mesuré la montre.
+      - motCle: cycle en V (V-cycle)
+        phrases:
+          - Un cycle en V descend toutes les grilles, puis les remonte.
+          - "En descendant : deux passes de lissage, puis le résidu part vers la grille suivante. Tout en bas,
+            un seul point, donc une simple division. En remontant : on ajoute la correction, puis deux passes
+            effacent ce qu’elle a laissé de serré."
+          - Chaque grille s’occupe des ondes serrées pour elle. À elles toutes, elles couvrent toutes les
+            largeurs. C’est la méthode multigrille (multigrid).
+        image:
+          fichier: 14-cycle-v.webp
+          credit: originale
+          alt: "Titre : le cycle en V. Quatre niveaux, de 31 à 3 points. Des flèches rouges descendent le résidu, des
+            flèches violettes remontent la correction. Des points verts marquent le lissage à chaque arrêt."
+        enSavoirPlus: >-
+          L’image s’arrête à 3 points pour rester lisible. Le programme de la carte « récursion » va jusqu’à
+          un seul point.
+
+
+          ## Au départ de chaque descente
+
+
+          Sur chaque grille grossière, l’inconnue est une correction. On ne sait encore rien d’elle : on part
+          donc de 0.
+
+
+          ## Combien de passes ?
+
+
+          Deux avant et deux après, c’est un choix courant. Avec une seule avant et une seule après, le
+          facteur d’un cycle passe de 0,19 à 0,37 sur 127 × 127 points. Le cycle coûte un bon tiers de moins,
+          mais il en faut 1,7 fois plus. Les deux réglages se valent à peu près ici.
+
+
+          ## D’autres formes
+
+
+          On peut aussi redescendre plusieurs fois avant de remonter : c’est le cycle en W.
+      - motCle: récursion (recursion)
+        phrases:
+          - "Sur la grille grossière, on refait la même chose. Le programme cycle.py le dit tel quel : la
+            fonction cycle s’appelle elle-même, sur un problème quatre fois plus petit. Elle s’arrête quand il
+            ne reste qu’un point."
+          - La sortie donne le facteur moyen du résidu sur huit cycles, pour une plaque dont un quart est
+            chauffé. De 225 à 65 025 inconnues, il va de 0,17 à 0,19.
+          - À ces cinq tailles, un cycle divise donc le résidu par plus de cinq en moyenne.
+        code: code/cycle.py
+        image:
+          fichier: 15-recursif.webp
+          credit: originale
+          alt: "Titre : cycle appelle cycle. Des boîtes emboîtées, une par appel. 255 × 255 : lisser, descendre. Dedans,
+            127 × 127 : lisser, descendre. Dedans, 63 × 63. Au centre : un point, diviser. En bas de chaque
+            boîte : remonter, lisser."
+        enSavoirPlus: >-
+          ## Lire le programme
+
+
+          - residu: b − A · x sur la plaque
+
+          - lisser: deux passes, avec ω = 4/5
+
+          - descendre: partage les watts dans un sens
+
+          - monter: interpole dans un sens
+
+          - cote: nombre d’intervalles par côté
+
+          - moyen: le facteur moyen d’un cycle
+
+
+          Le tableau porte une rangée de zéros sur chaque bord : ils tiennent la température du bord. Avec 16
+          intervalles, il y a 15 points à trouver par côté.
+
+
+          descendre et monter rendent le tableau tourné (.T). Les appeler deux fois traite donc les deux sens.
+
+
+          ## Un contrôle utile
+
+
+          Descends une moyenne au lieu d’un partage, quatre fois trop petite, et le facteur monte à 0,98 sur
+          63 × 63 points. Le programme ne plante pas. Mesure toujours le facteur, sur deux tailles.
+      - motCle: un facteur qui ne grandit pas
+        phrases:
+          - Pars maintenant d’une erreur au hasard, et répète les cycles. Le facteur finit par s’installer à
+            0,19, pour 15 à 255 points par côté.
+          - "Avec quatre passes de lissage seules, il s’approche de 1 quand la grille s’affine : c’est le mal
+            de Jacobi."
+          - Sur cette plaque uniforme, neuf cycles divisent donc l’erreur par un million, à ces cinq tailles.
+            Voilà le nombre de tours stable que l’on cherchait.
+        image:
+          fichier: 16-facteur.webp
+          credit: originale
+          alt: "Titre : erreur restante après un cycle. Selon le nombre de points par côté, 15, 31, 63, 127, 255. En
+            rouge, quatre passes seules : la courbe monte vers 1. En vert, le cycle en V : elle reste plate,
+            vers 0,19."
+        enSavoirPlus: >-
+          Neuf cycles, avec ce facteur :
+
+
+          = 0,19⁹
+
+          3,2 × 10⁻⁷
+
+
+          C’est bien moins d’un millionième. Avec huit, on resterait au-dessus : 1,7 × 10⁻⁶.
+
+
+          ## Sur la tige
+
+
+          Le facteur vaut 0,088 à 0,089, de 15 à 127 points. Le lissage y est meilleur : 1/3 par passe au lieu
+          de 3/5.
+
+
+          ## Preuve ou mesure ?
+
+
+          Cinq tailles ne prouvent rien pour les suivantes. Mais il existe un théorème : pour un problème de
+          ce genre, avec des coefficients qui varient doucement, le facteur reste sous une limite plus petite
+          que 1, quelle que soit la taille. Nous l’admettons ici. La mesure, elle, donne la valeur.
+      - motCle: une somme qui ne déborde pas
+        phrases:
+          - Toutes ces grilles ne coûtent-elles pas trop cher ? Sur la plaque, chaque grille a quatre fois
+            moins de points que la précédente. Son travail est donc quatre fois plus petit.
+          - La somme 1 + 1/4 + 1/16 + … reste sous 4/3. Toutes les grilles grossières réunies ajoutent moins
+            d’un tiers au travail de la grille fine.
+          - Dans un cube, chaque grille a huit fois moins de points, et la somme reste sous 8/7. Sur une tige,
+            elle reste sous 2.
+        formule: 1 + 1/4 + 1/16 + … < 4/3
+        formuleTex: 1 + \tfrac14 + \tfrac1{16} + \dots < \tfrac43
+        image:
+          fichier: 17-cout.webp
+          credit: originale
+          alt: "Titre : toutes les grilles grossières, un tiers de plus. Un grand carré bleu marqué 1, puis des carrés
+            violets de plus en plus petits, le premier marqué ¼. Dessous : 1 + ¼ + 1/16 + … < 4/3. Tige :
+            moins de 2 ; cube : moins de 8/7."
+        enSavoirPlus: >-
+          Appelle S la somme sans fin. Elle vaut 1, plus un quart d’elle-même :
+
+
+          = S = 1 + S/4
+
+          S = 4/3
+
+
+          Avec un nombre fini de grilles, on reste en dessous.
+
+
+          ## En passes
+
+
+          Quatre passes par grille : un cycle coûte moins de 4 × 4/3 ≈ 5,3 passes sur la grille fine,
+          transferts non comptés.
+
+
+          ## En opérations, tout compté
+
+
+          Pour un million de points :
+
+
+          - un cycle en V: 85 opérations par point
+
+          - un tour de gradient conjugué: 19
+
+
+          Un cycle vaut donc entre quatre et cinq tours de gradient conjugué. Ce qui change tout, c’est qu’il
+          en faut une dizaine, pas deux mille.
+      - motCle: anisotropie (anisotropy)
+        phrases:
+          - Un matériau à fibres conduit 100 fois mieux de haut en bas que de gauche à droite. Pour diviser le
+            résidu par un million, il faut alors 343 cycles au lieu de 9.
+          - Une passe n’égalise plus que verticalement. Un zigzag horizontal lui échappe, et la grille
+            grossière ne peut pas le voir.
+          - "Un remède : tant que la verticale conduit plus de deux fois mieux, n’enlever des points que dans
+            ce sens. Après trois grilles, on reprend le cycle ordinaire. On revient à 9. Corriger chaque
+            colonne d’un seul bloc marche aussi : 5 cycles."
+        image:
+          fichier: 18-sens.webp
+          credit: originale
+          alt: "Titre : meilleure dans un sens, le cycle ralentit. Nombre de cycles pour diviser le résidu par un
+            million, quatre barres. Même conduction dans les deux sens : 9. Cent fois meilleure verticalement
+            : 343. Pareil, mais éclaircie d’abord verticalement : 9. Pareil, chaque colonne en un seul bloc :
+            5. Note : plaque de 127 × 127 points."
+        enSavoirPlus: >-
+          Un point cède 202 W par degré : 2 × 100 vers le haut et le bas, 2 × 1 sur les côtés. Prends un
+          zigzag horizontal, constant de haut en bas. Seuls les côtés réagissent, avec 4 W. Une passe le
+          multiplie par :
+
+
+          = 1 − 0,8 × 4/202
+
+          0,98
+
+
+          ## Selon le rapport des conductions
+
+
+          - rapport 1: 9 cycles
+
+          - rapport 10: 42 cycles
+
+          - rapport 100: 343 cycles
+
+
+          Chaque descente verticale divise ce rapport par 4 : 100, 25, 6,3 puis 1,6. C’est le
+          semi-déraffinement (semi-coarsening). Continuer à la verticale créerait le défaut inverse.
+
+
+          ## Un autre remède
+
+
+          Corriger chaque colonne d’un seul bloc s’appelle le lissage par lignes (line relaxation). Avec les
+          grilles ordinaires et ω = 2/3, il faut 9, 6 et 5 cycles pour des rapports de 1, 10 et 100.
+
+
+          Comme préconditionneur du gradient conjugué, le cycle ordinaire demande 39 tours.
+    questions:
+      - question: Un cycle multiplie l’erreur par 0,19. Combien de cycles faut-il pour la diviser par 1 000 ?
+        reponse: "Après quatre cycles : 0,19⁴ ≈ 0,0013, un peu plus d’un millième. Il en faut donc cinq : 0,19⁵ ≈
+          0,00025."
+      - question: Sur la plaque à fibres, tu n’enlèves d’abord des points que verticalement. Combien coûtent au plus
+          toutes les grilles réunies ?
+        reponse: Tant qu’on descend verticalement, chaque grille a environ deux fois moins de points que la
+          précédente. Ensuite, quatre fois moins. La somme reste donc sous 1 + 1/2 + 1/4 + … = 2. Ici, elle
+          vaut 1,9. C’est plus que 4/3, mais toujours limité.
+      - question: Ton multigrille donne la bonne réponse, mais son facteur vaut 0,98. Que soupçonnes-tu ?
+        reponse: "Une faute dans les transferts, par exemple un résidu quatre fois trop petit en descendant. Le
+          lissage continue à faire baisser l’erreur, donc la réponse finit par être juste. Ou bien un matériau
+          qui conduit mieux dans un sens. Essaie d’abord sur une plaque uniforme : tu dois y trouver un
+          facteur proche de 0,2."
+  - titre: Découper le domaine
+    introduction: "Autre idée : au lieu de changer de grille, couper la plaque en morceaux. Chacun est petit, donc
+      facile à résoudre. Mais la température d’un morceau dépend de celle de ses voisins, que tu ne connais
+      pas encore. Comment les accorder ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: méthode de Schwarz (Schwarz method)
+        phrases:
+          - Coupe la tige en deux morceaux qui se recouvrent. Le premier va du bout gauche à la fraction b de
+            la longueur, le second de la fraction a au bout droit. (Ici, b n’est pas le chauffage.)
+          - Résous le premier, avec la valeur actuelle du second à sa coupe. Puis le second, avec la nouvelle
+            valeur du premier. Ces deux calculs font un tour. Recommence.
+          - "Avec a = 3/8 et b = 5/8, un tour laisse 36 % de l’erreur. Sans recouvrement, a = b : le facteur
+            vaut 1, et rien n’avance."
+        formule: facteur = a(1 − b) / (b(1 − a))
+        formuleTex: \dfrac{a\,(1-b)}{b\,(1-a)}
+        image:
+          fichier: 19-alterne.webp
+          credit: originale
+          alt: "Titre : chaque morceau utilise la valeur de son voisin. En tirets, l’erreur de départ, une bosse. En
+            bleu, le morceau 1 : une droite de 0 jusqu’à la bosse, à sa coupe. En violet, le morceau 2 : une
+            droite qui part de la droite bleue et descend à 0. Entre les deux coupes, le recouvrement. Un tour
+            laisse 36 % de l’erreur."
+        enSavoirPlus: >-
+          ## D’où vient la formule
+
+
+          Quand un morceau est résolu exactement, son erreur est une droite : nulle au bout de la tige, juste
+          ou fausse à la coupe.
+
+
+          - morceau 1: de l’erreur à la coupe b, il reste a/b au point a
+
+          - morceau 2: de l’erreur à la coupe a, il reste (1 − b)/(1 − a) au point b
+
+
+          Un tour multiplie donc par le produit des deux :
+
+
+          = (3/8)/(5/8) × (3/8)/(5/8)
+
+          9/25 = 0,36
+
+
+          ## Moins de recouvrement
+
+
+          Avec a = 7/16 et b = 9/16, le recouvrement est deux fois plus étroit, et il reste 60 % de l’erreur
+          (49/81).
+      - motCle: tous les morceaux à la fois
+        phrases:
+          - Sur la plaque, résous tous les morceaux en même temps, à partir du même résidu, et ajoute leurs
+            corrections. Cette somme sert de préconditionneur au gradient conjugué.
+          - Les morceaux gardent la même taille ; la plaque grandit avec leur nombre. Avec une seule rangée en
+            commun, il faut 15, 34, puis 62 tours pour 4, 16 et 64 morceaux.
+          - "Avec sept rangées en commun : 12, 19 et 32. Recouvrir davantage aide, mais les tours augmentent
+            encore."
+        image:
+          fichier: 20-ensemble.webp
+          credit: originale
+          alt: "Titre : plus de morceaux, plus de tours. Des barres par deux, pour 2 × 2, 4 × 4 et 8 × 8 morceaux. En
+            rouge, une rangée en commun : 15, 34, 62. En bleu, sept rangées en commun : 12, 19, 32. Note :
+            gradient conjugué, morceaux d’environ 15 × 15 points."
+        enSavoirPlus: >-
+          On s’arrête quand le résidu passe sous un millionième de b. Un quart de la plaque est chauffé.
+
+
+          ## Les tailles
+
+
+          Chaque morceau a 15 × 15 points, plus 1 ou 4 rangées prises de chaque côté. Deux voisins ont alors 1
+          ou 7 rangées en commun. Les plaques ont 31, 63 et 127 points par côté.
+
+
+          ## Pourquoi les tours augmentent
+
+
+          À chaque tour, un morceau n’entend que ses voisins. Une chaleur posée dans un coin doit passer de
+          proche en proche jusqu’au coin opposé. Plus il y a de morceaux, plus le chemin est long.
+
+
+          ## Un nom
+
+
+          Cette version simultanée s’appelle Schwarz additif (additive Schwarz). La version tour à tour est
+          Schwarz alterné (alternating Schwarz).
+      - motCle: grille grossière des morceaux
+        phrases:
+          - Ajoute une toute petite grille, avec un point à chaque coin commun à quatre morceaux. Elle relie
+            d’un coup les morceaux éloignés, et corrige ce qui est large.
+          - Le programme morceaux.py compare. Avec une rangée en commun, il faut 15, 22 et 22 tours, au lieu
+            de 15, 34 et 62.
+          - "Nous avons poussé jusqu’à 256 morceaux : 22 tours encore, contre 118 sans la petite grille, sur
+            cette plaque uniforme. C’est l’idée du multigrille : du local, plus une vue d’ensemble."
+        code: code/morceaux.py
+        image:
+          fichier: 21-grossiere.webp
+          credit: originale
+          alt: "Titre : quelques points qui voient tout. À gauche, une plaque coupée en 4 × 4 morceaux, avec 9 points
+            grossiers aux coins communs. À droite, les tours : 2 × 2 morceaux, 15 seuls et 15 avec la grille
+            grossière ; 4 × 4, 34 et 22 ; 8 × 8, 62 et 22. Note : une rangée en commun."
+        enSavoirPlus: >-
+          ## Lire la sortie
+
+
+          Une ligne par nombre de morceaux. Le premier crochet est sans grille grossière, le second avec. Dans
+          chacun : une rangée en commun, puis sept.
+
+
+          - J: morceaux par côté
+
+          - d: rangées ajoutées de chaque côté
+
+          - seuls, aides: sans, avec la grille grossière
+
+          - coupes, morceaux: où couper, numéros des points
+
+          - tente, P: la remontée, comme au chapitre 2
+
+          - petite: l’inverse de la petite matrice
+
+          - corriger: le préconditionneur
+
+
+          ## Les limites
+
+
+          Avec deux matières très différentes, ou des morceaux mal placés, cette grille simple peut ne plus
+          suffire : les sources de la leçon le montrent, et proposent des grilles grossières construites
+          exprès. Nous ne l’avons pas essayé ici.
+      - motCle: calcul parallèle (parallel computing)
+        phrases:
+          - Pourquoi découper, alors que le multigrille marche ? Parce que plusieurs processeurs peuvent
+            travailler ensemble. Chacun reçoit un morceau et le résout sans attendre les autres.
+          - "Entre deux tours, les voisins n’échangent que leurs rangées communes : peu de nombres par rapport
+            au morceau entier."
+          - La grille grossière, elle, a besoin de tout le monde. Le temps gagné dépend donc de la machine et
+            de ses échanges. Nous ne l’avons pas mesuré ici.
+        image:
+          fichier: 22-parallele.webp
+          credit: originale
+          alt: "Titre : un morceau par processeur. Quatre boîtes, morceaux 1 à 4, échangent des flèches avec leurs
+            voisins. Texte : les voisins n’échangent que leurs rangées communes. Des traits violets les
+            relient tous à une boîte, la grille grossière. En rouge : tout le monde attend celle-là."
+        enSavoirPlus: >-
+          ## Un ordre de grandeur
+
+
+          Un morceau de 512 × 512 points, une rangée échangée par côté :
+
+
+          - points à calculer: 262 144
+
+          - nombres échangés: 4 × 512 = 2 048
+
+
+          C’est 128 fois moins. Avec un morceau deux fois plus petit de côté, ce ne serait plus que 64 fois.
+
+
+          ## Et le multigrille ?
+
+
+          Il se partage aussi entre processeurs : chacun garde un morceau de chaque grille. Mais tout en bas,
+          il y a moins de points que de processeurs. La plupart attendent.
+
+
+          ## Compter n’est pas chronométrer
+
+
+          Moins de tours ne veut pas toujours dire moins de temps : avec un grand recouvrement, chaque tour
+          coûte plus. Et des nombres à échanger coûtent souvent plus cher que des calculs. Seule une mesure,
+          sur la machine prévue, tranche.
+    questions:
+      - question: "Deux morceaux de la tige : de 0 à 3/4 et de 1/4 à 1. Que laisse un tour de la méthode de Schwarz ?"
+        reponse: "a = 1/4 et b = 3/4. Le facteur est (1/4 × 1/4)/(3/4 × 3/4) = 1/9, soit 11 %. Le recouvrement couvre
+          la moitié de la tige : c’est rapide, mais chaque morceau en fait les trois quarts."
+      - question: Un morceau de 15 × 15 points prend 4 rangées de plus de chaque côté. Combien de points doit-il
+          résoudre ? Est-ce gratuit ?
+        reponse: "Il a 15 + 8 = 23 points par côté, donc 529 au lieu de 225 : 2,4 fois plus. Avec 64 morceaux, on
+          passe de 62 à 32 tours, mais chaque tour coûte plus. Moins de tours ne suffit pas pour conclure."
+      - question: Pourquoi la grille grossière n’apporte-t-elle presque rien avec 2 × 2 morceaux ?
+        reponse: Avec 2 × 2 morceaux, chacun touche déjà tous les autres, au moins par le coin. L’information n’a pas
+          de long chemin à faire. La grille grossière n’a alors qu’un point, et notre essai, avec un quart
+          chauffé, donne 15 tours avec ou sans elle.
+  - titre: Comparer honnêtement
+    introduction: Un solveur peut paraître rapide parce qu’il s’arrête trop tôt, ou lent parce qu’on lui demande
+      des chiffres inutiles. Avant de chronométrer, il faut donc décider quand s’arrêter. Ensuite seulement,
+      on répond à la question du début.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: s’arrêter à l’erreur de la grille
+        phrases:
+          - "Même résolues à fond, les équations de la grille ne donnent pas la vraie température : c’est
+            l’erreur de la grille. Pour la connaître, on choisit d’avance une réponse lisse, de 55 °C au
+            plus."
+          - Sur un million de points, elle vaut 0,000013 °C. Onze cycles amènent l’erreur totale à 1,05 fois
+            cette valeur. Les suivants n’y gagnent presque rien.
+          - "Notre règle : arrêter quand l’erreur du calcul passe sous le quart de l’erreur de la grille."
+        image:
+          fichier: 23-arret.webp
+          credit: originale
+          alt: "Titre : après le cycle 11, plus rien à gagner. L’erreur totale en °C, sur une échelle logarithmique,
+            descend tout droit au fil des cycles en V, puis s’aplatit vers le onzième sur une ligne rouge en
+            tirets : l’erreur de la grille, vers 10⁻⁵."
+        enSavoirPlus: >-
+          Quand les points se rapprochent deux fois, l’erreur de la grille est divisée par 4. Il faut donc un
+          cycle de plus à chaque fois :
+
+
+          - 127 par côté: 0,00085 °C, 8 cycles
+
+          - 255: 0,00021 °C, 9 cycles
+
+          - 511: 0,000053 °C, 10 cycles
+
+          - 1 023: 0,000013 °C, 11 cycles
+
+
+          En partant de zéro, le cycle en V n’est donc pas tout à fait proportionnel. La carte « multigrille
+          complet » règle ce détail.
+
+
+          ## Sans connaître la réponse
+
+
+          Dans un vrai calcul, on estime l’erreur de la grille en comparant deux grilles, comme dans « Erreur,
+          ordre et convergence ». L’erreur du calcul s’estime par la différence entre deux cycles.
+
+
+          La réponse choisie est T = 500 · x(1 − x) · y(1 − y) · eˣ, en °C, sur un carré de 1 m.
+      - motCle: multigrille complet (full multigrid)
+        phrases:
+          - "Pourquoi partir de zéro ? Descends le chauffage b jusqu’à la plus petite grille et résous-y :
+            c’est presque gratuit. Remonte cette solution : c’est un bon départ pour la grille suivante.
+            Fais-y trois cycles, puis remonte encore."
+          - Le programme complet.py l’essaie de 961 à 65 025 inconnues. L’erreur totale reste à 1,2 fois celle
+            de la grille.
+          - "Trois est un réglage trouvé par essais, en connaissant la réponse. Il respecte notre règle à
+            chaque taille essayée. Le travail devient proportionnel au nombre de points : c’est un solveur
+            optimal."
+        code: code/complet.py
+        image:
+          fichier: 24-complet.webp
+          credit: originale
+          alt: "Titre : multigrille complet, partir du bas. Quatre niveaux : 1, 3, 7 et 15 points. Le trajet part du
+            bas. À chaque montée vers une grille nouvelle, un trait vert : un bon départ pour la grille plus
+            fine. Puis trois cycles en V, en violet, de plus en plus hauts."
+        enSavoirPlus: >-
+          ## Le coût
+
+
+          Trois cycles sur la grille fine, trois sur la suivante, quatre fois plus petite, et ainsi de suite :
+
+
+          = 3 × (1 + 1/4 + 1/16 + …)
+
+          moins de 4 cycles
+
+
+          Les transferts s’y ajoutent. Il en fallait onze en partant de zéro, pour un million de points.
+
+
+          ## Pourquoi trois ?
+
+
+          Sur 255 × 255 points, voici l’erreur du calcul, puis l’erreur totale, divisées par celle de la
+          grille :
+
+
+          - 1 cycle par grille: 20, puis 21
+
+          - 2 cycles: 1,3, puis 2,3
+
+          - 3 cycles: 0,22, puis 1,2
+
+
+          Notre règle demande moins de 0,25. Trois cycles y arrivent, de peu.
+
+
+          ## Lire le programme
+
+
+          complet.py importe cycle.py : enregistre les deux dans le même dossier. La fonction complet
+          s’appelle elle-même, comme cycle. T est la réponse choisie ; grille est la solution exacte des
+          équations, à très peu près.
+      - motCle: à erreur égale
+        phrases:
+          - "Un million de points, la même plaque, la même règle d’arrêt. Gradient conjugué : 2 177 tours.
+            Avec Cholesky incomplet : 677, mais ils doublent encore quand la grille est deux fois plus fine.
+            Avec un cycle en V comme préconditionneur : 5."
+          - Seule la transformée en sinus bat ici le multigrille complet. Mais elle exige un rectangle et la
+            même conduction partout.
+          - "Temps médians, sur un ordinateur et un seul fil. Préparer les matrices n’est pas compté : 0,5 s
+            pour le multigrille. L’ordre peut changer ailleurs."
+        image:
+          fichier: 25-comparer.webp
+          credit: originale
+          alt: "Titre : un million de points, même erreur. Un tableau : tours, milliards d’opérations, secondes.
+            Gradient conjugué : 2 177, 43, 55. Avec Cholesky incomplet : 677, 21, 75. Avec un cycle en V : 5,
+            0,50, 1,0. Méthode directe, bon ordre : 32 milliards, 9,5. Cycles en V : 11, 0,98, 1,5.
+            Multigrille complet : 0,37 et 0,6. Transformée en sinus : 0,07 s. Note : temps médians, un
+            ordinateur, un fil."
+        enSavoirPlus: >-
+          Processeur Intel de 2021, 8 cœurs, un seul fil ; Python 3.13, NumPy 2.3.5, SciPy 1.16.3. Essais
+          alternés : cinq pour les trois méthodes les plus longues, neuf pour les autres. D’autres programmes
+          tournaient : charge de 24 à 96 %.
+
+
+          ## Du plus court au plus long
+
+
+          - gradient conjugué: 48 à 63 s
+
+          - avec Cholesky incomplet: 66 à 99 s
+
+          - avec un cycle en V: 0,7 à 1,6 s
+
+          - directe: 7,7 à 12,8 s
+
+          - cycles en V: 1,3 à 1,9 s
+
+          - multigrille complet: 0,44 à 0,88 s
+
+          - sinus: 0,06 à 0,12 s
+
+
+          ## Ce qui n’est pas compté
+
+
+          - matrices du multigrille: 0,5 s
+
+          - Cholesky incomplet: 0,8 s
+
+          - vérifier l’arrêt: les nombres de tours sont fixés d’avance
+
+
+          La méthode directe est splu. Elle ignore la symétrie, d’où 32 milliards d’opérations au lieu des 16
+          de Cholesky. Un second chauffage ne lui coûte presque rien.
+      - motCle: algorithme ou programme ?
+        phrases:
+          - "Voici deux programmes du même multigrille complet. L’un décale des tableaux NumPy, comme
+            complet.py : 1,6 s. L’autre utilise des matrices creuses et leurs produits compilés : 0,6 s, une
+            fois les matrices prêtes."
+          - Mêmes tours, même réponse. Seule l’écriture change, et le temps est divisé par presque trois.
+          - Un chronomètre mesure donc l’algorithme et le programme ensemble. Pour juger l’algorithme, compte
+            les tours et les opérations, et regarde comment le temps grandit avec la taille.
+        image:
+          fichier: 26-programme.webp
+          credit: originale
+          alt: "Titre : même algorithme, deux programmes. Tableaux NumPy décalés, faciles à lire : 1,6 s. Matrices
+            creuses, produits compilés : 0,6 s. Dessous : mêmes tours, même réponse, seul le programme a
+            changé."
+        enSavoirPlus: >-
+          Mesures faites dans la même série, un million de points, neuf essais : de 1,2 à 3,6 s pour le
+          premier, de 0,44 à 0,88 s pour le second, après 0,5 s de préparation.
+
+
+          ## Pourquoi un tel écart ?
+
+
+          Nous ne l’avons pas décomposé. Les tableaux décalés créent beaucoup de copies temporaires : cela a
+          pu jouer. « Mesurer la performance et comprendre la mémoire » montre comment chercher.
+
+
+          ## Moins d’opérations, plus de temps
+
+
+          Avec Cholesky incomplet, le gradient conjugué fait deux fois moins d’opérations, mais dure ici plus
+          longtemps : 75 s au lieu de 55. À chaque tour, il résout deux systèmes triangulaires, que nous
+          confions à splu. Un programme écrit exprès pourrait changer l’ordre.
+
+
+          ## La transformée en sinus
+
+
+          C’est une cousine de la FFT. Elle donne la solution exacte des équations, sans aucun tour.
+      - motCle: oui, sous conditions
+        phrases:
+          - "Peut-on résoudre un million d’inconnues en temps proportionnel ? Oui, avec le multigrille complet
+            : 0,6 s sur notre ordinateur, 1,3 s en comptant la préparation des matrices. L’erreur est de
+            0,000016 °C, soit 1,2 fois celle de la grille."
+          - Pour quatre fois plus de points, il fait quatre fois plus d’opérations. Le temps total est
+            multiplié par 3,5 à 4,6.
+          - "Conditions : une diffusion à l’équilibre, une réponse lisse, une conduction qui varie doucement
+            et pareille dans tous les sens, des grilles emboîtées, un arrêt à l’erreur de la grille. Sinon,
+            mesure d’abord le facteur d’un cycle sur deux tailles."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Titre : quatre fois plus de points, environ quatre fois plus de temps. Quatre tailles, de 65 000 à 4
+            millions de points, sur des échelles logarithmiques. En vert, résoudre seulement. En bleu, un peu
+            plus haut, tout compris, avec la préparation. Les deux suivent à peu près la pente des tirets :
+            temps proportionnel. Note : plaque lisse et uniforme."
+        enSavoirPlus: >-
+          ## Résoudre, puis tout compter
+
+
+          - 65 025 points: 0,021 s, puis 0,066 s
+
+          - 261 121 points: 0,12 s, puis 0,28 s
+
+          - 1 046 529 points: 0,59 s, puis 1,3 s
+
+          - 4 190 209 points: 2,4 s, puis 4,4 s
+
+
+          Temps médians de sept à neuf essais. La préparation construit A et les transferts de toutes les
+          grilles. Si seul le chauffage change, on ne la refait pas. À un million de points, le temps total va
+          de 1,0 à 2,0 s.
+
+
+          ## Une conduction qui varie
+
+
+          Facteur du cycle, de 31 à 127 points par côté :
+
+
+          - de 1 à 7 d’un bord à l’autre: 0,20 à 0,21
+
+          - saut de 1 à 1 000, en biais: l’erreur grandit
+
+
+          Pour ces sauts, les trous ou les fibres, il existe des variantes. Elles se règlent et se vérifient
+          au cas par cas.
+    questions:
+      - question: Tu passes de 1 023 à 2 047 points par côté. Estime le travail du gradient conjugué, puis celui du
+          multigrille complet. (Compte 2,1 fois plus de tours.)
+        reponse: "Quatre fois plus de points. Gradient conjugué : 4 × 2,1 = 8,4 fois plus, soit environ 43 × 8,4 ≈ 360
+          milliards d’opérations. Multigrille complet : 4 fois plus, soit 0,37 × 4 ≈ 1,5 milliard. L’écart se
+          creuse avec la taille."
+      - question: Un article compare deux solveurs. Le premier s’arrête à l’erreur de la grille, le second quand le
+          résidu a été divisé par 10¹². Le premier gagne. Que réponds-tu ?
+        reponse: "La comparaison n’est pas juste : le second a travaillé pour des chiffres que la grille ne garantit
+          pas. Il faut le même arrêt pour les deux, à erreur égale, puis comparer les temps sur la même
+          machine, avec plusieurs essais."
+      - question: Tu dois calculer la température d’une plaque composite, à fibres. Que fais-tu avant de lancer dix
+          millions de points ?
+        reponse: Essaie le cycle sur deux petites grilles et mesure son facteur. S’il est proche de 0,2 sur les deux,
+          continue. S’il s’approche de 1, enlève d’abord des points dans le sens qui conduit bien, ou corrige
+          les points de ce sens d’un seul bloc. Puis mesure à nouveau.
