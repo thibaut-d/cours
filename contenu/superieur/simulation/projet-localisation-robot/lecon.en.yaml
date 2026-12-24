@@ -1,0 +1,1362 @@
+# Leçon en brouillon (vague 6, leçon J6, projet).
+# Public : supérieur, spécialisation. Frontière : EKF, UKF et particules sont enseignés dans « EKF, UKF et filtres particulaires » ; ici, on les assemble.
+# Assimilation, SLAM et navigation sont ailleurs.
+# Cas inventé : hall de 12 × 8 m, une balise par coin (distance et direction), robot à 0,5 m/s, un relevé par seconde, 60 s. Limite inventée : 0,30 m, 95 % du temps.
+# Bruits (écarts types) : roue 1 cm par seconde et usure fixe 1 % ; gyroscope 0,3° par seconde et biais fixe 0,5° par seconde ; balise 0,2 m et 3° ; départ 0,2 m et 5°.
+# Incidents : roue droite +0,3 m/s de 16 à 18 s ; balises 2 à 4 couvertes de 26 à 40 s ; balise 3 poussée de 1,5 m dès 46 s. Aucune équation des filtres ne les décrit ; porte et veille ont été choisies en les connaissant.
+# Vérité : dix petits pas par seconde, vitesse irrégulière ; le filtre avance d’un seul pas. Tournée montrée : graine 2026, non choisie.
+# Lettres : x, y, θ cap, b biais ; x̂, P, F, Q, H, R, K, ν, S, w, N, nₑ, n comme dans les leçons sur les filtres ; s avance (m) ; d, α distance et direction ; X, Y place d’une balise ; e erreur.
+# ± : marge à 95 %. Nombres : scripts/simulation/projet-localisation-robot.py (duel sur 200 tournées, séries de 1 000 pour la marge ; option --complet : le nuage entier et 500 autres tournées), code/ et le simulateur.
+titre: Locating a robot by sensor fusion
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 84
+langue: en
+statut: brouillon
+resume: "Wheels, gyroscope and beacons disagree. Where is the robot? Run the whole study: a rule set in
+  advance, a model, EKF and particles, incidents, then a check of the stated margin."
+sources:
+  - libelle: "Stanford, Principles of Robot Autonomy I, lecture 14 (PDF): EKF localisation with distance and
+      bearing to landmarks, validation gate, particle localisation"
+    url: https://stanfordasl.github.io/PoRA-I/aa274a_aut2223/pdfs/lecture/lecture_14.pdf
+  - libelle: "Chen and colleagues · Kalman Filter Auto-tuning, 2023: normalised error and innovation, chi-squared
+      law, overconfident or overcautious filter"
+    url: https://arxiv.org/abs/2306.07225
+  - libelle: "Borenstein and Feng · systematic odometry errors in mobile robots (PDF): fixed faults that build up,
+      accidents such as a slippery floor"
+    url: https://cs.au.dk/~ocaprani/legolab/DigitalControl.dir/NXT/Lesson10.dir/paper58.pdf
+  - libelle: "robot_localization · software manual: rejection thresholds for outliers, no rejection by default"
+    url: https://github.com/cra-ros-pkg/robot_localization/blob/noetic-devel/doc/state_estimation_nodes.rst
+introduction: >-
+  A robot crosses a hall. Its wheels, its gyroscope and some beacons each give it a position. They disagree.
+  Where is the robot?
+
+
+  This lesson is a project: a complete study, from the specification to the decision. There are few new ideas.
+  You put two filters together, you cause incidents, then you check that the error respects the stated margin.
+
+
+  You mainly need “EKF, UKF and particle filters” and “Observability and the Kalman filter”. “Calibrating and
+  stating an uncertainty” and “From randomness to data” help with the margins. The six programs, in Python
+  with NumPy, are optional. Save them in the same folder, in order, under the given names.
+
+
+  The hall, the robot, the noises, the incidents and the accepted error of 0.30 m are invented. A real robot
+  requires real measurements.
+chapitres:
+  - titre: The specification
+    introduction: Three sensors, three answers. Before mixing them, we must say which error we accept, and on
+      which paths we will judge. Set after the results, the limit would be worth nothing.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the question
+        phrases:
+          - "A robot carries crates in a hall 12 m by 8 m. It drives for 60 seconds, then we ask: where is it?"
+          - "Its wheels place it outside the hall, at x = 13.40 m. Its gyroscope, which measures rotation,
+            changes the heading: x = 8.72 m. The beacons, markers fixed at the four corners, answer x = 10.11
+            m."
+          - Write down your opinion. You will compare it with the last card but one.
+        image:
+          fichier: 01-trois-avis.webp
+          credit: originale
+          alt: "Title: one robot, three answers. A hall seen from above, with a green beacon at each corner. A grey dot,
+            start, at the bottom in the middle. Three dots: wheels, outside the hall, on the right; gyroscope,
+            higher up; beacons, at the bottom right. At the bottom: after 60 s, which one do you believe?"
+        enSavoirPlus: >-
+          ## A project, not a new theory
+
+
+          You already know the tools: the Kalman filter, the EKF and the particle cloud. Here you put them
+          together, put them under stress, then decide.
+
+
+          ## Five steps
+
+
+          - specification: the accepted error and the path
+
+          - model: what each sensor says
+
+          - filters: EKF, then particles
+
+          - incidents: oil, covers, pushed beacon
+
+          - judgement: does the error respect the margin?
+
+
+          Everything is made by a program: the hall, the robot, the sensors and the incidents. That is how we
+          can know the true position.
+
+
+          ## The two axes
+
+
+          x goes from left to right, y from bottom to top, in metres. Beacon 1 is at (0, 0), the others follow
+          anticlockwise.
+      - motCle: the rule, in advance
+        phrases:
+          - "The robot is 0.80 m wide. The narrowest aisle is 1.40 m: that leaves 0.30 m on each side."
+          - "Our rule, written before any calculation: the position error, in all directions, stays under 0.30
+            m for at least 95% of the time, over all rounds together."
+          - "These numbers are invented, for this aisle and this robot. And this rule protects nobody:
+            avoiding a pedestrian is the job of other sensors, called safety sensors."
+        formule: (1.40 − 0.80) ÷ 2 = 0.30 m
+        formuleTex: \dfrac{1.40 - 0.80}{2} = 0.30\ \text{m}
+        image:
+          fichier: 02-regle.webp
+          credit: originale
+          alt: "Title: 30 cm of room on each side. A blue robot seen from above, between two grey walls. At the top,
+            aisle 1.40 m. Under the robot, robot 0.80 m. On the left and right, a green arrow: 0.30 m. At the
+            bottom: rule: under 0.30 m, 95% of the time."
+        enSavoirPlus: >-
+          ## Which error?
+
+
+          It is the distance, on the floor, between the estimated position and the true one. We compute it
+          once per second.
+
+
+          = error = √(eₓ² + e_y²)
+
+
+          eₓ and e_y are the errors along x and along y.
+
+
+          The aisle limits only the sideways error. Counting the error along the path as well is stricter, and
+          simpler.
+
+
+          ## What the rule forgets
+
+
+          - heading: a robot at an angle takes more room
+
+          - driving: the robot does not follow the line to the millimetre
+
+          - duration: 5% of the time may be 3 seconds in a row
+
+
+          A real specification would deal with these three points. Ours stays simple, to compare methods.
+
+
+          ## And the margin?
+
+
+          The position alone is not enough. The filter also states its doubt. The last chapter checks that it
+          tells the truth.
+      - motCle: the round and its incidents
+        phrases:
+          - "The round is 30 m long, at 0.5 m per second: a little more than one lap of the hall. The robot
+            receives readings once per second."
+          - Three incidents await it. From 16 to 18 s, one wheel spins on oil. From 26 to 40 s, covers hide
+            three of the four beacons. From 46 s on, beacon 3 has been pushed 1.5 m by a trolley.
+          - Nobody tells the filters when, or where.
+        image:
+          fichier: 03-tournee.webp
+          credit: originale
+          alt: "Title: one round, three incidents. The hall seen from above and the looped path, from start. A red part
+            on the right: 1. oil. A purple part at the top left: 2. three beacons covered. At the top right, a
+            beacon moved to the left: 3. trolley. At the bottom: nobody tells the filters when, or where."
+        enSavoirPlus: >-
+          ## Two kinds of round
+
+
+          - calm: no incident; only the sensor noise
+
+          - with incidents: all three, in this order
+
+
+          A method may be enough in the first and fail in the second. We will always do both.
+
+
+          ## Why many rounds
+
+
+          A single round may be lucky. To compare, we make 200 of them. Each time, we draw again the start,
+          the wear of the wheels, the fault of the gyroscope and all the noises. All methods receive the same
+          readings.
+
+
+          The round drawn in this lesson is number 2026. It was not chosen.
+
+
+          ## The same incident everywhere
+
+
+          The time and size of the incidents do not change from one round to the next. Our percentages hold
+          for these incidents.
+      - motCle: a truth the filter does not know
+        phrases:
+          - If the measurements were made with the filter’s own equations, it would win in advance. The test
+            would prove almost nothing.
+          - So our truth differs from the model. The robot moves in ten small steps each second, at a slightly
+            uneven speed. Its wheels are worn. No equation in the filter describes the oil, the covers or the
+            trolley.
+          - "But the filter is still well served: we give it the true standard deviations of the noises, and
+            we chose its protections knowing the incidents. A real hall holds other surprises."
+        image:
+          fichier: 04-verite.webp
+          credit: originale
+          alt: "Title: two different worlds. On the left, made-up truth: 10 small steps, uneven speed, worn wheels, oil,
+            covers, pushed beacon. On the right, inside the filter: 1 step per second, constant speed, perfect
+            wheels, no such equation, fixed map. At the bottom: otherwise, the test proves little."
+        enSavoirPlus: >-
+          ## What the filter really knows
+
+
+          - the map: the initial position of the beacons
+
+          - the noises: the standard deviation of each sensor
+
+          - the start: within 0.2 m and 5°, as standard deviations
+
+          - each second: which beacons answer
+
+
+          It knows neither the time of the incidents, nor their size, nor the beacon involved. In a real hall,
+          the noises would have to be measured.
+
+
+          ## A small hidden fault
+
+
+          The filter believes that the robot turns evenly during the whole second. But a bend often starts or
+          ends halfway through. On leaving the bends, the filter therefore shifts a little: up to 3.6 cm on
+          average over 200 calm rounds. That is small next to 0.30 m, but it is not noise: repeating the round
+          does not remove it.
+    questions:
+      - question: Why write down the limit of 0.30 m before running the calculations?
+        reponse: Because we would be tempted to fit it to the result obtained. Here it comes from the aisle and the
+          robot, not from the filters. With an aisle of 1.20 m, it would fall to 0.20 m, and the decision
+          could change.
+      - question: A manufacturer shows a round in which its robot is never wrong by more than 0.10 m. What do you ask?
+        reponse: How many rounds, with which incidents, and how the true position was measured. A single round may be
+          lucky. And if the “truth” comes from the same model as the filter, the agreement proves little.
+  - titre: Motion model and sensors
+    introduction: To mix sensors, we need a common language. Which numbers describe the robot? What does each
+      sensor say about these numbers, and with what error?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: "the state: four numbers"
+        phrases:
+          - "The state is the list of numbers the filter looks for. Ours has four: n = 4."
+          - "There are x and y, the position in metres. There is θ, the heading: the angle of the robot’s
+            direction, counted from the x axis. Finally there is b, the gyroscope bias: a small rotation that
+            it adds every second, even at rest."
+          - Nobody knows b at the start. The filter will have to discover it on the way.
+        formule: state = (x, y, θ, b)
+        formuleTex: \text{state} = (x,\, y,\, \theta,\, b)
+        image:
+          fichier: 05-etat.webp
+          credit: originale
+          alt: "Title: four numbers for one robot. Two axes, x (m) and y. A blue robot, with dashed lines to the two
+            axes. An arrow shows its direction; the angle with the horizontal is labelled θ. On the right, a
+            purple box: gyro bias b. At the bottom: place, heading, and a hidden fault."
+        enSavoirPlus: >-
+          ## The units
+
+
+          - x, y: in metres
+
+          - θ: in radians in the program, in degrees in the text
+
+          - b: in degrees per second in the text
+
+
+          One turn is 360°, or 2π radians. The program multiplies by deg = π/180 to go from one to the other.
+
+
+          ## Why not the speed?
+
+
+          The lesson “Observability and the Kalman filter” put the speed in the state. Here, the wheels give
+          it directly, once per second. We use it to move the robot: it is simpler.
+
+
+          ## Why the bias?
+
+
+          A fixed fault is not noise. It always pushes the same way. Once in the state, it can be estimated,
+          then removed.
+      - motCle: "wheels and gyroscope: inputs"
+        phrases:
+          - "The wheels and the gyroscope say how the robot has just moved. The filter uses them to move its
+            estimate forward: they are inputs, not corrections."
+          - The distance rolled s, in metres, is the mean of the two wheels. The rotation Δθ, in degrees, is
+            the gyroscope’s, minus the bias b.
+          - "During the second, we take the heading in the middle of the bend, θ + Δθ/2: the chord follows the
+            arc better."
+        formule: next x = x + s · cos(θ + Δθ/2); next y = y + s · sin(θ + Δθ/2); next θ = θ + Δθ
+        formuleTex: \begin{gathered} x \leftarrow x + s\cos\left(\theta + \tfrac{\Delta\theta}{2}\right) \\ y
+          \leftarrow y + s\sin\left(\theta + \tfrac{\Delta\theta}{2}\right) \\ \theta \leftarrow \theta +
+          \Delta\theta \end{gathered}
+        image:
+          fichier: 06-roues.webp
+          credit: originale
+          alt: "Title: two wheels, one step. A blue robot at the start then at the end of a right-hand bend. Three arcs:
+            left wheel 0.6 m, the longest; forward 0.5 m, in the middle; right wheel 0.4 m, the shortest. At
+            the bottom: gyroscope: how much it turns; wheels: how far it goes."
+        enSavoirPlus: >-
+          ## An example
+
+
+          The left wheel rolls 0.6 m, the right one 0.4 m.
+
+
+          = s = (0.6 + 0.4) / 2 = 0.5 m
+
+
+          The wheels also give a rotation. They are 0.5 m apart.
+
+
+          = Δθ = (0.4 − 0.6) / 0.5
+
+          = −0.4 rad, or −23°
+
+
+          The minus sign means “to the right”. “Localisation and navigation” gives the details.
+
+
+          ## So, two rotations?
+
+
+          Yes, and that is lucky. The filter uses the gyroscope’s. The one from the wheels serves as a
+          witness: if the two disagree too much, a wheel has probably slipped.
+
+
+          ## Input or measurement?
+
+
+          We could have treated the gyroscope as a measurement, with the turning speed in the state. The model
+          would be longer. That choice is not tried here.
+      - motCle: noise and fixed fault
+        phrases:
+          - "Each sensor is wrong in its own way. Noise changes with every reading, and partly cancels out. A
+            fixed fault always pushes the same way: it builds up."
+          - The table gives the standard deviations we invented. For example, about one gyroscope in three has
+            a bias of more than 0.5° per second.
+          - Save the program under the name tournee.py. It makes the true path and the readings, then prints
+            four of the seconds.
+        code: code/tournee.py
+        image:
+          fichier: 07-bruits.webp
+          credit: originale
+          alt: "Title: each sensor has its own fault. A table with two columns, random and fixed. wheel: 1 cm per s,
+            worn by 1%. gyroscope: 0.3° per s, bias 0.5° per s. beacon, distance: 0.2 m, none. beacon,
+            direction: 3°, none. At the bottom: standard deviations, all invented."
+        enSavoirPlus: >-
+          ## Reading the output
+
+
+          Each block shows one second: the distance rolled, the rotation from the wheels (roues), the rotation
+          from the gyroscope (gyro), then the distance and direction of each visible beacon.
+
+
+          At 17 s, the wheels say 62.6° and the gyroscope 29.2°: the right wheel is spinning. At 31 s, only
+          one beacon answers.
+
+
+          ## The names
+
+
+          - BALISES: beacons; their positions, in metres
+
+          - VOIE: track; gap between the wheels, 0.5 m
+
+          - TOUR: lap; the planned bends, every 5 cm
+
+          - plie: fold; brings an angle between −180° and 180°
+
+          - tournee: round; makes the truth and the readings
+
+          - vus: seen; which beacons are visible
+
+
+          ## A source about wheels
+
+
+          Borenstein and Feng, cited below, also separate fixed faults, such as two wheels of different sizes,
+          from accidents, such as a slippery floor.
+      - motCle: "beacons: measurements"
+        phrases:
+          - "A beacon does not say where the robot is. It gives two numbers: its distance d, in metres, and
+            its direction α, the angle at which the robot sees it."
+          - This angle is counted from the robot’s heading. So a beacon tells us about both the place and the
+            heading.
+          - The filter computes the expected values with the function h. (X, Y) is the place of the beacon,
+            known from the map.
+        formule: d = √((X − x)² + (Y − y)²); α = atan2(Y − y, X − x) − θ
+        formuleTex: \begin{gathered} d = \sqrt{(X-x)^2 + (Y-y)^2} \\ \alpha = \operatorname{atan2}(Y-y,\, X-x) -
+          \theta \end{gathered}
+        image:
+          fichier: 08-balise.webp
+          credit: originale
+          alt: "Title: what a beacon gives. A blue robot at the bottom left, a green beacon at the top right. A dashed
+            green line links them: distance d. A blue arrow leaves the robot: heading of the robot. The angle
+            between the two is labelled α. At the bottom: α is measured from the heading."
+        enSavoirPlus: >-
+          atan2 gives the angle of a direction from its two sides. It picks the right quarter turn, as in
+          “From the circle to the sine wave”.
+
+
+          ## An example
+
+
+          The robot is at (6, 1.5), heading 0°. Beacon 3 is at (12, 8).
+
+
+          = X − x = 12 − 6 = 6 m
+
+          Y − y = 8 − 1.5 = 6.5 m
+
+          d = √(6² + 6.5²) = 8.85 m
+
+          α = atan2(6.5, 6) − 0°
+
+          = 47.3°
+
+
+          ## The slopes H
+
+
+          The EKF needs the tangent of h, the Jacobian H. For each beacon, H has two rows: one for d, one for
+          α. The heading column is 0 for the distance and −1 for the direction: if the robot turns 1° to the
+          left, it sees the beacon 1° further to the right.
+      - motCle: each one alone, each one wrong
+        phrases:
+          - "Let each sensor speak alone, on the same round. The wheels build up the wear and the spinning:
+            their path leaves the hall."
+          - With the gyroscope’s rotation, the spinning counts far less. But its bias turns the heading a
+            little further every second.
+          - The beacons build up nothing. The program looks for the position and heading that best fit the
+            last readings, by least squares. But each answer shakes, and the pushed beacon misleads it. Save
+            it under the name avis.py.
+        code: code/avis.py
+        image:
+          fichier: 09-contradiction.webp
+          credit: originale
+          alt: "Title: small faults add up. The hall seen from above, with four green beacons. From start, a red path,
+            wheels, leaves the hall at the bottom then on the right. A purple path, gyroscope, stays in the
+            hall but turns askew."
+        enSavoirPlus: >-
+          ## Reading the output
+
+
+          One line per opinion, at 60 s: wheels alone, wheels and gyroscope, beacons alone. The headings (cap)
+          are 170°, 129° and 71°.
+
+
+          ## How much for a bias?
+
+
+          A bias of 0.5° per second, for 60 s, turns the heading by 30°. After 10 m, such an angle shifts the
+          robot by more than 5 m.
+
+
+          ## Why not the mean?
+
+
+          The mean of the three gives (10.74, 4.83). A plain mean assumes similar errors. Here, one answer
+          that is wrong by 5 m pulls the others.
+
+
+          ## Reading the program
+
+
+          - avancer: move forward; moves the robot by one second
+
+          - attendu: expected distances and directions, and H
+
+          - ecart: gap; reading minus expected value
+
+          - moindres_carres: least squares; the Gauss-Newton method, seen in “Newton, quasi-Newton and
+          nonlinear fitting”
+    questions:
+      - question: The robot stands still for 20 s. What do the wheels and the gyroscope say, if the bias is 0.5° per
+          second?
+        reponse: "The wheels say “still”. The gyroscope reports a rotation of 0.5 × 20 = 10°, apart from the noise. So
+          this stop is an opportunity: if we know the robot is still, what the gyroscope reads is its bias."
+      - question: Why do the beacons not drift, although they are noisier than the wheels?
+        reponse: "Each reading starts afresh: its error is not added to the previous one. The wheels add one move to
+          the last, and keep all past errors. The two complement each other: wheels accurate over one second,
+          beacons reliable over time."
+      - question: The four noises in the table are right. Can we say that the filter’s model is right too?
+        reponse: No. The filter knows neither the wear of the wheels, nor the bends that start in the middle of a
+          second, nor the incidents. Correct noises do not repair an incomplete equation. That is why the last
+          chapter compares the error with the stated margin.
+  - titre: EKF, then particles
+    introduction: "The model is ready. We program two filters on the same readings, with the same start. On the
+      way, an angle trap, and an awkward question: would a simple recipe be enough?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: "predict: the doubt grows"
+        phrases:
+          - Each second, the EKF first moves its estimate with the wheels and the gyroscope. Its doubt, the
+            matrix P, grows at the same time.
+          - "F carries the old doubt along: a poorly known heading becomes a sideways gap. With 5° of doubt at
+            the start, each step of 0.5 m adds 4 cm."
+          - "Q adds the noise of the step: a standard deviation of 15 mm on the distance rolled, 0.3° on the
+            rotation. The last chapter will say where these 15 mm come from."
+        formule: P⁻ = F · P · Fᵀ + Q
+        formuleTex: P^- = F\,P\,F^{\mathsf T} + Q
+        image:
+          fichier: 10-predire.webp
+          credit: originale
+          alt: "Title: no beacon: the doubt grows. Three blue ellipses, larger and larger, linked by arrows: 1 s, 2 s, 3
+            s. They stretch mostly sideways. At the bottom: each step adds its noise Q."
+        enSavoirPlus: >-
+          P is the covariance of the state: 4 rows, 4 columns. The sign ⁻ means “before the beacons”.
+
+
+          ## The heading column
+
+
+          If the heading is wrong by a small angle, the robot goes off sideways.
+
+
+          = gap = distance × angle
+
+          = 0.5 m × 0.087 rad
+
+          = 0.044 m
+
+
+          F contains this slope. It is the Jacobian of the motion, as in “EKF, UKF and particle filters”.
+
+
+          ## The bias column
+
+
+          In F, the bias acts on the heading with slope −1: we subtract b from the rotation read. This link is
+          what will reveal it.
+
+
+          ## Q in the program
+
+
+          G turns two noises, distance and rotation, into doubts on x, y and θ. Q = G · (variances) · Gᵀ. We
+          add 0.02° per second on the bias, so that it can change slowly.
+      - motCle: correct with four beacons
+        phrases:
+          - "The four beacons give eight numbers. The innovation ν holds the eight gaps between read and
+            expected. The gain K turns them into four corrections: x, y, heading and bias."
+          - z holds the readings, h the expected values, H their slopes, R the beacon noise, S the doubt about
+            the innovation. x̂ is the estimated state; the sign ⁻ means “before the beacons”.
+          - Save the program under the name fusion.py. After 10 s, it reports x = 10.06 ± 0.08 m; everywhere,
+            ± is a 95% margin. Its two protections, the gate and the watch, come in the next chapter.
+        formule: ν = z − h(x̂⁻); S = H·P⁻·Hᵀ + R; K = P⁻·Hᵀ·S⁻¹; x̂ = x̂⁻ + K·ν
+        formuleTex: \begin{gathered} \nu = z - h(\hat x^-) \\ S = H P^- H^{\mathsf T} + R \\ K = P^- H^{\mathsf T}
+          S^{-1} \\ \hat x = \hat x^- + K\,\nu \end{gathered}
+        code: code/fusion.py
+        image:
+          fichier: 11-corriger.webp
+          credit: originale
+          alt: "Title: the EKF, first 25 seconds. The hall and its four beacons. A blue curve leaves from the bottom,
+            turns on the right, goes up then heads left. Dots mark 1 s, 10 s, 18 s and 25 s. At the bottom: 8
+            numbers read, 4 numbers corrected."
+        enSavoirPlus: >-
+          R holds variances: 0.2² m² for a distance, 3° squared for a direction. S is the covariance of the
+          innovation, H the Jacobian of h.
+
+
+          ## Reading the program
+
+
+          - x: all four numbers of the state, not only the abscissa
+
+          - co, si: cosine and sine of the heading
+
+          - SR: noise of the distance rolled, 15 mm
+
+          - P0: doubt at the start
+
+          - PORTE: gate; refuses a reading that is too surprising
+
+          - VEILLE: watch; rotation gap that betrays a slip
+
+          - glisse: true when a wheel slips
+
+          - ok: beacons that are visible and accepted
+
+          - suite: sequence; what we keep each second
+
+
+          The last line reduces P in Joseph form, seen with the Kalman filter.
+
+
+          ## Reading the output
+
+
+          At 18 s, just after the oil, the margin has doubled: ± 0.18 m. The watch saw the wheel spin, and the
+          filter doubts more. At 25 s, it is back to ± 0.09 m.
+      - motCle: the angle gap, wrapped
+        phrases:
+          - "The filter expects the beacon at 178°, it reads −179°. These two directions almost touch: a gap
+            of 3°. Plain subtraction says −357°, and the filter corrects the wrong way."
+          - Wrapping the gap brings it back between −180° and 180°. The program does it with atan2.
+          - "Test on 200 calm rounds: with the wrapped gap, the EKF stays under 0.30 m all the time, to within
+            0.1%. With plain subtraction, without a gate, only 14% of the time."
+        formule: wrapped(ν) = atan2(sin ν, cos ν)
+        formuleTex: \text{wrapped}(\nu) = \operatorname{atan2}(\sin\nu,\, \cos\nu)
+        image:
+          fichier: 12-angle.webp
+          credit: originale
+          alt: "Title: real gap: 3°. Plain subtraction: −357°. A circle, with two arrows almost on top of each other
+            pointing left: expected 178° and read −179°. A red arc goes almost all the way round: wrong way.
+            At the bottom: wrapped gap: 100% under 0.30 m; plain subtraction: 14%."
+        enSavoirPlus: >-
+          ## A fault that hides
+
+
+          Let us add the gate from the next chapter, which refuses readings that are too surprising. With
+          plain subtraction, we climb back to 96% of the time under 0.30 m. The rule is met, and the fault no
+          longer shows!
+
+
+          But the gate then refuses 62% of the beacon readings, instead of 0.1%. The filter works almost
+          blind. Always count the refusals.
+
+
+          ## A test to run
+
+
+          Give the program 178° and −179°: it must return 3°. Also try 358° and 1°: 3° again.
+
+
+          ## And the mean of headings?
+
+
+          The same trap awaits a mean of headings. In our cloud, the heading is not wrapped and the particles
+          stay close: their mean makes sense. With headings spread all round, it would not.
+      - motCle: discovering the bias
+        phrases:
+          - "No sensor measures the bias. Yet the filter finds it: if the beacons always correct the heading
+            the same way, the gyroscope must be turning a little too much."
+          - On our round, it starts from 0 ± 0.98° per second. It ends at 0.75 ± 0.18, for a true bias of 0.70.
+          - "Without the bias in the state, over 200 calm rounds, the error stays under 0.30 m. But the filter
+            is too sure of itself: its 95% ellipse contains the truth only 81% of the time."
+        image:
+          fichier: 13-biais.webp
+          credit: originale
+          alt: "Title: the filter learns the gyro bias. Horizontal axis: time, from 0 to 60 s; vertical axis: the bias,
+            from −1 to 1. Five blue dots with their margin: the first is very large, the next ones shrink. A
+            dashed grey line: true bias 0.7. At the bottom: degrees per second, 95% margin."
+        enSavoirPlus: >-
+          The 95% ellipse is the area where the filter places the robot, 95 times out of 100 according to
+          itself. The last chapter checks it.
+
+
+          ## What the bias changes
+
+
+          Error exceeded 5% of the time, calm rounds:
+
+
+          - bias estimated: 0.11 m
+
+          - bias forgotten: 0.15 m
+
+
+          The gap is small, because the beacons keep correcting. It grows when they fall silent: we will see
+          it with the incidents.
+
+
+          ## One more number has a price
+
+
+          Each number added to the state needs enough information to be found. A single beacon, at a single
+          instant, gives two numbers for four unknowns. Motion brings part of the rest: this is the question
+          of observability, seen with the Kalman filter.
+      - motCle: the cloud, on equal terms
+        phrases:
+          - "Second filter: 1,000 possible robots, each with its position, its heading and its bias. We move
+            them, weigh them with the beacons, copy the heaviest."
+          - "The duel is fair: same start, same readings, same noises, same protections as the EKF."
+          - Save the program under the name nuage.py. At the first reading, the effective size nₑ, the number
+            of particles that really count, falls to 21 out of 1,000.
+        code: code/nuage.py
+        image:
+          fichier: 14-nuage.webp
+          credit: originale
+          alt: "Title: 1000 possible robots. Three blue clouds. move: spread-out dots, all alike. weigh: in the centre,
+            dots of different sizes, the others pale. copy: a tighter cloud of equal dots. At the bottom: same
+            start, same readings as the EKF."
+        enSavoirPlus: >-
+          ## Where to seed?
+
+
+          A cloud must be seeded where the robot can be. Here, the start is known within 0.2 m and 5°: we seed
+          around it, with the same doubt P0 as the EKF.
+
+
+          ## Why 21?
+
+
+          The first reading is much more accurate than the starting cloud: almost all the possible robots are
+          far off. Few survive, and they must carry the rest.
+
+
+          ## Reading the program
+
+
+          - p: the particles, one row each
+
+          - w: their weights
+
+          - recopier: copy; the comb seen with particle filters
+
+          - filtre: filter; the whole loop
+
+          - lnw: logarithm of the weights, to avoid zeros
+
+          - m, S: mean and spread of the gap, for the gate
+
+
+          The cloud does without the tangents F and H. In exchange, it computes 4,000 distances per reading,
+          against 4 for the EKF.
+      - motCle: a simple recipe in the race
+        phrases:
+          - "A filter must beat a simple method. Here is ours, the mixture: we move with the wheels and the
+            gyroscope, then move closer to the beacons’ answer, by 30% of the gap."
+          - "Over 200 calm rounds, the mixture stays under 0.30 m for 99.8% of the time. The EKF reaches 100%,
+            the beacons alone 95.0%: right at the limit."
+          - So without incidents, in this hall, the mixture is enough for our rule.
+        image:
+          fichier: 15-calme.webp
+          credit: originale
+          alt: "Title: calm round: time under 0.30 m. Five bars. wheels: 12.8%. gyroscope: 17.3%. beacons alone: 95%.
+            mixture: 99.8%. EKF: 100%. A dashed line: required 95%."
+        enSavoirPlus: >-
+          ## The numbers
+
+
+          Error exceeded 5% of the time:
+
+
+          - wheels alone: 4.72 m
+
+          - wheels and gyroscope: 2.78 m
+
+          - beacons alone: 0.30 m
+
+          - mixture: 0.15 m
+
+          - EKF: 0.11 m
+
+
+          From one batch of 200 rounds to another, the percentages move by about 2.6 points for the gyroscope,
+          0.4 for the beacons and 0.1 for the mixture (95% margins).
+
+
+          ## Where does 30% come from?
+
+
+          From 200 other rounds, with incidents, looking at the truth. We tried 20, 30, 40 and 50%: 30 and 40%
+          tie. The EKF had the same advantage for its 15 mm setting. But it computes its share at each
+          reading: this is the gain K.
+
+
+          ## And the cloud?
+
+
+          Over 500 other calm rounds, 1,000 particles hold 99.3% of the time; 3,000 reach 100%, like the EKF.
+    questions:
+      - question: The filter expects a beacon at −175° and reads 170°. Which gap must it use?
+        reponse: Subtraction gives 170 − (−175) = 345°. Wrapped between −180° and 180°, that is 345 − 360 = −15°. So
+          the beacon is seen 15° further to the right than expected.
+      - question: Why give the cloud the same start and the same protections as the EKF?
+        reponse: Otherwise we no longer compare the filters, but what we gave them. A cloud seeded over the whole hall
+          would look worse; so would an EKF without a gate. With equal information, the remaining gap comes
+          from the method and its settings.
+      - question: On a calm round, the mixture meets the rule. Why go on with the EKF?
+        reponse: "For two reasons to be checked, not believed: it might resist incidents better, and it gives a margin
+          at every instant. If no incident were possible and the margin were useless, the mixture would be the
+          right choice."
+  - titre: Disturbing the sensors
+    introduction: A calm round does not prove much. Let us hide beacons, make a wheel spin, move a marker. Which
+      methods still keep the 0.30 m rule?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: "your turn: hidden beacons"
+        phrases:
+          - From 26 to 40 s, covers hide three beacons. One is left. What becomes of the estimated path? Make
+            your prediction, then run the test.
+          - "Then change one setting at a time: the number of beacons, their noise, that of the wheels and the
+            gyroscope. Watch the ellipse around the estimate, the 95% doubt."
+          - It is a single round, with no oil and no trolley, and the filter knows the noises you choose.
+        simulation: balises-cachees
+        image:
+          fichier: 16-balises.webp
+          credit: originale
+          alt: "Title: three beacons hidden for 15 s. The hall seen from above. Three corners carry a red cross:
+            covered. At the bottom left, a green beacon: the only one left. A dashed green line links it to a
+            blue robot, at the top. At the bottom: where will the estimated path go?"
+        enSavoirPlus: >-
+          ## What you set
+
+
+          - visible beacons: 4, 1 or none, from 26 to 40 s
+
+          - beacon noise: 0.1, 0.2 or 0.5 m on the distance
+
+          - wheels and gyroscope: normal noise, or four times stronger
+
+
+          The noise on the direction follows that of the distance: 1.5°, 3° or 7.5°.
+
+
+          ## What you read
+
+
+          The error is the distance between the true robot and the estimate. The stated margin is computed by
+          the filter: it does not know the error.
+
+
+          ## One round is not a statistic
+
+
+          All the pictures come from the same draw: only the settings change. The card “a single beacon” will
+          give the result over 200 rounds. In this simulator, the wheels are not worn; the bends cut in
+          mid-second are there.
+      - motCle: a single beacon
+        phrases:
+          - "With a single beacon, one reading is not enough. The robot can be anywhere on a circle around it:
+            it would see the same distance and the same direction."
+          - "Driving does not help: the whole path can turn around the beacon. One number out of four is
+            missing. With two beacons, nothing is missing."
+          - "But the filter knew where it was before the covers. In 15 s, it forgets little: 95% of the time,
+            the error stays under 0.13 m (200 rounds, no other incident)."
+        image:
+          fichier: 17-une-balise.webp
+          credit: originale
+          alt: "Title: one reading, the same everywhere. A green beacon at the centre of a grey circle. Four blue robots
+            on the circle, each turned the same way relative to the beacon, linked to it by dashed lines of
+            equal length. At the bottom: same distance, same direction seen."
+        enSavoirPlus: >-
+          ## The exact count
+
+
+          We stack the slopes H of eight readings, carried by F, as for observability. The rank says how many
+          numbers can be recovered, in the linearised model.
+
+
+          - 1 beacon, 1 reading: rank 2 out of 4
+
+          - 1 beacon, 8 readings: rank 3 out of 4
+
+          - 2 beacons, 8 readings: rank 4 out of 4
+
+
+          The path we tried contains straight lines and bends.
+
+
+          ## And with no beacon at all?
+
+
+          During the 15 s, the error exceeded 5% of the time rises to 0.22 m. The error stays under 0.30 m at
+          99% of the instants. Beyond 15 s, we have not tried.
+
+
+          ## A robot switched on there
+
+
+          If it starts under the covers, with no known position, a single beacon will not save it. Memory does
+          all the work.
+      - motCle: the watch against slipping
+        phrases:
+          - "On the oil, the right wheel turns too much: the wheels say 62.6°, the gyroscope 29.2°. This
+            contradiction is a signal."
+          - "The watch compares the two rotations. Beyond a gap of 8°, the filter no longer trusts the
+            distance rolled: its noise goes from 15 mm to 0.30 m for that second."
+          - "From 16 to 25 s, over 200 rounds, the EKF without the watch holds 80% of the time, and its
+            ellipse almost never contains the truth. With the watch: 100% and 97%."
+        formule: alert if |wheel rotation − gyroscope rotation| > 8°
+        formuleTex: "|\\Delta\\theta_{\\text{wheels}} - \\Delta\\theta_{\\text{gyro}}| > 8°"
+        image:
+          fichier: 18-glissement.webp
+          credit: originale
+          alt: "Title: a wheel spins on oil. Two pairs of bars. no watch, in red: < 0.30 m, 80%; in ellipse, 2%. with
+            watch, in blue: 100% and 97%. At the bottom: seconds 16 to 25, 200 rounds."
+        enSavoirPlus: >-
+          ## Why 8°?
+
+
+          Without slipping, the two rotations differ by about 1.7° as a standard deviation: mostly the noise
+          of the two wheels. 8° is almost five times larger. Over 200 calm rounds, no false alert. The spin we
+          tried creates a gap of about 34°.
+
+
+          ## What the watch cannot see
+
+
+          Let both wheels spin together, by 0.15 m each. The distance rolled is as wrong as before, but the
+          rotations still agree. The watch stays silent: we fall back to 78% of the time, and 2% in the
+          ellipse.
+
+
+          ## A guided choice
+
+
+          The 0.30 m used on alert was chosen wide, knowing the size of the slip. A stronger spin would need
+          more.
+      - motCle: "the gate: refusing a reading"
+        phrases:
+          - "A pushed beacon lies. The gate judges it: if the innovation ν is far too large for its covariance
+            S, the filter ignores this reading."
+          - "The threshold comes from the chi-squared law for two numbers: distance and direction. A good
+            reading exceeds 13.8 only once in 1,000."
+          - "Over 200 rounds, a beacon pushed by 1.5 m is refused 89% of the time. Pushed by 1 m, only 33%:
+            this small fault gets through, and it misleads the protected filter the most, among the five we
+            tried."
+        formule: refuse if νᵀ · S⁻¹ · ν > 13.8
+        formuleTex: \nu^{\mathsf T} S^{-1} \nu > 13.8
+        image:
+          fichier: 19-porte.webp
+          credit: originale
+          alt: "Title: a small push gets through the gate. Horizontal axis: push of beacon 3, up to 3 m; vertical axis:
+            from 0 to 0.6 m. A red curve keeps rising: no gate. A blue curve, gate, rises a little up to 1 m
+            then comes back down. At the bottom: error in m, exceeded 5% of the time."
+        enSavoirPlus: >-
+          Here, each beacon is judged on its own: ν has two numbers.
+
+
+          ## Five pushes
+
+
+          Error exceeded 5% of the time, after 46 s, without the gate then with it:
+
+
+          - 0.5 m: 0.14 then 0.14 m
+
+          - 1 m: 0.22 then 0.17 m
+
+          - 1.5 m: 0.30 then 0.12 m
+
+          - 2 m: 0.39 then 0.11 m
+
+          - 3 m: 0.55 then 0.11 m
+
+
+          ## The doubt becomes wrong
+
+
+          With a push of 1 m, the error stays small. But the 95% ellipse now contains the truth only 67% of
+          the time, even with the gate.
+
+
+          ## Where does 13.8 come from?
+
+
+          For two numbers, the probability of exceeding c is e^(−c/2).
+
+
+          = e^(−6.9) ≈ 0.001
+
+
+          Some software has no gate at first. The robot_localization manual says so: by default, nothing is
+          refused.
+      - motCle: the trap of the overconfident filter
+        phrases:
+          - The gate judges the readings with the filter’s doubt. If this doubt is too small, it refuses the
+            good ones, and the filter gets lost.
+          - "Test: no beacon from 26 to 40 s, and the bias forgotten. Without a gate, the filter recovers when
+            the beacons return: 99% of the time under 0.30 m. With the gate: 81%, and 11% of the 200 rounds
+            end more than 1 m away."
+          - "With the bias in the state, the gate no longer gets in the way: 100%. Set the doubt first, the
+            gate second."
+        image:
+          fichier: 20-trop-sur.webp
+          credit: originale
+          alt: "Title: sure of itself, and lost. On the left, bias ignored: a small red ellipse, a cross, and a black
+            dot further away, truth; refuses good readings. On the right, bias learned: a large blue ellipse
+            that contains the black dot; accepts them. At the bottom: the gate trusts the ellipse."
+        enSavoirPlus: >-
+          The percentages count the instants from 41 to 60 s, after the beacons return. The one for the gate
+          without bias, 80.5%, has a margin of ± 4.8; the 11% of lost rounds, a margin of ± 4 points.
+
+
+          ## The vicious circle
+
+
+          1. The doubt is too small.
+
+          2. So a good reading looks impossible.
+
+          3. The gate refuses it, and the error grows.
+
+          4. The next reading looks even more impossible.
+
+
+          ## The same trap at the start
+
+
+          Let us launch the EKF with a random starting heading, stating a standard deviation of 60°. Without a
+          gate, none of the 200 calm rounds ends more than 1 m away. With the gate, 6.5% get lost.
+
+
+          ## A remedy
+
+
+          Count the refusals. If almost all beacons are refused several times in a row, the filter is probably
+          the one that is wrong. This rule is not programmed here.
+      - motCle: the duel, with incidents
+        phrases:
+          - Here are 200 rounds with the three incidents. The mixture was given a way to sort beacons, set by
+            looking at the truth; a single beacon is enough for it.
+          - "Three methods meet the rule: the sorted mixture, under 0.30 m for 98.2% of the time; the cloud of
+            1,000 particles, 99.5%; the full EKF, with gate and watch, 99.9%."
+          - "The difference lies in the worst errors: 3.4 m, 1.8 m and 0.4 m. And the mixture states no
+            margin."
+        image:
+          fichier: 21-incidents.webp
+          credit: originale
+          alt: "Title: three incidents, five methods. Five bars for the time under 0.30 m, and on the right the worst
+            error. beacons alone: 59.3%, 6.2 m. plain EKF: 94.9%, 0.5 m. sorted mixture: 98.2%, 3.4 m. 1000
+            particles: 99.5%, 1.8 m. full EKF: 99.9%, 0.4 m. A dashed line: required 95%."
+        enSavoirPlus: >-
+          ## The table
+
+
+          Time under 0.30 m with its 95% margin, then worst error:
+
+
+          - beacons alone: 59.3 ± 0.5%; 6.2 m
+
+          - plain EKF: 94.9 ± 0.5%; 0.5 m
+
+          - sorted mixture: 98.2 ± 0.8%; 3.4 m
+
+          - 1,000 particles: 99.5 ± 0.7%; 1.8 m
+
+          - full EKF: 99.9%; 0.4 m
+
+
+          ## The sorted mixture
+
+
+          It covers 30% of the gap and ignores a beacon more than 0.70 m, or 10.5°, from the expected value.
+          With a single beacon, it makes the smallest correction that explains the reading. If it required
+          two, it would fall to 84.1%: one detail in a program can decide a duel.
+
+
+          ## The plain EKF, without protection
+
+
+          Here, 200 rounds do not settle it: 95% is within the margin. Over 1,000 others, it reaches 94.6 ±
+          0.2%: it fails narrowly. Counting only the sideways error, it would pass: 98.6%.
+    questions:
+      - question: The robot goes straight, then both wheels spin equally on a wet cover. Does the watch go off?
+        reponse: "If both wheels spin in the same way, the wheels and the gyroscope still report the same rotation:
+          the watch stays silent. Yet the distance rolled is wrong. Another witness would be needed, such as a
+          free wheel or a camera facing the floor."
+      - question: Your filter suddenly refuses every reading from every beacon. Whom do you blame?
+        reponse: The filter first. Four beacons lying at the same time is unlikely; a filter that is overconfident and
+          shifted is a known trap. We widen its doubt, or restart from a position found by least squares, then
+          look for the cause.
+      - question: Why not lower the threshold of 13.8, to catch small pushes?
+        reponse: Because good readings would be refused too. With a threshold of 5.99, one good reading in twenty
+          would go. And a push of 0.5 m would often stay hidden in the noise of the distance, 0.2 m, and the
+          filter’s doubt. A gate stops big faults, not small ones.
+  - titre: Judging consistency
+    introduction: "The filter gives a position and a margin. The position is good, but does the margin tell the
+      truth? A margin that is too small is dangerous: we trust it at the wrong moment."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: does the ellipse keep its word?
+        phrases:
+          - "In the simulation, we know the error e = (eₓ, e_y). We divide it by the stated doubt P, limited
+            to x and y: this is the normalised error."
+          - If the filter tells the truth, it follows the chi-squared law for two numbers. It is 2 on average,
+            and stays under 5.99 in 95% of cases. This limit draws the 95% ellipse.
+          - "At the last second of 60 calm rounds, 57 errors are inside, or 95%. This is compatible with the
+            promise, within 6 points: 60 rounds do not show a small fault."
+        formule: eᵀ · P⁻¹ · e < 5.99 in 95% of cases
+        formuleTex: e^{\mathsf T} P^{-1} e < 5.99
+        image:
+          fichier: 22-ellipse.webp
+          credit: originale
+          alt: "Title: the ellipse must catch 95%. A large blue circle contains blue dots; three red dots are outside,
+            on the right. The dots lean to the right. At the bottom: 60 calm rounds: 57 errors inside."
+        enSavoirPlus: >-
+          In the picture, each error is divided by its own doubt: all the ellipses become the same circle.
+
+
+          ## One round is not enough
+
+
+          On our single round 2026, without incidents, 45 seconds out of 60 are in the ellipse. Is this a
+          failure? Not necessarily: about 3 calm rounds in 100 do as badly. The error at one second looks like
+          the one before: when it leaves, it stays outside for a while. Many independent rounds are needed.
+
+
+          ## Why the dots lean
+
+
+          With a perfect filter, they would be centred. At 60 s, the robot is leaving a bend. The filter
+          believes that the rotation is even during the whole second, and shifts by about 3 cm. Over 1,000
+          rounds, only 92% are inside at this instant, against 95% over the whole duration: the plot had
+          hinted at it.
+      - motCle: two checks, two verdicts
+        phrases:
+          - On a real robot, the error is unknown. So we check the innovations, divided by their doubt S. The
+            program juger.py (judge) runs both checks, and aims for 1.
+          - "Let us set the noise of the distance rolled to 8 mm, as the wheels suggest. The innovations give
+            0.99: all is well. The true error gives 1.39: the filter is overconfident."
+          - At 15 mm, it falls to 1.03. So we chose 15 mm, by looking at the truth of calm rounds.
+        code: code/juger.py
+        image:
+          fichier: 23-juger.webp
+          credit: originale
+          alt: "Title: two checks, two verdicts. Two pairs of bars and a dashed line at 1. wheels set to 8 mm:
+            innovations, in green, 0.99; true error, in purple, 1.39. wheels set to 15 mm: 0.98 and 1.03. At
+            the bottom: 1 = as promised."
+        enSavoirPlus: >-
+          ## Where do 8 mm come from?
+
+
+          Two wheels at 1 cm: their mean has a standard deviation of 7 mm. The wear, 1% of 0.5 m per wheel,
+          adds 3.5 mm.
+
+
+          = √(7.1² + 3.5²) = 7.9 mm
+
+
+          But wear is not noise: it always pushes the same way. The filter believes it changes, and doubts too
+          little. The 15 mm compensate, without fixing the cause.
+
+
+          ## Reading the program
+
+
+          - khi2: chi-squared; innovations divided by S, summed
+
+          - ddl: degrees of freedom; how many numbers were read
+
+          - nees: true error divided by P
+
+          - dedans: inside; share of instants in the ellipse
+
+
+          The program divides each sum by its expected value: hence the target of 1. With 60 rounds, chance
+          alone moves the innovations by about ± 0.02.
+
+
+          ## Better than 15 mm
+
+
+          We could put the wear in the state, like the bias. This is not tried here.
+      - motCle: what the innovations cannot see
+        phrases:
+          - "Another fault: the map of the beacons is shifted by 0.5 m, all together. The robot then believes
+            it is 0.5 m away from its true place, at every instant."
+          - "The innovations give 1.00: perfect. And yet the ellipse never contains the truth, to within 1%
+            (200 calm rounds)."
+          - "It makes sense: the filter compares its sensors with each other and with its map. If everything
+            shifts together, nothing disagrees. An outside measurement is needed, a tape measure for example."
+        image:
+          fichier: 24-aveugle.webp
+          credit: originale
+          alt: "Title: the whole map is 0.5 m off. A hall seen from above. At each corner, a pale beacon and, further
+            right, a green one. In the centre, a pale robot, believed, and a blue robot further right, true.
+            At the bottom: innovations: 1.00, all is well; truth in the ellipse: 0%."
+        enSavoirPlus: >-
+          ## A useful check, but half-blind
+
+
+          - it sees: a badly set noise, a single beacon that lies a lot
+
+          - it sees poorly: a slow, fixed fault, like wheel wear
+
+          - it cannot see: a shift common to the whole map
+
+
+          The lesson “Observability and the Kalman filter” called this a blind spot.
+
+
+          ## What to do on a real robot?
+
+
+          Stop it at a few places marked on the floor. Measure its position with a tape measure or a surveying
+          instrument. Compare with the estimate and its margin. Ten stops are worth more than ten thousand
+          innovations for finding this fault.
+
+
+          ## What the source says
+
+
+          Chen and colleagues, cited below, point it out: the normalised error requires the truth, hence a
+          simulation or an outside means of measurement.
+      - motCle: the margin after the pushed beacon
+        phrases:
+          - Take 1,000 other rounds with incidents, and the full EKF. Up to 45 s, despite the oil and the
+            covers, the 95% ellipse contains the truth 95% of the time.
+          - After the trolley’s push, it is 90%, and only 73% in the last three seconds. The gate often
+            refuses beacon 3, but the readings that get through pull the estimate.
+          - The position is still good. The stated margin, however, has become too small. The answer will have
+            to take this into account.
+        image:
+          fichier: 25-apres.webp
+          credit: originale
+          alt: "Title: truth inside the 95% ellipse. Three bars and a dashed line, promised 95%. before the push, in
+            blue: 95%. after the push, in red: 90%. last 3 seconds, in red: 73%. At the bottom: 1000 rounds,
+            full EKF."
+        enSavoirPlus: >-
+          ## Why so late?
+
+
+          From 46 to 54 s, the ellipse still holds: 95%. Then two faults add up.
+
+
+          - gate: it refuses 99% of the bad readings at 46 s, but 73% at 56 s; they look more credible as the
+          robot moves elsewhere
+
+          - bend: the robot is leaving one; even on a calm round, only 91% are inside in the last three
+          seconds
+
+
+          ## Did the innovations see it?
+
+
+          A little. Divided by their expected value, they give 0.98 before the push and 1.15 after, once the
+          refusals are removed. The number of refusals speaks louder: from 0.1% to 22.2% of the readings.
+
+
+          ## And the cloud?
+
+
+          In the duel, the ellipse of the 1,000-particle cloud contains the truth 86% of the time, against 94%
+          for the full EKF: it keeps too few different robots.
+      - motCle: where is the robot?
+        phrases:
+          - At 60 s, the full EKF places it at x = 9.97 m and y = 2.40 m, to within 0.16 m, 95 times out of
+            100.
+          - "The 0.16 m comes from 1,000 rounds with the same incidents, where the truth is known. The filter
+            itself states ± 0.08 m on x and on y: too little. A real robot does not know the truth; here, it
+            is at x = 9.86 and y = 2.41, 0.11 m away."
+          - "The rule is met: 99.9% of the time under 0.30 m. This holds for this hall, these noises and these
+            three incidents."
+        formule: (9.97, 2.40) m, to within 0.16 m (95%)
+        formuleTex: (9.97,\, 2.40)\ \text{m, within } 0.16\ \text{m}
+        code: code/reponse.py
+        image:
+          fichier: 26-reponse.webp
+          credit: originale
+          alt: "Title: zoom on the last second. A blue circle of radius 0.16 m around a blue dot, EKF. On the left,
+            inside the circle, a black dot: truth. On the right, on the edge of the circle, a green dot:
+            beacons. At the bottom: x = 9.97 m, y = 2.40 m."
+        enSavoirPlus: >-
+          Save the program under the name reponse.py (answer). It prints both filters and the truth (vrai).
+
+
+          ## The opinions from the start
+
+
+          Their distance from the truth, at 60 s:
+
+
+          - wheels alone: 5.2 m
+
+          - wheels and gyroscope: 3.5 m
+
+          - beacons alone: 0.26 m
+
+          - mean of the three: 2.6 m
+
+          - full EKF: 0.11 m
+
+
+          The beacons alone were quite close, at this instant.
+
+
+          ## The cloud
+
+
+          It places the robot at (9.98, 2.40), 0.12 m from the truth. The two filters agree, but they share
+          the same assumptions and the same readings.
+
+
+          ## Why not ± 0.08?
+
+
+          The two numbers are not quite alike: ± 0.08 m is for one axis. As a distance, this doubt would give
+          0.10 m. So 0.06 m is still missing: at 60 s, the ellipse contains the truth only 74% of the time.
+
+
+          From one batch of 200 rounds to another, this 0.16 m goes from 0.15 to 0.18 m.
+      - motCle: decide, and know when to change
+        phrases:
+          - If the beacons stay visible and nothing slips, the mixture is enough for our rule.
+          - "With incidents like ours, the sorted mixture, the cloud and the full EKF all meet the rule. We
+            take the full EKF: the smallest worst error, a margin at every instant, and far fewer calculations
+            than the cloud."
+          - But its protections target our three incidents. If, in addition, the gyroscope bias jumps by 2°
+            per second on the way, it falls to 55%; the EKF without protection keeps 95%. A new incident calls
+            for a new test.
+        image:
+          fichier: 27-choisir.webp
+          credit: originale
+          alt: "Title: which method for which hall? Four lines. beacons always seen: mixture. slips, hidden beacons:
+            full EKF. gyroscope fails: full EKF: 55%. unknown start: no gate at first. At the bottom: a new
+            incident calls for a new test."
+        enSavoirPlus: >-
+          ## Two other cases
+
+
+          If the start is unknown, wait before closing the gate. If the robot can be in several places, the
+          cloud comes back.
+
+
+          ## What would overturn the decision
+
+
+          - a gyroscope that goes wrong: the gap stays under the 8° of the watch, then the gate refuses the
+          good beacons
+
+          - both wheels spinning: the watch sees nothing
+
+          - a beacon pushed by 1 m: the gate rarely refuses it, and the margin becomes wrong
+
+          - a shifted map: nothing reports it
+
+
+          ## The method, to be reused
+
+
+          1. Write the rule before the calculations.
+
+          2. Make a truth that differs from the model.
+
+          3. Put a simple method in the race.
+
+          4. Add incidents one by one, then all.
+
+          5. Check the margin, not only the error.
+
+          6. Give the answer with its conditions.
+
+
+          ## Before a real robot
+
+
+          Measure the noises and the places of the beacons. Also plan a stop for when the robot no longer
+          knows where it is.
+    questions:
+      - question: Your real robot’s innovations give 1.00. Can you guarantee its position?
+        reponse: No. The sensors agree with each other and with the map, that is all. A map shifted by 0.5 m also gave
+          1.00. The position must be measured by another means, at a few places.
+      - question: A filter has a normalised error of 4 on average, for two numbers. What do you think of its margin?
+        reponse: We expect 2. So the squared error is twice too large for the stated doubt. The stated standard
+          deviations are too small by a factor of √2, about 1.4, on average. Before widening them, look for a
+          forgotten fixed fault, such as a bias.
+      - question: The rule becomes 0.10 m. Is the full EKF still suitable?
+        reponse: "No: even without incidents, its error exceeds 0.11 m for 5% of the time, so it exceeds 0.10 m a
+          little more often. More accurate or more numerous beacons would be needed, or a correction of the
+          wheel wear, then a new study."

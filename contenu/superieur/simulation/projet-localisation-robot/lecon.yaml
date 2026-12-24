@@ -1,0 +1,1414 @@
+# Leçon en brouillon (vague 6, leçon J6, projet).
+# Public : supérieur, spécialisation. Frontière : EKF, UKF et particules sont enseignés dans « EKF, UKF et filtres particulaires » ; ici, on les assemble.
+# Assimilation, SLAM et navigation sont ailleurs.
+# Cas inventé : hall de 12 × 8 m, une balise par coin (distance et direction), robot à 0,5 m/s, un relevé par seconde, 60 s. Limite inventée : 0,30 m, 95 % du temps.
+# Bruits (écarts types) : roue 1 cm par seconde et usure fixe 1 % ; gyroscope 0,3° par seconde et biais fixe 0,5° par seconde ; balise 0,2 m et 3° ; départ 0,2 m et 5°.
+# Incidents : roue droite +0,3 m/s de 16 à 18 s ; balises 2 à 4 couvertes de 26 à 40 s ; balise 3 poussée de 1,5 m dès 46 s. Aucune équation des filtres ne les décrit ; porte et veille ont été choisies en les connaissant.
+# Vérité : dix petits pas par seconde, vitesse irrégulière ; le filtre avance d’un seul pas. Tournée montrée : graine 2026, non choisie.
+# Lettres : x, y, θ cap, b biais ; x̂, P, F, Q, H, R, K, ν, S, w, N, nₑ, n comme dans les leçons sur les filtres ; s avance (m) ; d, α distance et direction ; X, Y place d’une balise ; e erreur.
+# ± : marge à 95 %. Nombres : scripts/simulation/projet-localisation-robot.py (duel sur 200 tournées, séries de 1 000 pour la marge ; option --complet : le nuage entier et 500 autres tournées), code/ et le simulateur.
+titre: Localiser un robot par fusion de capteurs
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 84
+langue: fr
+statut: brouillon
+resume: "Roues, gyroscope et balises se contredisent. Où est le robot ? Mène l’étude entière : règle fixée
+  d’avance, modèle, EKF et particules, incidents, puis vérification de la marge annoncée."
+sources:
+  - libelle: "Stanford, Principles of Robot Autonomy I, cours 14 (PDF) : localisation par EKF avec distance et
+      direction de repères, porte de validation, localisation par particules"
+    url: https://stanfordasl.github.io/PoRA-I/aa274a_aut2223/pdfs/lecture/lecture_14.pdf
+  - libelle: "Chen et collègues · Kalman Filter Auto-tuning, 2023 : erreur et innovation normalisées, loi du
+      khi-deux, filtre trop sûr ou trop prudent"
+    url: https://arxiv.org/abs/2306.07225
+  - libelle: "Borenstein et Feng · erreurs systématiques des roues d’un robot mobile (PDF) : défauts fixes qui
+      s’accumulent, accidents comme un sol glissant"
+    url: https://cs.au.dk/~ocaprani/legolab/DigitalControl.dir/NXT/Lesson10.dir/paper58.pdf
+  - libelle: "robot_localization · notice du logiciel : seuils de refus des mesures aberrantes, aucun refus par
+      défaut"
+    url: https://github.com/cra-ros-pkg/robot_localization/blob/noetic-devel/doc/state_estimation_nodes.rst
+introduction: >-
+  Un robot traverse un hall. Ses roues, son gyroscope et des balises lui donnent chacun une position. Elles se
+  contredisent. Où est le robot ?
+
+
+  Cette leçon est un projet : une étude complète, du cahier des charges à la décision. Il y a peu de notions
+  nouvelles. Tu assembles deux filtres, tu provoques des incidents, puis tu vérifies que l’erreur respecte la
+  marge annoncée.
+
+
+  Il te faut surtout « EKF, UKF et filtres particulaires » et « Observabilité et filtre de Kalman ». «
+  Étalonner et exprimer une incertitude » et « Du hasard aux données » aident pour les marges. Les six
+  programmes, en Python avec NumPy, sont facultatifs. Enregistre-les dans le même dossier, dans l’ordre, sous
+  le nom donné.
+
+
+  Le hall, le robot, les bruits, les incidents et l’erreur admise de 0,30 m sont inventés. Un vrai robot
+  demande de vraies mesures.
+chapitres:
+  - titre: Cahier des charges
+    introduction: Trois capteurs, trois réponses. Avant de les mélanger, il faut dire quelle erreur on accepte, et
+      sur quels trajets on jugera. Fixée après les résultats, la limite ne vaudrait plus rien.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: la question
+        phrases:
+          - "Un robot transporte des bacs dans un hall de 12 m sur 8 m. Il roule 60 secondes, puis on demande
+            : où est-il ?"
+          - "Ses roues le placent hors du hall, à x = 13,40 m. Son gyroscope, qui mesure la rotation, change
+            le cap : x = 8,72 m. Les balises, des repères fixés aux quatre coins, répondent x = 10,11 m."
+          - Note ton avis. Tu le compareras à l’avant-dernière carte.
+        image:
+          fichier: 01-trois-avis.webp
+          credit: originale
+          alt: "Titre : one robot, three answers (un robot, trois réponses). Un hall vu de dessus, avec une balise verte
+            à chaque coin. Un point gris, start (départ), en bas au milieu. Trois points : wheels (roues),
+            hors du hall, à droite ; gyroscope, en haut ; beacons (balises), en bas à droite. En bas : after
+            60 s, which one do you believe? (après 60 s, lequel crois-tu ?)."
+        enSavoirPlus: >-
+          ## Un projet, pas une nouvelle théorie
+
+
+          Tu connais déjà les outils : le filtre de Kalman, l’EKF et le nuage de particules. Ici, tu les
+          assembles, tu les malmènes, puis tu décides.
+
+
+          ## Cinq étapes
+
+
+          - cahier des charges: l’erreur admise et le trajet
+
+          - modèle: ce que dit chaque capteur
+
+          - filtres: EKF, puis particules
+
+          - incidents: huile, bâches, balise poussée
+
+          - jugement: l’erreur respecte-t-elle la marge ?
+
+
+          Tout est fabriqué par programme : le hall, le robot, les capteurs et les incidents. C’est ce qui
+          permet de connaître la vraie position.
+
+
+          ## Les deux axes
+
+
+          x va de gauche à droite, y de bas en haut, en mètres. La balise 1 est en (0 ; 0), les autres suivent
+          dans le sens inverse des aiguilles d’une montre.
+      - motCle: la règle, d’avance
+        phrases:
+          - "Le robot est large de 0,80 m. L’allée la plus étroite fait 1,40 m : il reste 0,30 m de chaque
+            côté."
+          - "Notre règle, écrite avant tout calcul : l’erreur de position, dans toutes les directions, reste
+            sous 0,30 m pendant au moins 95 % du temps, toutes tournées réunies."
+          - "Ces nombres sont inventés, pour cette allée et ce robot. Et cette règle ne protège personne :
+            éviter un piéton est le travail d’autres capteurs, dits de sécurité."
+        formule: (1,40 − 0,80) ÷ 2 = 0,30 m
+        formuleTex: \dfrac{1{,}40 - 0{,}80}{2} = 0{,}30\ \text{m}
+        image:
+          fichier: 02-regle.webp
+          credit: originale
+          alt: "Titre : 30 cm of room on each side (30 cm de place de chaque côté). Un robot bleu vu de dessus, entre
+            deux murs gris. En haut, aisle 1.40 m (allée). Sous le robot, robot 0.80 m. À gauche et à droite,
+            une flèche verte : 0.30 m. En bas : rule: under 0.30 m, 95% of the time (règle : sous 0,30 m, 95 %
+            du temps)."
+        enSavoirPlus: >-
+          ## Quelle erreur ?
+
+
+          C’est la distance, à plat, entre la position estimée et la vraie. On la calcule une fois par
+          seconde.
+
+
+          = erreur = √(eₓ² + e_y²)
+
+
+          eₓ et e_y sont les erreurs sur x et sur y.
+
+
+          L’allée ne limite que l’erreur de côté. Compter aussi l’avance ou le retard est plus sévère, et plus
+          simple.
+
+
+          ## Ce que la règle oublie
+
+
+          - le cap: un robot en biais prend plus de place
+
+          - la conduite: le robot ne suit pas la ligne au millimètre
+
+          - la durée: 5 % du temps, ce peut être 3 secondes de suite
+
+
+          Un vrai cahier des charges traiterait ces trois points. Le nôtre reste simple, pour comparer des
+          méthodes.
+
+
+          ## Et la marge ?
+
+
+          La position seule ne suffit pas. Le filtre annonce aussi son doute. Le dernier chapitre vérifie
+          qu’il dit vrai.
+      - motCle: la tournée et ses incidents
+        phrases:
+          - "La tournée fait 30 m, à 0,5 m par seconde : un peu plus d’un tour de hall. Le robot reçoit des
+            relevés une fois par seconde."
+          - Trois incidents l’attendent. De 16 à 18 s, une roue patine sur de l’huile. De 26 à 40 s, des
+            bâches couvrent trois balises sur quatre. À partir de 46 s, la balise 3 a été poussée de 1,5 m par
+            un chariot.
+          - Personne ne dit aux filtres quand, ni où.
+        image:
+          fichier: 03-tournee.webp
+          credit: originale
+          alt: "Titre : one round, three incidents (une tournée, trois incidents). Le hall vu de dessus et le trajet en
+            boucle, depuis start (départ). Une partie rouge à droite : 1. oil (huile). Une partie violette en
+            haut à gauche : 2. three beacons covered (trois balises couvertes). En haut à droite, une balise
+            déplacée vers la gauche : 3. trolley (chariot). En bas : nobody tells the filters when, or where
+            (personne ne dit aux filtres quand, ni où)."
+        enSavoirPlus: >-
+          ## Deux sortes de tournées
+
+
+          - calme: aucun incident ; seulement le bruit des capteurs
+
+          - avec incidents: les trois, dans cet ordre
+
+
+          Une méthode peut suffire dans la première et échouer dans la seconde. Nous ferons toujours les deux.
+
+
+          ## Pourquoi beaucoup de tournées
+
+
+          Une seule tournée peut être chanceuse. Pour comparer, on en fabrique 200. À chaque fois, on tire à
+          nouveau le départ, l’usure des roues, le défaut du gyroscope et tous les bruits. Toutes les méthodes
+          reçoivent les mêmes relevés.
+
+
+          La tournée dessinée dans la leçon porte le numéro 2026. Elle n’a pas été choisie.
+
+
+          ## Le même incident partout
+
+
+          L’heure et la taille des incidents ne changent pas d’une tournée à l’autre. Nos pourcentages valent
+          pour ces incidents-là.
+      - motCle: une vérité que le filtre ignore
+        phrases:
+          - Si les mesures étaient fabriquées avec les équations du filtre, il gagnerait d’avance. L’essai ne
+            prouverait presque rien.
+          - Notre vérité est donc différente du modèle. Le robot avance par dix petits pas à chaque seconde, à
+            une vitesse un peu irrégulière. Ses roues sont usées. Aucune équation du filtre ne décrit l’huile,
+            les bâches ou le chariot.
+          - "Mais le filtre reste bien servi : nous lui donnons les vrais écarts types des bruits, et nous
+            avons choisi ses protections en connaissant les incidents. Un vrai hall réserve d’autres
+            surprises."
+        image:
+          fichier: 04-verite.webp
+          credit: originale
+          alt: "Titre : two different worlds (deux mondes différents). À gauche, made-up truth (vérité fabriquée) : 10
+            small steps (10 petits pas), uneven speed (vitesse irrégulière), worn wheels (roues usées), oil,
+            covers (huile, bâches), pushed beacon (balise poussée). À droite, inside the filter (dans le
+            filtre) : 1 step per second (1 pas par seconde), constant speed (vitesse constante), perfect
+            wheels (roues parfaites), no such equation (pas d’équation pour cela), fixed map (carte fixe). En
+            bas : otherwise, the test proves little (sinon, l’essai prouve peu)."
+        enSavoirPlus: >-
+          ## Ce que le filtre sait vraiment
+
+
+          - le plan: la position de départ des balises
+
+          - les bruits: l’écart type de chaque capteur
+
+          - le départ: à 0,2 m et 5° près, en écart type
+
+          - à chaque seconde: quelles balises répondent
+
+
+          Il ne connaît ni l’heure des incidents, ni leur taille, ni la balise en cause. Dans un vrai hall, il
+          faudrait mesurer les bruits.
+
+
+          ## Un petit défaut caché
+
+
+          Le filtre croit que le robot tourne régulièrement pendant toute la seconde. Or un virage commence ou
+          finit souvent au milieu. À la sortie des virages, le filtre se décale donc un peu : jusqu’à 3,6 cm
+          en moyenne sur 200 tournées calmes. C’est peu devant 0,30 m, mais ce n’est pas du bruit : refaire la
+          tournée ne l’efface pas.
+    questions:
+      - question: Pourquoi écrire la limite de 0,30 m avant de lancer les calculs ?
+        reponse: Parce qu’on serait tenté de la régler sur le résultat obtenu. Ici, elle vient de l’allée et du robot,
+          pas des filtres. Avec une allée de 1,20 m, elle descendrait à 0,20 m, et la décision pourrait
+          changer.
+      - question: Un fabricant montre une tournée où son robot ne se trompe jamais de plus de 0,10 m. Que lui
+          demandes-tu ?
+        reponse: Combien de tournées, avec quels incidents, et comment la vraie position a été mesurée. Une seule
+          tournée peut être chanceuse. Et si la « vérité » vient du même modèle que le filtre, l’accord prouve
+          peu.
+  - titre: Modèle de mouvement et capteurs
+    introduction: Pour mélanger des capteurs, il faut une langue commune. Quels nombres décrivent le robot ? Que
+      dit chaque capteur de ces nombres, et avec quelle erreur ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: "l’état : quatre nombres"
+        phrases:
+          - "L’état est la liste des nombres que le filtre cherche. Le nôtre en a quatre : n = 4."
+          - "Il y a x et y, la position en mètres. Il y a θ, le cap : l’angle de la direction du robot, compté
+            depuis l’axe x. Il y a enfin b, le biais du gyroscope : une petite rotation qu’il ajoute à chaque
+            seconde, même à l’arrêt."
+          - Personne ne connaît b au départ. Le filtre devra le découvrir en route.
+        formule: état = (x ; y ; θ ; b)
+        formuleTex: \text{état} = (x\,;\, y\,;\, \theta\,;\, b)
+        image:
+          fichier: 05-etat.webp
+          credit: originale
+          alt: "Titre : four numbers for one robot (quatre nombres pour un robot). Deux axes, x (m) et y. Un robot bleu,
+            avec des pointillés vers les deux axes. Une flèche montre sa direction ; l’angle avec
+            l’horizontale est noté θ. À droite, une boîte violette : gyro bias b (biais du gyroscope). En bas
+            : place, heading, and a hidden fault (lieu, cap et défaut caché)."
+        enSavoirPlus: >-
+          ## Les unités
+
+
+          - x, y: en mètres
+
+          - θ: en radians dans le programme, en degrés dans le texte
+
+          - b: en degrés par seconde dans le texte
+
+
+          Un tour vaut 360°, ou 2π radians. Le programme multiplie par deg = π/180 pour passer de l’un à
+          l’autre.
+
+
+          ## Pourquoi pas la vitesse ?
+
+
+          La leçon « Observabilité et filtre de Kalman » mettait la vitesse dans l’état. Ici, les roues la
+          donnent directement, une fois par seconde. On s’en sert pour déplacer le robot : c’est plus simple.
+
+
+          ## Pourquoi le biais ?
+
+
+          Un défaut fixe n’est pas un bruit. Il pousse toujours du même côté. Une fois dans l’état, il peut
+          être estimé, puis retiré.
+      - motCle: "roues et gyroscope : des commandes"
+        phrases:
+          - "Les roues et le gyroscope disent comment le robot vient de bouger. Le filtre s’en sert pour
+            avancer son estimation : ce sont des commandes, pas des corrections."
+          - L’avance s, en mètres, est la moyenne des deux roues. La rotation Δθ, en degrés, est celle du
+            gyroscope, moins le biais b.
+          - "Pendant la seconde, on prend le cap du milieu du virage, θ + Δθ/2 : la corde suit mieux l’arc."
+        formule: x suivant = x + s · cos(θ + Δθ/2) ; y suivant = y + s · sin(θ + Δθ/2) ; θ suivant = θ + Δθ
+        formuleTex: \begin{gathered} x \leftarrow x + s\cos\left(\theta + \tfrac{\Delta\theta}{2}\right) \\ y
+          \leftarrow y + s\sin\left(\theta + \tfrac{\Delta\theta}{2}\right) \\ \theta \leftarrow \theta +
+          \Delta\theta \end{gathered}
+        image:
+          fichier: 06-roues.webp
+          credit: originale
+          alt: "Titre : two wheels, one step (deux roues, un pas). Un robot bleu au début puis à la fin d’un virage à
+            droite. Trois arcs : left wheel 0.6 m (roue gauche), le plus long ; forward 0.5 m (avance), au
+            milieu ; right wheel 0.4 m (roue droite), le plus court. En bas : gyroscope: how much it turns (de
+            combien il tourne) ; wheels: how far it goes (de combien il avance)."
+        enSavoirPlus: >-
+          ## Un exemple
+
+
+          La roue gauche roule de 0,6 m, la droite de 0,4 m.
+
+
+          = s = (0,6 + 0,4) / 2 = 0,5 m
+
+
+          Les roues aussi donnent une rotation. Elles sont écartées de 0,5 m.
+
+
+          = Δθ = (0,4 − 0,6) / 0,5
+
+          = −0,4 rad, soit −23°
+
+
+          Le signe moins veut dire « à droite ». « Localisation et navigation » détaille ce calcul.
+
+
+          ## Alors, deux rotations ?
+
+
+          Oui, et c’est une chance. Le filtre utilise celle du gyroscope. Celle des roues sert de témoin : si
+          les deux se contredisent trop, une roue a sans doute glissé.
+
+
+          ## Commande ou mesure ?
+
+
+          On aurait pu traiter le gyroscope comme une mesure, avec la vitesse de rotation dans l’état. Le
+          modèle serait plus long. Ce choix-là n’est pas essayé ici.
+      - motCle: bruit et défaut fixe
+        phrases:
+          - "Chaque capteur se trompe à sa façon. Un bruit change à chaque relevé, et se compense en partie.
+            Un défaut fixe pousse toujours du même côté : il s’accumule."
+          - Le tableau donne les écarts types que nous avons inventés. Par exemple, un gyroscope sur trois
+            environ a un biais de plus de 0,5° par seconde.
+          - Enregistre le programme sous le nom tournee.py. Il fabrique le vrai trajet et les relevés, puis en
+            affiche quatre secondes.
+        code: code/tournee.py
+        image:
+          fichier: 07-bruits.webp
+          credit: originale
+          alt: "Titre : each sensor has its own fault (chaque capteur a son défaut). Un tableau à deux colonnes, random
+            (au hasard) et fixed (fixe). wheel (roue) : 1 cm per s, worn by 1% (usée de 1 %). gyroscope : 0.3°
+            per s, bias 0.5° per s (biais). beacon, distance (balise, distance) : 0.2 m, none (aucun). beacon,
+            direction (balise, direction) : 3°, none. En bas : standard deviations, all invented (écarts
+            types, tous inventés)."
+        enSavoirPlus: >-
+          ## Lire la sortie
+
+
+          Chaque bloc montre une seconde : l’avance, la rotation selon les roues, la rotation selon le
+          gyroscope, puis la distance et la direction de chaque balise visible.
+
+
+          À 17 s, les roues annoncent 62,6° et le gyroscope 29,2° : la roue droite patine. À 31 s, une seule
+          balise répond.
+
+
+          ## Les noms
+
+
+          - BALISES: position des quatre balises, en mètres
+
+          - VOIE: écart entre les roues, 0,5 m
+
+          - TOUR: le virage prévu, tous les 5 cm
+
+          - plie: ramène un angle entre −180° et 180°
+
+          - tournee: fabrique la vérité et les relevés
+
+          - vus: quelles balises sont visibles
+
+
+          ## Une source sur les roues
+
+
+          Borenstein et Feng, cités en bas de page, distinguent eux aussi les défauts fixes, comme deux roues
+          de tailles différentes, et les accidents, comme un sol glissant.
+      - motCle: "balises : des mesures"
+        phrases:
+          - "Une balise ne dit pas où est le robot. Elle lui donne deux nombres : sa distance d, en mètres, et
+            sa direction α, l’angle sous lequel il la voit."
+          - Cet angle se compte depuis le cap du robot. Une balise renseigne donc à la fois sur le lieu et sur
+            le cap.
+          - Le filtre calcule les valeurs attendues avec la fonction h. (X ; Y) est la place de la balise,
+            connue par le plan.
+        formule: d = √((X − x)² + (Y − y)²) ; α = atan2(Y − y ; X − x) − θ
+        formuleTex: \begin{gathered} d = \sqrt{(X-x)^2 + (Y-y)^2} \\ \alpha = \operatorname{atan2}(Y-y\,;\, X-x) -
+          \theta \end{gathered}
+        image:
+          fichier: 08-balise.webp
+          credit: originale
+          alt: "Titre : what a beacon gives (ce que donne une balise). Un robot bleu en bas à gauche, une balise verte
+            en haut à droite. Un pointillé vert les relie : distance d. Une flèche bleue part du robot :
+            heading of the robot (cap du robot). L’angle entre les deux est noté α. En bas : α is measured
+            from the heading (α se compte depuis le cap)."
+        enSavoirPlus: >-
+          atan2 donne l’angle d’une direction à partir de ses deux côtés. Il choisit le bon quart de tour,
+          comme dans « Du cercle à la sinusoïde ».
+
+
+          ## Un exemple
+
+
+          Le robot est en (6 ; 1,5), cap 0°. La balise 3 est en (12 ; 8).
+
+
+          = X − x = 12 − 6 = 6 m
+
+          Y − y = 8 − 1,5 = 6,5 m
+
+          d = √(6² + 6,5²) = 8,85 m
+
+          α = atan2(6,5 ; 6) − 0°
+
+          = 47,3°
+
+
+          ## Les pentes H
+
+
+          L’EKF a besoin de la tangente de h, la jacobienne H. Pour chaque balise, H a deux lignes : une pour
+          d, une pour α. La colonne du cap vaut 0 pour la distance et −1 pour la direction : si le robot
+          tourne de 1° à gauche, il voit la balise 1° plus à droite.
+      - motCle: chacun seul, chacun faux
+        phrases:
+          - "Faisons parler chaque capteur seul, sur la même tournée. Les roues accumulent l’usure et le
+            patinage : leur trajet sort du hall."
+          - Avec la rotation du gyroscope, le patinage compte bien moins. Mais son biais tourne le cap un peu
+            plus à chaque seconde.
+          - Les balises, elles, n’accumulent rien. Le programme cherche la position et le cap qui collent le
+            mieux aux derniers relevés, par moindres carrés. Mais chaque réponse tremble, et la balise poussée
+            la trompe. Enregistre-le sous le nom avis.py.
+        code: code/avis.py
+        image:
+          fichier: 09-contradiction.webp
+          credit: originale
+          alt: "Titre : small faults add up (les petits défauts s’ajoutent). Le hall vu de dessus, avec quatre balises
+            vertes. Depuis start (départ), un trajet rouge, wheels (roues), sort du hall par le bas puis par
+            la droite. Un trajet violet, gyroscope, reste dans le hall mais tourne de travers."
+        enSavoirPlus: >-
+          ## Lire la sortie
+
+
+          Une ligne par avis, à 60 s : roues seules, roues et gyroscope, balises seules. Les caps valent 170°,
+          129° et 71°.
+
+
+          ## Combien pour un biais ?
+
+
+          Un biais de 0,5° par seconde, pendant 60 s, tourne le cap de 30°. Au bout de 10 m, un tel angle
+          décale le robot de plus de 5 m.
+
+
+          ## Pourquoi pas la moyenne ?
+
+
+          La moyenne des trois donne (10,74 ; 4,83). Une moyenne simple suppose des erreurs semblables. Ici,
+          une réponse fausse de 5 m tire les autres.
+
+
+          ## Lire le programme
+
+
+          - avancer: déplace le robot d’une seconde
+
+          - attendu: distances et directions attendues, et H
+
+          - ecart: relevé moins valeur attendue
+
+          - moindres_carres: la méthode de Gauss-Newton, vue dans « Newton, quasi-Newton et ajustement non
+          linéaire »
+    questions:
+      - question: Le robot est arrêté pendant 20 s. Que disent les roues et le gyroscope, si le biais vaut 0,5° par
+          seconde ?
+        reponse: "Les roues disent « immobile ». Le gyroscope annonce une rotation de 0,5 × 20 = 10°, au bruit près.
+          Cet arrêt est donc une occasion : si l’on sait que le robot est immobile, ce que lit le gyroscope
+          est son biais."
+      - question: Pourquoi les balises ne dérivent-elles pas, alors qu’elles sont plus bruitées que les roues ?
+        reponse: "Chaque relevé part de zéro : son erreur ne s’ajoute pas à la précédente. Les roues, elles, ajoutent
+          un déplacement au précédent, et gardent toutes les erreurs passées. Les deux se complètent : roues
+          précises sur une seconde, balises sûres sur la durée."
+      - question: Les quatre bruits du tableau sont justes. Peut-on dire que le modèle du filtre l’est aussi ?
+        reponse: Non. Le filtre ne connaît ni l’usure des roues, ni les virages qui commencent au milieu d’une
+          seconde, ni les incidents. Des bruits justes ne réparent pas une équation incomplète. C’est pourquoi
+          le dernier chapitre compare l’erreur à la marge annoncée.
+  - titre: EKF puis particules
+    introduction: "Le modèle est prêt. On programme deux filtres sur les mêmes relevés, avec le même départ. Au
+      passage, un piège d’angle, et une question gênante : une recette simple suffirait-elle ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: "prédire : le doute grandit"
+        phrases:
+          - À chaque seconde, l’EKF déplace d’abord son estimation avec les roues et le gyroscope. Son doute,
+            la matrice P, grandit en même temps.
+          - "F transporte l’ancien doute : un cap mal connu devient un écart de côté. Avec 5° de doute au
+            départ, chaque pas de 0,5 m ajoute 4 cm."
+          - "Q ajoute le bruit du pas : 15 mm d’écart type sur l’avance, 0,3° sur la rotation. Le dernier
+            chapitre dira d’où viennent ces 15 mm."
+        formule: P⁻ = F · P · Fᵀ + Q
+        formuleTex: P^- = F\,P\,F^{\mathsf T} + Q
+        image:
+          fichier: 10-predire.webp
+          credit: originale
+          alt: "Titre : no beacon: the doubt grows (sans balise, le doute grandit). Trois ellipses bleues de plus en
+            plus grandes, reliées par des flèches : 1 s, 2 s, 3 s. Elles s’allongent surtout de côté. En bas :
+            each step adds its noise Q (chaque pas ajoute son bruit Q)."
+        enSavoirPlus: >-
+          P est la covariance de l’état : 4 lignes, 4 colonnes. Le signe ⁻ veut dire « avant les balises ».
+
+
+          ## La colonne du cap
+
+
+          Si le cap se trompe d’un petit angle, le robot part de côté.
+
+
+          = écart = avance × angle
+
+          = 0,5 m × 0,087 rad
+
+          = 0,044 m
+
+
+          F contient cette pente. C’est la jacobienne du mouvement, comme dans « EKF, UKF et filtres
+          particulaires ».
+
+
+          ## La colonne du biais
+
+
+          Dans F, le biais agit sur le cap avec la pente −1 : on retire b de la rotation lue. C’est ce lien
+          qui permettra de le découvrir.
+
+
+          ## Q dans le programme
+
+
+          G transforme deux bruits, avance et rotation, en doutes sur x, y et θ. Q = G · (variances) · Gᵀ. On
+          ajoute 0,02° par seconde sur le biais, pour qu’il puisse changer lentement.
+      - motCle: corriger avec quatre balises
+        phrases:
+          - "Les quatre balises donnent huit nombres. L’innovation ν contient les huit écarts entre le lu et
+            l’attendu. Le gain K les transforme en quatre corrections : x, y, cap et biais."
+          - z contient les relevés, h les valeurs attendues, H leurs pentes, R le bruit des balises, S le
+            doute sur l’innovation. x̂ est l’état estimé ; le signe ⁻ veut dire « avant les balises ».
+          - Enregistre le programme sous le nom fusion.py. Après 10 s, il annonce x = 10,06 ± 0,08 m ;
+            partout, ± est une marge à 95 %. Ses deux protections, porte et veille, viennent au chapitre
+            suivant.
+        formule: ν = z − h(x̂⁻) ; S = H·P⁻·Hᵀ + R ; K = P⁻·Hᵀ·S⁻¹ ; x̂ = x̂⁻ + K·ν
+        formuleTex: \begin{gathered} \nu = z - h(\hat x^-) \\ S = H P^- H^{\mathsf T} + R \\ K = P^- H^{\mathsf T}
+          S^{-1} \\ \hat x = \hat x^- + K\,\nu \end{gathered}
+        code: code/fusion.py
+        image:
+          fichier: 11-corriger.webp
+          credit: originale
+          alt: "Titre : the EKF, first 25 seconds (l’EKF, 25 premières secondes). Le hall et ses quatre balises. Une
+            courbe bleue part du bas, tourne à droite, monte puis repart vers la gauche. Des points marquent 1
+            s, 10 s, 18 s et 25 s. En bas : 8 numbers read, 4 numbers corrected (8 nombres lus, 4 nombres
+            corrigés)."
+        enSavoirPlus: >-
+          R contient des variances : 0,2² m² pour une distance, 3° au carré pour une direction. S est la
+          covariance de l’innovation, H la jacobienne de h.
+
+
+          ## Lire le programme
+
+
+          - x: les quatre nombres de l’état, pas la seule abscisse
+
+          - co, si: cosinus et sinus du cap
+
+          - SR: bruit de l’avance, 15 mm
+
+          - P0: doute au départ
+
+          - PORTE: refuse un relevé trop surprenant
+
+          - VEILLE: écart de rotation qui trahit un glissement
+
+          - glisse: vrai quand une roue patine
+
+          - ok: balises visibles et acceptées
+
+          - suite: ce qu’on garde à chaque seconde
+
+
+          La dernière ligne réduit P sous la forme de Joseph, vue avec le filtre de Kalman.
+
+
+          ## Lire la sortie
+
+
+          À 18 s, juste après l’huile, la marge a doublé : ± 0,18 m. La veille a vu la roue patiner, et le
+          filtre doute davantage. À 25 s, elle est revenue à ± 0,09 m.
+      - motCle: l’écart d’angle, plié
+        phrases:
+          - "Le filtre attend la balise à 178°, il lit −179°. Ces deux directions se touchent presque : 3°
+            d’écart. La soustraction simple dit −357°, et le filtre corrige à l’envers."
+          - Plier l’écart le ramène entre −180° et 180°. Le programme le fait avec atan2.
+          - "Essai sur 200 tournées calmes : avec l’écart plié, l’EKF reste sous 0,30 m tout le temps, à 0,1 %
+            près. Avec la soustraction simple, sans porte, 14 % du temps seulement."
+        formule: plié(ν) = atan2(sin ν ; cos ν)
+        formuleTex: \text{plié}(\nu) = \operatorname{atan2}(\sin\nu\,;\, \cos\nu)
+        image:
+          fichier: 12-angle.webp
+          credit: originale
+          alt: "Titre : real gap: 3°. Plain subtraction: −357° (vrai écart : 3°. Soustraction simple : −357°). Un
+            cercle, avec deux flèches presque confondues vers la gauche : expected 178° (attendu) et read
+            −179° (lu). Un arc rouge fait presque tout le tour : wrong way (mauvais sens). En bas : wrapped
+            gap: 100% under 0.30 m (écart plié : 100 % sous 0,30 m) ; plain subtraction: 14% (soustraction
+            simple)."
+        enSavoirPlus: >-
+          ## Une faute qui se cache
+
+
+          Ajoutons la porte du chapitre suivant, qui refuse les relevés trop surprenants. Avec la soustraction
+          simple, on remonte à 96 % du temps sous 0,30 m. La règle est respectée, et la faute ne se voit plus
+          !
+
+
+          Mais la porte refuse alors 62 % des relevés de balises, au lieu de 0,1 %. Le filtre travaille
+          presque à l’aveugle. Compte toujours les refus.
+
+
+          ## Un essai de contrôle
+
+
+          Donne au programme 178° et −179° : il doit rendre 3°. Essaie aussi 358° et 1° : encore 3°.
+
+
+          ## Et la moyenne des caps ?
+
+
+          Le même piège attend une moyenne de caps. Dans notre nuage, le cap n’est pas replié et les
+          particules restent proches : leur moyenne a un sens. Avec des caps répartis tout autour, elle n’en
+          aurait plus.
+      - motCle: découvrir le biais
+        phrases:
+          - "Aucun capteur ne mesure le biais. Pourtant, le filtre le trouve : si les balises corrigent
+            toujours le cap du même côté, c’est que le gyroscope tourne un peu trop."
+          - Sur notre tournée, il part de 0 ± 0,98° par seconde. Il finit à 0,75 ± 0,18, pour un vrai biais de
+            0,70.
+          - "Sans le biais dans l’état, sur 200 tournées calmes, l’erreur reste sous 0,30 m. Mais le filtre se
+            croit trop sûr : son ellipse à 95 % ne contient la vérité que 81 % du temps."
+        image:
+          fichier: 13-biais.webp
+          credit: originale
+          alt: "Titre : the filter learns the gyro bias (le filtre apprend le biais du gyroscope). En abscisse, le
+            temps, de 0 à 60 s ; en ordonnée, le biais, de −1 à 1. Cinq points bleus avec leur marge : la
+            première est très grande, les suivantes rétrécissent. Un pointillé gris : true bias 0.7 (vrai
+            biais). En bas : degrees per second, 95% margin (degrés par seconde, marge à 95 %)."
+        enSavoirPlus: >-
+          L’ellipse à 95 % est la zone où le filtre place le robot, 95 fois sur 100 selon lui. Le dernier
+          chapitre la vérifie.
+
+
+          ## Ce que change le biais
+
+
+          Erreur dépassée 5 % du temps, tournées calmes :
+
+
+          - biais estimé: 0,11 m
+
+          - biais oublié: 0,15 m
+
+
+          L’écart est petit, car les balises corrigent sans cesse. Il grandit quand elles se taisent : on le
+          verra avec les incidents.
+
+
+          ## Un nombre de plus a un prix
+
+
+          Chaque nombre ajouté à l’état demande assez d’informations pour être trouvé. Une seule balise, à un
+          seul instant, donne deux nombres pour quatre inconnues. Le mouvement en apporte une partie : c’est
+          la question de l’observabilité, vue avec le filtre de Kalman.
+      - motCle: le nuage, à armes égales
+        phrases:
+          - "Second filtre : 1 000 robots possibles, chacun avec sa position, son cap et son biais. On les
+            déplace, on les pèse avec les balises, on recopie les plus lourds."
+          - "Le duel est honnête : même départ, mêmes relevés, mêmes bruits, mêmes protections que l’EKF."
+          - Enregistre le programme sous le nom nuage.py. Au premier relevé, la taille efficace nₑ, le nombre
+            de particules qui comptent vraiment, tombe à 21 sur 1 000.
+        code: code/nuage.py
+        image:
+          fichier: 14-nuage.webp
+          credit: originale
+          alt: "Titre : 1000 possible robots (1 000 robots possibles). Trois nuages bleus. move (déplacer) : des points
+            étalés, tous pareils. weigh (peser) : au centre, des points de tailles différentes, les autres
+            pâles. copy (recopier) : un nuage plus serré, de points égaux. En bas : same start, same readings
+            as the EKF (même départ, mêmes relevés que l’EKF)."
+        enSavoirPlus: >-
+          ## Où semer ?
+
+
+          Un nuage doit être semé là où le robot peut être. Ici, le départ est connu à 0,2 m et 5° près : on
+          sème autour, avec le même doute P0 que l’EKF.
+
+
+          ## Pourquoi 21 ?
+
+
+          Le premier relevé est bien plus précis que le nuage de départ : presque tous les robots possibles
+          sont loin du compte. Peu survivent, et ils doivent porter la suite.
+
+
+          ## Lire le programme
+
+
+          - p: les particules, une ligne chacune
+
+          - w: leurs poids
+
+          - recopier: le peigne vu avec les filtres particulaires
+
+          - filtre: la boucle entière
+
+          - lnw: logarithme des poids, pour éviter les zéros
+
+          - m, S: moyenne et étalement de l’écart, pour la porte
+
+
+          Le nuage se passe des tangentes F et H. En échange, il calcule 4 000 distances par relevé, contre 4
+          pour l’EKF.
+      - motCle: une recette simple dans la course
+        phrases:
+          - "Un filtre doit battre une méthode simple. Voici la nôtre, le mélange : on avance avec les roues
+            et le gyroscope, puis on se rapproche de la réponse des balises, de 30 % de l’écart."
+          - "Sur 200 tournées calmes, le mélange tient 99,8 % du temps sous 0,30 m. L’EKF fait 100 %, les
+            balises seules 95,0 % : juste à la limite."
+          - Sans incident, dans ce hall, le mélange suffit donc à notre règle.
+        image:
+          fichier: 15-calme.webp
+          credit: originale
+          alt: "Titre : calm round: time under 0.30 m (tournée calme : temps sous 0,30 m). Cinq barres. wheels (roues) :
+            12.8%. gyroscope : 17.3%. beacons alone (balises seules) : 95%. mixture (mélange) : 99.8%. EKF :
+            100%. Un trait pointillé : required 95% (95 % exigés)."
+        enSavoirPlus: >-
+          ## Les nombres
+
+
+          Erreur dépassée 5 % du temps :
+
+
+          - roues seules: 4,72 m
+
+          - roues et gyroscope: 2,78 m
+
+          - balises seules: 0,30 m
+
+          - mélange: 0,15 m
+
+          - EKF: 0,11 m
+
+
+          D’un lot de 200 tournées à l’autre, les pourcentages bougent d’environ 2,6 points pour le gyroscope,
+          0,4 pour les balises et 0,1 pour le mélange (marges à 95 %).
+
+
+          ## D’où vient 30 % ?
+
+
+          De 200 autres tournées, avec incidents, en regardant la vérité. Nous avons essayé 20, 30, 40 et 50 %
+          : 30 et 40 % font jeu égal. L’EKF a eu le même avantage pour son réglage de 15 mm. Mais il calcule
+          sa part à chaque relevé : c’est le gain K.
+
+
+          ## Et le nuage ?
+
+
+          Sur 500 autres tournées calmes, 1 000 particules tiennent 99,3 % du temps ; 3 000 font 100 %, comme
+          l’EKF.
+    questions:
+      - question: Le filtre attend une balise à −175° et lit 170°. Quel écart doit-il utiliser ?
+        reponse: La soustraction donne 170 − (−175) = 345°. Plié entre −180° et 180°, cela fait 345 − 360 = −15°. La
+          balise est donc vue 15° plus à droite que prévu.
+      - question: Pourquoi donner au nuage le même départ et les mêmes protections qu’à l’EKF ?
+        reponse: Sinon, on ne compare plus les filtres, mais ce qu’on leur a donné. Un nuage semé dans tout le hall
+          paraîtrait moins bon ; un EKF sans porte aussi. À information égale, l’écart restant vient de la
+          méthode et de ses réglages.
+      - question: Sur une tournée calme, le mélange respecte la règle. Pourquoi continuer avec l’EKF ?
+        reponse: "Pour deux raisons à vérifier, pas à croire : il pourrait mieux résister aux incidents, et il donne
+          une marge à chaque instant. Si aucun incident n’était possible et si la marge ne servait à rien, le
+          mélange serait le bon choix."
+  - titre: Perturber les capteurs
+    introduction: Une tournée calme ne prouve pas grand-chose. Cachons des balises, faisons patiner une roue,
+      déplaçons un repère. Quelles méthodes tiennent encore la règle des 0,30 m ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: "à toi : des balises cachées"
+        phrases:
+          - De 26 à 40 s, des bâches couvrent trois balises. Il en reste une. Que devient le trajet estimé ?
+            Fais ta prédiction, puis lance l’essai.
+          - "Ensuite, change un seul réglage à la fois : le nombre de balises, leur bruit, celui des roues et
+            du gyroscope. Regarde l’ellipse autour de l’estimation, le doute à 95 %."
+          - C’est une seule tournée, sans huile ni chariot, et le filtre connaît les bruits que tu choisis.
+        simulation: balises-cachees
+        image:
+          fichier: 16-balises.webp
+          credit: originale
+          alt: "Titre : three beacons hidden for 15 s (trois balises cachées pendant 15 s). Le hall vu de dessus. Trois
+            coins portent une croix rouge : covered (couvertes). En bas à gauche, une balise verte : the only
+            one left (la seule qui reste). Un pointillé vert la relie à un robot bleu, en haut. En bas : where
+            will the estimated path go? (où ira le trajet estimé ?)."
+        enSavoirPlus: >-
+          ## Ce que tu règles
+
+
+          - balises visibles: 4, 1 ou aucune, de 26 à 40 s
+
+          - bruit des balises: 0,1 ; 0,2 ou 0,5 m sur la distance
+
+          - roues et gyroscope: bruit normal, ou quatre fois plus fort
+
+
+          Le bruit sur la direction suit celui de la distance : 1,5° ; 3° ou 7,5°.
+
+
+          ## Ce que tu lis
+
+
+          L’écart est la distance entre le vrai robot et l’estimation. La marge annoncée est calculée par le
+          filtre : il ne connaît pas l’écart.
+
+
+          ## Une tournée n’est pas une statistique
+
+
+          Toutes les images viennent du même tirage : seuls les réglages changent. La carte « une seule balise
+          » donnera le résultat sur 200 tournées. Dans ce simulateur, les roues ne sont pas usées ; les
+          virages coupés en pleine seconde, eux, y sont.
+      - motCle: une seule balise
+        phrases:
+          - "Avec une seule balise, un relevé ne suffit pas. Le robot peut être n’importe où sur un cercle
+            autour d’elle : il verrait la même distance et la même direction."
+          - "Rouler n’y change rien : tout le trajet peut tourner autour de la balise. Il manque un nombre sur
+            quatre. Avec deux balises, plus rien ne manque."
+          - "Mais le filtre savait où il était avant les bâches. En 15 s, il l’oublie peu : 95 % du temps,
+            l’erreur reste sous 0,13 m (200 tournées, sans autre incident)."
+        image:
+          fichier: 17-une-balise.webp
+          credit: originale
+          alt: "Titre : one reading, the same everywhere (un relevé, le même partout). Une balise verte au centre d’un
+            cercle gris. Quatre robots bleus sur le cercle, tournés chacun de la même façon par rapport à la
+            balise, reliés à elle par des pointillés de même longueur. En bas : same distance, same direction
+            seen (même distance, même direction vue)."
+        enSavoirPlus: >-
+          ## Le compte exact
+
+
+          On empile les pentes H de huit relevés, transportées par F, comme pour l’observabilité. Le rang dit
+          combien de nombres on peut retrouver, dans le modèle linéarisé.
+
+
+          - 1 balise, 1 relevé: rang 2 sur 4
+
+          - 1 balise, 8 relevés: rang 3 sur 4
+
+          - 2 balises, 8 relevés: rang 4 sur 4
+
+
+          Le trajet essayé contient des lignes droites et des virages.
+
+
+          ## Et sans aucune balise ?
+
+
+          Pendant les 15 s, l’erreur dépassée 5 % du temps monte à 0,22 m. L’erreur reste sous 0,30 m dans 99
+          % des instants. Au-delà de 15 s, nous n’avons pas essayé.
+
+
+          ## Un robot allumé là
+
+
+          S’il démarre sous les bâches, sans position connue, une seule balise ne le sauvera pas. La mémoire
+          fait tout le travail.
+      - motCle: la veille contre le glissement
+        phrases:
+          - "Sur l’huile, la roue droite tourne trop : les roues annoncent 62,6°, le gyroscope 29,2°. Cette
+            contradiction est un signal."
+          - "La veille compare les deux rotations. Au-delà de 8° d’écart, le filtre ne croit plus l’avance :
+            son bruit passe de 15 mm à 0,30 m pour cette seconde."
+          - "De 16 à 25 s, sur 200 tournées, l’EKF sans veille tient 80 % du temps, et son ellipse ne contient
+            presque jamais la vérité. Avec la veille : 100 % et 97 %."
+        formule: alerte si |rotation des roues − rotation du gyroscope| > 8°
+        formuleTex: "|\\Delta\\theta_{\\text{roues}} - \\Delta\\theta_{\\text{gyro}}| > 8°"
+        image:
+          fichier: 18-glissement.webp
+          credit: originale
+          alt: "Titre : a wheel spins on oil (une roue patine sur l’huile). Deux paires de barres. no watch (sans
+            veille), en rouge : < 0.30 m, 80% ; in ellipse (dans l’ellipse), 2%. with watch (avec veille), en
+            bleu : 100% et 97%. En bas : seconds 16 to 25, 200 rounds (secondes 16 à 25, 200 tournées)."
+        enSavoirPlus: >-
+          ## Pourquoi 8° ?
+
+
+          Sans glissement, les deux rotations diffèrent d’environ 1,7° en écart type : surtout le bruit des
+          deux roues. 8° est presque cinq fois plus grand. Sur 200 tournées calmes, aucune fausse alerte. Le
+          patinage essayé, lui, crée environ 34° d’écart.
+
+
+          ## Ce que la veille ne voit pas
+
+
+          Faisons patiner les deux roues ensemble, de 0,15 m chacune. L’avance est aussi fausse qu’avant, mais
+          les rotations restent d’accord. La veille se tait : on retombe à 78 % du temps, et 2 % dans
+          l’ellipse.
+
+
+          ## Un choix orienté
+
+
+          Les 0,30 m donnés en cas d’alerte ont été choisis larges, en connaissant la taille du glissement. Un
+          patinage plus fort demanderait plus.
+      - motCle: "la porte : refuser un relevé"
+        phrases:
+          - "Une balise poussée ment. La porte la juge : si l’innovation ν est bien trop grande pour sa
+            covariance S, le filtre ignore ce relevé."
+          - "Le seuil vient de la loi du khi-deux à deux nombres : distance et direction. Un bon relevé ne
+            dépasse 13,8 qu’une fois sur 1 000."
+          - "Sur 200 tournées, une balise poussée de 1,5 m est refusée 89 % du temps. Poussée de 1 m, 33 %
+            seulement : cette petite faute passe, et c’est elle qui trompe le plus le filtre protégé, parmi
+            les cinq essayées."
+        formule: refuser si νᵀ · S⁻¹ · ν > 13,8
+        formuleTex: \nu^{\mathsf T} S^{-1} \nu > 13{,}8
+        image:
+          fichier: 19-porte.webp
+          credit: originale
+          alt: "Titre : a small push gets through the gate (une petite poussée passe la porte). En abscisse, push of
+            beacon 3 (poussée de la balise 3), jusqu’à 3 m ; en ordonnée, de 0 à 0,6 m. Une courbe rouge monte
+            sans cesse : no gate (sans porte). Une courbe bleue, gate (porte), monte un peu jusqu’à 1 m puis
+            redescend. En bas : error in m, exceeded 5% of the time (erreur en m, dépassée 5 % du temps)."
+        enSavoirPlus: >-
+          Ici, chaque balise est jugée seule : ν a deux nombres.
+
+
+          ## Cinq poussées
+
+
+          Erreur dépassée 5 % du temps, après 46 s, sans porte puis avec :
+
+
+          - 0,5 m: 0,14 puis 0,14 m
+
+          - 1 m: 0,22 puis 0,17 m
+
+          - 1,5 m: 0,30 puis 0,12 m
+
+          - 2 m: 0,39 puis 0,11 m
+
+          - 3 m: 0,55 puis 0,11 m
+
+
+          ## Le doute devient faux
+
+
+          Avec une poussée de 1 m, l’erreur reste petite. Mais l’ellipse à 95 % ne contient plus la vérité que
+          67 % du temps, même avec la porte.
+
+
+          ## D’où vient 13,8 ?
+
+
+          Pour deux nombres, la probabilité de dépasser c vaut e^(−c/2).
+
+
+          = e^(−6,9) ≈ 0,001
+
+
+          Certains logiciels n’ont pas de porte au départ. La notice de robot_localization le précise : par
+          défaut, rien n’est refusé.
+      - motCle: le piège du filtre trop sûr
+        phrases:
+          - La porte juge les relevés avec le doute du filtre. Si ce doute est trop petit, elle refuse les
+            bons, et le filtre se perd.
+          - "Essai : aucune balise de 26 à 40 s, et le biais oublié. Sans porte, le filtre se rattrape au
+            retour des balises : 99 % du temps sous 0,30 m. Avec la porte : 81 %, et 11 % des 200 tournées
+            finissent à plus de 1 m."
+          - "Avec le biais dans l’état, la porte ne gêne plus : 100 %. On règle le doute d’abord, la porte
+            ensuite."
+        image:
+          fichier: 20-trop-sur.webp
+          credit: originale
+          alt: "Titre : sure of itself, and lost (sûr de lui, et perdu). À gauche, bias ignored (biais oublié) : une
+            petite ellipse rouge, une croix, et un point noir au loin, truth (vérité) ; refuses good readings
+            (refuse de bons relevés). À droite, bias learned (biais appris) : une grande ellipse bleue qui
+            contient le point noir ; accepts them (les accepte). En bas : the gate trusts the ellipse (la
+            porte fait confiance à l’ellipse)."
+        enSavoirPlus: >-
+          Les pourcentages comptent les instants de 41 à 60 s, après le retour des balises. Celui de la porte
+          sans biais, 80,5 %, a une marge de ± 4,8 ; les 11 % de tournées perdues, une marge de ± 4 points.
+
+
+          ## Le cercle vicieux
+
+
+          1. Le doute est trop petit.
+
+          2. Un bon relevé semble donc impossible.
+
+          3. La porte le refuse, et l’erreur grandit.
+
+          4. Le relevé suivant semble encore plus impossible.
+
+
+          ## Le même piège au départ
+
+
+          Lançons l’EKF avec un cap de départ pris au hasard, en lui annonçant un écart type de 60°. Sans
+          porte, aucune des 200 tournées calmes ne finit à plus de 1 m. Avec la porte, 6,5 % s’y perdent.
+
+
+          ## Une parade
+
+
+          Compter les refus. Si presque toutes les balises sont refusées plusieurs fois de suite, c’est sans
+          doute le filtre qui a tort. Cette règle-là n’est pas programmée ici.
+      - motCle: le duel, avec incidents
+        phrases:
+          - Voici 200 tournées avec les trois incidents. Le mélange a reçu un tri des balises, réglé en
+            regardant la vérité ; une seule balise lui suffit.
+          - "Trois méthodes tiennent la règle : le mélange trié, 98,2 % du temps sous 0,30 m ; le nuage de 1
+            000 particules, 99,5 % ; l’EKF complet, avec porte et veille, 99,9 %."
+          - "La différence est dans les pires erreurs : 3,4 m, 1,8 m et 0,4 m. Et le mélange n’annonce aucune
+            marge."
+        image:
+          fichier: 21-incidents.webp
+          credit: originale
+          alt: "Titre : three incidents, five methods (trois incidents, cinq méthodes). Cinq barres pour le temps sous
+            0,30 m, under 0.30 m, et à droite la pire erreur, worst error. beacons alone (balises seules) :
+            59.3%, 6.2 m. plain EKF (EKF simple) : 94.9%, 0.5 m. sorted mixture (mélange trié) : 98.2%, 3.4 m.
+            1000 particles : 99.5%, 1.8 m. full EKF (EKF complet) : 99.9%, 0.4 m. Un trait pointillé :
+            required 95% (95 % exigés)."
+        enSavoirPlus: >-
+          ## Le tableau
+
+
+          Temps sous 0,30 m avec sa marge à 95 %, puis pire erreur :
+
+
+          - balises seules: 59,3 ± 0,5 % ; 6,2 m
+
+          - EKF simple: 94,9 ± 0,5 % ; 0,5 m
+
+          - mélange trié: 98,2 ± 0,8 % ; 3,4 m
+
+          - 1 000 particules: 99,5 ± 0,7 % ; 1,8 m
+
+          - EKF complet: 99,9 % ; 0,4 m
+
+
+          ## Le mélange trié
+
+
+          Il parcourt 30 % de l’écart et ignore une balise à plus de 0,70 m, ou 10,5°, de l’attendu. Avec une
+          seule balise, il fait la plus petite correction qui explique le relevé. S’il en exigeait deux, il
+          tomberait à 84,1 % : un détail de programme peut décider d’un duel.
+
+
+          ## L’EKF simple, sans protection
+
+
+          Ici, 200 tournées ne tranchent pas : 95 % est dans la marge. Sur 1 000 autres, il fait 94,6 ± 0,2 %
+          : il échoue de peu. En ne comptant que l’erreur de côté, il passerait : 98,6 %.
+    questions:
+      - question: Le robot roule tout droit, puis ses deux roues patinent de la même façon sur une bâche mouillée. La
+          veille se déclenche-t-elle ?
+        reponse: "Si les deux roues patinent de la même façon, les roues et le gyroscope annoncent toujours la même
+          rotation : la veille se tait. L’avance est pourtant fausse. Il faudrait un autre témoin, comme une
+          roue libre ou une caméra tournée vers le sol."
+      - question: Ton filtre refuse soudain tous les relevés de toutes les balises. Qui accuses-tu ?
+        reponse: Le filtre d’abord. Quatre balises qui mentent en même temps, c’est peu probable ; un filtre trop sûr
+          et décalé, c’est un piège connu. On élargit son doute, ou on repart d’une position trouvée par
+          moindres carrés, puis on cherche la cause.
+      - question: Pourquoi ne pas baisser le seuil de 13,8, pour attraper les petites poussées ?
+        reponse: Parce que de bons relevés seraient refusés aussi. Avec un seuil de 5,99, un bon relevé sur vingt
+          partirait. Et une poussée de 0,5 m resterait souvent cachée dans le bruit de la distance, 0,2 m, et
+          du doute du filtre. Une porte arrête les grosses fautes, pas les petites.
+  - titre: Juger la cohérence
+    introduction: "Le filtre donne une position et une marge. La position est bonne, mais la marge dit-elle vrai ?
+      Une marge trop petite est dangereuse : on lui fait confiance au mauvais moment."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: l’ellipse tient-elle parole ?
+        phrases:
+          - "Dans la simulation, on connaît l’erreur e = (eₓ ; e_y). On la divise par le doute annoncé P,
+            limité à x et y : c’est l’erreur normalisée."
+          - Si le filtre dit vrai, elle suit la loi du khi-deux à deux nombres. Elle vaut 2 en moyenne, et
+            reste sous 5,99 dans 95 % des cas. Cette limite dessine l’ellipse à 95 %.
+          - "À la dernière seconde de 60 tournées calmes, 57 erreurs sont dedans, soit 95 %. C’est compatible
+            avec la promesse, à 6 points près : 60 tournées ne montrent pas un petit défaut."
+        formule: eᵀ · P⁻¹ · e < 5,99 dans 95 % des cas
+        formuleTex: e^{\mathsf T} P^{-1} e < 5{,}99
+        image:
+          fichier: 22-ellipse.webp
+          credit: originale
+          alt: "Titre : the ellipse must catch 95% (l’ellipse doit attraper 95 %). Un grand cercle bleu contient des
+            points bleus ; trois points rouges sont dehors, à droite. Les points penchent vers la droite. En
+            bas : 60 calm rounds: 57 errors inside (60 tournées calmes : 57 erreurs dedans)."
+        enSavoirPlus: >-
+          Sur l’image, chaque erreur est divisée par son propre doute : toutes les ellipses deviennent le même
+          cercle.
+
+
+          ## Une tournée ne suffit pas
+
+
+          Sur notre seule tournée 2026, sans incident, 45 secondes sur 60 sont dans l’ellipse. Est-ce un échec
+          ? Pas forcément : environ 3 tournées calmes sur 100 font aussi mal. L’erreur d’une seconde ressemble
+          à celle d’avant : quand elle sort, elle reste dehors un moment. Il faut beaucoup de tournées
+          indépendantes.
+
+
+          ## Pourquoi les points penchent
+
+
+          Avec un filtre parfait, ils seraient centrés. À 60 s, le robot sort d’un virage. Le filtre croit que
+          la rotation est régulière pendant toute la seconde, et se décale d’environ 3 cm. Sur 1 000 tournées,
+          92 % seulement sont dedans à cet instant, contre 95 % sur toute la durée : le dessin l’avait laissé
+          voir.
+      - motCle: deux contrôles, deux verdicts
+        phrases:
+          - Sur un vrai robot, l’erreur est inconnue. On contrôle alors les innovations, divisées par leur
+            doute S. Le programme juger.py fait les deux contrôles, et vise 1.
+          - "Réglons le bruit d’avance à 8 mm, comme le disent les roues. Les innovations donnent 0,99 : tout
+            va bien. L’erreur vraie donne 1,39 : le filtre est trop sûr."
+          - À 15 mm, elle descend à 1,03. Nous avons donc choisi 15 mm, en regardant la vérité de tournées
+            calmes.
+        code: code/juger.py
+        image:
+          fichier: 23-juger.webp
+          credit: originale
+          alt: "Titre : two checks, two verdicts (deux contrôles, deux verdicts). Deux paires de barres et un trait
+            pointillé à 1. wheels set to 8 mm (roues réglées à 8 mm) : innovations, en vert, 0.99 ; true error
+            (erreur vraie), en violet, 1.39. wheels set to 15 mm : 0.98 et 1.03. En bas : 1 = as promised (1 =
+            comme promis)."
+        enSavoirPlus: >-
+          ## D’où viennent 8 mm ?
+
+
+          Deux roues à 1 cm : leur moyenne a un écart type de 7 mm. L’usure, 1 % de 0,5 m par roue, ajoute 3,5
+          mm.
+
+
+          = √(7,1² + 3,5²) = 7,9 mm
+
+
+          Mais l’usure n’est pas un bruit : elle pousse toujours du même côté. Le filtre la croit changeante,
+          et doute trop peu. Les 15 mm compensent, sans corriger la cause.
+
+
+          ## Lire le programme
+
+
+          - khi2: innovations divisées par S, additionnées
+
+          - ddl: nombre de nombres lus
+
+          - nees: erreur vraie divisée par P
+
+          - dedans: part des instants dans l’ellipse
+
+
+          Le programme divise chaque somme par sa valeur attendue : d’où le but de 1. Avec 60 tournées, le
+          hasard seul fait bouger les innovations d’environ ± 0,02.
+
+
+          ## Mieux que 15 mm
+
+
+          On pourrait mettre l’usure dans l’état, comme le biais. Ce n’est pas essayé ici.
+      - motCle: ce que les innovations ne voient pas
+        phrases:
+          - "Autre faute : le plan des balises est décalé de 0,5 m, toutes ensemble. Le robot se croit alors à
+            0,5 m de sa vraie place, à chaque instant."
+          - "Les innovations donnent 1,00 : parfait. Et pourtant l’ellipse ne contient jamais la vérité, à 1 %
+            près (200 tournées calmes)."
+          - "C’est logique : le filtre compare ses capteurs entre eux et avec son plan. Si tout se décale
+            ensemble, rien ne se contredit. Il faut une mesure extérieure, un mètre ruban par exemple."
+        image:
+          fichier: 24-aveugle.webp
+          credit: originale
+          alt: "Titre : the whole map is 0.5 m off (tout le plan est décalé de 0,5 m). Un hall vu de dessus. À chaque
+            coin, une balise pâle et, plus à droite, une balise verte. Au centre, un robot pâle, believed
+            (cru), et un robot bleu plus à droite, true (vrai). En bas : innovations: 1.00, all is well (tout
+            va bien) ; truth in the ellipse: 0% (vérité dans l’ellipse)."
+        enSavoirPlus: >-
+          ## Un contrôle utile, mais borgne
+
+
+          - il voit: un bruit mal réglé, une balise seule qui ment beaucoup
+
+          - il voit mal: un défaut fixe et lent, comme l’usure des roues
+
+          - il ne voit pas: un décalage commun à tout le plan
+
+
+          La leçon « Observabilité et filtre de Kalman » appelait cela un angle mort.
+
+
+          ## Que faire sur un vrai robot ?
+
+
+          Arrête-le à quelques endroits repérés au sol. Mesure sa position au mètre ruban ou à l’appareil
+          d’arpentage. Compare à l’estimation et à sa marge. Dix arrêts valent mieux que dix mille innovations
+          pour trouver ce défaut-là.
+
+
+          ## Ce qu’en dit la source
+
+
+          Chen et ses collègues, cités en bas de page, le notent : l’erreur normalisée demande la vérité, donc
+          une simulation ou un moyen de mesure extérieur.
+      - motCle: la marge après la balise poussée
+        phrases:
+          - Prenons 1 000 autres tournées avec incidents, et l’EKF complet. Jusqu’à 45 s, malgré l’huile et
+            les bâches, l’ellipse à 95 % contient la vérité 95 % du temps.
+          - Après la poussée du chariot, c’est 90 %, et seulement 73 % dans les trois dernières secondes. La
+            porte refuse souvent la balise 3, mais les relevés qui passent tirent l’estimation.
+          - La position reste bonne. La marge annoncée, elle, est devenue trop petite. La réponse devra en
+            tenir compte.
+        image:
+          fichier: 25-apres.webp
+          credit: originale
+          alt: "Titre : truth inside the 95% ellipse (vérité dans l’ellipse à 95 %). Trois barres et un trait pointillé,
+            promised 95% (95 % promis). before the push (avant la poussée), en bleu : 95%. after the push
+            (après la poussée), en rouge : 90%. last 3 seconds (3 dernières secondes), en rouge : 73%. En bas
+            : 1000 rounds, full EKF (1 000 tournées, EKF complet)."
+        enSavoirPlus: >-
+          ## Pourquoi si tard ?
+
+
+          De 46 à 54 s, l’ellipse tient encore : 95 %. Puis deux défauts s’ajoutent.
+
+
+          - porte: elle refuse 99 % des mauvais relevés à 46 s, mais 73 % à 56 s ; ils semblent plus crédibles
+          quand le robot change de place
+
+          - virage: le robot en sort ; même en tournée calme, on n’a que 91 % dans les trois dernières
+          secondes
+
+
+          ## Les innovations l’ont-elles vu ?
+
+
+          Un peu. Divisées par leur valeur attendue, elles donnent 0,98 avant la poussée et 1,15 après, une
+          fois les refus retirés. Le nombre de refus parle plus fort : de 0,1 % à 22,2 % des relevés.
+
+
+          ## Et le nuage ?
+
+
+          Dans le duel, l’ellipse du nuage de 1 000 particules contient la vérité 86 % du temps, contre 94 %
+          pour l’EKF complet : il garde trop peu de robots différents.
+      - motCle: où est le robot ?
+        phrases:
+          - À 60 s, l’EKF complet le place à x = 9,97 m et y = 2,40 m, à 0,16 m près, 95 fois sur 100.
+          - "Les 0,16 m viennent de 1 000 tournées avec les mêmes incidents, où la vérité est connue. Le
+            filtre, lui, annonce ± 0,08 m sur x et sur y : trop peu. Un vrai robot ne connaît pas la vérité ;
+            ici, elle est à x = 9,86 et y = 2,41, soit à 0,11 m."
+          - "La règle est tenue : 99,9 % du temps sous 0,30 m. Cela vaut pour ce hall, ces bruits et ces trois
+            incidents."
+        formule: (9,97 ; 2,40) m, à 0,16 m près (95 %)
+        formuleTex: (9{,}97\,;\, 2{,}40)\ \text{m, à } 0{,}16\ \text{m près}
+        code: code/reponse.py
+        image:
+          fichier: 26-reponse.webp
+          credit: originale
+          alt: "Titre : zoom on the last second (zoom sur la dernière seconde). Un cercle bleu de rayon 0.16 m autour
+            d’un point bleu, EKF. À gauche, dans le cercle, un point noir : truth (vérité). À droite, sur le
+            bord du cercle, un point vert : beacons (balises). En bas : x = 9.97 m, y = 2.40 m."
+        enSavoirPlus: >-
+          Enregistre le programme sous le nom reponse.py. Il affiche les deux filtres et la vérité.
+
+
+          ## Les avis du départ
+
+
+          Leur distance à la vérité, à 60 s :
+
+
+          - roues seules: 5,2 m
+
+          - roues et gyroscope: 3,5 m
+
+          - balises seules: 0,26 m
+
+          - moyenne des trois: 2,6 m
+
+          - EKF complet: 0,11 m
+
+
+          Les balises seules étaient assez près, à cet instant.
+
+
+          ## Le nuage
+
+
+          Il place le robot en (9,98 ; 2,40), à 0,12 m de la vérité. Les deux filtres sont d’accord, mais ils
+          partagent les mêmes hypothèses et les mêmes relevés.
+
+
+          ## Pourquoi pas ± 0,08 ?
+
+
+          Les deux nombres ne se comparent pas tout à fait : ± 0,08 m vaut pour un axe. Pour une distance, ce
+          doute donnerait 0,10 m. Il manque donc encore 0,06 m : à 60 s, l’ellipse ne contient la vérité que
+          74 % du temps.
+
+
+          D’un lot de 200 tournées à l’autre, ces 0,16 m vont de 0,15 à 0,18 m.
+      - motCle: décider, et savoir changer d’avis
+        phrases:
+          - Si les balises restent visibles et si rien ne glisse, le mélange suffit à notre règle.
+          - "Avec des incidents comme les nôtres, le mélange trié, le nuage et l’EKF complet tiennent la
+            règle. Nous prenons l’EKF complet : la plus petite erreur au pire, une marge à chaque instant, et
+            bien moins de calculs que le nuage."
+          - Mais ses protections visent nos trois incidents. Si, en plus, le biais du gyroscope saute de 2°
+            par seconde en route, il tombe à 55 % ; l’EKF sans protection garde 95 %. Un incident nouveau
+            demande un nouvel essai.
+        image:
+          fichier: 27-choisir.webp
+          credit: originale
+          alt: "Titre : which method for which hall? (quelle méthode pour quel hall ?). Quatre lignes. beacons always
+            seen (balises toujours vues) : mixture (mélange). slips, hidden beacons (glissements, balises
+            cachées) : full EKF (EKF complet). gyroscope fails (le gyroscope se dérègle) : full EKF: 55% (EKF
+            complet : 55 %). unknown start (départ inconnu) : no gate at first (pas de porte au début). En bas
+            : a new incident calls for a new test (un nouvel incident demande un nouvel essai)."
+        enSavoirPlus: >-
+          ## Deux autres cas
+
+
+          Si le départ est inconnu, attends avant de fermer la porte. Si le robot peut être à plusieurs
+          endroits, le nuage revient.
+
+
+          ## Ce qui renverserait la décision
+
+
+          - un gyroscope qui se dérègle: l’écart reste sous les 8° de la veille, puis la porte refuse les
+          bonnes balises
+
+          - deux roues qui patinent: la veille ne voit rien
+
+          - une balise poussée de 1 m: la porte la refuse peu, et la marge devient fausse
+
+          - un plan décalé: rien ne le signale
+
+
+          ## La méthode, à réemployer
+
+
+          1. Écris la règle avant les calculs.
+
+          2. Fabrique une vérité différente du modèle.
+
+          3. Mets une méthode simple dans la course.
+
+          4. Ajoute les incidents un à un, puis tous.
+
+          5. Vérifie la marge, pas seulement l’erreur.
+
+          6. Donne la réponse avec ses conditions.
+
+
+          ## Avant un vrai robot
+
+
+          Mesure les bruits et la place des balises. Prévois aussi un arrêt quand le robot ne sait plus où il
+          est.
+    questions:
+      - question: Les innovations de ton vrai robot donnent 1,00. Peux-tu garantir sa position ?
+        reponse: Non. Les capteurs sont d’accord entre eux et avec le plan, c’est tout. Un plan décalé de 0,5 m
+          donnait aussi 1,00. Il faut mesurer la position par un autre moyen, à quelques endroits.
+      - question: Un filtre a une erreur normalisée de 4 en moyenne, pour deux nombres. Que penses-tu de sa marge ?
+        reponse: On attend 2. L’erreur au carré est donc deux fois trop grande pour le doute annoncé. Les écarts types
+          annoncés sont trop petits d’un facteur √2, soit 1,4 environ, en moyenne. Avant de les agrandir,
+          cherche un défaut fixe oublié, comme un biais.
+      - question: La règle passe à 0,10 m. L’EKF complet convient-il encore ?
+        reponse: "Non : même sans incident, son erreur dépasse 0,11 m pendant 5 % du temps, donc 0,10 m un peu plus
+          souvent. Il faudrait des balises plus précises ou plus nombreuses, ou corriger l’usure des roues,
+          puis refaire l’étude."
