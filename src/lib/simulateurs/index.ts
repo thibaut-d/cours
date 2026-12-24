@@ -85,6 +85,20 @@ import tomographie from './lecons/tomographie';
 import imagerieComputationnelle from './lecons/imagerie-computationnelle';
 import projetLocalisationRobot from './lecons/projet-localisation-robot';
 import projetTomographie from './lecons/projet-tomographie';
+import electromagnetisme from './lecons/electromagnetisme';
+import calculerDesValeursPropres from './lecons/calculer-des-valeurs-propres';
+import volumesFinisEtChocs from './lecons/volumes-finis-et-chocs';
+import elementsFinis from './lecons/elements-finis';
+import mecaniqueDesSolides from './lecons/mecanique-des-solides';
+import mecaniqueDesFluides from './lecons/mecanique-des-fluides';
+import simulerDesParticules from './lecons/simuler-des-particules';
+import couplerPlusieursPhysiques from './lecons/coupler-plusieurs-physiques';
+import multigrilleEtSousDomaines from './lecons/multigrille-et-sous-domaines';
+import methodesSpectrales from './lecons/methodes-spectrales';
+import cppPourLeCalcul from './lecons/cpp-pour-le-calcul';
+import codeCompileEtSimd from './lecons/code-compile-et-simd';
+import projetEcoulement from './lecons/projet-ecoulement';
+import projetAstronomie from './lecons/projet-astronomie';
 import type { Definition, Valeurs } from './types';
 
 export const parLecon: Record<string, Record<string, Definition>> = {
@@ -173,6 +187,20 @@ export const parLecon: Record<string, Record<string, Definition>> = {
   'imagerie-computationnelle': imagerieComputationnelle,
   'projet-localisation-robot': projetLocalisationRobot,
   'projet-tomographie': projetTomographie,
+  'electromagnetisme': electromagnetisme,
+  'calculer-des-valeurs-propres': calculerDesValeursPropres,
+  'volumes-finis-et-chocs': volumesFinisEtChocs,
+  'elements-finis': elementsFinis,
+  'mecanique-des-solides': mecaniqueDesSolides,
+  'mecanique-des-fluides': mecaniqueDesFluides,
+  'simuler-des-particules': simulerDesParticules,
+  'coupler-plusieurs-physiques': couplerPlusieursPhysiques,
+  'multigrille-et-sous-domaines': multigrilleEtSousDomaines,
+  'methodes-spectrales': methodesSpectrales,
+  'cpp-pour-le-calcul': cppPourLeCalcul,
+  'code-compile-et-simd': codeCompileEtSimd,
+  'projet-ecoulement': projetEcoulement,
+  'projet-astronomie': projetAstronomie,
 };
 export const definitions: Record<string, Definition> = Object.assign({}, ...Object.values(parLecon));
 export const simulateurs = Object.keys(definitions);
