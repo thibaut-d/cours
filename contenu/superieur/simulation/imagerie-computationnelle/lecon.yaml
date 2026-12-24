@@ -1,0 +1,1163 @@
+# Leçon en brouillon (vague 6, leçon R5, spécialisation).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : supérieur. Frontière : déconvolution (R3) et tomographie (R4) sont ailleurs ; géométrie de la caméra et stéréo en data-sciences.
+# Inventés, et dits comme tels : le poste de tri, les caméras, le carton, les étiquettes, l’objet sans lentille, tous les bruits.
+# Lettres : x image cherchée, y mesure, A flou, H spectre du flou, D différences, β dose, f focale en pixels, B base, d disparité, Z distance,
+# S somme des carrés, J jacobienne. A est la tache d’Airy et D le diamètre dans « Optique, du rayon à l’onde ».
+# Nombres : programmes de code/ et scripts/simulation/imagerie-computationnelle.py. Schémas : scripts/figures-simulation.
+titre: Reconstruction 3D et imagerie computationnelle
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 83
+langue: fr
+statut: brouillon
+resume: Reconstruis une scène à partir de six vues, code la lumière avec une plaque percée, retrouve une phase
+  perdue, puis conçois l’optique en même temps que le calcul.
+sources:
+  - libelle: "B. Triggs et al. · L’ajustement de faisceaux : jauge, structure creuse, points aberrants"
+    url: https://www.cs.jhu.edu/~misha/ReadingSeminar/Papers/Triggs00.pdf
+  - libelle: "Université Stanford · Cours CS231A, stéréo et structure à partir du mouvement : erreur de reprojection"
+    url: https://web.stanford.edu/class/cs231a/course_notes/04-stereo-systems.pdf
+  - libelle: A. Levin et al. · Image et profondeur avec une ouverture codée
+    url: https://groups.csail.mit.edu/graphics/CodedAperture/CodedAperture-LevinEtAl-SIGGRAPH07.pdf
+  - libelle: C. Zhou et S. Nayar · Quelles sont les bonnes ouvertures quand la photo est floue ? Rôle du bruit et
+      de la diffraction
+    url: https://www.cs.columbia.edu/CAVE/publications/pdfs/Zhou_ICCP09.pdf
+  - libelle: O. Cossairt, M. Gupta et S. Nayar · Quand l’imagerie computationnelle aide-t-elle ? Bruit de lecture
+      et bruit de photons
+    url: https://cave.cs.columbia.edu/old/publications/pdfs/Cossairt_TIP12.pdf
+  - libelle: "Y. Shechtman et al. · Retrouver la phase : images jumelles, support connu, algorithmes alternés"
+    url: https://arxiv.org/pdf/1402.7350
+  - libelle: V. Sitzmann et al. · Concevoir ensemble l’optique et le traitement d’image
+    url: https://stanford.edu/~boyd/papers/pdf/end_to_end_opt_optics.pdf
+introduction: >-
+  Et si l’appareil photo était conçu avec son calcul ? D’habitude, on fabrique d’abord l’objectif qui donne la
+  photo la plus nette. Le logiciel arrive après. Dans cette leçon, on conçoit les deux ensemble, puis on
+  mesure ce qu’on y gagne.
+
+
+  Notre exemple est inventé : une caméra lit des étiquettes de colis sur un tapis. Tout est simulé, donc on
+  connaît la vraie scène et on peut compter les erreurs.
+
+
+  Il te faut « Grandes matrices creuses et méthodes itératives », « Optique, du rayon à l’onde » et «
+  Déconvolution et restauration d’images ». Les quatre programmes utilisent Python, NumPy et SciPy.
+
+
+  À la fin, tu sauras écrire ce qu’un appareil mesure, choisir un calcul adapté et comparer honnêtement deux
+  conceptions.
+chapitres:
+  - titre: Reconstruire une scène par ses vues
+    introduction: Un appareil de mesure ne donne pas la scène. Il donne des nombres qui dépendent de la scène. On
+      écrit d’abord cette dépendance, puis on la remonte.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: une étiquette floue
+        phrases:
+          - "Une caméra lit des étiquettes de colis. Elle est réglée pour être nette à 600 mm. Un carton trop
+            haut passe à 500 mm : sur la photo, chaque point devient une tache de 11 pixels de large."
+          - On peut chercher un meilleur objectif. On peut aussi glisser une plaque percée dans l’objectif et
+            laisser un calcul réparer l’image.
+          - Faut-il concevoir l’optique et le calcul ensemble ? La réponse est sur la dernière carte.
+        image:
+          fichier: 01-situation.webp
+          credit: originale
+          alt: "Titre : cette étiquette est floue. À gauche, la photo floue de barres et de rectangles, avec la légende
+            : ce que voit la caméra. À droite, deux cadres : un meilleur objectif, ou une plaque et des maths.
+            En bas : concevoir l’appareil avec son calcul ?"
+        enSavoirPlus: >-
+          ## Ce qui est inventé
+
+          - Le poste: une caméra au-dessus d’un tapis
+
+          - Les étiquettes: des images de 64 × 64 pixels, dessinées par un programme
+
+          - Le bruit: tiré au hasard, avec une force que nous fixons
+
+
+          ## Ce que dit le mot
+
+          L’imagerie computationnelle réunit les appareils dont l’image n’existe qu’après un calcul. Un
+          scanner médical en est un. Une autre leçon, sur la tomographie, en parle.
+
+
+          ## Le plan
+
+          On commence par deux problèmes où l’optique est donnée : placer des points dans l’espace, puis
+          réparer un flou. Ensuite on perd la moitié de la mesure. Enfin on choisit l’optique elle-même.
+      - motCle: le modèle direct
+        phrases:
+          - Le modèle direct prédit la mesure y à partir de la scène x. Pour l’écrire, réponds à trois
+            questions.
+          - "Qu’est-ce qu’on connaît ? Ici, l’appareil A : la forme du flou. Qu’est-ce qu’on cherche ?
+            L’étiquette nette. Qu’est-ce que la mesure perd ? Une partie des détails fins, noyés dans le
+            bruit."
+          - "La troisième réponse guide tout le reste. Ce qui est perdu ne reviendra pas par le calcul seul :
+            il faut une autre mesure ou une information de plus."
+        formule: y = A(x) + bruit
+        formuleTex: y=A(x)+\text{bruit}
+        image:
+          fichier: 02-direct.webp
+          credit: originale
+          alt: "Titre : écris d’abord le modèle direct. De gauche à droite : l’étiquette nette, cherchée, x ; le flou,
+            connu, A ; la photo floue, mesurée, y. Dessous, un cadre : perdu, des détails fins. En bas : y =
+            A(x) + bruit."
+        enSavoirPlus: >-
+          Voici les trois modèles de la leçon.
+
+
+          ## Plusieurs vues
+
+          - Connu: la focale des caméras
+
+          - Cherché: les points et la place des caméras
+
+          - Perdu: la distance, dans chaque vue seule
+
+
+          ## Une ouverture codée
+
+          - Connu: la plaque et la distance
+
+          - Cherché: l’étiquette nette
+
+          - Perdu: les ondes trop affaiblies
+
+
+          ## Une mesure sans lentille
+
+          - Connu: une zone qui contient l’objet
+
+          - Cherché: l’objet
+
+          - Perdu: la phase de chaque onde
+
+
+          ## La lettre A
+
+          Ici, A est l’appareil, comme dans « Déconvolution et restauration d’images ». Dans « Optique, du
+          rayon à l’onde », A est la largeur d’une tache.
+      - motCle: deux vues, une distance
+        phrases:
+          - "Réparer le flou demande la distance du carton. Une seule vue ne la donne pas : un point proche et
+            un point lointain peuvent tomber au même endroit."
+          - Avec deux caméras côte à côte, le point se décale entre les photos. Ce décalage d, la disparité,
+            grandit quand le point est proche.
+          - Avec une focale f de 800 pixels et des caméras écartées de B = 100 mm, un point à la distance Z =
+            500 mm se décale de 160 pixels. À 1 000 mm, de 80 pixels.
+        formule: Z = f · B / d
+        formuleTex: Z=\dfrac{f\,B}{d}
+        image:
+          fichier: 03-deux-vues.webp
+          credit: originale
+          alt: "Titre : deux vues fixent la distance. Deux caméras écartées de 100 mm, de focale 800 pixels. Leurs
+            rayons se croisent sur un point à 500 mm, écart de 160 pixels, et sur un autre à 1 000 mm, écart
+            de 80 pixels."
+        enSavoirPlus: >-
+          ## D’où vient la formule
+
+          « Mesurer un creux avec deux caméras » la démontre et explique comment retrouver le même point dans
+          les deux photos. Ici, on l’utilise.
+
+
+          ## Vérifie
+
+          - 500 mm: 800 × 100 / 160
+
+          - 1 000 mm: 800 × 100 / 80
+
+
+          ## Une erreur d’un pixel
+
+          - 161 au lieu de 160: 496,9 mm, soit 3 mm d’écart
+
+          - 79 au lieu de 80: 1 012,7 mm, soit 13 mm
+
+
+          Deux fois plus loin, la même erreur de pixel coûte environ quatre fois plus.
+
+
+          ## Les conditions
+
+          La formule suppose deux caméras parallèles, de même focale, et une image sans déformation. «
+          Projeter et calibrer une caméra » explique comment s’en assurer.
+      - motCle: une caméra a tourné
+        phrases:
+          - La formule suppose des caméras parfaitement placées. En atelier, un choc suffit à en faire tourner
+            une.
+          - "À 500 mm, une erreur d’un pixel sur la photo change la distance de 3 mm. Une caméra tournée d’un
+            demi-degré décale tout de 7 pixels : la distance passe à 523 mm, soit 23 mm d’erreur."
+          - La place des caméras compte donc autant que les photos. Plutôt que de la croire parfaite, on va la
+            chercher, en même temps que les points.
+        image:
+          fichier: 04-pose.webp
+          credit: originale
+          alt: "Titre : quelle erreur coûte le plus ? Deux barres, l’erreur de distance à 500 mm : 3 mm pour un pixel,
+            23 mm pour une caméra tournée de 0,5°."
+        enSavoirPlus: >-
+          ## Le calcul
+
+          Une petite rotation déplace l’image d’environ f × tan(angle).
+
+
+          - Décalage: 800 × tan(0,5°) = 7,0 pixels
+
+          - Disparité lue: 160 − 7 = 153 pixels
+
+          - Distance: 800 × 100 / 153 = 523 mm
+
+
+          Si la caméra tourne dans l’autre sens, la disparité grandit et la distance trouvée est trop petite.
+
+
+          ## Pourquoi c’est sournois
+
+          Une erreur de pointage change d’un point à l’autre : on la voit. Une rotation décale tous les points
+          presque pareil. Le résultat reste régulier, et il est faux.
+
+
+          « De la caméra à la carte » traite le cas voisin d’une caméra dont on doit connaître la position
+          dans un atelier.
+    questions:
+      - question: Avec les mêmes caméras, un point se décale de 100 pixels. À quelle distance est-il ?
+        reponse: Z = 800 × 100 / 100 = 800 mm.
+      - question: Une photo, prise par une caméra bien connue, montre une boîte. Quelle information manque pour
+          connaître sa taille ?
+        reponse: Sa distance. Une grande boîte lointaine et une petite boîte proche peuvent donner la même photo.
+  - titre: Ajuster toutes les vues ensemble
+    introduction: On prend maintenant six vues du même carton. On cherche en une seule fois la forme du carton et
+      la place des six caméras. Cette méthode s’appelle l’ajustement de faisceaux.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: l’erreur de reprojection
+        phrases:
+          - On suppose une place pour chaque point et pour chaque caméra. Le modèle direct prédit alors où
+            chaque point doit apparaître sur chaque photo.
+          - On compare avec l’endroit où on le voit vraiment. L’écart, en pixels, est l’erreur de
+            reprojection. On déplace points et caméras pour rendre la somme S des carrés de ces écarts la plus
+            petite possible.
+          - On mesure l’erreur dans la photo, car c’est là que se trouve le bruit.
+        formule: S = Σ ‖vu − prédit‖²
+        formuleTex: S=\sum\lVert\text{vu}-\text{prédit}\rVert^2
+        image:
+          fichier: 05-reprojection.webp
+          credit: originale
+          alt: "Titre : compare chaque photo à la prédiction. Trois caméras regardent un point estimé. Sur chaque photo,
+            un point bleu, prédit, et un point sombre, vu, séparés par un trait rouge : l’écart à réduire."
+        enSavoirPlus: >-
+          ## Écrire la prédiction
+
+          On passe le point dans le repère de la caméra : une rotation, puis un déplacement. On obtient trois
+          coordonnées, X, Y et Z. La photo donne :
+
+
+          = u = f · X / Z
+
+          v = f · Y / Z
+
+
+          La division par Z rend le problème non linéaire. On ne résout donc pas d’un coup : on part d’une
+          solution approchée et on l’améliore.
+
+
+          ## Le nom
+
+          Chaque point envoie un faisceau de rayons vers les caméras. On ajuste tous les faisceaux à la fois,
+          d’où le nom de la méthode.
+
+
+          ## Le bon critère
+
+          Les moindres carrés conviennent si les erreurs de pointage sont indépendantes, de même force et sans
+          valeur folle. La dernière carte du chapitre montre ce qui arrive sinon.
+      - motCle: compter les inconnues
+        phrases:
+          - Avant de calculer, compte. Notre carton porte 30 points, vus par les 6 caméras.
+          - "Une caméra demande 6 nombres : trois pour son orientation, trois pour sa position. Un point en
+            demande 3. Cela fait 6 × 6 + 30 × 3 = 126 inconnues."
+          - "Chaque point vu donne deux équations, une par coordonnée dans la photo : 6 × 30 × 2 = 360. Il y a
+            plus d’équations que d’inconnues. C’est nécessaire, mais la carte sur les mouvements libres montre
+            que cela ne suffit pas."
+        image:
+          fichier: 06-compter.webp
+          credit: originale
+          alt: "Titre : compte avant de calculer. Deux cadres : 6 caméras × 6, trois rotations et trois déplacements ;
+            30 points × 3 coordonnées. Dessous : 126 inconnues, 360 équations, soit 6 photos × 30 points × 2
+            coordonnées."
+        enSavoirPlus: >-
+          ## Notre scène
+
+          - Les points: au hasard dans un cube de 200 mm
+
+          - Les caméras: à 600 mm du centre, de −50° à 50°
+
+          - La focale: 800 pixels, supposée connue
+
+          - Le bruit: écart type 0,5 pixel sur chaque coordonnée
+
+
+          Les points 1 et 2 sont les bouts d’une règle de 100 mm posée dans la scène. On veut la longueur
+          entre les points 3 et 4.
+
+
+          ## Deux vues suffisent-elles ?
+
+          Avec deux caméras, il y aurait 12 + 90 = 102 inconnues et 120 équations. C’est encore possible, avec
+          beaucoup moins de marge.
+
+
+          ## En vrai
+
+          Tous les points ne sont pas vus partout. On compte seulement les couples point et photo observés.
+
+
+          Notre reconstruction donne 30 points, pas une surface. Une fois les caméras placées, d’autres
+          calculs cherchent la distance de chaque pixel.
+      - motCle: sept mouvements libres
+        phrases:
+          - "Déplace toute la scène, caméras comprises : les photos ne changent pas. Tourne-la : pareil.
+            Agrandis-la deux fois, distances comprises : pareil encore."
+          - "Cela fait 3 déplacements, 3 rotations et 1 échelle : 7 mouvements que les photos ne verront
+            jamais. On appelle cette liberté la jauge."
+          - Aucun calcul ne donnera donc une longueur en millimètres à partir des seules photos. Il faut une
+            mesure de plus. Ici, la règle de 100 mm fixe l’échelle.
+        image:
+          fichier: 07-jauge.webp
+          credit: originale
+          alt: "Titre : les trois donnent les mêmes photos. Trois fois la même scène, deux caméras et trois points :
+            telle quelle, tournée, plus grande. Dessous : 7 mouvements libres, 3 déplacements, 3 rotations, 1
+            échelle. Une règle de 100 mm fixe l’échelle."
+        enSavoirPlus: >-
+          ## On le voit dans le calcul
+
+          Le tableau J contient les dérivées de toutes les prédictions. Un mouvement libre ne change aucune
+          prédiction : c’est une direction où JᵀJ vaut zéro.
+
+
+          Dans notre cas, JᵀJ a 126 valeurs propres. Exactement 7 sont nulles, aux erreurs de calcul près.
+
+
+          ## Que faire de ces sept directions ?
+
+          - Fixer: une caméra et une longueur ne bougent plus
+
+          - Freiner: ajouter un petit terme, comme le frein de Levenberg-Marquardt
+
+
+          Nous freinons, puis nous mettons le résultat à l’échelle avec la règle.
+
+
+          ## Une vraie grandeur
+
+          Un angle, ou le rapport de deux longueurs, ne dépend pas de la jauge. Les photos seules peuvent le
+          donner.
+      - motCle: un tableau plein de zéros
+        phrases:
+          - "À chaque étape, il faut résoudre un système de 126 lignes. Regarde son tableau : une ligne par
+            inconnue, et des zéros presque partout entre les points."
+          - C’est logique. Une photo d’un point dépend d’une caméra et de ce point, jamais de deux points.
+            Deux points ne se rencontrent donc jamais.
+          - "On en profite : on élimine d’abord les points, un par un, avec des petits tableaux de 3 × 3. Il
+            reste 36 inconnues, celles des caméras. On retrouve ensuite chaque point."
+        image:
+          fichier: 08-creux.webp
+          credit: originale
+          alt: "Titre : la plupart des inconnues ne se rencontrent jamais. Un tableau carré : six petits blocs bleus
+            pour les caméras, trente blocs verts pour les points, deux bandes grises, point × caméra, et du
+            vide ailleurs. À droite : enlève d’abord les points, 126 → 36. En bas : le tableau à résoudre, une
+            ligne par inconnue."
+        enSavoirPlus: >-
+          ## Les comptes
+
+          - Le tableau J: 6,3 % de cases non nulles
+
+          - Le tableau JᵀJ: 6 918 cases non nulles sur 15 876
+
+
+          Ici, chaque point est vu partout : les bandes grises sont pleines. Dans une grande scène, chaque
+          caméra voit peu de points, et ces bandes se vident aussi.
+
+
+          ## Le nom
+
+          Éliminer un bloc d’inconnues s’appelle le complément de Schur. « Mesurer un creux avec deux caméras
+          » en montre un exemple avec 1 000 points.
+
+
+          ## Le gain
+
+          Avec 6 caméras et 10 000 points, le système complet aurait 30 036 lignes. Après élimination, il en
+          reste 36. Résoudre un tableau plein coûte environ le cube de sa taille. C’est ce qui rend la méthode
+          utilisable.
+      - motCle: le résultat et sa marge
+        phrases:
+          - "Le programme 01-faisceaux.py part de la vérité, faussée au hasard : environ 10 mm par axe, et 2°
+            pour les caméras. La longueur cherchée vaut alors 138,6 mm. La vraie vaut 150,7 mm."
+          - Après l’ajustement, l’écart typique dans les photos passe de 21 à 0,4 pixel. La longueur trouvée
+            est 150,3 ± 1,0 mm, avec une marge à 95 %. La vraie valeur est dedans.
+          - Un seul essai ne prouve rien. Sur 100 essais avec d’autres bruits, la marge a contenu la vraie
+            valeur 92 fois.
+        code: code/01-faisceaux.py
+        image:
+          fichier: 09-ajuster.webp
+          credit: originale
+          alt: "Titre : la longueur cherchée, en mm. Sur un axe de 135 à 155 : départ 138,6 en rouge ; résultat 150,3 ±
+            1,0 en bleu ; vraie valeur 150,7 en vert, dans la marge. En bas : ± est une marge à 95 % ; les
+            points vus étaient à 21, puis à 0,4 pixel."
+        enSavoirPlus: >-
+          ## La sortie de 01-faisceaux.py
+
+          Chaque ligne donne la vraie longueur, celle du départ, puis celle trouvée.
+
+
+          - Sans faute: 150,7 ; 138,6 ; 150,3
+
+          - Avec une faute: 150,7 ; 138,6 ; 153,2
+
+          - Avec un coût robuste: 150,7 ; 138,6 ; 150,3
+
+
+          La carte « un point mal apparié » explique les deux dernières lignes.
+
+
+          ## D’où vient la marge
+
+          On la calcule sans la vérité, avec les écarts restants et le tableau J, comme dans « Newton,
+          quasi-Newton et ajustement non linéaire ». Sur 500 essais, 473 sont dans la marge, soit 95 %.
+
+
+          ## Le départ
+
+          En vrai, il vient de calculs sur des paires de photos. Un mauvais départ peut mener à une mauvaise
+          solution. Ici, même dix fois plus faux, le départ a suffi dans 100 essais sur 100. Notre scène est
+          facile : tous les points sont vus partout.
+      - motCle: un point mal apparié
+        phrases:
+          - "Sur une photo, le programme confond deux points : un pointage sur 180 est faux de 40 pixels. Il
+            touche ici l’un des deux points qu’on mesure."
+          - Sur 40 essais, l’erreur typique passe de 0,5 à 4,5 mm. La marge de 95 % ne contient plus la vérité
+            que 26 fois sur 40. Les carrés donnent trop de poids à un grand écart.
+          - Un coût robuste, qui grandit moins vite, ramène l’erreur à 0,6 mm.
+        image:
+          fichier: 10-aberrant.webp
+          credit: originale
+          alt: "Titre : un mauvais appariement sur 180. Trois barres, l’erreur typique sur la longueur : 0,5 mm sans
+            faute, 4,5 mm avec les carrés, 0,6 mm avec un coût robuste."
+        enSavoirPlus: >-
+          ## Le coût de Huber
+
+          Il vaut le carré pour un petit écart, puis il continue en ligne droite. Une faute de 40 pixels tire
+          alors comme une petite erreur, et non quarante fois plus. Le seuil est à 1 pixel, soit deux fois le
+          bruit.
+
+
+          ## Trouver la faute
+
+          Après l’ajustement ordinaire, le plus grand écart restant désignait la faute dans 40 essais sur 40.
+          On peut donc la vérifier à la main. Avec plusieurs fautes à la fois, ce signe est moins sûr : elles
+          peuvent se cacher l’une l’autre.
+
+
+          ## Un piège
+
+          Une faute commune à toutes les photos, comme une focale mal connue, ne ressemble pas à un point
+          aberrant. Le coût robuste ne la corrige pas.
+    questions:
+      - question: Quatre caméras voient les mêmes 20 points. Combien d’inconnues et d’équations ?
+        reponse: 4 × 6 + 20 × 3 = 84 inconnues et 4 × 20 × 2 = 160 équations.
+      - question: Un drone photographie une maison sous vingt angles. L’écart typique est de 0,3 pixel. Peut-on lire
+          la hauteur de la maison en mètres ?
+        reponse: "Pas avec les photos seules : l’échelle reste libre. Il faut une longueur connue dans la scène, ou
+          une position mesurée du drone."
+      - question: Pourquoi élimine-t-on les points avant les caméras ?
+        reponse: Deux points n’apparaissent jamais dans la même équation. Chacun s’élimine seul, avec un tableau de 3
+          × 3, et il y a bien plus de points que de caméras.
+  - titre: Coder la lumière
+    introduction: "La distance est connue, l’étiquette est floue. On compare trois ouvertures : un grand rond, un
+      petit rond et une plaque percée. Le calcul de restauration est le même pour toutes."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: la tache a la forme du trou
+        phrases:
+          - "Hors de la distance de netteté, un point lumineux devient une tache. Cette tache a la forme de
+            l’ouverture : un trou rond donne un disque, une plaque percée donne l’image de la plaque."
+          - On peut donc choisir le flou. On découpe l’ouverture en 97 cases. Le grand rond les ouvre toutes.
+            La plaque codée en ouvre 49.
+          - "Le programme 02-code.py compte les ondes presque effacées par chaque flou : 1 616 sur 4 096 pour
+            le grand rond, 284 pour la plaque."
+        code: code/02-code.py
+        image:
+          fichier: 11-ouverture.webp
+          credit: originale
+          alt: "Titre : hors netteté, un point prend la forme du trou. À gauche, un grand trou rond et, dessous, une
+            tache ronde sur la photo. À droite, une plaque codée et, dessous, une tache qui a le même motif.
+            Les lignes sont nommées : objectif, photo."
+        enSavoirPlus: >-
+          ## La sortie de 02-code.py
+
+          Chaque ligne donne les cases ouvertes, la lumière qui passe, puis le nombre d’ondes gardées à moins
+          de 2 %.
+
+
+          - Grand rond: 97 ; 1,00 ; 1 616
+
+          - Petit rond: 49 ; 0,51 ; 1 867
+
+          - Plaque codée: 49 ; 0,51 ; 284
+
+
+          ## D’où vient la plaque
+
+          Parmi 1 500 plaques de 49 cases tirées au hasard, on garde celle dont l’onde la plus faible est la
+          plus forte.
+
+
+          ## Ce qu’on néglige
+
+          C’est la diffraction : un trou étroit étale la lumière. Prends un objectif de 50 mm ouvert à 25 mm.
+          Une case occupe 41 µm dans la tache, mais la diffraction l’étale sur 32 µm. Nous la négligeons dans
+          la leçon. Refait avec elle, l’essai final donne 6,0 % au lieu de 5,7 % pour la plaque conçue, et 7,1
+          % au lieu de 7,0 % pour le meilleur rond.
+      - motCle: garder toutes les ondes
+        phrases:
+          - Une image est une somme d’ondes, des plus larges aux plus fines. Le flou multiplie chacune par un
+            nombre H.
+          - "Avec le grand rond, H touche zéro plusieurs fois. Ces ondes-là sont perdues : aucun calcul ne les
+            retrouve dans la photo. La plaque codée, elle, garde au moins un peu de chaque onde."
+          - "Ce n’est pas gratuit. La plaque bouche la moitié de l’ouverture : les ondes larges, elles,
+            passent deux fois moins bien."
+        formule: photo = H · étiquette + bruit
+        formuleTex: \text{photo}=H\cdot\text{étiquette}+\text{bruit}
+        image:
+          fichier: 12-ondes.webp
+          credit: originale
+          alt: "Titre : ce qui passe de chaque onde. Deux courbes, des ondes larges aux ondes fines, dans une direction
+            de l’image. Le grand rond part de 1 et touche zéro plusieurs fois. La plaque codée part de 0,5 et
+            reste au-dessus de zéro."
+        enSavoirPlus: >-
+          ## Lire la formule
+
+          Elle s’écrit onde par onde. H est le spectre de la tache, comme dans « Déconvolution et restauration
+          d’images ». Sur le schéma, on montre sa taille, sans son signe ni sa phase.
+
+
+          ## Le calcul de restauration
+
+          Pour chaque onde, on divise par H, mais avec prudence :
+
+
+          = x̂ = H̄·y / (|H|² + β²·|D|²)
+
+
+          x̂ est l’image restaurée. H̄ est le conjugué de H : il annule son retard. D mesure les différences
+          entre pixels voisins. β est la dose : plus elle est grande, plus l’image est lissée.
+
+
+          ## Dans d’autres leçons
+
+          D est ici une différence. Dans « Optique, du rayon à l’onde », D est le diamètre de l’ouverture.
+      - motCle: à toi de prévoir
+        phrases:
+          - "Le petit rond et la plaque codée laissent passer la même lumière : 49 cases ouvertes. Le grand
+            rond, presque le double."
+          - "Le temps de pose et le bruit, celui de l’électronique, sont les mêmes pour les trois. Le calcul
+            aussi. Il lisse un peu l’image pour calmer le bruit : la force de ce lissage s’appelle la dose.
+            Chaque ouverture reçoit la dose qui lui convient le mieux."
+          - À 0,3 % de bruit, la plaque codée gagne. Que devient son avance à 3 % ? Choisis, puis essaie.
+        simulation: plaque-et-bruit
+        image:
+          fichier: 13-essai.webp
+          credit: originale
+          alt: "Titre : le bruit monte, qui gagne ? Trois ouvertures : grand rond, petit rond, plaque codée. Dessous,
+            une flèche de « bruit 0,3 % » vers « bruit 3 % ». En bas : choisis, puis essaie."
+        enSavoirPlus: >-
+          ## Comment la dose est réglée
+
+          On prend 40 étiquettes d’essai, dont on connaît la vraie image. Pour chaque ouverture et chaque
+          bruit, on garde la dose qui donne la plus petite erreur attendue. En usine, il faudrait
+          photographier des étiquettes connues.
+
+
+          L’étiquette du simulateur n’a pas servi à ce réglage. Ses barres sont très contrastées : ses erreurs
+          sont plus grandes que la moyenne. Ne les compare pas à celles des autres cartes.
+
+
+          ## Lire l’erreur
+
+          C’est l’écart typique entre l’image obtenue et la vraie étiquette, en % du blanc. Le graphique
+          montre une seule ligne de l’image ; l’erreur porte sur toute l’image.
+
+
+          ## Le bruit
+
+          Il a toujours la même force, que la photo soit claire ou sombre. C’est le cas d’un bruit
+          d’électronique.
+      - motCle: le bruit change le gagnant
+        phrases:
+          - Un seul exemple pourrait tromper. On recommence sur 100 étiquettes jamais vues pendant le réglage.
+          - "À 0,3 % de bruit, l’erreur moyenne est de 4,9 % avec la plaque et de 5,7 % avec le grand rond. La
+            plaque gagne 95 fois sur 100. À 1 %, c’est presque l’égalité : 7,6 contre 7,7 %."
+          - À 3 %, la plaque fait 9,5 % et le grand rond 9,1 %. Elle perd 96 fois sur 100. Cette plaque, tirée
+            au hasard, aide donc seulement quand le bruit est faible.
+        image:
+          fichier: 14-bruit.webp
+          credit: originale
+          alt: "Titre : la même étiquette, restaurée quatre fois. Deux colonnes, grand rond et plaque codée ; deux
+            lignes, bruit 0,3 % et 3 %. À 0,3 %, les barres sont lisibles, plus propres avec la plaque. À 3 %,
+            les images sont floues dans les deux cas."
+        enSavoirPlus: >-
+          ## Le tableau complet
+
+          Erreur moyenne, en % du blanc : grand rond, petit rond, plaque, puis photo du grand rond sans aucun
+          calcul.
+
+
+          - Bruit 0,3 %: 5,7 ; 6,1 ; 4,9 ; 10,8
+
+          - Bruit 1 %: 7,7 ; 7,9 ; 7,6 ; 10,9
+
+          - Bruit 3 %: 9,1 ; 9,0 ; 9,5 ; 11,3
+
+          - Bruit 10 %: 10,2 ; 10,3 ; 11,0 ; 14,9
+
+
+          D’une étiquette à l’autre, ces erreurs varient avec un écart type de 1 à 3 points. On compare donc
+          toujours les ouvertures sur la même étiquette.
+
+
+          ## D’autres l’ont vu
+
+          Zhou et Nayar cherchent la meilleure ouverture pour chaque bruit. Le motif change avec le bruit.
+          Quand il est très fort, le simple rond est presque le meilleur.
+      - motCle: ou bien fermer le diaphragme
+        phrases:
+          - "Il existe un moyen plus simple d’avoir une tache fine : réduire le trou. On perd de la lumière,
+            mais on perd peu de détails."
+          - "Supposons que le bruit vienne seulement des photons : 10 000 par pixel blanc avec le grand rond.
+            Le grand rond donne 7,0 % d’erreur, la plaque codée 5,8 %, un petit trou de 5 cases 4,4 %."
+          - Compare donc toujours une idée nouvelle à la solution ordinaire, bien réglée. Ici, elle bat notre
+            code.
+        image:
+          fichier: 15-fermer.webp
+          credit: originale
+          alt: "Titre : bruit de photons, il suffit de fermer le diaphragme. Trois barres, l’erreur après restauration
+            en % du blanc : 7,0 % pour le grand rond, 5,8 % pour la plaque codée, 4,4 % pour un tout petit
+            rond."
+        enSavoirPlus: >-
+          ## Pourquoi le petit trou s’en sort
+
+          Avec 5 cases sur 97, un pixel blanc reçoit environ 515 photons au lieu de 10 000. Mais le bruit des
+          photons baisse aussi, comme la racine de ce nombre. La tache, elle, ne fait plus que 3 pixels.
+
+
+          Sans aucun calcul, cette photo a déjà une erreur de 5,0 %.
+
+
+          ## La règle générale
+
+          Cossairt, Gupta et Nayar ont étudié ce choix. Coder la lumière apporte un gain net surtout quand il
+          y a peu de lumière et que l’électronique bruite plus que les photons. En pleine lumière, le gain sur
+          un petit trou est faible.
+
+
+          ## Ce que le calcul oublie
+
+          Un trou très petit diffracte davantage. Et si le tapis avance vite, on ne peut pas poser plus
+          longtemps.
+      - motCle: si la distance est fausse
+        phrases:
+          - Le calcul suppose que l’étiquette est à 500 mm. Si elle est à 517 mm, la tache est 20 % plus
+            petite que prévu.
+          - "À 0,3 % de bruit, l’erreur de la plaque passe alors de 4,9 à 13,5 %. Celle du grand rond, de 5,7
+            à 21,0 %. La photo laissée telle quelle fait environ 10 % : avec cette dose, réparer a tout
+            aggravé."
+          - Pour corriger un flou, mesure d’abord la distance. Une caméra mal placée suffit à la fausser de 23
+            mm.
+        image:
+          fichier: 16-distance.webp
+          credit: originale
+          alt: "Titre : et si la distance est fausse ? Deux courbes d’erreur selon la vraie taille de la tache, comparée
+            à celle supposée, de −20 % à +20 %. Les deux sont basses quand elle est juste et montent des deux
+            côtés, plus haut pour le grand rond que pour la plaque codée."
+        enSavoirPlus: >-
+          ## Le détail
+
+          Taille réelle de la tache, puis erreur du grand rond, de la plaque, et de la photo du grand rond
+          sans calcul.
+
+
+          - −20 % (517 mm): 21,0 ; 13,5 ; 10,1
+
+          - −10 %: 10,8 ; 8,0 ; 10,5
+
+          - Juste (500 mm): 5,7 ; 4,9 ; 10,8
+
+          - +10 %: 10,4 ; 7,6 ; 11,2
+
+          - +20 % (484 mm): 15,1 ; 11,1 ; 11,5
+
+
+          La dose est restée celle d’une distance juste. Six fois plus forte, à −20 %, elle ramène l’erreur de
+          la plaque de 13,5 à 9,5 %. Mais à la bonne distance, l’erreur monte de 4,9 à 8,1 %.
+
+
+          ## L’idée inverse
+
+          Si une mauvaise distance donne une image abîmée, on peut essayer plusieurs distances et garder la
+          plus plausible. Levin et ses collègues ont dessiné leur plaque pour cela : elle sert à mesurer la
+          profondeur.
+    questions:
+      - question: Pourquoi compare-t-on la plaque codée à un petit rond de 49 cases, et pas seulement au grand rond ?
+        reponse: Il laisse passer la même lumière. La différence vient alors de la forme du trou, et non de sa
+          surface.
+      - question: Une plaque garde au moins 0,4 % de chaque onde. Avec un bruit de 10 %, est-ce utile ?
+        reponse: Non. Les ondes faibles sont noyées dans le bruit, codées ou pas. Il vaut mieux bien transmettre les
+          ondes larges.
+      - question: Ton image restaurée est couverte de franges. Que vérifies-tu avant de changer de plaque ?
+        reponse: La distance supposée, car une tache de mauvaise taille abîme l’image. Ensuite la dose, qui peut être
+          trop faible pour le bruit.
+  - titre: Retrouver une phase perdue
+    introduction: On enlève maintenant l’objectif. Certains microscopes à rayons X le font, car une bonne lentille
+      est difficile à fabriquer pour ces rayons. La mesure est complète, sauf qu’il lui manque la moitié de
+      l’information.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: une figure sans lentille
+        phrases:
+          - Éclaire un petit objet avec une onde bien régulière. Loin derrière, sans lentille, le détecteur ne
+            reçoit pas une image, mais une figure de diffraction.
+          - "Chaque pixel de cette figure correspond à une onde de l’objet. Le détecteur compte des photons :
+            il mesure la force de l’onde, au carré. Il ne voit pas son retard, qu’on appelle la phase."
+          - "Connu : les forces, et une zone qui contient l’objet. Cherché : l’objet. Perdu : toutes les
+            phases."
+        formule: mesure = |onde|²
+        formuleTex: \text{mesure}=\lvert\text{onde}\rvert^2
+        image:
+          fichier: 17-sans-lentille.webp
+          credit: originale
+          alt: "Titre : sans lentille, une figure et non une image. À gauche, l’objet, un petit dessin gris. Une flèche
+            « loin » mène au détecteur, où l’on voit des taches autour d’un centre clair. Gardé : la clarté de
+            chaque onde. Perdu : son retard, la phase."
+        enSavoirPlus: >-
+          ## Notre objet
+
+          C’est un dessin inventé de 12 × 12 pixels, posé au centre d’une image noire de 24 × 24. 79 pixels
+          sont allumés. La mesure est simulée sans aucun bruit : même ainsi, le problème reste difficile.
+
+
+          ## Pourquoi garder du noir autour
+
+          Le noir est une information : on sait que l’objet n’y est pas. Il y a deux fois plus de place que
+          l’objet dans chaque direction. La figure est alors mesurée assez finement pour que le problème ait
+          assez d’équations.
+
+
+          ## Le lien avec l’optique
+
+          « Optique, du rayon à l’onde » montre qu’au loin, un trou donne sa transformée de Fourier. C’est le
+          même calcul, avec un objet à la place du trou.
+      - motCle: la forme est dans la phase
+        phrases:
+          - La phase est-elle si importante ? Fais une expérience. Prends les forces des ondes d’un anneau, et
+            les phases d’une étiquette. Reconstruis une image avec ce mélange.
+          - C’est l’étiquette qui apparaît. La ressemblance avec elle vaut 0,74, où 1 veut dire identique.
+            Avec l’anneau, elle vaut −0,20.
+          - La phase dit où les ondes s’ajoutent, donc où sont les bords. Dans cet exemple, la perdre, c’est
+            perdre l’essentiel de la forme.
+        image:
+          fichier: 18-echange.webp
+          credit: originale
+          alt: "Titre : les forces de l’un, les retards de l’autre. À gauche, un anneau blanc donne la force ; dessous,
+            l’étiquette donne le retard, ou phase. À droite, l’image obtenue : on reconnaît l’étiquette. En
+            bas : ici, la forme se cache surtout dans la phase."
+        enSavoirPlus: >-
+          ## La ressemblance
+
+          On utilise le coefficient de corrélation entre les deux images, pixel par pixel. Il vaut 1 si elles
+          varient ensemble, 0 si elles n’ont pas de lien, et devient négatif si l’une s’éclaire là où l’autre
+          s’assombrit.
+
+
+          ## Est-ce toujours vrai ?
+
+          Non. Nous avons essayé d’autres couples de dessins très simples : la ressemblance avec l’image des
+          forces peut être aussi grande, ou même plus. Pour deux vraies photos, l’effet est connu et net :
+          Shechtman et ses collègues en montrent un exemple.
+
+
+          ## Un cas à part
+
+          Si toutes les phases étaient déjà connues, un simple calcul de Fourier inverse donnerait l’objet.
+          Toute la difficulté de ce chapitre vient donc de cette seule perte.
+      - motCle: des jumeaux indiscernables
+        phrases:
+          - "Certaines images donnent exactement la même mesure. Déplace l’objet : les ondes prennent du
+            retard, leur force ne change pas. Fais-lui faire un demi-tour : même mesure. Change son signe :
+            même mesure encore."
+          - Ces jumeaux ne sont pas des erreurs du calcul. La mesure ne permet pas de choisir.
+          - "Pour juger un résultat, on l’aligne donc d’abord avec l’objet : on essaie tous les décalages et
+            le demi-tour. Savoir que l’objet est positif écarte le changement de signe."
+        image:
+          fichier: 19-ambiguites.webp
+          credit: originale
+          alt: "Titre : trois jumeaux, une seule mesure. L’objet, l’objet déplacé et l’objet après un demi-tour. Trois
+            flèches vont vers le même cadre : la même figure. En bas : les mêmes forces pour chaque onde."
+        enSavoirPlus: >-
+          ## Les trois libertés
+
+          - Décalage: ajoute un retard qui change d’une onde à l’autre
+
+          - Demi-tour: change le signe de toutes les phases
+
+          - Phase globale: ajoute le même retard à toutes les ondes
+
+
+          Pour une image faite de nombres réels, la phase globale se réduit au changement de signe. Nous avons
+          vérifié ces trois égalités par le calcul.
+
+
+          ## Y a-t-il d’autres jumeaux ?
+
+          Pour un signal à une dimension, oui, souvent. Pour une image entourée d’assez de noir, presque
+          jamais, en dehors de ces trois-là. Nous l’admettons ici ; Shechtman et ses collègues donnent les
+          références.
+
+
+          ## Le parallèle
+
+          C’est la même idée que la jauge des caméras : des changements que la mesure ne voit pas.
+      - motCle: aller et revenir
+        phrases:
+          - On part d’une image au hasard. On calcule ses ondes. On garde leurs phases, mais on remplace leurs
+            forces par les forces mesurées. On revient à l’image.
+          - "Là, on applique ce qu’on sait : zéro hors de la zone connue, et rien de négatif. Puis on
+            recommence, 300 fois."
+          - "Cette version simple se bloque souvent. La version hybride n’efface pas d’un coup les pixels
+            interdits : elle les pousse vers zéro. Dans 03-phase.py, avec un carré connu de 12 × 12, elle
+            réussit 20 départs sur 20, la simple aucun."
+        code: code/03-phase.py
+        image:
+          fichier: 20-alterner.webp
+          credit: originale
+          alt: "Titre : aller et venir entre deux règles. Une boucle de quatre cadres : vers les ondes, forces mesurées,
+            retour à l’image, appliquer ce qu’on sait. En bas : garde la phase, remplace la force. Connu :
+            positif, dans un carré."
+        enSavoirPlus: >-
+          ## Le geste hybride
+
+          Pour un pixel interdit, on note z sa valeur d’avant et p sa nouvelle valeur. La version simple écrit
+          0. La version hybride écrit :
+
+
+          = z − 0,9 · p
+
+
+          Si le pixel revient toujours positif là où il devrait être nul, il est repoussé de plus en plus.
+          Cela aide à quitter une mauvaise solution. Les 50 derniers tours sont simples, pour finir
+          proprement.
+
+
+          ## La sortie de 03-phase.py
+
+          Chaque ligne donne le facteur, puis les départs dont l’écart avec la mesure est sous 1 %.
+
+
+          - 0 (simple): 0 / 20
+
+          - 0,9 (hybride): 20 / 20
+
+
+          ## Aucune garantie
+
+          Personne n’a prouvé que la méthode hybride converge toujours. On la juge sur des essais.
+      - motCle: ce qu’on sait du contour
+        phrases:
+          - Le résultat dépend du départ, et surtout de la zone connue. On essaie 50 départs au hasard, 300
+            tours, sans bruit. On compte ceux qui retrouvent l’objet à moins de 5 % près.
+          - "Contour exact connu : 50 sur 50, même avec la version simple. Carré juste de 12 × 12 : 0 avec la
+            simple, 50 avec l’hybride. Carré trop grand, 16 × 16 : 11 avec l’hybride."
+          - Mieux connaître le contour vaut ici autant qu’un meilleur algorithme.
+        image:
+          fichier: 21-depart.webp
+          credit: originale
+          alt: "Titre : les départs qui trouvent l’objet, sur 50. Tableau à deux colonnes, simple et hybride. Contour
+            exact : 50 et 50. Carré juste : 0 et 50. Grand carré : pas d’essai, puis 11. En bas : ce qu’on
+            sait du contour décide."
+        enSavoirPlus: >-
+          ## Une série plus longue
+
+          Sur 500 autres départs :
+
+
+          - Contour exact: 500 et 500
+
+          - Carré juste: 0 et 500
+
+          - Grand carré: 0 et 121
+
+
+          Pour le grand carré, cela fait 24 %, avec une marge à 95 % de 21 à 28 %. Avec 2 000 tours au lieu de
+          300, il ne fait pas mieux : 24 réussites sur 100. Il vaut donc mieux essayer d’autres départs que
+          continuer longtemps depuis le même.
+
+
+          ## Et sans aucune zone connue ?
+
+          Les deux versions échouent 500 fois sur 500. La mesure laisse alors trop de liberté.
+
+
+          ## Ce qui aide en pratique
+
+          On photographie l’objet avec un autre microscope pour connaître son contour, ou on resserre la zone
+          au fil du calcul. On lance beaucoup de départs et on garde les résultats qui se ressemblent.
+      - motCle: un bon accord, une image fausse
+        phrases:
+          - Oublions que l’objet est positif et gardons le carré juste. Sur 50 départs hybrides, 40
+            s’accordent avec la mesure à 1 % près.
+          - Parmi eux, 7 donnent une image fausse de plus de 10 %. Celle du schéma s’accorde à 0,9 % près,
+            mais se trompe de 16 %.
+          - "Un petit écart ne suffit donc pas. Compare plusieurs départs alignés : des images différentes
+            signalent un doute. Ici, le calcul s’était arrêté trop tôt : avec 2 000 tours au lieu de 300, les
+            50 mêmes départs trouvent tous la bonne image."
+        image:
+          fichier: 22-piege.webp
+          credit: originale
+          alt: "Titre : un bon accord, une image fausse. À gauche, le vrai objet. À droite, l’image calculée, avec des
+            pixels parasites. Écart avec la figure : 0,9 %. Erreur dans l’image : 16 %."
+        enSavoirPlus: >-
+          ## Pourquoi c’est possible
+
+          L’écart ne compare que les forces. Dans le cas montré, elles sont justes à 0,9 % près, mais des
+          phases sont encore fausses. L’erreur sur les ondes, phases comprises, est de 16 %, comme dans
+          l’image. La mesure ne contient pas les phases : elle ne peut pas le signaler.
+
+
+          ## Avec « rien de négatif »
+
+          Nous n’avons vu aucun cas trompeur, même avec 300 tours. Une information juste de plus sur l’objet
+          aide aussi à éviter ce piège.
+
+
+          ## Avec du bruit
+
+          Nous n’avons pas ajouté de bruit. Avec une vraie mesure, l’écart ne descend jamais à zéro. On ne
+          peut plus attendre un accord parfait pour s’arrêter, et comparer plusieurs départs devient encore
+          plus utile.
+    questions:
+      - question: Le calcul rend l’objet retourné d’un demi-tour. Est-ce un échec ?
+        reponse: Non. La mesure est exactement la même. Il faut une autre information, par exemple un repère sur
+          l’objet, pour choisir le bon sens.
+      - question: Tu ne connais l’objet que par un carré trop grand. Environ un départ sur quatre réussit. Que fais-tu
+          ?
+        reponse: Lance beaucoup de départs, garde ceux dont l’écart est petit et vérifie qu’ils se ressemblent une
+          fois alignés. Cherche aussi à mieux connaître le contour.
+  - titre: Concevoir capteur et algorithme ensemble
+    introduction: On revient à l’étiquette floue. Notre plaque codée était choisie sans regarder le résultat
+      final. Que se passe-t-il si on règle la plaque et le calcul en même temps ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: l’un après l’autre, ou ensemble
+        phrases:
+          - "Première façon : l’optique d’abord. On cherche le trou rond dont la photo brute ressemble le plus
+            à l’étiquette. Ensuite seulement, on règle la dose du calcul."
+          - "Seconde façon : les deux ensemble. On cherche la plaque et la dose qui donnent la plus petite
+            erreur à la toute fin, après le calcul. Peu importe si la photo brute est laide."
+          - Pour que la comparaison soit juste, les deux utilisent les mêmes 40 étiquettes d’essai, le même
+            bruit et le même calcul.
+        image:
+          fichier: 23-separer.webp
+          credit: originale
+          alt: "Titre : deux façons de concevoir un appareil. L’un après l’autre : la photo la plus nette, puis la dose.
+            Ensemble : plaque et dose, reliées par une double flèche. En bas : un seul but, la plus petite
+            erreur finale."
+        enSavoirPlus: >-
+          ## Ce qui reste inégal
+
+          La seconde façon peut choisir n’importe quelle plaque parmi 97 cases. La première ne choisit que la
+          taille d’un rond. C’est voulu : c’est ainsi qu’un diaphragme ordinaire fonctionne.
+
+
+          On ajoute donc un troisième concurrent : le meilleur rond pour l’erreur finale. Il profite du
+          calcul, mais garde une forme ordinaire.
+
+
+          ## Ce qu’on demande à la fin
+
+          L’erreur sur l’image convient si un humain regarde l’étiquette. Pour lire un code-barres, le bon but
+          serait le nombre de codes mal lus. Le but choisi change la plaque trouvée.
+
+
+          ## Un exemple réel
+
+          Sitzmann et ses collègues ont conçu ainsi la surface d’une vraie lentille avec son calcul.
+      - motCle: 98 pentes d’un coup
+        phrases:
+          - "Il y a 98 réglages : 97 cases et une dose. On autorise d’abord des cases à moitié ouvertes. On
+            calcule alors la pente de l’erreur pour chaque réglage, et on descend."
+          - "Le mode inverse donne les 98 pentes en un seul passage, de l’erreur vers la plaque. À la fin, on
+            arrondit : chaque case est ouverte ou fermée."
+          - Le programme 04-ensemble.py le fait en petit, avec 9 cases. Il trouve la même erreur, 0,232, que
+            l’essai des 511 plaques possibles.
+        code: code/04-ensemble.py
+        image:
+          fichier: 24-gradient.webp
+          credit: originale
+          alt: "Titre : un seul passage arrière, 98 pentes. Quatre cadres à la suite, dans le sens aller, simuler et
+            restaurer : plaque, photo, restaurée, erreur. Une flèche rouge revient de l’erreur à la plaque :
+            qui est responsable ? En bas : 97 cases + 1 dose."
+        enSavoirPlus: >-
+          ## La sortie de 04-ensemble.py
+
+          Chaque ligne donne la plus petite erreur attendue, pour une image à une dimension.
+
+
+          - Fente ordinaire: 0,263
+
+          - Descente, 20 départs: 0,232
+
+          - Les 511 plaques: 0,232
+
+
+          Avec 97 cases, il y aurait plus de 10²⁹ plaques. On ne peut plus tout essayer : on descend, sans
+          être sûr d’avoir la meilleure.
+
+
+          ## Vérifier
+
+          « Différentiation automatique et méthode adjointe » explique le mode inverse. On a comparé nos
+          pentes à de petites variations des réglages : elles sont d’accord.
+
+
+          La descente dépend du départ. Sur 12 autres départs, l’erreur attendue finale va de 5,73 à 5,87 %.
+          Les plaques diffèrent, les résultats presque pas.
+      - motCle: le duel, sur du neuf
+        phrases:
+          - On juge sur 100 étiquettes jamais vues, à 1 % de bruit constant et à la bonne distance. Les barres
+            vont dans les deux sens, une étiquette sur deux.
+          - "L’optique d’abord : 7,5 % d’erreur. Le meilleur rond pour le calcul : 7,0 %. La plaque conçue
+            avec le calcul : 5,7 %. Elle bat les deux autres sur les 100 étiquettes."
+          - Le gain moyen sur le meilleur rond est de 17 %. La photo brute de la plaque est pourtant la plus
+            laide des trois.
+        image:
+          fichier: 25-duel.webp
+          credit: originale
+          alt: "Titre : 100 étiquettes jamais vues, bruit 1 %. Trois barres, l’erreur après restauration en % du blanc :
+            l’optique d’abord 7,5 %, meilleur rond 7,0 %, ensemble 5,7 %. Sous chaque barre, l’ouverture :
+            petit rond, grand rond, plaque percée irrégulière."
+        enSavoirPlus: >-
+          ## Les nombres
+
+          Cases ouvertes, erreur de la photo brute, puis erreur après calcul :
+
+
+          - Optique d’abord: 29 ; 9,1 % ; 7,5 %
+
+          - Meilleur rond: 81 ; 10,6 % ; 7,0 %
+
+          - Plaque codée au hasard: 49 ; 11,4 % ; 7,6 %
+
+          - Conçue ensemble: 57 ; 11,7 % ; 5,7 %
+
+
+          ## Si le bruit vient des photons
+
+          Avec 10 000 photons par pixel blanc et une plaque conçue pour ce bruit, on obtient 3,9 %. Un trou
+          rond de 5 cases donne 4,4 %. Le gain tombe à 12 %.
+
+
+          ## La limite du test
+
+          Une plaque apprend aussi les habitudes des exemples. Conçue avec des barres d’un seul sens, elle
+          gagnait 1,3 point sur des étiquettes semblables, mais 0,3 sur les mêmes tournées d’un quart de tour.
+          De vraies étiquettes réservent d’autres surprises.
+      - motCle: hors des conditions prévues
+        phrases:
+          - La plaque a été conçue pour un bruit de 1 %. On l’utilise maintenant ailleurs, en réglant de
+            nouveau la dose. On la compare au meilleur rond pour chaque bruit.
+          - "À 0,3 %, elle gagne encore : 3,4 contre 5,1 %. À 3 % aussi, de peu : 8,4 contre 8,7 %. À 10 %,
+            elle perd : 10,6 contre 10,1 %."
+          - Une optique conçue avec son calcul dépend des conditions prévues. Donne-les toujours avec le
+            résultat.
+        image:
+          fichier: 26-hors.webp
+          credit: originale
+          alt: "Titre : une plaque faite pour un bruit de 1 %, utilisée ailleurs. Deux courbes d’erreur selon le bruit
+            réel, en % du blanc, de 0,3 à 10 %. La plaque conçue est sous le meilleur rond jusqu’à 3 %, et
+            juste au-dessus à 10 %."
+        enSavoirPlus: >-
+          ## Si la distance est fausse
+
+          À 1 % de bruit, avec une tache de mauvaise taille, voici l’erreur du meilleur rond puis de la plaque
+          conçue :
+
+
+          - −20 %: 12,4 ; 10,0
+
+          - −10 %: 8,3 ; 6,9
+
+          - Juste: 7,0 ; 5,7
+
+          - +10 %: 8,4 ; 7,0
+
+          - +20 %: 10,6 ; 9,1
+
+
+          La plaque garde son avance, mais les deux se dégradent vite.
+
+
+          ## Les 100 étiquettes, une par une
+
+          La plaque gagne 100 fois à 0,3 et à 1 %, 70 fois à 3 %, jamais à 10 %.
+
+
+          ## Peut-on prévoir plusieurs cas ?
+
+          Oui : on mélange plusieurs bruits et plusieurs distances pendant la conception. La plaque obtenue
+          devrait être moins bonne au réglage idéal, mais plus sûre ailleurs. Nous ne l’avons pas essayé.
+      - motCle: la réponse
+        phrases:
+          - "Faut-il concevoir l’appareil avec son calcul ? Dans notre essai, oui, avec un bruit constant
+            proche de 1 % du blanc et une distance connue : 5,7 % d’erreur, contre 7,0 % pour le meilleur
+            rond."
+          - "Si le bruit vient des photons, le gain est petit : fermer le diaphragme suffit presque. À 10 % de
+            bruit, garde un trou rond."
+          - "Ces nombres viennent d’étiquettes simulées. Ajouter la diffraction les change peu : 6,0 contre
+            7,1 %. Avant d’acheter, mesure le bruit et la distance de ton poste, puis fais un essai réel."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Titre : faut-il mettre la plaque ? Trois cadres. Bruit constant près de 1 %, distance connue : oui, 5,7
+            % au lieu de 7,0 %. Bruit des photons : petit gain, 3,9 % contre 4,4 %. Bruit proche de 10 % :
+            non, un trou rond fait mieux. En bas : erreur sur 100 étiquettes simulées."
+        enSavoirPlus: |-
+          ## Ce qui renverserait la réponse
+          - Le bruit: s’il dépasse 3 %
+          - La lumière: si l’on peut fermer le diaphragme sans gêne
+          - La distance: si elle est mal connue, répare d’abord ce point
+          - La diffraction: si elle étale une case bien plus que dans notre essai
+
+          ## La méthode à garder
+          1. Écris le modèle direct : connu, cherché, perdu.
+          2. Cherche ce que la mesure ne peut pas voir.
+          3. Choisis le calcul, et règle-le sur des exemples connus.
+          4. Compare à la solution ordinaire, bien réglée, et à « ne rien faire ».
+          5. Juge sur des scènes neuves, puis hors des conditions prévues.
+
+          Elle vaut pour les six caméras, pour la mesure sans lentille et pour la plaque.
+    questions:
+      - question: Un vendeur montre une optique apprise qui bat un objectif ordinaire sur ses propres images d’essai.
+          Que demandes-tu ?
+        reponse: Des images jamais vues pendant la conception, un objectif ordinaire bien réglé avec le même calcul,
+          et les résultats pour ton bruit et ta distance.
+      - question: Pourquoi la photo brute de la meilleure plaque peut-elle être la plus laide ?
+        reponse: On ne lui demande pas d’être belle, mais de garder les ondes utiles au calcul. Seule l’erreur finale
+          compte.

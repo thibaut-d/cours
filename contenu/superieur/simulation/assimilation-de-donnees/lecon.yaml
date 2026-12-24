@@ -1,0 +1,1201 @@
+# Leçon en brouillon (vague 6, leçon K6). Fichier produit par scripts/ecrire-lecon-simulation.mjs.
+# Public : spécialisation. Frontière : ni filtres particulaires, ni modèles appris, ni commande.
+# Nombres : scripts/simulation/assimilation-de-donnees.py et les programmes de code/. Toutes les mesures sont fabriquées.
+# Lettres : u état (x ; y ; z) de Lorenz, m mesure, x̂⁻ ébauche, x̂ analyse, B covariance d’ébauche, K gain, J coût, N membres,
+# n taille de l’état, γ inflation, W poids de localisation, d distance, D portée, μ adjoint.
+titre: Assimilation de données
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 79
+langue: fr
+statut: brouillon
+resume: "Une prévision dérive, des mesures sont rares et bruitées. Mélange-les : filtre d’ensemble,
+  localisation, 3D-Var et 4D-Var, puis vérifie tout avec une vérité que tu fabriques toi-même."
+sources:
+  - libelle: "Carrassi, Bocquet, Bertino et Evensen, 2018 · Data assimilation in the geosciences : tailles des
+      problèmes, filtre d’ensemble, inflation, localisation, 3D-Var et 4D-Var"
+    url: https://arxiv.org/abs/1709.02798
+  - libelle: "Jardak et Talagrand, 2018 · Nonlinear Processes in Geophysics : fenêtres longues, minimums
+      secondaires, fenêtre allongée peu à peu"
+    url: https://npg.copernicus.org/articles/25/589/2018/
+  - libelle: "ECMWF · Fiche « Earth system data assimilation » : analyse, 4D-Var depuis 1997, ensemble
+      d’assimilations depuis 2010"
+    url: https://www.ecmwf.int/sites/default/files/medialibrary/2020-05/ecmwf-fact-sheet-data-assimilation.pdf
+  - libelle: ECMWF, 2026 · Observations reçues et utilisées chaque jour
+    url: https://www.ecmwf.int/en/about/media-centre/news/2026/satellite-data-weather-forecasts
+introduction: >-
+  Chaque jour, un centre de prévision reçoit des millions de mesures : satellites, avions, ballons, stations.
+  Il possède aussi un modèle de l’atmosphère. Aucun des deux ne suffit. Le modèle dérive, et les mesures
+  laissent des trous. Comment la météo mélange-t-elle un modèle et des millions de mesures ?
+
+
+  On part du filtre de Kalman, et on voit pourquoi il ne tient plus dans une machine quand l’état est immense.
+  On remplace alors sa grande matrice par quelques prévisions lancées ensemble. On répare les défauts de ce
+  petit groupe. Puis on essaie une autre idée : ajuster toute une fenêtre de temps. Enfin, on compare
+  honnêtement.
+
+
+  Il te faut « Observabilité et filtre de Kalman » pour la prédiction, la correction et le gain. «
+  Bifurcations et chaos » donne le modèle de Lorenz. « Différentiation automatique et méthode adjointe » et «
+  Newton, quasi-Newton et ajustement non linéaire » servent au chapitre 4. Les quatre programmes utilisent
+  Python et NumPy ; l’un d’eux utilise aussi SciPy.
+
+
+  À la fin, tu sauras programmer un filtre d’ensemble, limiter ses fausses corrélations, dire ce que supposent
+  3D-Var et 4D-Var, et monter une expérience pour les comparer. Notre météo est un jouet : trois nombres, et
+  des mesures fabriquées.
+chapitres:
+  - titre: Un état trop grand pour Kalman
+    introduction: Le filtre de Kalman sait déjà mélanger un modèle et des mesures. Suis son cycle, puis compte ce
+      qu’il coûterait pour une atmosphère entière.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: deux avis imparfaits
+        phrases:
+          - Notre météo jouet est le modèle de Lorenz. Son état u = (x ; y ; z) tient en trois nombres, sans
+            unité. On fabrique une vérité, puis on en mesure seulement x, tous les 0,1 de temps, avec un bruit
+            d’écart type 1.
+          - "Le modèle seul part à peu près juste, à 1,5 de la vérité. Au temps 3, l’écart médian atteint 14,4
+            : à peu près autant qu’en répondant toujours l’état moyen. C’est le chaos."
+          - "Les mesures ne dérivent pas, mais elles sont bruitées et ne disent rien de y ni de z. Assimiler,
+            c’est réunir ces deux avis. Enregistre ce programme sous le nom lorenz.py : les suivants
+            l’utilisent."
+        code: code/lorenz.py
+        image:
+          fichier: 01-deux-avis.webp
+          credit: originale
+          alt: "Titre : deux avis imparfaits. La grandeur x selon le temps, de 0 à 6. Une courbe noire : la vérité. Des
+            tirets orange, le modèle seul, la suivent puis partent ailleurs à la fin. Des points verts, les
+            mesures de x, restent près de la courbe noire."
+        enSavoirPlus: >-
+          Le programme affiche le temps, puis l’écart médian sur 400 essais. L’écart est la distance entre les
+          deux états, sur x, y et z ensemble.
+
+
+          ## Lire le programme
+
+
+          - avance: calcule 10 pas de 0,01 avec RK4
+
+          - jumeaux: fabrique vérités et mesures
+
+          - essais: le nombre d’essais
+
+          - nb: combien de mesures après le départ
+
+          - graine: fixe le hasard
+
+          - v, m: vérités, mesures de x
+
+
+          Sur le dessin, un seul essai : celui-ci tient plus longtemps que la médiane.
+
+
+          ## Trois lettres à surveiller
+
+
+          Ici, x est le premier nombre de l’état. Le chapeau de x̂ désignera, comme chez Kalman, l’estimation
+          de l’état entier. La mesure s’appelle m, car z est déjà pris par Lorenz.
+      - motCle: ébauche et analyse (background, analysis)
+        phrases:
+          - Le modèle part de la dernière estimation et avance jusqu’à l’heure des mesures. Cette prévision
+            courte s’appelle l’ébauche, x̂⁻.
+          - Les mesures arrivent. On compare m, la mesure, à ce que l’ébauche prévoyait, H·x̂⁻. Le gain K dit
+            quelle part de l’écart on retient. On obtient l’analyse, x̂.
+          - "L’analyse sert de départ à la prévision suivante. Les mesures passées ne sont donc pas perdues :
+            le modèle transporte ce qu’elles ont appris."
+        formule: x̂ = x̂⁻ + K·(m − H·x̂⁻)
+        formuleTex: \hat x = \hat x^- + K\,(m - H\,\hat x^-)
+        image:
+          fichier: 02-cycle.webp
+          credit: originale
+          alt: "Titre : prévoir, corriger, recommencer. Deux boîtes, modèle et correction. Une flèche orange, l’ébauche,
+            va du modèle à la correction. Une flèche bleue, l’analyse, revient. Une flèche verte apporte les
+            mesures. En bas : l’analyse est le départ suivant."
+        enSavoirPlus: >-
+          C’est exactement la prédiction et la correction du filtre de Kalman. Les météorologues ont seulement
+          d’autres mots.
+
+
+          ## Les lettres de Kalman
+
+
+          - H: ce que l’on mesure de l’état
+
+          - m − H · x̂⁻: l’innovation, la surprise
+
+          - K: le gain, combien on croit la surprise
+
+          - R: la variance du bruit de mesure
+
+
+          Dans notre jouet, H garde seulement x. Donc H · x̂⁻ est la valeur de x dans l’ébauche.
+
+
+          ## Un exemple
+
+
+          L’ébauche donne x = 3, la mesure dit 4,4. La surprise vaut 1,4. Avec un gain de 0,71 sur x,
+          l’analyse passe à 3 + 0,71 × 1,4, soit 4,0.
+      - motCle: taille de l’état
+        phrases:
+          - "Pour choisir le gain, Kalman garde P, la covariance de l’erreur : un tableau de n lignes et n
+            colonnes, où n est la taille de l’état."
+          - Un grand modèle de l’atmosphère peut avoir n = 10⁹, un milliard de nombres. À 8 octets par nombre,
+            l’état occupe 8 gigaoctets. Une seule machine peut le garder.
+          - "La covariance compte n² = 10¹⁸ nombres : 8 millions de téraoctets. On ne peut ni la calculer ni
+            la ranger."
+        formule: 8·n² = 8·10¹⁸ octets
+        formuleTex: 8\,n^2 = 8\cdot 10^{18}\ \text{octets}
+        image:
+          fichier: 03-taille.webp
+          credit: originale
+          alt: "Titre : un état, et sa covariance. Un trait bleu mince : n nombres, 8 Go. Un grand carré violet : n × n
+            nombres, 8 millions de To. En bas : n = 1 milliard ; sans échelle."
+        enSavoirPlus: >-
+          Un milliard est un ordre de grandeur, donné par l’article de synthèse cité dans les sources. Il
+          parle aussi d’environ dix millions de mesures à traiter ensemble.
+
+
+          ## Refaire le compte
+
+
+          - l’état: 10⁹ × 8 octets, soit 8 Go
+
+          - un téraoctet: 10¹² octets
+
+          - la covariance: 8 · 10¹⁸ octets, soit 8 · 10⁶ To
+
+
+          La covariance est symétrique : on peut n’en garder que la moitié. Cela fait encore 4 millions de
+          téraoctets.
+
+
+          ## Pour notre jouet
+
+
+          Avec n = 3, la covariance a 9 nombres. Le filtre de Kalman passerait sans peine. On choisit exprès
+          un petit cas : on peut y vérifier les méthodes faites pour les grands.
+      - motCle: lancer (model run)
+        phrases:
+          - Le rangement n’est pas le seul obstacle. À chaque prédiction, Kalman doit aussi faire avancer P
+            avec le modèle.
+          - Cela demande de faire avancer chacune de ses n colonnes. Appelons « lancer » un calcul complet du
+            modèle. Il en faut au moins n. Dans la formule, F est le modèle sur un pas, et Q la covariance de
+            ses erreurs.
+          - Avec n = 10⁹ et une minute par lancer, l’un après l’autre, il faudrait environ 1 900 ans pour une
+            seule prédiction. Il faut décrire le doute avec beaucoup moins de lancers.
+        formule: P⁻ = F·P·Fᵀ + Q
+        formuleTex: P^- = F\,P\,F^{\mathsf T} + Q
+        image:
+          fichier: 04-lancers.webp
+          credit: originale
+          alt: "Titre : faire avancer le doute d’un pas. En haut, 21 flèches rouges, exact : un lancer par nombre, … 1
+            milliard de lancers. En bas, 5 flèches bleues, ensemble : un lancer par membre, … 50 lancers. Note
+            : un lancer = tout le modèle, une fois."
+        enSavoirPlus: >-
+          F est écrit ici comme une matrice. P⁻ est la covariance de l’ébauche.
+
+
+          ## D’où viennent les 1 900 ans
+
+
+          La minute par lancer est inventée.
+
+
+          = 10⁹ min ≈ 1,67 · 10⁷ h
+
+
+          = 1,67 · 10⁷ h ≈ 1 900 ans
+
+
+          On peut lancer beaucoup de calculs en parallèle, mais pas un milliard.
+
+
+          ## Un autre obstacle
+
+
+          Le modèle de l’atmosphère n’est pas linéaire. F n’est donc qu’une approximation, sa jacobienne,
+          valable près de l’état présent. Le chapitre suivant se passe de F : il lance le vrai modèle.
+      - motCle: covariance d’ébauche B (background covariance)
+        phrases:
+          - Pourquoi tenir à cette covariance ? Parce qu’elle dit où porter une correction. On note B la
+            covariance des erreurs de l’ébauche, et R celle du bruit de mesure. H dit ce qui est mesuré.
+          - Imagine 60 stations en ligne. L’ébauche se trompe d’environ 1 °C partout, et les erreurs de
+            stations voisines se ressemblent. Une station lit 2 °C de plus que l’ébauche.
+          - "On corrige cette station de 1,6 °C, mais aussi ses voisines : encore 0,6 °C huit stations plus
+            loin. Une mesure corrige des lieux que personne n’a mesurés."
+        formule: K = B·Hᵀ·(H·B·Hᵀ + R)⁻¹
+        formuleTex: K = B H^{\mathsf T}\,(H B H^{\mathsf T} + R)^{-1}
+        image:
+          fichier: 05-etendre.webp
+          credit: originale
+          alt: "Titre : une lecture, beaucoup de corrections. 60 stations en ligne. Un point vert, lecture : +2 °C. Des
+            barres violettes, les corrections, sont hautes à cette station, +1,6, et baissent de chaque côté,
+            +0,6 plus loin. En bas : à 8 stations, encore +0,6."
+        enSavoirPlus: >-
+          B joue ici le rôle de P⁻ : c’est la covariance de l’ébauche, d’où que vienne ce tableau.
+
+
+          ## Refaire le calcul
+
+
+          L’ébauche a une variance de 1 °C². La lecture a un écart type de 0,5 °C, donc R = 0,25 °C². À la
+          station lue, le gain vaut :
+
+
+          = 1 / (1 + 0,25) = 0,8
+
+
+          La correction est 0,8 × 2 = 1,6 °C.
+
+
+          Ailleurs, on multiplie par la covariance entre les deux stations. Dans cet exemple inventé, elle
+          vaut exp(−d / 8), où d est l’écart entre leurs numéros. Pour d = 8 :
+
+
+          = 0,8 × 0,37 × 2 ≈ 0,6 °C
+
+
+          Si B était fausse, la mesure corrigerait mal ses voisines. Toute la suite cherche une bonne B, pas
+          trop chère.
+    questions:
+      - question: Un modèle d’océan a un état de 10⁷ nombres. À 8 octets par nombre, combien pèse sa covariance
+          complète ?
+        reponse: "La covariance a (10⁷)² = 10¹⁴ nombres, soit 8 · 10¹⁴ octets : 800 téraoctets. L’état, lui, tient
+          dans 80 mégaoctets."
+      - question: Quelle est la différence entre l’ébauche et l’analyse ?
+        reponse: L’ébauche est la prévision courte, avant de lire les nouvelles mesures. L’analyse est l’estimation
+          corrigée par elles. L’analyse devient le départ de la prévision suivante.
+      - question: Deux stations ont des erreurs d’ébauche sans aucun lien. On mesure la première. Que devient la
+          correction de la seconde ?
+        reponse: "Leur covariance est nulle, donc le gain sur la seconde est nul : elle n’est pas corrigée. Une mesure
+          ne corrige que ce qui lui est lié dans B."
+  - titre: Un ensemble de prévisions
+    introduction: "Au lieu de calculer le doute, on le montre : plusieurs prévisions partent de départs voisins,
+      et leur dispersion remplace la grande matrice."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: ensemble, membre (ensemble, member)
+        phrases:
+          - « Bifurcations et chaos » lançait déjà un paquet de départs voisins. Ici, chaque départ s’appelle
+            un membre, et le paquet, un ensemble.
+          - Chaque membre est un état complet et possible. Tous avancent avec le même modèle.
+          - "La moyenne des membres sert d’estimation. Leur dispersion dit le doute : membres groupés, on est
+            assez sûr ; membres éparpillés, on ne sait plus."
+        image:
+          fichier: 06-membres.webp
+          credit: originale
+          alt: "Titre : dix membres, dix états possibles. La grandeur x selon le temps, de 0 à 3. Dix courbes bleues
+            partent ensemble, groupées : sûr, puis se séparent, éparpillées : pas sûr. En bas : le même
+            modèle, dix départs."
+        enSavoirPlus: >-
+          On tire les membres au hasard autour d’une première estimation. C’est la méthode de Monte-Carlo de «
+          Tirer au hasard », appliquée à un état entier.
+
+
+          ## Pourquoi c’est commode
+
+
+          - pas de matrice F: on lance le vrai modèle
+
+          - pas de dérivée: le programme du modèle suffit
+
+          - en parallèle: chaque membre avance seul
+
+
+          ## Ce que cela ne dit pas
+
+
+          L’ensemble montre le doute venu des départs choisis. Si le modèle lui-même est faux, tous les
+          membres se trompent ensemble, et leur dispersion n’en dit rien. Le dernier chapitre montre ce cas.
+      - motCle: covariance d’ensemble (ensemble covariance)
+        phrases:
+          - "La covariance se lit sur les membres. Pour x et y : on prend les écarts à la moyenne, on les
+            multiplie deux à deux, on additionne, et on divise par N − 1. N est le nombre de membres."
+          - Avec ces cinq membres, la moyenne est (3 ; 4). La variance de x vaut 2,5, et la covariance de x et
+            y vaut 4. Quand x est haut, y l’est aussi.
+          - "Pour un grand modèle, 50 membres occupent 50 fois 8 Go, soit 400 Go. On ne range jamais la
+            matrice entière : on calcule seulement les nombres dont le gain a besoin."
+        formule: P_xy = Σ(xᵢ−x̄)(yᵢ−ȳ)/(N−1)
+        formuleTex: P_{xy} = \frac{\sum_i (x_i-\bar x)(y_i-\bar y)}{N-1}
+        image:
+          fichier: 07-covariance.webp
+          credit: originale
+          alt: "Titre : cinq membres au lieu d’une matrice. Cinq points bleus dans le plan x, y, reliés à leur moyenne
+            (3 ; 4). Ils montent vers la droite. Textes : variance de x : 2,5 ; covariance : 4. En bas : x
+            haut, y haut aussi."
+        enSavoirPlus: >-
+          Dans la formule, i numérote les membres, et la barre désigne leur moyenne.
+
+
+          ## Refaire le calcul
+
+
+          Les membres sont (1 ; 2), (2 ; 1), (3 ; 4), (4 ; 5) et (5 ; 8). Leurs écarts à la moyenne sont (−2 ;
+          −2), (−1 ; −3), (0 ; 0), (1 ; 1) et (2 ; 4).
+
+
+          = (4 + 1 + 0 + 1 + 4) / 4 = 2,5
+
+
+          = (4 + 3 + 0 + 1 + 8) / 4 = 4
+
+
+          ## Une matrice de petit rang
+
+
+          N membres ne donnent que N − 1 directions d’écart. La covariance d’ensemble est donc de rang N − 1
+          au plus. Avec 50 membres et un milliard de nombres, l’ensemble ne corrige que dans 49 directions. Ce
+          manque prépare les ennuis du chapitre suivant.
+      - motCle: filtre de Kalman d’ensemble (ensemble Kalman filter, EnKF)
+        phrases:
+          - "Une mesure de x arrive : m = 4,4, avec une variance R = 1. On calcule le gain de Kalman avec la
+            variance des membres, P_xx, et leur covariance, P_xy."
+          - Le gain vaut 2,5 / 3,5 = 0,71 sur x, et 4 / 3,5 = 1,14 sur y. La moyenne passe de (3 ; 4) à (4,0 ;
+            5,6).
+          - Chaque membre est corrigé avec ce même gain. On n’a mesuré que x, et pourtant y est corrigé aussi,
+            grâce à la covariance.
+        formule: K = (P_xx ; P_xy)/(P_xx + R)
+        formuleTex: K = \frac{(P_{xx}\,;\,P_{xy})}{P_{xx}+R}
+        image:
+          fichier: 08-corriger.webp
+          credit: originale
+          alt: "Titre : chaque membre bouge. Le plan x, y. Avant : cinq anneaux orange. Après : cinq points bleus, plus
+            groupés, près d’une ligne verte en tirets, x lu : 4,4. Des flèches grises vont des anneaux aux
+            points. En bas : x a été lu ; y est corrigé aussi."
+        enSavoirPlus: >-
+          P_xx est la variance de x, P_xy la covariance de x et y.
+
+
+          ## Refaire le calcul
+
+
+          La surprise de la moyenne est 4,4 − 3 = 1,4.
+
+
+          = 3 + 0,71 × 1,4 = 4,0
+
+
+          = 4 + 1,14 × 1,4 = 5,6
+
+
+          ## Ce que le filtre suppose
+
+
+          - un modèle utilisable: il est lancé tel quel
+
+          - un bruit connu: ici R, sans biais
+
+          - une correction linéaire: une droite entre x et y
+
+
+          Ce dernier point est une approximation. Si les membres dessinent une courbe ou deux paquets, une
+          seule droite les décrit mal. « EKF, UKF et filtres particulaires » traite ces cas.
+
+
+          La formule donne les deux premiers nombres du gain. Pour Lorenz, il y en a un troisième, sur z. Sur
+          le dessin, chaque membre a reçu une copie un peu différente de la mesure : la carte « mesures
+          perturbées » dit pourquoi.
+      - motCle: mesures perturbées (perturbed observations)
+        phrases:
+          - Il y a un piège. Si tous les membres reçoivent exactement la même mesure, ils se serrent trop.
+            L’ensemble oublie que la mesure aussi est incertaine.
+          - "Le remède : donner à chaque membre sa propre copie de la mesure, avec un petit bruit tiré au
+            hasard, de variance R. La dispersion retrouve alors, en moyenne, la valeur que donne Kalman."
+          - "Essai sur Lorenz, 20 membres, 400 fois, sans autre réglage. Un essai est « perdu » si son erreur
+            typique dépasse 3 : c’est notre seuil. Avec ce bruit, 1 % des essais sont perdus ; sans lui, près
+            de la moitié. Ce remède n’est pas le seul : d’autres filtres resserrent les membres par un calcul
+            exact."
+        image:
+          fichier: 09-perturber.webp
+          credit: originale
+          alt: "Titre : variance de x après la correction. Trois barres : juste valeur 0,71 ; bruit ajouté 0,71 ; sans
+            bruit 0,20. En dessous, Lorenz, 20 membres, essais perdus : avec bruit 1 % ; sans bruit 48,5 %."
+        enSavoirPlus: >-
+          L’erreur typique d’un essai se calcule sur x, y et z, entre les temps 3 et 10 : c’est la racine de
+          la moyenne des carrés.
+
+
+          ## D’où viennent 0,71 et 0,20
+
+
+          Avant la correction, la variance de x vaut 2,5, et K = 0,714.
+
+
+          - Kalman: (1 − K) × 2,5 = 0,71
+
+          - sans bruit: (1 − K)² × 2,5 = 0,20
+
+          - le bruit rend: K² × R = 0,51
+
+
+          Et 0,20 + 0,51 = 0,71.
+
+
+          ## Un autre chemin
+
+
+          Les filtres sans bruit sont dits déterministes, ou à racine carrée. Avec 10 membres, l’un d’eux perd
+          1,5 % de nos 400 essais, contre 9 % ici. Nous gardons le bruit parce qu’il se programme en une
+          ligne. L’inflation, vue au chapitre suivant, aide aussi : multiplier les écarts par 1,1 fait tomber
+          les 48,5 % à 1 % environ.
+      - motCle: programmer le filtre
+        phrases:
+          - "Le filtre tient en une boucle : avancer les membres, calculer la moyenne, les écarts et le gain,
+            puis corriger chaque membre. Le programme utilise lorenz.py : range-les dans le même dossier."
+          - Avec 10 membres, l’erreur médiane vaut 1,4 sur x, y et z ensemble. Sans mesures, elle dépassait 14
+            au temps 3. Pourtant, on ne mesure que x.
+          - Le réglage gamma = 1,05 écarte un peu les membres. Le chapitre suivant dit pourquoi.
+        code: code/ensemble.py
+        image:
+          fichier: 10-programme.webp
+          credit: originale
+          alt: "Titre : un essai jumeau, dix membres. La grandeur x selon le temps, de 0 à 6. La courbe bleue, moyenne
+            de l’ensemble, colle à la courbe noire, la vérité, sauf un court écart au début."
+        enSavoirPlus: >-
+          Le programme affiche trois résultats sur 400 essais : l’erreur médiane, la dispersion typique et la
+          part d’essais perdus. On compte à partir du temps 3, une fois le départ oublié.
+
+
+          ## Lire le programme
+
+
+          - X: les membres, pour tous les essais
+
+          - ecarts: leurs écarts à la moyenne
+
+          - P: les covariances avec x
+
+          - moyennes, variances: gardées à chaque mesure
+
+          - e: une erreur par essai
+
+
+          Les membres de départ sont tirés dans le climat du modèle, avec ses moyennes et ses écarts types. On
+          ne donne donc aucun indice sur la vérité.
+
+
+          ## Le coût
+
+
+          Dix membres coûtent dix lancers du modèle. La correction, elle, est presque gratuite ici.
+      - motCle: à toi de prédire
+        phrases:
+          - "On assimile jusqu’au temps 6, puis on coupe les mesures. L’estimation continue seule : c’est la
+            vraie prévision."
+          - On dit qu’elle décroche quand elle passe à 5 de la vérité, sur x, y et z ensemble. Ce seuil est
+            celui de « Bifurcations et chaos ».
+          - Tu choisis le nombre de membres et le temps entre deux mesures. Qu’est-ce qui retarde le plus le
+            décrochage ?
+        simulation: membres-et-mesures
+        image:
+          fichier: 11-essai.webp
+          credit: originale
+          alt: "Titre : quand la prévision décroche-t-elle ? Une ligne de temps. À gauche, des points verts, les mesures
+            : estimation corrigée. Après un trait en tirets, une flèche orange : prévision, avec un point
+            d’interrogation. En bas : choisis les membres et le temps entre deux mesures."
+        enSavoirPlus: >-
+          La courbe pleine est la moyenne des membres pendant l’assimilation. Ensuite, c’est un seul lancer,
+          parti de la dernière moyenne. La zone claire va du plus bas au plus haut membre.
+
+
+          ## Un essai ne suffit pas
+
+
+          Le bouton « Essai » change la vérité, les mesures et les membres. Le décrochage varie beaucoup d’un
+          essai à l’autre : regarde les trois. C’est pourquoi le bilan donne aussi un résultat sur 400 autres
+          essais, calculés d’avance.
+
+
+          ## Le réglage caché
+
+
+          L’inflation, expliquée au chapitre suivant, reste fixée à 1,05 partout. Avec un réglage choisi pour
+          chaque cas, les petits ensembles feraient un peu mieux.
+    questions:
+      - question: Trois membres donnent x = 2, 4 et 6. La mesure de x vaut 7, avec R = 4. Où va la moyenne ?
+        reponse: La moyenne est 4, la variance (4 + 0 + 4) / 2 = 4. Le gain vaut 4 / (4 + 4) = 0,5. La moyenne passe à
+          4 + 0,5 × 3 = 5,5, si le bruit ajouté aux copies de la mesure a une moyenne nulle.
+      - question: Pourquoi donner à chaque membre une copie différente de la mesure ?
+        reponse: "Avec une copie identique, les membres se serrent trop : l’ensemble se croit plus sûr qu’il ne l’est,
+          et écoute ensuite trop peu les mesures. Le bruit ajouté rend, en moyenne, la bonne dispersion. C’est
+          un remède parmi d’autres."
+      - question: Le filtre d’ensemble a-t-il besoin de la jacobienne du modèle ?
+        reponse: Non. Il lance le modèle tel quel, une fois par membre, et lit la covariance sur les résultats. C’est
+          un grand avantage quand le programme du modèle est long et sans dérivées.
+  - titre: Corriger au bon endroit
+    introduction: "Un petit ensemble se trompe de deux façons : il se croit trop sûr, et il invente des liens
+      entre des lieux éloignés. Deux réglages réparent cela."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: divergence du filtre (filter divergence)
+        phrases:
+          - Avec peu de membres, la covariance est mal estimée. Souvent, l’ensemble se resserre trop. Il se
+            croit sûr, donc son gain devient petit.
+          - Il n’écoute alors presque plus les mesures. Les membres restent groupés, mais loin de la vérité.
+            C’est la divergence du filtre.
+          - Sur 400 essais, avec le même seuil de 3, 3 membres perdent la vérité 97 fois sur 100, 10 membres
+            environ 10 fois, 20 membres 1 ou 2 fois.
+        image:
+          fichier: 12-petit.webp
+          credit: originale
+          alt: "Titre : essais qui perdent la vérité. Quatre barres : 3 membres 97 % ; 10 membres 9 % ; 20 membres 1 % ;
+            50 membres 0 %. En bas : 400 essais, sans inflation."
+        enSavoirPlus: >-
+          Un autre seuil, entre 2 et 8, change les pourcentages, pas le classement. Le dessin montre notre
+          tirage. Cinq autres donnent de 8 à 13 % pour 10 membres, et de 0,75 à 2,25 % pour 20.
+
+
+          ## Un cercle vicieux
+
+
+          1. L’ensemble est un peu trop serré.
+
+          2. Le gain est trop petit, la correction trop faible.
+
+          3. L’erreur grandit, mais la dispersion ne la voit pas.
+
+
+          ## Le nombre qui compte
+
+
+          Trois membres ne donnent que deux directions d’écart, pour un état de trois nombres. Ici, vingt
+          membres suffisent.
+
+
+          Pour l’atmosphère, on n’aura jamais plus de membres que de nombres dans l’état. Il faut donc réparer
+          les petits ensembles, pas seulement les agrandir.
+      - motCle: inflation γ (covariance inflation)
+        phrases:
+          - "Premier remède, l’inflation : avant chaque correction, on multiplie l’écart de chaque membre uᵢ à
+            la moyenne ū par un nombre γ, un peu plus grand que 1. La moyenne ne bouge pas."
+          - Avec 10 membres, l’erreur typique vaut 3,5 sans inflation. Elle tombe à 1,6 avec γ = 1,05 ou 1,1,
+            puis remonte à 2,0 avec γ = 1,4. Trop écartés, les membres croient trop chaque mesure.
+          - γ est donc un réglage, pas une loi. Ici, on l’a choisi en connaissant la vérité.
+        formule: uᵢ ← ū + γ·(uᵢ − ū)
+        formuleTex: u_i \leftarrow \bar u + \gamma\,(u_i - \bar u)
+        image:
+          fichier: 13-inflation.webp
+          credit: originale
+          alt: "Titre : écarter un peu les membres. L’erreur typique selon l’inflation γ, de 1 à 1,4, avec 10 membres.
+            La courbe part de 3,5 : trop sûr, descend à 1,6 vers 1,1, puis remonte à 2,0 : trop large."
+        enSavoirPlus: >-
+          uᵢ est l’état du membre i, et ū la moyenne des membres. L’erreur typique est la racine de la moyenne
+          des carrés sur les 400 essais : quelques essais perdus suffisent à la gonfler.
+
+
+          ## Attention aux lettres
+
+
+          Dans « Parcimonie et variation totale », γ est une dose. Ici, c’est l’inflation. Certains livres
+          l’écrivent λ, que nous gardons pour l’exposant de Lyapunov. D’autres gonflent la variance : elle est
+          multipliée par γ², soit 1,1025 pour γ = 1,05.
+
+
+          ## Régler sans connaître la vérité
+
+
+          On compare les surprises m − H · x̂⁻ à ce que le filtre annonce : leur variance devrait valoir H ·
+          P⁻ · Hᵀ + R. Des surprises plus grandes que prévu suggèrent un ensemble trop serré. C’est le
+          contrôle des innovations de « Observabilité et filtre de Kalman ».
+      - motCle: fausses corrélations (spurious correlations)
+        phrases:
+          - Reviens aux 60 stations en ligne. Deux stations très éloignées n’ont, en vrai, presque aucun lien.
+          - Mais 20 membres tirés au hasard montrent presque toujours un petit lien, par pure chance. Entre
+            stations éloignées, la corrélation trouvée s’écarte de zéro de 0,23 en général.
+          - Ces fausses corrélations sont petites, mais très nombreuses. Chaque mesure se met à corriger, à
+            tort, des lieux qui n’ont rien à voir avec elle.
+        formule: écart type ≈ 1/√(N − 1)
+        formuleTex: \text{écart type} \approx \frac{1}{\sqrt{N-1}}
+        image:
+          fichier: 14-fausses.webp
+          credit: originale
+          alt: "Titre : 20 membres inventent des liens. La corrélation avec la station 11, le long de la ligne, de 0 à
+            1. En tirets violets, la corrélation exacte descend vers zéro. En bleu, celle de 20 membres
+            oscille ; deux bosses éloignées portent le mot : faux."
+        enSavoirPlus: >-
+          La formule donne la taille des fausses corrélations quand le vrai lien est nul et que les tirages
+          sont normaux. On l’a vérifiée sur 1 000 ensembles, entre stations distantes de 40 ou plus.
+
+
+          - 10 membres: prévu 0,33, trouvé 0,33
+
+          - 20 membres: prévu 0,23, trouvé 0,23
+
+          - 50 membres: prévu 0,14, trouvé 0,14
+
+
+          ## Agrandir l’ensemble coûte cher
+
+
+          Pour diviser ces erreurs par deux, il faut environ quatre fois plus de membres, donc quatre fois
+          plus de lancers. C’est la règle en 1/√N de « Tirer au hasard ».
+
+
+          Le dessin montre le premier ensemble de 20 membres du programme de la carte suivante. Un autre
+          tirage aurait d’autres bosses, ailleurs.
+      - motCle: localisation (covariance localisation)
+        phrases:
+          - Second remède, la localisation. On multiplie chaque covariance par un poids W, qui dépend de la
+            distance d entre les deux lieux.
+          - W vaut 1 sur place, baisse avec la distance, et vaut 0 à partir d’une portée D que l’on choisit.
+            Les liens proches restent, les liens lointains disparaissent.
+          - Avec 20 membres, l’erreur typique passe de 0,70 à 0,63 °C pour D = 15 stations. La vraie matrice
+            B, inconnue en pratique, donnerait 0,61.
+        formule: W = max(0 ; 1 − d/D)
+        formuleTex: W = \max\left(0\,;\,1-\frac{d}{D}\right)
+        code: code/localiser.py
+        image:
+          fichier: 15-localisation.webp
+          credit: originale
+          alt: "Titre : multiplier par un poids. En tirets verts, le poids W : 1, puis 0. En gris clair, avant : la
+            corrélation de 20 membres, avec ses bosses lointaines. En bleu, après : 0 au-delà de 15. En bas :
+            les liens proches restent, les liens lointains partent."
+        enSavoirPlus: >-
+          L’ébauche se trompe de 1 °C, et 10 stations sur 60 mesurent avec un bruit de 0,5 °C. On recommence 1
+          000 fois. La première ligne affichée donne l’erreur avec la vraie B. Les suivantes : N, puis
+          l’erreur sans localisation, puis avec D = 3, 6, 15, 30 et 60.
+
+
+          ## Lire le programme
+
+
+          - lues: les stations qui mesurent
+
+          - cartes: tire des erreurs liées entre voisines
+
+          - vrai, m: les erreurs de l’ébauche, les lectures
+
+          - P: la covariance d’ensemble
+
+          - erreur: corrige, puis compare
+
+
+          ## En pratique
+
+
+          On préfère souvent à cette pente droite une courbe en cloche qui atteint zéro en douceur, celle de
+          Gaspari et Cohn. L’idée est la même.
+      - motCle: choisir la portée D
+        phrases:
+          - Une portée trop courte jette de vrais liens. Avec D = 3, l’erreur remonte à 0,78 °C environ, quel
+            que soit le nombre de membres.
+          - "Une portée trop longue garde les fausses corrélations. Entre les deux, il y a un creux : vers 10
+            à 15 stations pour 10 membres, 15 à 20 pour 20 membres."
+          - Avec 50 membres, tout convient à partir de 15. Plus l’ensemble est grand, plus on peut écouter
+            loin. La bonne portée dépend donc aussi du nombre de membres.
+        image:
+          fichier: 16-portee.webp
+          credit: originale
+          alt: "Titre : jusqu’où une lecture doit-elle parler ? L’erreur typique, en °C, selon la portée D, en stations,
+            avec les repères 15 et 60. Trois courbes, 10 membres, 20 et 50, partent de 0,78, descendent, puis
+            celle de 10 membres remonte le plus. Un trait violet : vraie B, 0,61."
+        enSavoirPlus: >-
+          Les courbes viennent de 1 000 essais pour chaque nombre de membres.
+
+
+          - 10 membres: 0,80 sans localisation, 0,65 au mieux
+
+          - 20 membres: 0,70 sans, 0,63 au mieux
+
+          - 50 membres: 0,64 sans, 0,62 au mieux
+
+
+          Dix membres localisés font presque aussi bien que cinquante membres seuls, pour cinq fois moins de
+          lancers.
+
+
+          ## Un choix, encore
+
+
+          Ces valeurs dépendent de notre exemple, où les liens s’étendent sur 8 stations environ. Pour un vrai
+          modèle, on essaie plusieurs portées, et on juge les prévisions sur des mesures mises de côté.
+
+
+          ## Et Lorenz ?
+
+
+          Ses trois nombres ne sont pas des lieux : il n’y a pas de distance, donc rien à localiser.
+          L’inflation suffit.
+    questions:
+      - question: Un ensemble de 26 membres. Quelle taille ont, en général, ses fausses corrélations entre deux lieux
+          sans lien ?
+        reponse: Environ 1 / √25 = 0,2, en écart type. Pour descendre à 0,1, il faudrait environ 100 membres.
+      - question: Les membres sont très groupés, mais les mesures tombent sans cesse loin d’eux. Que se passe-t-il, et
+          que peux-tu essayer ?
+        reponse: "L’ensemble se croit trop sûr : c’est sans doute une divergence du filtre. Essaie plus d’inflation,
+          ou plus de membres. Vérifie aussi que R est juste et que le modèle ou les mesures n’ont pas de
+          biais."
+      - question: Deux lieux sont à d = 6, et la portée vaut D = 15. Par combien multiplie-t-on leur covariance ?
+        reponse: Par W = 1 − 6 / 15 = 0,6.
+  - titre: Ajuster toute une fenêtre de temps
+    introduction: "Autre famille de méthodes : on cherche l’état qui s’accorde le mieux avec l’ébauche et avec les
+      mesures. D’abord à un instant, puis sur toute une durée."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: 3D-Var, coût J (3D-Var, cost)
+        phrases:
+          - Une ébauche dit 17,0 °C, à 0,3 près. Une lecture dit 17,5 °C, à 0,2 près. Ces marges sont des
+            écarts types. Quelle température u choisir ?
+          - "On donne une pénalité à chaque écart, divisée par la variance : c’est le coût J. S’éloigner de
+            l’avis le plus sûr coûte plus cher."
+          - "Le coût est le plus bas à 17,35 °C : le résultat de Kalman. Avec un état entier et une covariance
+            B, chercher ce minimum s’appelle 3D-Var."
+        formule: J(u) = (u − 17,0)²/(2·0,3²) + (u − 17,5)²/(2·0,2²)
+        formuleTex: \begin{aligned} J(u) = {}& \frac{(u-17{,}0)^2}{2\cdot 0{,}3^2} \\ &+ \frac{(u-17{,}5)^2}{2\cdot
+          0{,}2^2} \end{aligned}
+        image:
+          fichier: 17-3d-var.webp
+          credit: originale
+          alt: "Titre : le coût J, deux pénalités. Une courbe orange en tirets, l’ébauche, est nulle à 17,0. Une courbe
+            verte en tirets, la lecture, est nulle à 17,5. En violet, leur somme, avec un point au plus bas.
+            En bas : minimum à 17,35 °C, l’analyse."
+        enSavoirPlus: >-
+          Pour un état entier, le coût s’écrit avec des matrices :
+
+
+          = 2J = (u−x̂⁻)ᵀ·B⁻¹·(u−x̂⁻) + s
+
+
+          = s = (m−H·u)ᵀ·R⁻¹·(m−H·u)
+
+
+          Si les erreurs sont normales, J est, à une constante près, l’opposé du logarithme de la densité a
+          posteriori. Son minimum est donc l’estimateur MAP de « Estimer, de la vraisemblance à Bayes ».
+
+
+          ## Pourquoi chercher un minimum ?
+
+
+          - la matrice P: on ne la fait plus avancer
+
+          - la mesure: H peut ne pas être linéaire
+
+          - quasi-Newton: il ne demande que J et sa pente
+
+
+          La lettre J désigne ailleurs une jacobienne. Ici, c’est un coût.
+      - motCle: B fixe ou doute du jour
+        phrases:
+          - 3D-Var garde la même matrice B à chaque fois. On la prépare d’avance, à partir de nombreuses
+            erreurs passées. Un seul lancer du modèle suffit alors pour aller d’une analyse à la suivante.
+          - Mais le doute réel change. Dans nos essais sur Lorenz, la dispersion d’un ensemble de 20 membres
+            va de 0,8 dans les moments calmes à 2,2 dans les moments instables.
+          - "Une B fixe corrige pareil dans les deux cas : trop fort quand c’est calme, trop peu quand cela
+            change vite."
+        image:
+          fichier: 18-fixe.webp
+          credit: originale
+          alt: "Titre : le doute change avec le moment. Dispersion de 20 membres après une correction : calme 0,8 ;
+            ordinaire 1,3 ; instable 2,2. Une boîte violette : 3D-Var, la même B, toujours. En bas : une B
+            fixe ne voit pas la différence."
+        enSavoirPlus: >-
+          Les trois nombres ont un sens précis, sur 400 essais entre les temps 3 et 10 : une fois sur dix, la
+          dispersion est sous 0,8 ; une fois sur deux, sous 1,3 ; une fois sur dix, au-dessus de 2,2.
+          L’inflation vaut 1,05.
+
+
+          ## Que garde 3D-Var du passé ?
+
+
+          L’ébauche transporte les mesures passées, comme chez Kalman. Mais la confiance dans cette ébauche ne
+          dépend pas de ce qui vient de se passer.
+
+
+          ## Préparer B
+
+
+          Nous l’avons calculée avec les vraies erreurs de l’ébauche, puisque nous connaissons la vérité. Un
+          centre météo ne la connaît pas : il estime B autrement, par exemple avec des écarts entre
+          prévisions.
+      - motCle: 4D-Var, fenêtre (4D-Var, window)
+        phrases:
+          - Les mesures arrivent à des heures différentes. 4D-Var les prend ensemble, sur une fenêtre de temps.
+          - "On cherche un seul état de départ, u₀. Le modèle en tire toute la trajectoire. Le coût J
+            additionne deux pénalités : J_b, si u₀ s’éloigne de l’ébauche, et l’écart entre chaque mesure m_k
+            et la valeur x_k de la trajectoire."
+          - "On change u₀ jusqu’à trouver le coût le plus bas. Dans cette version, on suppose le modèle
+            parfait dans la fenêtre : la trajectoire lui obéit exactement."
+        formule: J(u₀) = J_b(u₀) + Σ (m_k − x_k)²/(2·R)
+        formuleTex: J(u_0) = J_b(u_0) + \sum_k \frac{(m_k-x_k)^2}{2R}
+        image:
+          fichier: 19-4d-var.webp
+          credit: originale
+          alt: "Titre : un seul départ pour toute la fenêtre. La grandeur x dans la fenêtre. En tirets orange,
+            l’ébauche, partie d’un anneau, passe à côté des points verts, les mesures. En violet, la
+            trajectoire ajustée, partie d’un autre point, passe près d’eux."
+        enSavoirPlus: >-
+          J_b(u₀) est le même terme que dans 3D-Var, avec la covariance B. k numérote les mesures. m_k et x_k
+          se comparent au même instant, et R est la variance du bruit.
+
+
+          ## Le temps circule dans les deux sens
+
+
+          Une mesure du milieu de la fenêtre corrige le départ, donc aussi ce qui la précède. C’est une forme
+          de lissage : l’estimation du départ utilise des mesures plus tardives.
+
+
+          ## La dispersion cachée
+
+
+          4D-Var n’a pas d’ensemble. Pourtant, en traversant la fenêtre, le modèle étire ou écrase les
+          corrections. Le doute y change donc avec le moment, même si B est fixe au départ. Mais la méthode ne
+          donne pas d’elle-même une incertitude.
+      - motCle: gradient par l’adjoint (adjoint gradient)
+        phrases:
+          - Pour descendre vers le minimum, il faut la pente de J selon chaque nombre de u₀. Bouger ces
+            nombres un par un demanderait n lancers de plus.
+          - "L’adjoint μ fait mieux : un trajet en avant avec le modèle, puis un trajet en arrière qui ramasse
+            les écarts aux mesures. Deux trajets donnent toute la pente, quel que soit n."
+          - Vérifie toujours cette pente par différences finies. Ici, les deux calculs donnent 2,84, 2,71 et
+            1,62. Le programme utilise lorenz.py.
+        code: code/fenetre.py
+        image:
+          fichier: 20-adjoint.webp
+          credit: originale
+          alt: "Titre : un trajet en avant, un en arrière. Quatre boîtes : départ, t₁, t₂, t₃. Des flèches bleues vers
+            la droite, en avant : le modèle. Des flèches violettes vers la gauche, en arrière : l’adjoint μ
+            ramasse les écarts, jusqu’à la pente de J. Des flèches vertes : les écarts aux mesures. En bas :
+            deux trajets, quel que soit le nombre d’inconnues."
+        enSavoirPlus: >-
+          C’est le mode inverse de « Différentiation automatique et méthode adjointe ». Le trajet retour
+          demande de garder les états de l’aller.
+
+
+          ## Lire le programme
+
+
+          - At: la transposée de la jacobienne, fois μ
+
+          - recule: remonte un pas de RK4
+
+          - cout: J et sa pente
+
+          - xb: l’ébauche, à 2 près sur chaque nombre
+
+          - t: les états de l’aller
+
+
+          ## Lire les résultats
+
+
+          La ligne J donne le coût de l’ébauche, celui de la solution et celui de la vérité : 2,0, 0,7 et 1,3.
+          La solution bat la vérité : elle suit aussi un peu le bruit, c’est normal. La dernière ligne donne
+          la distance à la vérité en fin de fenêtre : 1,7 pour l’ébauche, 0,7 après l’ajustement.
+      - motCle: plusieurs minimums (local minima)
+        phrases:
+          - "Une fenêtre plus longue contient plus de mesures. Mais dans un système chaotique, le coût se
+            plisse : plusieurs creux apparaissent, et la descente peut s’arrêter dans un mauvais."
+          - Sur 200 essais partis d’une ébauche, elle finit ailleurs que près de la vérité dans 4,5 % des cas
+            pour une fenêtre de 1, 20,5 % pour 2, et 39,5 % pour 3.
+          - "Un remède : résoudre une fenêtre courte, puis l’allonger peu à peu en repartant du dernier
+            résultat. À 3, avec autant d’étapes, 30 au plus, l’échec tombe à 3 %."
+        image:
+          fichier: 21-minimums.webp
+          credit: originale
+          alt: "Titre : une fenêtre plus longue plisse le coût. Le coût J quand on bouge seulement le départ. Fenêtre
+            0,5, en vert : un seul creux, bien rond. Fenêtre 3, en rouge : plusieurs creux et des pointes à
+            gauche, puis un creux presque plat."
+        enSavoirPlus: >-
+          Un essai compte comme un échec si le coût trouvé dépasse de plus de 10 celui de la vérité. Cela
+          montre à coup sûr qu’un creux plus bas existe. L’ébauche se trompe ici de 1, en écart type, sur
+          chaque nombre.
+
+
+          ## Est-ce le manque de calcul ?
+
+
+          Très peu. La descente directe a droit à 30 étapes. Avec 60, il reste 38,5 % d’échecs pour une
+          fenêtre de 3. La fenêtre allongée fait 6 fois 5 étapes.
+
+
+          ## Une idée connue
+
+
+          Les spécialistes parlent d’assimilation variationnelle quasi statique. Elle demande que chaque
+          allongement soit petit : le résultat précédent doit rester dans le bon creux.
+
+
+          Le dessin est une coupe : on bouge x et y ensemble, autour d’un seul exemple.
+      - motCle: ce que chacun suppose
+        phrases:
+          - 3D-Var corrige un instant, avec une B fixe. 4D-Var ajuste une fenêtre, avec une B fixe au départ
+            et un modèle supposé parfait. Le filtre d’ensemble tire son doute de N membres, qui portent la
+            trace de tout le passé.
+          - "Ces méthodes se rejoignent dans un cas : modèle linéaire et parfait, mesures linéaires, erreurs
+            normales, mêmes B et R. Alors, à la fin de la fenêtre, 4D-Var donne exactement l’état de Kalman."
+          - Le filtre d’ensemble, lui, s’en approche quand N devient grand. Hors de ce cas, elles diffèrent,
+            et il faut les essayer.
+        image:
+          fichier: 22-comparer.webp
+          credit: originale
+          alt: "Titre : d’où vient le doute, ce qui est utilisé. Trois lignes. 3D-Var : B fixe ; cet instant. 4D-Var : B
+            fixe, modèle ; la fenêtre. Ensemble : N membres ; tout le passé."
+        enSavoirPlus: >-
+          « Tout le passé » s’entend à travers l’ébauche et les membres : les mesures anciennes ne sont pas
+          relues.
+
+
+          ## L’égalité vérifiée
+
+
+          On a pris un petit modèle linéaire à deux nombres, 12 mesures, et les mêmes B et R, sans erreur de
+          modèle. L’état final de 4D-Var et celui de Kalman coïncident à la précision des arrondis.
+
+
+          Le départ, lui, diffère : 4D-Var l’estime avec les 12 mesures, comme le lissage. Le filtre ne
+          revient pas en arrière.
+
+
+          ## Ce que chacun demande
+
+
+          - 3D-Var: une B préparée d’avance
+
+          - 4D-Var: la même B, et un programme adjoint
+
+          - ensemble: N lancers, inflation, localisation
+
+
+          Des méthodes hybrides mélangent une B fixe et celle d’un ensemble.
+    questions:
+      - question: Une ébauche dit 10 avec un écart type de 1. Une mesure dit 14 avec un écart type de 1. Où est le
+          minimum de J ?
+        reponse: "Les deux pénalités ont le même poids. Le minimum est donc au milieu : 12."
+      - question: Un état a un million de nombres. Combien de lancers faut-il pour la pente de J, par différences
+          finies décalées d’un côté, puis par l’adjoint ?
+        reponse: "Par différences finies : un lancer de référence et un par nombre, soit 1 000 001. Par l’adjoint : un
+          trajet en avant et un en arrière. Le retour coûte souvent un peu plus qu’un lancer, mais ne dépend
+          pas du nombre d’inconnues."
+      - question: Ton 4D-Var échoue souvent sur une longue fenêtre. Faut-il conclure que les mesures sont mauvaises ?
+        reponse: Pas forcément. Avec un modèle chaotique, le coût peut avoir plusieurs creux. Essaie une fenêtre plus
+          courte, ou allonge-la peu à peu, et compare les coûts obtenus.
+  - titre: Vérifier avec une vérité fabriquée
+    introduction: Dans la nature, la vérité reste cachée. Pour juger une méthode, on en fabrique une. Il faut
+      aussi savoir ce que cette expérience ne montre pas.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: expérience jumelle (twin experiment)
+        phrases:
+          - "Lance le modèle une fois, et appelle le résultat « vérité ». Fabrique des mesures : prends
+            quelques valeurs, ajoute du bruit."
+          - Cache la vérité. Donne à la méthode les mesures et le modèle, rien d’autre. Compare ensuite son
+            analyse à la vérité. Recommence avec beaucoup de vérités et de bruits.
+          - "Tous les essais de cette leçon sont faits ainsi. Attention : le même modèle fabrique la vérité et
+            l’assimile. Il est donc parfait, ce qui n’arrive jamais dans la nature."
+        image:
+          fichier: 23-jumelle.webp
+          credit: originale
+          alt: "Titre : une expérience jumelle. Quatre boîtes : 1. fabriquer une vérité ; 2. brouiller, mesurer ; 3.
+            assimiler ; 4. comparer. Une flèche marquée « cachée » va directement de 1 à 4. En bas : la
+            méthode ne voit jamais la vérité."
+        enSavoirPlus: >-
+          ## La recette
+
+
+          1. Laisse tourner le modèle assez longtemps pour oublier son départ.
+
+          2. Garde une trajectoire : la vérité.
+
+          3. Mesure-la, avec un bruit de variance connue.
+
+          4. Pars d’une estimation qui ne doit rien à la vérité.
+
+          5. Laisse un temps de mise en route avant de compter les erreurs.
+
+          6. Répète, et donne la dispersion des résultats.
+
+
+          ## Ce qu’elle cache
+
+
+          - l’erreur du modèle: elle est nulle ici
+
+          - le bruit réel: rarement normal, parfois biaisé
+
+          - R: il est connu exactement
+
+
+          Une méthode qui échoue dans ce cas facile n’inspire pas confiance. Une méthode qui réussit doit
+          encore faire ses preuves sur de vraies mesures.
+      - motCle: erreur et dispersion (error, spread)
+        phrases:
+          - "La vérité fabriquée permet un second contrôle : l’ensemble connaît-il sa propre erreur ? S’il est
+            bien réglé, sa dispersion et son erreur typique ont à peu près la même taille."
+          - "Sans inflation, avec 20 membres : erreur 1,4, dispersion 1,3. C’est cohérent. Avec 3 membres :
+            erreur 18,3, dispersion 0,8. L’ensemble se trompe et ne le sait pas."
+          - "Un filtre doit donc être jugé sur deux choses : son erreur, et l’honnêteté de son doute."
+        image:
+          fichier: 24-dispersion.webp
+          credit: originale
+          alt: "Titre : erreur et dispersion devraient s’accorder. 3 membres : erreur 18,3, dispersion 0,8. 10 membres :
+            erreur 3,5, dispersion 1,2. 20 membres : erreur 1,4, dispersion 1,3."
+        enSavoirPlus: >-
+          Les deux nombres se calculent de la même façon, sur 400 essais entre les temps 3 et 10.
+
+
+          - erreur: distance de la moyenne à la vérité
+
+          - dispersion: écart type des membres, sur x, y et z
+
+
+          On prend chaque fois la racine de la moyenne des carrés.
+
+
+          ## Une erreur de 18,3 est-elle possible ?
+
+
+          Oui. Un état pris au hasard dans le climat du modèle est à 15 environ de sa moyenne. Deux états sans
+          lien sont encore plus loin l’un de l’autre. Le filtre à 3 membres est donc pire que de répondre
+          toujours la moyenne.
+
+
+          ## Sans la vérité
+
+
+          On compare la dispersion aux surprises devant les nouvelles mesures, comme sur la carte « inflation
+          γ ».
+      - motCle: duel, coût compris
+        phrases:
+          - Mêmes 300 vérités, mêmes mesures, modèle parfait. L’ensemble a 20 membres ; 4D-Var a droit aussi à
+            20 lancers. Chaque méthode est réglée de la même façon, sur 160 autres essais dont on connaît la
+            vérité.
+          - "Erreur typique sur x, y et z : 1,6 pour 4D-Var, 1,5 pour l’ensemble. Un écart de 0,1 est trop
+            petit pour en tirer une règle. 3D-Var, avec un seul lancer, fait 2,3. Sans modèle, une régression
+            sur les 12 dernières mesures fait 3,5."
+          - "Et le filtre de Kalman étendu, l’EKF ? Il fait 1,6 avec 4 lancers seulement. Pour trois nombres,
+            il suffit. Mais il lui faut un lancer de plus par nombre de l’état : dès 20 nombres, il dépasse
+            nos 20 lancers ; avec un milliard, il est impossible."
+        image:
+          fichier: 25-duel.webp
+          credit: originale
+          alt: "Titre : erreur typique, 300 essais jumeaux. Quatre barres : 3D-Var (1) 2,3 ; EKF (4) 1,6 ; 4D-Var (20)
+            1,6 ; ensemble (20) 1,5. En bas : entre parenthèses, les lancers du modèle."
+        enSavoirPlus: >-
+          Huit essais sur dix ont une erreur entre 1,1 et 2,0 pour l’EKF et 4D-Var, entre 1,0 et 1,8 pour
+          l’ensemble. Il gagne sur 4D-Var de 0,08 en moyenne, à 0,04 près (95 %) : réel ici, mais trop mince
+          pour prédire un autre cas.
+
+
+          ## Les réglages retenus
+
+
+          - ensemble: γ = 1,02
+
+          - 4D-Var: 3 mesures par fenêtre, B × 0,5 ; 5 étapes de 4 lancers, sans adjoint
+
+          - 3D-Var: B × 2
+
+          - EKF: 0,1 ajouté à la variance de chaque nombre avant la correction
+
+
+          ## Les réponses simples
+
+
+          - moyenne du climat: 14,8
+
+          - x remplacé par la mesure: 6,2
+
+          - garder la dernière mesure: 0,2 plus tard, x est faux de 7,1 ; prévu par un ensemble, de 1,4
+
+          - interpoler: au milieu de deux mesures, x est faux de 0,9 ; mais il faut attendre la mesure
+          suivante, et on ne sait rien de y et z
+      - motCle: erreur de modèle (model error)
+        phrases:
+          - Rendons le modèle faux. La vérité garde le réglage 28 de Lorenz, mais les méthodes utilisent 26.
+            Les autres réglages ne changent pas.
+          - "L’erreur de 4D-Var monte de 1,6 à 2,5. Celle de l’ensemble passe de 1,5 à 3,5, et sa dispersion
+            reste à 1,2 : il ne sait pas que son modèle ment."
+          - Avec une inflation de 1,3, l’ensemble redescend à 2,4, et 4D-Var, réglé à nouveau, à 2,2. Un
+            classement obtenu avec un modèle parfait ne se transporte pas tel quel.
+        image:
+          fichier: 26-modele-faux.webp
+          credit: originale
+          alt: "Titre : et si le modèle est faux ? Erreur typique, mêmes réglages. 4D-Var : 1,6 puis 2,5. Ensemble : 1,5
+            puis 3,5. Barre grise : modèle 28, comme la vérité. Barre rouge : modèle 26, vérité 28."
+        enSavoirPlus: >-
+          Le nombre 28 est le ρ du modèle de Lorenz : y′ = x · (ρ − z) − y.
+
+
+          ## Comment on a réglé à nouveau
+
+
+          Même règle qu’au duel : la plus petite erreur sur 160 essais, vérité connue. L’inflation retenue
+          passe de 1,02 à 1,3, et la dispersion remonte à 2,2, proche de l’erreur de 2,4.
+
+
+          Dans les deux cas, l’EKF fait 2,3 et 3D-Var 2,7. La régression, sans modèle, reste à 3,5.
+
+
+          ## Ce que cela n’établit pas
+
+
+          C’est une seule erreur, sur un jouet. Dans un essai à part, 10 % d’erreur sur σ, le nombre 10 du
+          modèle, ne changeait presque rien : tout dépend de l’erreur. Ne conclus pas que 4D-Var résiste
+          toujours mieux. D’autres versions tiennent compte de l’erreur du modèle : la matrice Q de Kalman, un
+          bruit ajouté aux membres, ou un 4D-Var dit à contrainte faible.
+      - motCle: la réponse
+        phrases:
+          - Comment la météo mélange-t-elle un modèle et des millions de mesures ? Elle part d’une prévision
+            courte. Elle la corrige avec les mesures, chacun pesant selon son doute. Puis elle repart de ce
+            résultat, encore et encore.
+          - Pour trois nombres, un filtre de Kalman étendu suffit. Pour un milliard, la covariance complète
+            est trop grande. On la remplace par une matrice B simplifiée, par un ensemble, ou par un mélange
+            des deux ; 4D-Var ajuste en plus toute une fenêtre. Le centre européen ECMWF utilise 4D-Var depuis
+            1997, avec un ensemble d’assimilations depuis 2010.
+          - "Cela marche si les mesures sont assez fréquentes, le modèle assez bon et les doutes bien réglés.
+            L’horizon de prévision, lui, demeure : un meilleur départ le repousse un peu, sans le supprimer."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Titre : comment la météo est mélangée. Deux boîtes, prévision courte et mesures, vont vers une troisième
+            : chacun pesé selon son doute. Une flèche descend : le meilleur départ pour la prévision suivante.
+            En bas : encore et encore, et l’horizon demeure."
+        enSavoirPlus: >-
+          ## Des ordres de grandeur
+
+
+          En 2026, ECMWF dit recevoir environ 800 millions d’observations par jour. Après contrôle, environ 60
+          millions sont à la disposition de sa prévision. Trier et contrôler fait donc partie du travail.
+
+
+          ## Ce que notre jouet ne montre pas
+
+
+          - la taille: trois nombres, pas un milliard
+
+          - les mesures réelles: biais, pannes, satellites indirects
+
+          - le modèle réel: il a des erreurs partout
+
+
+          Nos classements ne disent donc rien des vrais systèmes. Ce qui se transporte, ce sont les idées et
+          les contrôles.
+
+
+          ## Que faire d’abord ?
+
+
+          Commence par une expérience jumelle, avec une méthode simple à côté. Ajoute une erreur de modèle.
+          Juge enfin sur de vraies mesures, mises de côté.
+    questions:
+      - question: Une méthode réussit très bien dans une expérience jumelle. Cite deux choses qui peuvent la faire
+          échouer sur de vraies mesures.
+        reponse: Le vrai modèle a des erreurs, alors que celui de l’expérience est parfait. Le vrai bruit peut être
+          biaisé, ou mal décrit par R. Des mesures peuvent aussi manquer ou être fausses.
+      - question: Un filtre a une erreur typique de 2,4 et une dispersion de 0,6. Que lui reproches-tu ?
+        reponse: Il se croit quatre fois plus précis qu’il ne l’est. Il écoute donc trop peu les mesures. Essaie plus
+          d’inflation, et cherche une erreur de modèle.
+      - question: Pourquoi compter les lancers du modèle quand on compare deux méthodes ?
+        reponse: "Pour un grand modèle, les lancers prennent presque tout le temps de calcul. Une méthode qui a droit
+          à vingt fois plus de lancers part gagnante : il faut un budget égal, ou dire l’écart."
