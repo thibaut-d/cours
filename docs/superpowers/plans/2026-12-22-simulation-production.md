@@ -2,7 +2,7 @@
 
 [Conception](../specs/2026-12-22-simulation/README.md) · [Suivi](../../../todo/2026-12-22-parcours-simulation.md).
 Architecture validée par l’auteur le 22 décembre 2026. Pilote validé le même jour, vague 1 le 23 décembre.
-Vagues 2 et 3 faites. Suite en autonomie à la demande de l’auteur, sans validation entre les vagues ; vagues 4 à 6 faites, vagues 7 et 8 en cours.
+Vagues 2 et 3 faites. Suite en autonomie à la demande de l’auteur, sans validation entre les vagues ; vagues 4 à 6 faites, vagues 7 à 9 en cours.
 
 ## Vagues
 
@@ -309,6 +309,19 @@ explosion attribuée au repliement seul alors qu’elle dépend de la place de l
 Lot 4 : un conseil de contrôle donné sans avoir été essayé tel quel (E8), un temps de calcul annoncé sans la préparation et sans la méthode
 plus simple qui gagne dans ce cas (E10), une marge de dix ans présentée comme calculée alors qu’elle était choisie (J11), une extrapolation
 montrée au-delà de la limite où la règle cesse de valoir (J11).
+
+### Mesures de la vague 8
+
+| Lot | Leçon | Cartes | Programmes | Simulateurs | Points relevés |
+| --- | --- | --- | --- | --- | --- |
+| 1 | S6, commander un système | 28 | 5 | 1 | 16 |
+| 1 | T5, programmes linéaires et quadratiques | 28 | 4 | 1 | 14 |
+| 1 | A5, équations différentielles stochastiques | 28 | 4 | 1 | 19 |
+| 1 | A6, événements discrets et files d’attente | 28 | 5 | 1 | 15 |
+
+Lot 1 : une promesse de moins de 1 °C qui tenait à l’heure favorable du froid, et un duel perdu faute d’avoir essayé une bonne valeur
+(S6), une médiane tirée d’une seule graine (T5), une zone à 95 % valable à un instant, lue comme valable tout le temps (A5), une réponse
+laissée dans un volet fermé (A6).
 
 ## Circuit d’une leçon
 

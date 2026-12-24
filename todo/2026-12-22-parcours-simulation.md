@@ -10,7 +10,7 @@ par l’auteur le même jour. Vague 2 écrite et relue (14 leçons en brouillon)
 écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 4
 écrite et relue (13 leçons en brouillon), à lire par l’auteur : le tronc commun est complet, 59 leçons. Vague 5
 écrite et relue (12 leçons en brouillon), à lire par l’auteur. Vague 6
-écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 7 en cours, 11 leçons sur 14 en brouillon. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
+écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 7 en cours, 11 leçons sur 14 en brouillon ; vague 8 en cours, 4 leçons sur 8 en brouillon. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
 
 - [Une première simulation, de bout en bout](../contenu/superieur/simulation/premiere-simulation/lecon.yaml) (D1)
 - [Différences finies pour la diffusion](../contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml) (E2)
@@ -26,6 +26,7 @@ Vague 5 prévue : S5 53, F3 54, F4 55, P8 56, A2 57, Q3 58, Q4 65, K2 67, V3 68,
 Vague 6 prévue : S4 72, F5 73, A7 74, K3 75, X1 76, K4 77, K5 78, K6 79, R2 80, R3 81, R4 82, R5 83, J6 84, J7 85.
 Vague 7 prévue : P7 86, L5 87, E4 88, E5 89, E6 90, E7 91, E8 92, E9 93, E10 94, E11 95, H2 96, H3 97, J4 98, J11 99.
 Vague 8 prévue : S6 100, T5 101, T6 102, T7 103, A5 104, A6 105, J9 106, J10 107.
+Vague 9 prévue : X2 108, X3 109, X4 110, X5 111, X6 112, X7 113, J12 114, J13 115.
 
 ## Documents
 
@@ -80,8 +81,10 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 7, lot 3 : L5, E9, E11
 - [x] Vague 7, lot 4 : E8, E10, J11
 - [ ] Vague 7, fin : H2, puis H3, puis J4 (H2 attend un compilateur C++ sur le poste, question posée à l’auteur)
-- [ ] Vague 8 : S6, A6 en correction, T5 en relecture, A5, T6 en cours d’écriture, puis T7, J9, J10
-- [ ] Vagues 9 et 10 : suite des spécialisations
+- [x] Vague 8, lot 1 : S6, T5, A5, A6
+- [ ] Vague 8, suite : T6, J10 en cours d’écriture, puis T7, J9
+- [ ] Vague 9 : X2, X3, X4 en cours d’écriture, puis X5, X6, X7, J12, J13
+- [ ] Vague 10 : H4, H5, H6
 
 ## Décisions
 

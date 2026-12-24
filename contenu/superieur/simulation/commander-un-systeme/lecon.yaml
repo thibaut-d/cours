@@ -1,0 +1,1379 @@
+# Leçon en brouillon (vague 8, leçon S6).
+# Public : supérieur, spécialisation. Frontière : la commande optimale et prédictive est dans une autre leçon ; le filtre de Kalman et l’identification sont en ligne.
+# Pièce A : 40 W/K, 1,44 MJ/K, τ = 10 h. Pièce B : la même, air 0,10 et mur 1,34 MJ/K, 200 W/K (« Observabilité et filtre de Kalman »). Base : 600 W, 5 °C dehors, 20 °C.
+# Règles inventées : radiateur de 0 à 1 200 W, lecture toutes les 5 min, retard de 15 min, erreur de lecture 0,2 °C (écart type), but 19 à 21 °C, météo de trois jours.
+# Duel : protocole écrit dans scripts/simulation ; réglages choisis sur deux jours (8 tirages, graine 1), jugés sur trois autres (40 tirages, graine 2026, non choisie) et douze heures de début du froid ; marges d’au moins 45° et 2,5 dans A et B.
+# Lettres : e écart à la consigne, u correction en watts autour de 600, x état (air ; mur) en écarts, y air lu, r consigne en écart, Kp Ki Kd gains, K ligne du retour d’état,
+# N gain de la consigne, θ retard, T_s temps entre lectures, T_f filtre, T_b temps voulu, T_i temps intégral, L boucle ouverte, ω en rad/h, A, B, H matrices.
+# Conflits signalés dans les volets : u, e, K (gain de Kalman), θ, r, A et B (pièces, matrices), H (fonction de transfert), C.
+# Nombres : scripts/simulation/commander-un-systeme.py, code/ et le simulateur.
+titre: Commander un système
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 100
+langue: fr
+statut: brouillon
+resume: Garde une pièce à 20 °C quand le froid arrive. Ferme la boucle, règle un correcteur PID, mesure ses
+  marges face au retard, puis passe à l’état et compare cinq correcteurs à règles égales.
+sources:
+  - libelle: "Åström et Murray · Feedback Systems, chapitre 10 (PDF) : écart final de P, preuve pour I,
+      emballement de l’intégrale, dérivée filtrée"
+    url: https://www.cds.caltech.edu/~murray/books/AM08/pdf/am08-pid_28Sep12.pdf
+  - libelle: "Åström et Murray · Feedback Systems, chapitre 9 (PDF) : critère de Nyquist et ses conditions, marges
+      de gain et de phase, retard"
+    url: https://www.cds.caltech.edu/~murray/books/AM08/pdf/am08-analysis_28Sep12.pdf
+  - libelle: "Åström et Murray · Feedback Systems, chapitre 6 (PDF) : test du rang, placement des valeurs propres,
+      gain de la consigne, ajout d’un intégrateur"
+    url: https://www.cds.caltech.edu/~murray/books/AM08/pdf/am08-statefbk_28Sep12.pdf
+  - libelle: "Åström et Murray · Feedback Systems, chapitre 7 (PDF) : retour d’état sur un état estimé, principe
+      de séparation (théorème 7.3)"
+    url: https://www.cds.caltech.edu/~murray/books/AM08/pdf/am08-outputfbk_28Sep12.pdf
+  - libelle: "Skogestad et Grimholt · The SIMC Method for Smooth PID Controller Tuning (PDF) : la règle de réglage
+      et ses marges"
+    url: https://skoge.folk.ntnu.no/vgprosessregulering/papers-pensum/PIDbook-chapter5.pdf
+  - libelle: "Haugen · Comparing PI Tuning Methods in a Real Benchmark Temperature Control System, 2010 (PDF) :
+      huit méthodes sur un vrai réchauffeur d’air"
+    url: https://www.mic-journal.no/PDF/2010/MIC-2010-3-1.pdf
+introduction: >-
+  Comment garder 20 °C quand la météo change ? Tu ne connais pas le temps de demain, et ton radiateur a ses
+  limites.
+
+
+  L’idée tient en trois mots : mesurer, comparer, agir. Mais une boucle mal réglée peut faire pire que rien :
+  elle se met à osciller. On apprend donc à la régler, puis à prévoir quand elle devient dangereuse.
+
+
+  Notre objet est la pièce chauffée du parcours. Il te faut la fonction de transfert, les pôles et le
+  diagramme de Bode de « Laplace, transformée en Z et systèmes linéaires », et les valeurs propres de « Espace
+  de phase, équilibres et stabilité ». La fin renvoie à « Observabilité et filtre de Kalman ». Les cinq
+  programmes, en Python avec NumPy et SciPy, sont facultatifs ; enregistre-les dans le même dossier, sous le
+  nom donné, dans l’ordre des cartes.
+
+
+  À la fin, tu sauras régler une boucle, prévoir l’effet d’un retard ou d’une limite de puissance, et choisir
+  un correcteur. La pièce, le radiateur, la météo et les erreurs de lecture sont inventés.
+chapitres:
+  - titre: Mesurer, comparer, agir
+    introduction: Un radiateur réglé une fois pour toutes convient tant que rien ne change. Mais le froid arrive,
+      et personne n’est là pour tourner le bouton. Comment une machine peut-elle s’en apercevoir et corriger
+      toute seule ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: boucle ouverte (open loop)
+        phrases:
+          - La pièce perd 40 W par degré d’écart avec dehors. S’il fait 5 °C dehors, 600 W la tiennent donc à
+            20 °C.
+          - Un matin, il fait −5 °C dehors, et le radiateur reste à 600 W. Dix heures plus tard, la pièce est
+            à 13,7 °C. Elle finira à 10 °C.
+          - Régler la puissance d’avance, sans regarder le résultat, s’appelle commander en boucle ouverte.
+            Cela marche tant que rien d’imprévu n’arrive.
+        formule: air final = dehors + puissance / 40 = −5 + 600 / 40 = 10 °C
+        formuleTex: \begin{gathered} \text{air final} = \text{dehors} + \dfrac{\text{puissance}}{40} \\ = -5 +
+          \dfrac{600}{40} = 10\ \text{°C} \end{gathered}
+        image:
+          fichier: 01-fixe.webp
+          credit: originale
+          alt: "Titre : même chauffage, plus froid dehors. L’air de la pièce, en °C, pendant 40 heures : 20 au départ,
+            13,7 après 10 h, puis il s’approche de 10. En bas : personne ne regarde le thermomètre."
+        enSavoirPlus: >-
+          C’est la pièce suivie depuis le début du parcours : elle perd 40 W/K et garde 1,44 MJ par degré,
+          soit 400 Wh/K. Sa constante de temps vaut :
+
+
+          = τ = 400 / 40 = 10 h
+
+
+          Après 10 h, il reste 37 % du chemin vers les 10 °C :
+
+
+          = 10 + 10 × 0,37 = 13,7 °C
+
+
+          ## Le modèle
+
+
+          Jusqu’au chapitre 3, toute la pièce est à une seule température. Le chapitre 4 séparera l’air et le
+          mur, et la conclusion changera.
+
+
+          ## Une boucle ouverte peut suffire
+
+
+          Un grille-pain chauffe pendant une durée fixe. L’erreur coûte peu, et rien ne change beaucoup d’un
+          jour à l’autre.
+      - motCle: rétroaction (feedback)
+        phrases:
+          - Un thermomètre lit l’air. Le correcteur compare cette lecture à la consigne, la température
+            voulue. L’écart e est ce qui manque, en °C.
+          - "Il en tire une correction u, en watts, ajoutée aux 600 W de base. Le radiateur change, l’air
+            change, et le thermomètre le voit : la boucle est fermée."
+          - "Le résultat revient agir sur sa cause : c’est la rétroaction. Le correcteur n’a pas besoin de
+            connaître la météo. Il voit son effet."
+        formule: e = consigne − air lu ; puissance = 600 + u
+        formuleTex: \begin{gathered} e = \text{consigne} - \text{air lu} \\ \text{puissance} = 600 + u \end{gathered}
+        image:
+          fichier: 02-boucle.webp
+          credit: originale
+          alt: "Schéma en boucle. Titre : la sortie revient à l’entrée. La consigne entre dans « comparer », d’où sort e
+            vers « correcteur ». Il envoie u à la pièce, qui reçoit aussi la météo. L’air sort de la pièce,
+            passe par le thermomètre et revient à « comparer »."
+        enSavoirPlus: >-
+          Quatre mots reviennent partout :
+
+
+          - sortie: ce qu’on veut tenir, ici l’air
+
+          - entrée ou commande: ce qu’on règle, ici la puissance
+
+          - consigne: la valeur voulue, ici 20 °C
+
+          - perturbation: ce qui agit sans nous, ici la météo
+
+
+          ## Des lettres à surveiller
+
+
+          - u: l’entrée, comme dans « Identifier un système », mais en watts et non en kilowatts ; ailleurs, u
+          est un état ou une vitesse
+
+          - e: l’écart à la consigne, et non le bruit d’une équation ; dans e^(…), c’est l’exponentielle
+
+          - K: un gain du correcteur ; dans « Observabilité et filtre de Kalman », K est le gain du filtre
+      - motCle: signe de la rétroaction (negative feedback)
+        phrases:
+          - "L’air est trop froid : il faut chauffer plus. Trop chaud : chauffer moins. La correction est
+            réglée pour s’opposer à l’écart. On parle de rétroaction négative."
+          - Inverse les fils. L’air a 0,1 °C de trop, et le correcteur chauffe davantage. Avec 400 W par
+            degré, l’écart grandit jusqu’à 1,5 °C en trois heures, et continue.
+          - "Seule la limite du radiateur l’arrête. Avant de régler une boucle, vérifie donc son signe :
+            pousse un peu, et regarde si elle ramène."
+        image:
+          fichier: 03-signe.webp
+          credit: originale
+          alt: "Titre : le signe décide de tout. Écart de l’air, en °C, pendant 3 heures, au départ de 0,1. Bon signe,
+            en vert : l’écart revient à 0. Mauvais signe, en rouge : il monte à 1,5 °C. En bas : 400 W par
+            degré, sans retard."
+        enSavoirPlus: >-
+          Note x l’écart de l’air à 20 °C. Dehors, il fait 5 °C. Sans retard ni limite, la pièce suit :
+
+
+          = 400 · x′ = −40 · x + u
+
+
+          Avec le bon signe, u = −400 · x :
+
+
+          = x′ = −1,1 · x
+
+
+          L’écart s’éteint : après 3 h, il en reste 4 %.
+
+
+          Avec le mauvais signe, u = +400 · x :
+
+
+          = x′ = +0,9 · x
+
+          0,1 × e^(0,9 × 3) = 1,5 °C
+
+
+          La partie réelle du pôle, 0,9 par heure, est positive : c’est l’instabilité de « Laplace,
+          transformée en Z et systèmes linéaires ».
+
+
+          ## Jusqu’où ?
+
+
+          Le radiateur bloqué à 1 200 W mènerait la pièce vers 5 + 1 200/40 = 35 °C.
+      - motCle: consigne ou perturbation (setpoint, disturbance)
+        phrases:
+          - "Deux choses peuvent créer un écart. Tu changes la consigne : tu l’as décidé, et le correcteur le
+            sait tout de suite. Ou le temps change : personne ne le lui dit."
+          - "Passe la consigne de 20 à 21 °C : l’écart saute aussitôt à 1 °C. Refroidis dehors de 10 °C : sans
+            correction, il manque 0,95 °C au bout d’une heure."
+          - Une boucle peut bien réussir l’un et mal l’autre. Essaie toujours les deux. Ici, c’est surtout la
+            météo qui compte.
+        image:
+          fichier: 04-perturbation.webp
+          credit: originale
+          alt: "Titre : deux façons de créer un écart. À gauche, nouvelle consigne : l’écart saute d’un coup à 1 °C. À
+            droite, dehors plus froid de 10 °C, sans correction : l’écart part de zéro et atteint 0,95 °C en
+            une heure."
+        enSavoirPlus: >-
+          En régime établi, les deux coûtent pareil : un degré de plus dedans ou un degré de moins dehors
+          demande 40 W de plus. C’est au début qu’ils diffèrent.
+
+
+          - la consigne: elle entre avant le correcteur, d’un coup
+
+          - la météo: elle entre dans la pièce, qui la lisse sur 10 h
+
+
+          ## Et si l’on mesure dehors ?
+
+
+          Un second thermomètre, dehors, permet d’agir avant que l’air bouge :
+
+
+          = u = 40 × (5 − dehors)
+
+
+          C’est l’anticipation, vue en robotique dans « Dynamique et commande en effort ». Elle dépend d’un
+          modèle juste, et ne voit ni une fenêtre ouverte ni un four allumé. On l’ajoute donc à la rétroaction
+          ; elle ne la remplace pas. La suite s’en passe, pour voir ce que la boucle sait faire seule.
+      - motCle: limites et retard (limits, delay)
+        phrases:
+          - Une vraie boucle a des défauts. Voici les nôtres, inventés, les mêmes pour tous les correcteurs.
+          - "Le radiateur donne de 0 à 1 200 W : il ne sait pas refroidir. Le thermomètre est lu toutes les 5
+            minutes, et la puissance reste fixe entre deux lectures. Un changement de puissance n’agit que 15
+            minutes plus tard : c’est le retard."
+          - Au dernier chapitre, chaque lecture aura aussi une erreur de 0,2 °C (écart type). Avec 1 200 W,
+            impossible de tenir 20 °C s’il fait moins de −10 °C dehors.
+        image:
+          fichier: 05-limites.webp
+          credit: originale
+          alt: "Titre : les règles, les mêmes pour tous. Quatre cases. Puissance : 0 à 1 200 W. Lecture : toutes les 5
+            min. Retard : 15 min. Erreur de lecture : 0,2 °C."
+        enSavoirPlus: >-
+          D’où viennent les −10 °C ? À pleine puissance, l’écart avec dehors vaut au plus :
+
+
+          = 1 200 / 40 = 30 °C
+
+          20 − 30 = −10 °C
+
+
+          Aucun correcteur ne franchit cette limite. S’il fait −15 °C, la pièce finit à 15 °C, quel que soit
+          le réglage.
+
+
+          ## D’où vient un retard ?
+
+
+          - le radiateur: il doit d’abord chauffer lui-même
+
+          - l’air: il met du temps à atteindre le thermomètre
+
+          - le capteur: il a sa propre lenteur, vue dans « La chaîne de mesure »
+
+
+          Nous les résumons par une attente pure de 15 minutes. On la note θ (thêta), en heures : θ = 0,25 h.
+          Dans « Identifier un système », θ désignait les nombres du modèle.
+      - motCle: tout ou rien, hystérésis (on-off control)
+        phrases:
+          - "Le correcteur le plus simple n’a que deux positions : 1 200 W ou rien."
+          - "Avec un seul seuil, à 20 °C, il changerait d’avis à chaque petite erreur de lecture. On lui en
+            donne deux : il allume sous 19,5 °C, coupe au-dessus de 20,5 °C, et ne change rien entre les deux.
+            C’est l’hystérésis."
+          - Dans notre pièce, avec 5 °C dehors, l’air va et vient sans fin de 19,1 à 20,9 °C, avec 9 ou 10
+            allumages par jour. Il sort des deux seuils à cause du retard.
+        image:
+          fichier: 06-relais.webp
+          credit: originale
+          alt: "Titre : deux seuils, deux positions. En haut, l’air en dents de scie pendant 12 h, avec les seuils 20,5
+            et 19,5 en tirets, dépassés de chaque côté. En bas, la puissance en créneaux, 1 200 W ou 0. Sans
+            erreur de lecture."
+        enSavoirPlus: >-
+          ## Retrouver ces nombres
+
+
+          Dehors, il fait 5 °C, donc 600 W équilibrent la pièce. Allumé, le radiateur donne 600 W de trop ;
+          coupé, 600 W de moins :
+
+
+          = 600 / 400 = 1,5 °C par heure
+
+
+          Entre le seuil et l’effet passent 15 minutes de retard, plus l’attente de la lecture, de 0 à 5
+          minutes. L’air continue pendant ce temps : environ 0,4 °C de plus. D’où un va-et-vient d’environ 0,9
+          °C de chaque côté.
+
+
+          Un cycle parcourt quatre fois 0,94 °C :
+
+
+          = 4 × 0,94 / 1,5 = 2,5 h
+
+          24 / 2,5 ≈ 9,6 par jour
+
+
+          ## Le compromis
+
+
+          Des seuils plus proches réduisent le va-et-vient, mais le relais claque plus souvent. L’hystérésis
+          de « Bifurcations et chaos » a la même forme : la réponse dépend du passé.
+    questions:
+      - question: Dehors, il fait 0 °C. Quelle puissance fixe tient notre pièce à 20 °C ? Que se passe-t-il si dehors
+          remonte à 5 °C sans que l’on touche au radiateur ?
+        reponse: "40 × 20 = 800 W. À 5 °C dehors, la pièce finit à 5 + 800/40 = 25 °C : en boucle ouverte, elle suit
+          la météo degré pour degré."
+      - question: Un ami pose un thermostat. Dès que la pièce est un peu trop chaude, le radiateur se met à fond et y
+          reste. Quel est ton premier soupçon ?
+        reponse: "Le signe est inversé : la correction pousse dans le sens de l’écart. Vérifie-le en chauffant un peu
+          le thermomètre à la main : la puissance doit baisser."
+      - question: On rapproche les deux seuils du relais, de 19,5 et 20,5 à 19,9 et 20,1 °C. L’air restera-t-il entre
+          19,9 et 20,1 °C ?
+        reponse: Non. Le retard de 15 minutes laisse l’air continuer d’environ 0,4 °C après chaque seuil. Le
+          va-et-vient baisse, vers 0,5 °C de chaque côté, mais les allumages sont plus nombreux.
+  - titre: Le correcteur PID
+    introduction: Tout ou rien, c’est brutal. On voudrait un radiateur qui force beaucoup quand il manque
+      beaucoup, et peu quand il manque peu. Trois idées simples, ajoutées l’une à l’autre, y suffisent
+      souvent. Que répare chacune, et que casse-t-elle ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: proportionnel P, écart final (steady-state error)
+        phrases:
+          - "P corrige en proportion : Kp watts par degré manquant. Avec Kp = 160 W/°C, un écart de 1 °C
+            ajoute 160 W aux 600 W."
+          - "Dehors passe de 5 à −5 °C. Il faut 400 W de plus. Or P ne pousse que s’il manque quelque chose :
+            l’air se pose à 18 °C, et il reste 2 °C d’écart."
+          - "Avec 800 W/°C, il reste 0,48 °C : moins, mais jamais zéro. Enregistre ce programme sous le nom
+            boucle.py ; les suivants l’utilisent."
+        formule: u = Kp · e ; écart final = 400 / (40 + Kp)
+        formuleTex: \begin{gathered} u = K_p\,e \\ \text{écart final} = \dfrac{400}{40 + K_p} \end{gathered}
+        code: code/boucle.py
+        image:
+          fichier: 07-proportionnel.webp
+          credit: originale
+          alt: "Titre : P seul laisse toujours un écart. L’air pendant 30 h, dehors passé à −5 °C, avec la consigne 20
+            °C en tirets. Kp = 800 finit à 19,5 °C, Kp = 160 à 18 °C, sans correcteur à 10 °C, hors du cadre."
+        enSavoirPlus: >-
+          ## La démonstration
+
+
+          Quand tout est posé, la chaleur reçue égale la chaleur perdue. Avec l’air à 20 − e et −5 °C dehors :
+
+
+          = 600 + Kp · e = 40 · (25 − e)
+
+          (Kp + 40) · e = 1 000 − 600
+
+          e = 400 / (40 + Kp)
+
+
+          Il faut deux conditions : la boucle se pose vraiment, et le radiateur n’est pas à sa limite. Ici,
+          avec Kp = 800, il donne 981 W.
+
+
+          ## Lire le programme
+
+
+          - piece: le passage exact d’un relevé au suivant ; n = 1 pour la pièce à une température, n = 2 au
+          chapitre 4
+
+          - loi: la règle du correcteur, de l’écart à la puissance
+
+          - dehors, bruit, retard, depart: outside, noise, delay, start
+
+          - np.clip: les limites, 0 et 1 200 W
+
+
+          Pourquoi ne pas prendre Kp immense ? Le chapitre 3 répond.
+      - motCle: intégral I (integral action)
+        phrases:
+          - I additionne l’écart, heure après heure, et chauffe selon ce total. Tant qu’il manque un peu, il
+            monte.
+          - Il ne s’arrête que si l’écart est nul. Avec Kp = 400 W/°C, Ki = 100 W/(°C·h) et −5 °C dehors,
+            l’air descend à 19,2 °C, puis revient à 20,0 °C. I fournit alors seul les 400 W.
+          - Cela vaut pour une perturbation devenue constante. Si dehors perd 1 °C par heure, il reste 0,4 °C,
+            jusqu’à la pleine puissance. Enregistre ce programme sous le nom pid.py.
+        formule: u = Kp · e + Ki · (aire sous e)
+        formuleTex: u = K_p\,e + K_i \int_0^t e\,dt
+        code: code/pid.py
+        image:
+          fichier: 08-integral.webp
+          credit: originale
+          alt: "Titre : I pousse jusqu’à ce qu’il ne manque rien. En haut, l’air pendant 30 h : avec P seul, il reste à
+            19,1 °C ; avec P et I, il descend à 19,2 °C puis revient à 20 °C. En bas, la part de I monte de 0
+            à 400 W."
+        enSavoirPlus: >-
+          ## Pourquoi l’écart devient nul
+
+
+          Supposons que tout se pose : l’air, la puissance, donc aussi la part de I. Or I grandit de Ki · e
+          chaque heure. S’il ne bouge plus, Ki · e = 0, donc e = 0.
+
+
+          L’argument ne demande pas un modèle exact. Mais il suppose trois choses : la boucle se pose, la
+          perturbation est constante, et le radiateur n’est pas bloqué à sa limite.
+
+
+          ## Quand dehors baisse peu à peu
+
+
+          Au bout de quelques heures, pour suivre une baisse de 1 °C par heure, I doit gagner 40 W chaque
+          heure :
+
+
+          = Ki · e = 40
+
+          e = 40 / 100 = 0,4 °C
+
+
+          ## Lire le programme
+
+
+          « gel » bloque I quand le radiateur est à sa limite : c’est la carte « emballement ». La sortie «
+          min » est la plus basse température, « 120 h » celle de la fin. « f » est l’écart filtré qui sert à
+          D.
+      - motCle: dérivé D (derivative action)
+        phrases:
+          - "P regarde le présent, I le passé. D regarde où l’on va : il agit selon la vitesse de l’air."
+          - L’air est à 20 °C, mais il descend de 1 °C par heure. P ne voit rien. D, avec Kd = 100 W·h/°C,
+            ajoute déjà 100 W. Si l’air remonte vite vers la consigne, il freine avant l’arrivée.
+          - "D ne connaît pas l’avenir : il prolonge la pente. Et si l’air ne bouge plus, D vaut zéro. Il ne
+            supprime donc pas un écart final."
+        formule: u = Kp · e + Ki · (aire sous e) − Kd · (vitesse de l’air)
+        formuleTex: \begin{gathered} u = K_p\,e + K_i \int_0^t e\,dt \\ {} - K_d \times \text{vitesse de l’air}
+          \end{gathered}
+        image:
+          fichier: 09-derive.webp
+          credit: originale
+          alt: "Titre : trois lectures du même écart. Une courbe de l’écart e dans le temps. P : la hauteur, maintenant.
+            I : l’aire déjà parcourue, colorée. D : la pente, prolongée en tirets."
+        enSavoirPlus: >-
+          ## Pourquoi la vitesse de l’air, et non celle de l’écart ?
+
+
+          Si la consigne ne bouge pas, c’est la même chose, au signe près. Mais passe la consigne de 17 à 20
+          °C. L’écart saute de 3 °C entre deux lectures, soit en 1/12 h. Sa vitesse apparente donne :
+
+
+          = 100 × 3 × 12 = 3 600 W
+
+
+          C’est une secousse inutile, trois fois la puissance du radiateur. L’air, lui, ne saute pas. On
+          dérive donc la mesure.
+
+
+          ## Quand D sert-il ?
+
+
+          - pièce à une masse: P et I suffisent souvent
+
+          - objet qui a de l’élan: D freine ; pour un bras de robot, il devient presque indispensable
+
+
+          « Dynamique et commande en effort », en robotique, règle un PID sur un axe : mêmes trois termes,
+          mais la sortie est un couple.
+      - motCle: dérivée filtrée (filtered derivative)
+        phrases:
+          - Chaque lecture se trompe un peu, ici de 0,2 °C (écart type). Entre deux lectures, l’air semble
+            donc sauter, alors qu’il n’a pas bougé.
+          - "D divise ce faux saut par 5 minutes : il croit à une grande vitesse. Avec Kd = 100 W·h/°C, la
+            puissance tremble de 339 W (écart type), pour rien."
+          - On lisse donc la mesure avant de calculer sa vitesse. Un filtre de 7,5 minutes ramène ce
+            tremblement à 107 W. En échange, D réagit un peu plus tard.
+        image:
+          fichier: 10-bruit.webp
+          credit: originale
+          alt: "Titre : D prend le bruit pour un mouvement. L’air ne bouge pas. En haut, la part de D sans filtre, très
+            agitée, 339 W. En bas, avec un filtre de 7,5 min, trois fois moins agitée, 107 W. Même échelle, 6
+            heures de lectures."
+        enSavoirPlus: >-
+          ## D’où viennent 339 W ?
+
+
+          La différence de deux erreurs indépendantes a un écart type multiplié par √2 :
+
+
+          = 0,2 × √2 = 0,283 °C
+
+          100 × 0,283 × 12 = 339 W
+
+
+          Pour comparer, P avec 400 W/°C ne tremble que de 80 W.
+
+
+          ## Le filtre
+
+
+          À chaque lecture, f garde une fraction a de son ancienne valeur : c’est la récurrence de « Laplace,
+          transformée en Z et systèmes linéaires ». Avec un temps de filtre T_f et 5 minutes entre deux
+          lectures :
+
+
+          = a = T_f / (T_f + 5 min)
+
+          7,5 / 12,5 = 0,6
+
+
+          Nous prenons partout T_f = Kd / (2 · Kp), ici 100/800 h, soit 7,5 minutes. Le livre d’Åström et
+          Murray conseille de diviser Kd/Kp par un nombre entre 2 et 20. Diviser par 2 filtre le plus.
+      - motCle: emballement de l’intégrale (integral windup)
+        phrases:
+          - "La pièce est restée froide : 12 °C, et 0 °C dehors. On met en marche le correcteur PI, avec Kp =
+            400 W/°C et Ki = 100 W/(°C·h). Le radiateur est aussitôt à fond."
+          - Il ne peut pas faire plus, mais I continue d’additionner. Quand l’air atteint 20 °C, I réclame 2
+            300 W, alors que 200 suffisent. L’air monte jusqu’à 23,3 °C.
+          - "Remède : geler I tant que le radiateur est à sa limite et que l’écart le pousse plus loin. L’air
+            se pose alors à 20 °C sans dépasser."
+        image:
+          fichier: 11-emballement.webp
+          credit: originale
+          alt: "Titre : I compte encore alors que le radiateur est à fond. L’air pendant 36 h, au départ de 12 °C,
+            consigne 20 °C en tirets. Sans gel, il monte à 23,3 °C puis redescend. Avec gel, il se pose à 20
+            °C sans dépasser."
+        enSavoirPlus: >-
+          ## Suivre le calcul
+
+
+          À 0 °C dehors, tenir 20 °C demande 800 W, donc u = 200 W. Or l’écart met 6,2 h à passer de 8 °C à 0.
+          Son aire vaut environ 23 °C·h :
+
+
+          = 100 × 23 = 2 300 W
+
+
+          Il y a 2 100 W de trop dans I. Pour les vider, il faut un écart négatif, donc une pièce trop chaude.
+          Le radiateur reste à fond jusqu’à 9,7 h, bien après l’arrivée.
+
+
+          ## Le gel ralentit-il la montée ?
+
+
+          À peine ici : l’air est à 0,5 °C de la consigne après 5,9 h, au lieu de 5,7 h.
+
+
+          ## Un autre remède
+
+
+          Le livre d’Åström et Murray renvoie vers I la différence entre la puissance demandée et la puissance
+          reçue : I se vide aussitôt. Le mot « saturation » désigne ce blocage à une limite.
+      - motCle: trois gains et un retard
+        phrases:
+          - À toi de régler. La pièce part de 17 °C, la consigne est à 20 °C, et il fait 5 °C dehors. Après 12
+            heures, dehors tombe d’un coup à −5 °C.
+          - Lis le dépassement avant le froid, le creux après, et l’écart final. Les lectures sont ici sans
+            erreur, et I est gelé quand le radiateur est à sa limite.
+          - "Commence par Ki = 0 pour voir l’écart de P. Puis fais ta prédiction : que change un retard plus
+            long ?"
+        simulation: trois-gains-et-retard
+        image:
+          fichier: 12-essai.webp
+          credit: originale
+          alt: "Titre : trois boutons, un retard. Trois curseurs nommés P, I et D, et une horloge nommée retard. En
+            dessous : air, puis un point d’interrogation."
+        enSavoirPlus: >-
+          ## Des essais utiles
+
+
+          - Ki = 0, Kp de 100 à 800: l’écart final suit 400 / (40 + Kp)
+
+          - Kp = 100, Ki = 400: I va trop vite pour P, et l’air se balance
+
+          - Kd = 100 au lieu de 0: compare le dépassement
+
+
+          ## Lire le bilan
+
+
+          Le simulateur donne un écart final seulement si l’air ne bouge presque plus pendant les six
+          dernières heures. Sinon, il donne les bornes de son mouvement.
+
+
+          ## Ce que le simulateur ne montre pas
+
+
+          Le retard « 0 min » garde les lectures toutes les 5 minutes : la puissance reste fixe entre deux
+          lectures. La pièce n’a ici qu’une température, et la météo change d’un coup, ce qui est plus dur
+          qu’en vrai.
+    questions:
+      - question: Avec P seul, Kp = 360 W/°C, et −5 °C dehors, à quelle température notre pièce se pose-t-elle ?
+        reponse: "L’écart vaut 400 / (40 + 360) = 1 °C : elle se pose à 19 °C. Contrôle : elle reçoit 600 + 360 = 960
+          W, et 40 × 24 = 960 W."
+      - question: Un correcteur PI tient une cuve. Pourtant, il reste un écart qui ne part pas depuis des heures. Cite
+          deux causes possibles.
+        reponse: "L’actionneur est à sa limite : demander plus ne change rien. Ou la perturbation change sans arrêt :
+          I court derrière. Vérifie aussi que I n’est pas gelé par erreur."
+      - question: On lit le thermomètre toutes les minutes au lieu de toutes les 5 minutes, avec la même erreur. Que
+          devient le tremblement d’une dérivée sans filtre ?
+        reponse: "Il est multiplié par 5 : le même faux saut est divisé par une durée cinq fois plus courte. Lire plus
+          vite sans filtrer aggrave donc le bruit de D."
+  - titre: Stabilité de la boucle
+    introduction: "La pièce seule est calme : elle revient toujours vers son équilibre. Le correcteur seul est un
+      simple calcul. Pourtant, reliés, ils peuvent se mettre à osciller sans fin. D’où vient ce danger, et
+      comment savoir à quelle distance on en est ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: effet d’un retard (effect of a delay)
+        phrases:
+          - Avec un retard, le correcteur agit sur une vieille nouvelle. L’air atteint 20 °C, il coupe, mais
+            la chaleur demandée plus tôt arrive encore.
+          - L’air monte trop. Le correcteur baisse alors beaucoup, et ce manque arrive lui aussi trop tard. La
+            correction finit par pousser dans le mauvais sens.
+          - Pour un sinus de pulsation ω, un retard θ garde la taille et fait tourner la phase. Sur une
+            oscillation d’une heure, 15 minutes sont un quart de tour, soit 90°. Plus l’oscillation est
+            rapide, plus le même retard coûte cher.
+        formule: "retard θ : multiplier par e^(−s · θ) ; phase perdue = ω · θ"
+        formuleTex: "\\begin{gathered} \\text{retard } \\theta : \\ \\times\\, e^{-s\\,\\theta} \\\\ \\text{phase
+          perdue} = \\omega\\,\\theta \\end{gathered}"
+        image:
+          fichier: 13-retard.webp
+          credit: originale
+          alt: "Titre : même retard, coût différent. Deux sinus et leur copie en tirets, retardée de 15 min. En haut,
+            période 1 h : la copie est décalée d’un quart de tour, 90°. En bas, période 4 h : 22,5°
+            seulement."
+        enSavoirPlus: >-
+          ω est la pulsation, ici en radians par heure, et θ le retard en heures. Une oscillation d’une heure
+          a ω = 2π = 6,28 rad/h :
+
+
+          = 6,28 × 0,25 = 1,57 rad = 90°
+
+
+          ## Pourquoi e^(−s · θ) ?
+
+
+          Un signal retardé de θ a pour transformée de Laplace celle du signal, multipliée par e^(−s · θ),
+          s’il est nul avant le départ. C’est la version continue de z^(−1), qui retardait une suite d’un
+          point.
+
+
+          Avec s = i · ω, ce facteur a un module de 1 et un angle de −ω · θ : la taille reste, la phase
+          recule.
+
+
+          ## Ce que montrait le simulateur
+
+
+          Avec 15 minutes de retard, l’air ne dépassait que de 0,15 °C. Avec une heure, il allait encore de
+          19,2 à 20,3 °C à la fin.
+      - motCle: gain de boucle L (loop transfer function)
+        phrases:
+          - Coupe la boucle en un point, et envoie un petit sinus. Il traverse le correcteur, le retard et la
+            pièce. Que devient-il après un tour ?
+          - Chaque élément multiplie les amplitudes et ajoute sa phase. Leur produit est L(s), la fonction de
+            transfert de la boucle ouverte.
+          - "Imagine une fréquence où le sinus revient exactement renversé, à −180°. Le correcteur soustrait
+            la mesure, donc le renverse encore : il revient dans le bon sens. S’il revient aussi grand qu’au
+            départ, l’oscillation s’entretient toute seule."
+        formule: L(s) = (Kp + Ki/s) · e^(−s · θ) · 1 / (40 · (1 + 10 · s))
+        formuleTex: \begin{gathered} L(s) = \left(K_p + \dfrac{K_i}{s}\right) e^{-s\,\theta} \\ {} \times
+          \dfrac{1}{40\,(1 + 10\,s)} \end{gathered}
+        image:
+          fichier: 14-un-tour.webp
+          credit: originale
+          alt: "Schéma. Titre : un tour de boucle. Un sinus entre à gauche, traverse trois boîtes, correcteur, retard,
+            pièce, et ressort renversé. Une dernière boîte, « moins », le renverse encore : il revient comme
+            au départ. En bas : même taille, donc il ne s’arrête plus."
+        enSavoirPlus: >-
+          s est en « par heure », comme ω. Le dernier facteur est la pièce : 1/40 °C par watt après une longue
+          attente, et une constante de temps de 10 h. Pour s = i · ω, on lit gain et phase, comme sur un
+          diagramme de Bode.
+
+
+          ## Le lien avec les pôles
+
+
+          En boucle fermée, e = −L · e quand rien n’entre du dehors. Il faut donc :
+
+
+          = 1 + L(s) = 0
+
+
+          Les solutions s sont les pôles de la boucle fermée. Elle est stable si toutes ont une partie réelle
+          strictement négative. Avec un retard, cette équation a une infinité de solutions : on préfère donc
+          regarder L(i · ω), une simple courbe.
+
+
+          L est sans unité : des watts par degré, multipliés par des degrés par watt.
+      - motCle: marge de phase (phase margin)
+        phrases:
+          - Cherche la fréquence où le gain de L vaut 1, et lis sa phase. Si elle est au-dessus de −180°, la
+            boucle est stable. Ce qui reste avant −180° est la marge de phase.
+          - "Conditions : L n’a aucun pôle à partie réelle strictement positive, un pôle en 0 au plus, un gain
+            positif aux basses fréquences, et il descend toujours quand la fréquence monte."
+          - "Avec Kp = 800, Ki = 400 et 15 minutes de retard, la marge vaut 50°. Avec une heure, −39° :
+            instable. Enregistre ce programme sous le nom marges.py."
+        formule: marge de phase = 180° + phase de L, là où |L| = 1
+        formuleTex: \begin{gathered} \text{marge} = 180° + \text{phase de } L \\ \text{là où } |L| = 1 \end{gathered}
+        code: code/marges.py
+        image:
+          fichier: 15-phase.webp
+          credit: originale
+          alt: "Diagramme de Bode de L. Titre : combien de phase reste-t-il ? En haut, le gain descend et coupe 1 à 2,1
+            rad/h. En bas, la phase, avec −180° en tirets. Retard 15 min : 50° au-dessus de la limite. Retard
+            1 h : 39° au-dessous."
+        enSavoirPlus: >-
+          ## D’où vient ce critère ?
+
+
+          C’est un cas simple du critère de Nyquist, admis ici : on compte les tours de la courbe L(i · ω)
+          autour du point −1. Si le gain ne fait que descendre et coupe 1 une seule fois, la phase suivie sans
+          saut depuis les basses fréquences suffit. Si le gain reste sous 1, la boucle est stable aussi.
+
+
+          Si une condition manque, trace la courbe entière de Nyquist.
+
+
+          ## En retard supportable
+
+
+          Le gain vaut 1 à ω = 2,06 rad/h. 50° font 0,87 rad :
+
+
+          = 0,87 / 2,06 = 0,42 h
+
+          = 25 min
+
+
+          La boucle supporte donc 15 + 25 = 40 minutes en tout, attente des lectures comprise : environ 37 de
+          vrai retard.
+
+
+          ## Lire le programme
+
+
+          Colonnes : pièce, Kp, Ki, retard, marge de phase, marge de gain. PIECES[1] est la pièce de ce
+          chapitre, PIECES[2] celle du suivant. Le programme suppose une mesure continue.
+      - motCle: marge de gain (gain margin)
+        phrases:
+          - "Autre question : par combien peut-on multiplier L avant l’instabilité ? Cherche la fréquence où
+            la phase vaut −180°. Si L y vaut 1/3, la marge de gain est 3."
+          - P seul, sans retard, tiendrait tout Kp dans ce modèle. Avec 15 minutes de retard, la limite est 2
+            539 W/°C. Avec 30 minutes, 1 282. Avec une heure, 654.
+          - Åström et Murray conseillent une marge de gain de 2 à 5, et de phase de 30 à 60°. Ces calculs
+            supposent une mesure continue et un radiateur sans limite.
+        formule: marge de gain = 1 / |L|, là où la phase vaut −180°
+        formuleTex: \begin{gathered} \text{marge de gain} = \dfrac{1}{|L|} \\ \text{là où la phase vaut } -180°
+          \end{gathered}
+        image:
+          fichier: 16-gain.webp
+          credit: originale
+          alt: "Titre : plus de retard, moins de gain permis. Trois barres, le plus grand Kp possible avec P seul : 15
+            min, 2 539 W/°C ; 30 min, 1 282 ; 60 min, 654. En bas : pièce à une masse, mesure continue, sans
+            limite."
+        enSavoirPlus: >-
+          ## Retrouver 2 539
+
+
+          La phase de la pièce et du retard vaut −180° quand :
+
+
+          = arctan(10·ω) + 0,25·ω = π
+
+
+          On trouve ω = 6,35 rad/h, soit une oscillation d’environ une heure. Le gain de la pièce y vaut 1/(40
+          × 63,5). La limite est donc :
+
+
+          = 40 × 63,5 = 2 540 W/°C
+
+
+          (63,5 est arrondi ; le calcul complet donne 2 539.)
+
+
+          Avec une lecture toutes les 5 minutes, la limite baisse : 2 161 W/°C.
+
+
+          ## Avec un radiateur limité
+
+
+          Au-delà de la limite, la vraie oscillation ne grandit pas sans fin : le radiateur bute à 0 et à 1
+          200 W. Elle garde une taille bornée, mais ne s’arrête pas. C’est ce que montrait le simulateur.
+
+
+          ## Les deux marges ensemble
+
+
+          Une marge peut être bonne et l’autre mauvaise. Regarde les deux, et vérifie par une simulation.
+      - motCle: boucle échantillonnée (sampled loop)
+        phrases:
+          - Supprime le retard, mais ne lis l’air que toutes les T_s heures, avec une puissance fixe entre
+            deux lectures. Entre-temps, le correcteur est aveugle.
+          - D’une lecture à la suivante, l’écart est multiplié par un nombre p, le pôle. Si |p| dépasse 1,
+            l’écart change de signe et grandit à chaque lecture.
+          - Pour P et notre pièce à une masse, la limite est 801 W/°C avec une lecture par heure, et 9 600
+            avec une toutes les 5 minutes. Lire trop rarement déstabilise, même sans retard.
+        formule: p = a − (1 − a) · Kp / 40, avec a = e^(−T_s/10) ; stable si |p| < 1
+        formuleTex: \begin{gathered} p = a - (1 - a)\,\dfrac{K_p}{40} \\ a = e^{-T_s/10} \\ \text{stable si } |p| < 1
+          \end{gathered}
+        image:
+          fichier: 17-lecture.webp
+          credit: originale
+          alt: "Titre : une lecture par heure, sans retard. Écart de l’air pendant 7 heures, au départ de 0,1 °C. Kp =
+            400 : l’écart s’éteint. Kp = 1 000 : il change de signe à chaque lecture et grandit. En bas :
+            limite 801 W/°C."
+        enSavoirPlus: >-
+          Sans chauffage de plus, l’écart x garde une fraction a. La puissance −Kp · x, tenue pendant T_s,
+          ajoute (1 − a) · (−Kp · x)/40. D’où p.
+
+
+          ## La limite
+
+
+          Kp étant positif, p ne peut pas dépasser 1. Il reste p > −1 :
+
+
+          = Kp < 40 · (1 + a) / (1 − a)
+
+
+          Avec T_s = 1 h, a = 0,9048 :
+
+
+          = 40 × 1,9048 / 0,0952 ≈ 800
+
+
+          Sans arrondi, on trouve 801. Avec Kp = 1 000, p = −1,47 : 0,1 °C d’écart devient −0,15, puis +0,22.
+
+
+          ## Une règle simple
+
+
+          Tenir une valeur pendant T_s ressemble à un retard de T_s/2. Ici, 5 minutes ajoutent donc environ
+          2,5 minutes aux 15 du retard.
+      - motCle: régler avec un modèle (model-based tuning)
+        phrases:
+          - "Où trouver Kp et Ki ? La règle de Skogestad part d’un essai en échelon. Il donne trois nombres :
+            les pertes G, la constante de temps τ et le retard θ."
+          - Tu choisis T_b, le temps de réaction voulu. La règle conseille au plus vif T_b = θ.
+          - "Pour notre pièce, G = 40 W/°C et τ = 10 h. Avec T_b = θ = 0,25 h : Kp = 800 W/°C, et Ki = 800/2 =
+            400 W/(°C·h). Ce sont les gains de départ du simulateur. La règle suppose une pièce à une seule
+            masse et un retard bien connu."
+        formule: Kp = G · τ / (T_b + θ) ; Ki = Kp / T_i ; T_i = le plus petit de τ et 4 · (T_b + θ)
+        formuleTex: \begin{gathered} K_p = \dfrac{G\,\tau}{T_b + \theta}, \quad K_i = \dfrac{K_p}{T_i} \\ T_i =
+          \min\big(\tau,\ 4\,(T_b + \theta)\big) \end{gathered}
+        image:
+          fichier: 18-regler.webp
+          credit: originale
+          alt: "Titre : de l’essai aux gains. À gauche, la réponse à un échelon, avec le retard θ, la montée τ et le
+            plateau 1/G. Une flèche mène à deux gains : Kp = 800 W/°C et Ki = 400 W/(°C·h)."
+        enSavoirPlus: >-
+          ## Le calcul
+
+
+          = Kp = 40 × 10 / 0,5 = 800
+
+          T_i = 4 × 0,5 = 2 h
+
+
+          C’est moins que τ = 10 h, donc on garde 2 h. T_i est le temps intégral : Ki = Kp / T_i. Beaucoup
+          d’appareils demandent T_i plutôt que Ki. G désigne ici les pertes, et non un gain en décibels.
+
+
+          ## Plus doux
+
+
+          Avec T_b = 0,75 h, on trouve Kp = 400 et Ki = 100, les gains de la carte « intégral ». La marge de
+          phase monte à 67°, la marge de gain à 6,2. En échange, l’air descend davantage quand le froid
+          arrive.
+
+
+          ## Et les autres règles ?
+
+
+          Une étude a essayé huit méthodes sur un vrai réchauffeur d’air. Celles de Ziegler et Nichols y
+          laissent une marge de gain trop faible aux yeux de l’auteur. L’étude classe première la règle de
+          Skogestad, avec un facteur 2 au lieu de 4 dans T_i ; elle précise que ce jugement est en partie
+          personnel.
+    questions:
+      - question: Une boucle oscille un peu trop. On remplace le capteur par un autre, plus précis, mais qui répond 10
+          minutes plus tard. Bonne idée ?
+        reponse: "Non. Le retard retire ω · θ à la marge de phase : l’oscillation risque d’empirer. Il vaut mieux
+          baisser le gain, ou raccourcir le retard."
+      - question: Le gain d’une boucle vaut 1 à ω = 2 rad/h, avec une marge de phase de 57,3°, soit 1 radian. Quel
+          retard de plus supporte-t-elle ?
+        reponse: 1 / 2 = 0,5 h, soit 30 minutes. À 30 minutes pile, elle est à la limite ; il faut rester bien
+          au-dessous.
+      - question: Une pièce perd 50 W/K, avec τ = 8 h et un retard de 0,5 h. Donne Kp et Ki par la règle de Skogestad,
+          avec T_b = θ.
+        reponse: Kp = 50 × 8 / 1 = 400 W/°C. T_i est le plus petit de 8 et 4 × 1 = 4 h, donc Ki = 400 / 4 = 100
+          W/(°C·h).
+  - titre: La représentation d’état
+    introduction: Tout allait bien avec une pièce à une seule température. Mais un radiateur chauffe d’abord
+      l’air, qui est léger, et le mur bien plus tard. Nos beaux réglages tiennent-ils encore ? Et comment
+      décrire une pièce qui cache une seconde température ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: un modèle trop simple
+        phrases:
+          - "Pièce A : une seule température. Pièce B : l’air, léger, et le mur, lourd. Toutes deux perdent 40
+            W/K et gardent 1,44 MJ/K."
+          - "Mets dans B le réglage doux de A : Kp = 400, Ki = 100, 15 minutes de retard. Dans A, l’air se
+            pose. Dans B, il oscille sans s’arrêter."
+          - "Dans B, le radiateur bouscule d’abord l’air : il répond bien plus vite. Avec P seul et une mesure
+            continue, la limite tombe de 2 539 à 359 W/°C. Une bonne marge ne protège pas d’un modèle faux."
+        image:
+          fichier: 19-deux-pieces.webp
+          credit: originale
+          alt: "Titre : mêmes gains, deux pièces. L’air pendant 24 h, au départ de 17 °C, consigne 20 °C en tirets.
+            Pièce A : il se pose à 20 °C. Pièce B, air et mur : il oscille sans fin autour de 20 °C."
+        enSavoirPlus: >-
+          B est la pièce de « Systèmes raides et méthodes implicites » et de « Observabilité et filtre de
+          Kalman » :
+
+
+          - air: 0,10 MJ/K
+
+          - mur: 1,34 MJ/K, relié à l’air par 200 W/K
+
+          - pertes: 40 W/K, de l’air vers dehors
+
+
+          ## Pourquoi la limite s’effondre
+
+
+          À la fréquence critique, environ 9 rad/h, le mur n’a pas le temps de bouger. Le radiateur ne chauffe
+          presque que l’air, 13 fois plus léger que le mur. Avec une lecture toutes les 5 minutes, la limite
+          tombe de 2 161 à 328 W/°C.
+
+
+          ## La marge calculée
+
+
+          Avec Kp = 400 et Ki = 100, la formule donne pour A une marge de gain de 6,2. Pour B, marges.py donne
+          0,9 : le gain est déjà trop fort. La marge de phase y est de −35°.
+
+
+          Il faut donc essayer la vraie pièce, ou régler sur un modèle qui voit l’air. « Identifier un système
+          » montre comment l’obtenir.
+      - motCle: représentation d’état (state-space representation)
+        phrases:
+          - "L’état x réunit les nombres qui suffisent pour prévoir la suite : ici l’air et le mur, comptés en
+            écarts à 20 °C. L’entrée est u, en watts autour de 600."
+          - "La matrice A dit comment l’état évolue seul. B dit où entre la puissance : dans l’air, et pas
+            dans le mur. H dit ce qu’on lit : y, l’air."
+          - C’est la même écriture pour une pièce, un robot ou un avion. Seules les matrices changent. Ici,
+            dehors reste à 5 °C.
+        formule: x′ = A·x + B·u ; y = H·x ; A = [−8,64 7,20 ; 0,537 −0,537] ; B = [0,036 ; 0] ; H = [1 0]
+        formuleTex: \begin{gathered} x' = A\,x + B\,u, \quad y = H\,x \\ A = \begin{pmatrix} -8{,}64 & 7{,}20 \\
+          0{,}537 & -0{,}537 \end{pmatrix} \\ B = \begin{pmatrix} 0{,}036 \\ 0 \end{pmatrix}, \ H =
+          \begin{pmatrix} 1 & 0 \end{pmatrix} \end{gathered}
+        image:
+          fichier: 20-etat.webp
+          credit: originale
+          alt: "Schéma. Titre : l’état, ce qui entre, ce qu’on lit. La puissance u entre par B dans l’air. L’air et le
+            mur échangent dans les deux sens : c’est A. L’air sort par H vers y. En bas : rien n’entre
+            directement dans le mur."
+        enSavoirPlus: |-
+          Les pentes sont en °C par heure. Pour l’air, qui garde 0,10 MJ/K :
+
+          = 3 600 × 240 / 100 000 = 8,64
+          3 600 × 200 / 100 000 = 7,20
+          3 600 / 100 000 = 0,036
+
+          240 W/K, c’est 40 vers dehors plus 200 vers le mur. Pour le mur : 3 600 × 200 / 1 340 000 = 0,537.
+
+          ## Des lettres à surveiller
+
+          - A et B: deux matrices ici ; les pièces A et B n’ont rien à voir
+          - H: la ligne de mesure, comme dans la leçon sur Kalman ; ce n’est pas une fonction de transfert
+          - C: beaucoup de livres écrivent y = C·x ; ici, C reste une chaleur gardée par degré
+
+          ## Si dehors change
+
+          Une perturbation w, en degrés, ajoute un terme : 1,44 · w dans la ligne de l’air.
+      - motCle: valeurs propres de A (eigenvalues, poles)
+        phrases:
+          - "Sans commande, u = 0 et x′ = A · x. Les valeurs propres λ de A disent alors tout du rythme : ce
+            sont les pôles de la pièce."
+          - "Ici, −9,09 et −0,085 par heure. Toutes deux sont négatives : la pièce est stable. La première
+            s’éteint en 6,6 minutes, l’air rejoint le mur. La seconde en 11,8 heures, l’ensemble rejoint son
+            équilibre."
+          - Commander, ce sera déplacer ces deux nombres. Enregistre ce programme sous le nom etat.py ; ses
+            dernières lignes servent au chapitre 5.
+        formule: x(t) = e^(A·t) · x(0) ; stable si toutes les parties réelles sont < 0
+        formuleTex: "\\begin{gathered} x(t) = e^{A\\,t}\\,x(0) \\\\ \\text{stable : } \\operatorname{Re}\\lambda < 0
+          \\\\ \\text{pour chaque } \\lambda \\end{gathered}"
+        code: code/etat.py
+        image:
+          fichier: 21-valeurs.webp
+          credit: originale
+          alt: "Titre : deux rythmes dans une pièce. L’air et le mur, en écart à l’équilibre, pendant 12 h. L’air part
+            de 3 °C et rejoint le mur, parti de 1 °C, en quelques minutes. Puis les deux descendent ensemble,
+            lentement. Repères : 6,6 min et 11,8 h."
+        enSavoirPlus: >-
+          Une durée se déduit de chaque valeur propre :
+
+
+          = 1 / 9,09 = 0,11 h = 6,6 min
+
+          1 / 0,085 = 11,8 h
+
+
+          « S’éteint en » veut dire ici : est divisé par 2,7.
+
+
+          ## À la main
+
+
+          Pour une matrice 2 × 2, la somme et le produit suffisent :
+
+
+          - somme: −8,64 − 0,537 = −9,18
+
+          - produit: (8,64 − 7,20) × 0,537 = 0,77
+
+
+          Et l’on retrouve −9,09 et −0,085.
+
+
+          ## Et si le système n’est pas linéaire ?
+
+
+          On zoome sur un équilibre, comme dans « Espace de phase, équilibres et stabilité ». A est alors la
+          jacobienne, et tout ce chapitre ne vaut que près de cet équilibre.
+      - motCle: commandabilité (controllability)
+        phrases:
+          - "Peut-on amener l’état où l’on veut, avec la seule puissance ? B montre ce que u touche tout de
+            suite : l’air. A · B montre ce qu’il touche ensuite, à travers l’air : le mur."
+          - "Mets B et A · B côte à côte. Si le rang égale le nombre d’états, le système est commandable. Ici,
+            il vaut 2 : oui."
+          - "Coupe le mur en deux murs jumeaux. Le rang reste 2, pour 3 états : aucune puissance ne chauffera
+            un jumeau plus que l’autre. Le test suppose un système linéaire et une puissance sans limite."
+        formule: rang de [B  A·B] = 2 = nombre d’états
+        formuleTex: \begin{gathered} \begin{pmatrix} B & AB \end{pmatrix} = \begin{pmatrix} 0{,}036 & -0{,}311 \\ 0 &
+          0{,}019 \end{pmatrix} \\ \text{rang } 2 = \text{nombre d’états} \end{gathered}
+        image:
+          fichier: 22-commandable.webp
+          credit: originale
+          alt: "Titre : u atteint-il chaque état ? À gauche, un mur : u chauffe l’air, l’air chauffe le mur, oui. À
+            droite, deux murs jumeaux : l’air les chauffe toujours pareil, leur différence échappe à u, non."
+        enSavoirPlus: >-
+          C’est le critère de Kalman, admis ici. Avec n états, on va jusqu’à Aⁿ⁻¹ · B. C’est le miroir de
+          l’observabilité : là-bas, l’air ne voyait pas la différence des jumeaux ; ici, il ne peut pas la
+          créer.
+
+
+          ## Commandable, mais à quel prix ?
+
+
+          Air et mur à 17 °C, dehors 5 °C. On veut les deux à 20 °C, avec deux paliers de puissance égaux en
+          durée :
+
+
+          - en 1 h: 3 392 W, puis 570 W ; impossible
+
+          - en 4,3 h: 1 200 W, puis 600 W, juste à la limite
+
+
+          Le rang répond oui dans les deux cas. Il ne parle ni de limites, ni de temps.
+
+
+          ## Atteindre n’est pas tenir
+
+
+          On peut passer par un air à 20 °C et un mur à 25 °C, pas y rester : au repos, le mur prend la
+          température de l’air.
+    questions:
+      - question: Un système a deux états indépendants, x₁′ = −x₁ + u et x₂′ = −2 · x₂. Est-il commandable ?
+        reponse: "Non. B = [1 ; 0] et A · B = [−1 ; 0] : deux colonnes dans la même direction, rang 1. Rien ne relie u
+          à x₂. Mais x₂ s’éteint tout seul : ce n’est pas toujours grave."
+      - question: Pourquoi la pièce B oscille-t-elle avec un réglage bon pour A, alors que les deux gardent autant de
+          chaleur ?
+        reponse: "À court terme, le radiateur de B ne chauffe que l’air, qui est léger : le même watt le fait bouger
+          bien plus. Le gain de boucle dépasse 1 là où le retard a déjà retourné la phase."
+      - question: Une valeur propre de A vaut +0,2 par heure. Que fait le système sans commande ? Peut-on espérer le
+          tenir ?
+        reponse: "Il s’écarte : un petit écart est multiplié par 2,7 toutes les 5 heures. Si le système est
+          commandable et si l’actionneur est assez fort, une rétroaction peut déplacer cette valeur propre du
+          côté négatif."
+  - titre: Atteindre l’état voulu
+    introduction: On sait décrire la pièce et on sait que la puissance atteint le mur. Peut-on alors choisir le
+      rythme de la boucle, au lieu de le subir ? Et, au bout du compte, quel correcteur garder pour la vraie
+      pièce, celle où le thermomètre se trompe et où le temps change ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: retour d’état, placement de pôles (pole placement)
+        phrases:
+          - "Au lieu de l’air seul, utilise tout l’état : chaque écart a son gain, réuni dans la ligne K. Une
+            fois la boucle fermée, A devient A − B · K."
+          - "Si le système est commandable, on peut choisir ses valeurs propres. On garde −9 et on remplace
+            −0,085 par −1 : une heure au lieu de 11,8."
+          - Le calcul donne 23 W par degré d’écart de l’air, et 402 par degré d’écart du mur. Il suppose
+            l’état connu et un radiateur sans limite.
+        formule: u = −K · x ; x′ = (A − B·K) · x ; K = [23 402]
+        formuleTex: \begin{gathered} u = -K\,x \\ x' = (A - B\,K)\,x \\ K = \begin{pmatrix} 23 & 402 \end{pmatrix}
+          \text{ W/°C} \end{gathered}
+        image:
+          fichier: 23-retour.webp
+          credit: originale
+          alt: "Titre : choisir où vont les pôles. Un axe des valeurs propres, en 1/h. Sans commande : −9,09 et −0,085,
+            tout près de zéro. Avec K = [23 402] : −9 et −1. Une flèche montre le pôle lent partir vers la
+            gauche. En bas : 11,8 h devient 1 h."
+        enSavoirPlus: >-
+          ## Trouver K à la main
+
+
+          Appelle k₁ et k₂ les deux gains. Il faut une somme de −10 et un produit de 9 :
+
+
+          = −9,177 − 0,036 · k₁ = −10
+
+          k₁ = 0,823 / 0,036 = 23
+
+
+          = 0,01934 · (k₁ + k₂) = 8,226
+
+          k₁ + k₂ = 425, donc k₂ = 402
+
+
+          (0,01934 vaut 0,036 × 0,537 ; 8,226 vaut 9 − 0,774.)
+
+
+          ## Jusqu’où aller ?
+
+
+          Pour −2 au lieu de −1, il faut 51 et 840 W/°C : un degré d’écart partout demande déjà 891 W. Le
+          radiateur sature, et le calcul ne vaut plus.
+
+
+          ## Quels pôles choisir ?
+
+
+          Une autre leçon, sur la commande optimale, choisira K en pesant l’écart contre l’effort. La lettre K
+          désigne aussi le gain du filtre de Kalman : ce sont deux matrices différentes.
+      - motCle: suivre une consigne (reference tracking)
+        phrases:
+          - "u = −K · x ramène à 20 °C. Pour viser r degrés de plus, ajoute N · r. N se calcule : 40 W pour
+            tenir un degré de plus, et 425 pour compenser la rétroaction. Soit 465 W/°C."
+          - "Demande +1 °C : l’air monte d’abord à +1,60 °C, car le mur, froid, doit être chauffé. Il est à
+            +1,05 après trois heures, puis à +1,00."
+          - Mais N ne connaît pas la météo. Avec 10 °C de moins dehors, il reste 0,86 °C d’écart. Pour
+            l’annuler, on ajoute un terme I.
+        formule: u = −K · x + N · r ; N = 40 + 23 + 402 = 465
+        formuleTex: \begin{gathered} u = -K\,x + N\,r \\ N = 40 + 23 + 402 = 465 \end{gathered}
+        image:
+          fichier: 24-consigne.webp
+          credit: originale
+          alt: "Titre : demander un degré de plus. L’air et le mur pendant 8 h, en écart à 20 °C, cible +1 en tirets. Le
+            mur monte doucement vers 1. L’air dépasse jusqu’à 1,60, puis revient vers 1. État connu, sans
+            retard ni limite."
+        enSavoirPlus: >-
+          r est la consigne, comptée elle aussi depuis 20 °C. Ailleurs dans le parcours, r est souvent un
+          résidu.
+
+
+          ## La formule générale
+
+
+          Au repos, x′ = 0. On en tire, si A − B · K n’a pas de valeur propre nulle :
+
+
+          = N = −1 / (H·(A − B·K)⁻¹·B)
+
+
+          C’est la ligne « N » de etat.py. N demande un modèle exact des pertes.
+
+
+          ## Les pôles ne disent pas tout
+
+
+          Les deux pôles, −9 et −1, sont réels. Pourtant, l’air dépasse. Le zéro de la pièce, à −0,537 par
+          heure, en est la cause : l’air doit rester plus chaud que le mur pour le faire monter. La carte
+          ajuste la puissance en continu ; toutes les 5 minutes, le sommet serait +1,65 °C.
+
+
+          ## Ajouter I
+
+
+          On ajoute un état : l’aire sous l’écart. On place alors trois pôles. Si la boucle reste stable et la
+          perturbation constante, l’écart final est nul.
+      - motCle: état non mesuré (unmeasured state)
+        phrases:
+          - K réclame la température du mur, mais le thermomètre ne lit que l’air.
+          - "Prendre l’air à la place du mur ? L’air recevrait alors tout le gain : 23 + 402 = 425 W/°C. C’est
+            plus que les 359 permis avec 15 minutes de retard : la boucle oscille."
+          - Il faut donc estimer le mur. Un filtre de Kalman le déduit des lectures de l’air, si le modèle est
+            bon et l’état observable. On donne ensuite son estimation à K. Ou bien on garde un PI, qui ne
+            demande que l’air.
+        image:
+          fichier: 25-non-mesure.webp
+          credit: originale
+          alt: "Schéma. Titre : le mur n’est pas mesuré. La pièce envoie l’air lu vers un filtre de Kalman, qui reçoit
+            aussi u. Il rend l’air et le mur estimés à K, qui calcule u et le renvoie à la pièce."
+        enSavoirPlus: >-
+          « Observabilité et filtre de Kalman » construit ce filtre pour la pièce B. Pour l’air et le mur, le
+          rang d’observabilité vaut 2 : le mur se laisse deviner.
+
+
+          ## Peut-on régler les deux séparément ?
+
+
+          Oui, pour un modèle linéaire, exact, sans limite ni retard oublié. Les pôles de l’ensemble sont
+          alors ceux de A − B · K et ceux du filtre, réunis. C’est le principe de séparation, admis ici ;
+          Åström et Murray le démontrent au chapitre 7.
+
+
+          Mais il parle des pôles, pas des marges : il faut recalculer celles de l’ensemble, ou simuler.
+
+
+          ## Et le retard, avec le vrai mur ?
+
+
+          Avec 15 minutes de retard et l’état connu, ce retour d’état garde une marge de phase de 82° et une
+          marge de gain de 7. L’air ne porte que 23 W/°C : voilà pourquoi il le supporte.
+      - motCle: comparer à règles égales (fair comparison)
+        phrases:
+          - "Mêmes règles pour tous, écrites avant. Deux autres jours servent à régler, pour A et B ensemble :
+            on garde le plus petit écart typique, racine de la moyenne des carrés."
+          - "Puis on juge sur trois jours, avec douze heures de début du froid. Temps hors de 19 à 21 °C, dans
+            A puis B. Ne rien faire : 57 et 56 %. Tout ou rien : 24 et 63 %. P : 40 et 40 %. PI et PID : 1,8
+            et 0,3 %."
+          - "PI et PID font jeu égal : on garde le plus simple, le PI. Enregistre ce programme sous le nom
+            duel.py."
+        code: code/duel.py
+        image:
+          fichier: 26-duel.webp
+          credit: originale
+          alt: "Titre : part du temps hors de 19 à 21 °C. Barres pour les pièces A, en bleu, et B, en rouge. Ne rien
+            faire : 57 et 56 %. Tout ou rien : 24 et 63 %. P : 40 et 40 %. PI : 1,8 et 0,3 %. PID : 1,8 et 0,3
+            %. En bas : douze heures de début, 40 tirages du bruit."
+        enSavoirPlus: >-
+          ## Les réglages retenus
+
+
+          - tout ou rien: seuils à ±1 °C ; B décide, et A seule voudrait plus serré
+
+          - P: Kp = 130
+
+          - PI: Kp = 130, Ki = 60
+
+          - PID: Kp = 130, Ki = 60, Kd = 1
+
+
+          ## Les listes essayées
+
+
+          Kp de 40 à 200 et Ki de 10 à 100, par 10 ; seuils de ±0,1 à ±1 °C. Le PID essaie en plus six Kd, de
+          1 à 12, donc davantage de réglages que le PI. Marges exigées, lectures comprises : 45° et 2,5, dans
+          A et B.
+
+
+          Le meilleur PID a pris le plus petit Kd de sa liste : c’est presque le PI. D n’apporte rien ici.
+
+
+          ## Lire les sorties
+
+
+          Colonnes : pièce (1 pour A, 2 pour B), temps hors du but, écart typique, pire écart. « 0/1200 » est
+          le tout ou rien.
+
+
+          ## Le prix
+
+
+          Ne rien faire consomme moins, 43 kWh contre 53 : la pièce est froide.
+      - motCle: quand le plus simple suffit
+        phrases:
+          - Si tu ne chauffes qu’une pièce lente, comme A, reprends le tout ou rien. Avec des seuils à ±0,2
+            °C, choisis après coup, l’air ne quitte 19 à 21 °C que 0,4 % du temps, 0,5 % au plus selon l’heure
+            du froid.
+          - "Le PI du duel va, lui, de 0 à 5,8 % : selon l’heure, l’un ou l’autre gagne. Prix du relais : 16
+            allumages par jour, et de brefs écarts jusqu’à 1,4 °C."
+          - Dans B, tous les seuils essayés, de ±0,1 à ±1 °C, laissent l’air hors du but plus de la moitié du
+            temps.
+        image:
+          fichier: 27-simple.webp
+          credit: originale
+          alt: "Titre : tout ou rien, dans deux pièces. L’air pendant 12 h, avec la zone de 19 à 21 °C colorée. Pièce A,
+            seuils ±0,2 °C : il reste dans la zone. Pièce B, seuils ±0,5 °C : il en sort largement, en haut et
+            en bas."
+        enSavoirPlus: >-
+          ## L’heure change le classement
+
+
+          Froid de 8 °C en 12 h, temps hors du but dans A :
+
+
+          - début entre 24 et 32 h: PI 0 %, relais 0,4 à 0,5 %
+
+          - début à 38 h: PI 5,8 %, relais 0,4 %
+
+
+          ## Est-ce une victoire du relais ?
+
+
+          Pas tout à fait. Le PI du duel doit aussi servir dans B. Choisi pour A seule, sous les mêmes marges,
+          un PI (Kp = 700, Ki = 400) ne sort jamais du but dans ces essais. Son écart typique est de 0,10 °C,
+          contre 0,39.
+
+
+          La règle du duel, pour A seule, donnerait des seuils de ±0,1 °C : 0,1 % hors du but, mais 23
+          allumages par jour.
+
+
+          ## Comment choisir
+
+
+          - un relais: pièce lente, appareil qui supporte d’être souvent allumé
+
+          - un PI: puissance réglable, tolérance serrée
+
+          - D: seulement si un essai montre qu’il aide, avec un filtre
+
+          - retour d’état: plusieurs états, ou plusieurs commandes
+      - motCle: garder 20 °C quand la météo change
+        phrases:
+          - "Mesure l’air, compare à 20 °C, et corrige : 130 W par degré manquant, plus 60 W par degré et par
+            heure d’écart accumulé, gelés quand le radiateur bute."
+          - Dans nos essais, dehors perd 8 °C, à une heure quelconque, sans passer sous −6 °C. L’écart reste
+            sous 1,3 °C si ce froid vient en 12 heures, sous 1,9 °C s’il tombe en une heure.
+          - "Conditions : 15 minutes de retard, lectures à 0,2 °C près (écart type). À part : par froid
+            constant, le radiateur suffit jusqu’à −10 °C dehors."
+        formule: puissance = 600 + 130 · e + 60 · (aire sous e), de 0 à 1 200 W
+        formuleTex: \begin{gathered} \text{puissance} = 600 + 130\,e \\ {} + 60 \int_0^t e\,dt, \text{ de 0 à 1 200 W}
+          \end{gathered}
+        image:
+          fichier: 28-reponse.webp
+          credit: originale
+          alt: "Titre : dehors change, la pièce tient. En haut, dehors pendant 72 h, de 8 à −6 °C. En bas, l’air dans la
+            pièce A, avec la zone à ±1,2 °C de 20 °C colorée : avec le PI, il y reste ; avec 600 W fixes, il
+            descend sous 13 °C. En bas : pièce A, 72 h, froid à partir de 38 h, un tirage du bruit."
+        enSavoirPlus: >-
+          ## Ce qui a été essayé
+
+
+          Pièces A et B, 40 tirages du bruit, et 24 débuts du froid, un par heure. Écart typique au duel : 0,5
+          °C dans A, 0,4 °C dans B. Pire écart selon la durée de la baisse :
+
+
+          - en 1 h: 1,9 °C
+
+          - en 3 h: 1,8 °C
+
+          - en 6 h: 1,6 °C
+
+          - en 12 h: 1,2 °C
+
+          - en 24 h: 1,0 °C
+
+
+          Marges, lectures comprises : 49° et 16 dans A, 88° et 2,6 dans B. La dernière est proche des 2,5
+          exigés.
+
+
+          ## Ce qui changerait la réponse
+
+
+          - sous −10 °C dehors: à −15 °C, la pièce finit à 15 °C
+
+          - une heure de retard: 1,3 °C au lieu de 1,2, froid en 12 h
+
+          - trop chaud dehors: le radiateur ne sait pas refroidir
+
+          - une autre pièce: identifie-la, puis recalcule les marges
+
+
+          Tout est inventé ici. Rien ne prouve ce que ferait une vraie maison.
+    questions:
+      - question: La pièce B est à +1 °C dans l’air et +0,5 °C dans le mur. Quelle correction u donne K = [23 402] ?
+        reponse: u = −(23 × 1 + 402 × 0,5) = −224 W. Le radiateur passe de 600 à 376 W. L’écart du mur compte bien
+          plus que celui de l’air.
+      - question: Un collègue compare deux correcteurs. Le premier a été réglé sur les trois jours qui servent au
+          jugement, l’autre non. Que lui dis-tu ?
+        reponse: "Le premier part gagnant : il a vu la réponse. Il faut régler les deux sur les mêmes jours d’essai,
+          puis les juger sur d’autres jours, avec les mêmes limites et le même bruit."
+      - question: Avec le PI de la réponse, il fait −12 °C dehors pendant une semaine. À quelle température la pièce
+          se pose-t-elle ? Faut-il augmenter Ki ?
+        reponse: "À fond, le radiateur donne 30 °C de plus que dehors : 18 °C. Augmenter Ki n’y change rien, car il
+          est à sa limite. Il faut un radiateur plus fort, ou moins de pertes."

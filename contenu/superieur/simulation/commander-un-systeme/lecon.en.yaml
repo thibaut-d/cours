@@ -1,0 +1,1365 @@
+# Leçon en brouillon (vague 8, leçon S6).
+# Public : supérieur, spécialisation. Frontière : la commande optimale et prédictive est dans une autre leçon ; le filtre de Kalman et l’identification sont en ligne.
+# Pièce A : 40 W/K, 1,44 MJ/K, τ = 10 h. Pièce B : la même, air 0,10 et mur 1,34 MJ/K, 200 W/K (« Observabilité et filtre de Kalman »). Base : 600 W, 5 °C dehors, 20 °C.
+# Règles inventées : radiateur de 0 à 1 200 W, lecture toutes les 5 min, retard de 15 min, erreur de lecture 0,2 °C (écart type), but 19 à 21 °C, météo de trois jours.
+# Duel : protocole écrit dans scripts/simulation ; réglages choisis sur deux jours (8 tirages, graine 1), jugés sur trois autres (40 tirages, graine 2026, non choisie) et douze heures de début du froid ; marges d’au moins 45° et 2,5 dans A et B.
+# Lettres : e écart à la consigne, u correction en watts autour de 600, x état (air ; mur) en écarts, y air lu, r consigne en écart, Kp Ki Kd gains, K ligne du retour d’état,
+# N gain de la consigne, θ retard, T_s temps entre lectures, T_f filtre, T_b temps voulu, T_i temps intégral, L boucle ouverte, ω en rad/h, A, B, H matrices.
+# Conflits signalés dans les volets : u, e, K (gain de Kalman), θ, r, A et B (pièces, matrices), H (fonction de transfert), C.
+# Nombres : scripts/simulation/commander-un-systeme.py, code/ et le simulateur.
+titre: Controlling a system
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 100
+langue: en
+statut: brouillon
+resume: Hold a room at 20 °C when the cold arrives. Close the loop, tune a PID controller, measure its margins
+  against delay, then move to the state and compare five controllers under equal rules.
+sources:
+  - libelle: "Åström and Murray · Feedback Systems, chapter 10 (PDF): steady-state error of P, proof for I,
+      integral windup, filtered derivative"
+    url: https://www.cds.caltech.edu/~murray/books/AM08/pdf/am08-pid_28Sep12.pdf
+  - libelle: "Åström and Murray · Feedback Systems, chapter 9 (PDF): Nyquist criterion and its conditions, gain
+      and phase margins, delay"
+    url: https://www.cds.caltech.edu/~murray/books/AM08/pdf/am08-analysis_28Sep12.pdf
+  - libelle: "Åström and Murray · Feedback Systems, chapter 6 (PDF): rank test, eigenvalue placement, reference
+      gain, adding an integrator"
+    url: https://www.cds.caltech.edu/~murray/books/AM08/pdf/am08-statefbk_28Sep12.pdf
+  - libelle: "Åström and Murray · Feedback Systems, chapter 7 (PDF): state feedback from an estimated state,
+      separation principle (theorem 7.3)"
+    url: https://www.cds.caltech.edu/~murray/books/AM08/pdf/am08-outputfbk_28Sep12.pdf
+  - libelle: "Skogestad and Grimholt · The SIMC Method for Smooth PID Controller Tuning (PDF): the tuning rule and
+      its margins"
+    url: https://skoge.folk.ntnu.no/vgprosessregulering/papers-pensum/PIDbook-chapter5.pdf
+  - libelle: "Haugen · Comparing PI Tuning Methods in a Real Benchmark Temperature Control System, 2010 (PDF):
+      eight methods on a real air heater"
+    url: https://www.mic-journal.no/PDF/2010/MIC-2010-3-1.pdf
+introduction: >-
+  How do we hold 20 °C when the weather changes? You do not know tomorrow’s weather, and your radiator has its
+  limits.
+
+
+  The idea fits in three words: measure, compare, act. But a badly tuned loop can do worse than nothing: it
+  starts to oscillate. So we learn to tune it, then to predict when it becomes dangerous.
+
+
+  Our object is the heated room of the course. You need the transfer function, the poles and the Bode diagram
+  of “Laplace, the Z transform and linear systems”, and the eigenvalues of “Phase space, equilibria and
+  stability”. The end refers to “Observability and the Kalman filter”. The five programs, in Python with NumPy
+  and SciPy, are optional; save them in the same folder, under the given name, in the order of the cards.
+
+
+  At the end, you will know how to tune a loop, predict the effect of a delay or a power limit, and choose a
+  controller. The room, the radiator, the weather and the reading errors are invented.
+chapitres:
+  - titre: Measure, compare, act
+    introduction: A radiator set once and for all is fine as long as nothing changes. But the cold arrives, and
+      nobody is there to turn the knob. How can a machine notice this and correct it by itself?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: open loop
+        phrases:
+          - The room loses 40 W per degree of difference with the outside. If it is 5 °C outside, 600 W
+            therefore hold it at 20 °C.
+          - One morning, it is −5 °C outside, and the radiator stays at 600 W. Ten hours later, the room is at
+            13.7 °C. It will end at 10 °C.
+          - Setting the power in advance, without looking at the result, is called open-loop control. It works
+            as long as nothing unexpected happens.
+        formule: final air = outside + power / 40 = −5 + 600 / 40 = 10 °C
+        formuleTex: \begin{gathered} \text{final air} = \text{outside} + \dfrac{\text{power}}{40} \\ = -5 +
+          \dfrac{600}{40} = 10\ \text{°C} \end{gathered}
+        image:
+          fichier: 01-fixe.webp
+          credit: originale
+          alt: "Title: same heating, colder outside. The room air, in °C, over 40 hours: 20 at the start, 13.7 after 10
+            h, then it approaches 10. At the bottom: nobody looks at the thermometer."
+        enSavoirPlus: >-
+          This is the room followed since the start of the course: it loses 40 W/K and stores 1.44 MJ per
+          degree, which is 400 Wh/K. Its time constant is:
+
+
+          = τ = 400 / 40 = 10 h
+
+
+          After 10 h, 37% of the way to 10 °C remains:
+
+
+          = 10 + 10 × 0.37 = 13.7 °C
+
+
+          ## The model
+
+
+          Up to chapter 3, the whole room has a single temperature. Chapter 4 will separate the air from the
+          wall, and the conclusion will change.
+
+
+          ## An open loop can be enough
+
+
+          A toaster heats for a fixed time. An error costs little, and not much changes from one day to the
+          next.
+      - motCle: feedback
+        phrases:
+          - A thermometer reads the air. The controller compares this reading with the setpoint, the
+            temperature we want. The error e is what is missing, in °C.
+          - "From it, the controller computes a correction u, in watts, added to the base 600 W. The radiator
+            changes, the air changes, and the thermometer sees it: the loop is closed."
+          - "The result comes back to act on its cause: this is feedback. The controller does not need to know
+            the weather. It sees its effect."
+        formule: e = setpoint − air read; power = 600 + u
+        formuleTex: \begin{gathered} e = \text{setpoint} - \text{air read} \\ \text{power} = 600 + u \end{gathered}
+        image:
+          fichier: 02-boucle.webp
+          credit: originale
+          alt: "Loop diagram. Title: the output comes back to the input. The setpoint enters “compare”, from which e
+            goes to “controller”. It sends u to the room, which also receives the weather. The air leaves the
+            room, goes through the thermometer and returns to “compare”."
+        enSavoirPlus: >-
+          Four words come back everywhere:
+
+
+          - output: what we want to hold, here the air
+
+          - input or command: what we adjust, here the power
+
+          - setpoint: the value we want, here 20 °C
+
+          - disturbance: what acts without us, here the weather
+
+
+          ## Letters to watch
+
+
+          - u: the input, as in “Identifying a system”, but in watts and not in kilowatts; elsewhere, u is a
+          state or a velocity
+
+          - e: the error from the setpoint, and not the noise of an equation; in e^(…), it is the exponential
+
+          - K: a controller gain; in “Observability and the Kalman filter”, K is the gain of the filter
+      - motCle: negative feedback
+        phrases:
+          - "The air is too cold: heat more. Too warm: heat less. The correction is set to oppose the
+            deviation. This is called negative feedback."
+          - Swap the wires. The air is 0.1 °C too warm, and the controller heats more. With 400 W per degree,
+            the deviation grows to 1.5 °C in three hours, and carries on.
+          - "Only the limit of the radiator stops it. Before tuning a loop, therefore, check its sign: push a
+            little, and see whether it brings the air back."
+        image:
+          fichier: 03-signe.webp
+          credit: originale
+          alt: "Title: the sign decides everything. Deviation of the air, in °C, over 3 hours, starting from 0.1. Right
+            sign, in green: the deviation returns to 0. Wrong sign, in red: it climbs to 1.5 °C. At the
+            bottom: 400 W per degree, no delay."
+        enSavoirPlus: >-
+          Write x for the deviation of the air from 20 °C. It is 5 °C outside. With no delay and no limit, the
+          room follows:
+
+
+          = 400 · x′ = −40 · x + u
+
+
+          With the right sign, u = −400 · x:
+
+
+          = x′ = −1.1 · x
+
+
+          The deviation dies out: after 3 h, 4% of it remains.
+
+
+          With the wrong sign, u = +400 · x:
+
+
+          = x′ = +0.9 · x
+
+          0.1 × e^(0.9 × 3) = 1.5 °C
+
+
+          The real part of the pole, 0.9 per hour, is positive: this is the instability of “Laplace, the Z
+          transform and linear systems”.
+
+
+          ## How far?
+
+
+          The radiator stuck at 1,200 W would take the room towards 5 + 1,200/40 = 35 °C.
+      - motCle: setpoint or disturbance
+        phrases:
+          - "Two things can create an error. You change the setpoint: you decided it, and the controller knows
+            at once. Or the weather changes: nobody tells the controller."
+          - "Move the setpoint from 20 to 21 °C: the error jumps at once to 1 °C. Cool the outside by 10 °C:
+            with no correction, 0.95 °C is missing after one hour."
+          - A loop can do well on one and badly on the other. Always try both. Here, it is mainly the weather
+            that matters.
+        image:
+          fichier: 04-perturbation.webp
+          credit: originale
+          alt: "Title: two ways to create an error. On the left, new setpoint: the error jumps at once to 1 °C. On the
+            right, 10 °C colder outside, no correction: the error starts from zero and reaches 0.95 °C in one
+            hour."
+        enSavoirPlus: >-
+          Once settled, both cost the same: one degree more inside or one degree less outside takes 40 W more.
+          They differ at the start.
+
+
+          - the setpoint: it enters before the controller, all at once
+
+          - the weather: it enters the room, which smooths it over 10 h
+
+
+          ## What if we measure the outside?
+
+
+          A second thermometer, outside, makes it possible to act before the air moves:
+
+
+          = u = 40 × (5 − outside)
+
+
+          This is feedforward, seen in robotics in “Dynamics and force control”. It depends on a correct
+          model, and sees neither an open window nor a hot oven. So it is added to feedback; it does not
+          replace it. We do without it from here on, to see what the loop can do alone.
+      - motCle: limits and delay
+        phrases:
+          - A real loop has flaws. Here are ours, invented, the same for every controller.
+          - "The radiator gives 0 to 1,200 W: it cannot cool. The thermometer is read every 5 minutes, and the
+            power stays fixed between two readings. A change of power acts only 15 minutes later: this is the
+            delay."
+          - In the last chapter, each reading will also have an error of 0.2 °C (standard deviation). With
+            1,200 W, we cannot hold 20 °C if it is below −10 °C outside.
+        image:
+          fichier: 05-limites.webp
+          credit: originale
+          alt: "Title: the rules, the same for everyone. Four boxes. Power: 0 to 1,200 W. Reading: every 5 min. Delay:
+            15 min. Reading error: 0.2 °C."
+        enSavoirPlus: >-
+          Where does −10 °C come from? At full power, the difference with the outside is at most:
+
+
+          = 1,200 / 40 = 30 °C
+
+          20 − 30 = −10 °C
+
+
+          No controller can get past this limit. At −15 °C, the room ends at 15 °C, whatever the tuning.
+
+
+          ## Where does a delay come from?
+
+
+          - the radiator: it must first warm up itself
+
+          - the air: it takes time to reach the thermometer
+
+          - the sensor: it has its own slowness, seen in “The measuring chain”
+
+
+          We sum them up as a pure wait of 15 minutes. We write it θ (theta), in hours: θ = 0.25 h. In
+          “Identifying a system”, θ stood for the numbers of the model.
+      - motCle: on-off control, hysteresis
+        phrases:
+          - "The simplest controller has only two positions: 1,200 W or nothing."
+          - "With a single threshold, at 20 °C, it would change its mind at each small reading error. We give
+            it two: it switches on below 19.5 °C, off above 20.5 °C, and changes nothing in between. This is
+            hysteresis."
+          - In our room, with 5 °C outside, the air goes back and forth endlessly from 19.1 to 20.9 °C,
+            switching on 9 or 10 times a day. It leaves the two thresholds because of the delay.
+        image:
+          fichier: 06-relais.webp
+          credit: originale
+          alt: "Title: two thresholds, two positions. At the top, the air in a sawtooth over 12 h, with the thresholds
+            20.5 and 19.5 dashed, exceeded on both sides. At the bottom, the power as a square wave, 1,200 W
+            or 0. No reading error."
+        enSavoirPlus: >-
+          ## Finding these numbers
+
+
+          It is 5 °C outside, so 600 W balance the room. When on, the radiator gives 600 W too much; when off,
+          600 W too little:
+
+
+          = 600 / 400 = 1.5 °C per hour
+
+
+          Between the threshold and the effect there are 15 minutes of delay, plus the wait for the reading, 0
+          to 5 minutes. The air carries on during that time: about 0.4 °C more. Hence a swing of about 0.9 °C
+          on each side.
+
+
+          A cycle covers four times 0.94 °C:
+
+
+          = 4 × 0.94 / 1.5 = 2.5 h
+
+          24 / 2.5 ≈ 9.6 per day
+
+
+          ## The compromise
+
+
+          Closer thresholds reduce the swing, but the relay clicks more often. The hysteresis of “Bifurcations
+          and chaos” has the same shape: the answer depends on the past.
+    questions:
+      - question: It is 0 °C outside. Which fixed power holds our room at 20 °C? What happens if the outside goes back
+          up to 5 °C and nobody touches the radiator?
+        reponse: "40 × 20 = 800 W. At 5 °C outside, the room ends at 5 + 800/40 = 25 °C: in open loop, it follows the
+          weather degree for degree."
+      - question: A friend installs a thermostat. As soon as the room is slightly too warm, the radiator goes to full
+          power and stays there. What is your first suspicion?
+        reponse: "The sign is reversed: the correction pushes in the direction of the deviation. Check it by warming
+          the thermometer a little with your hand: the power must fall."
+      - question: We bring the two thresholds of the relay closer, from 19.5 and 20.5 to 19.9 and 20.1 °C. Will the
+          air stay between 19.9 and 20.1 °C?
+        reponse: No. The 15-minute delay lets the air carry on by about 0.4 °C after each threshold. The swing gets
+          smaller, around 0.5 °C on each side, but the radiator switches on more often.
+  - titre: The PID controller
+    introduction: On or off is brutal. We would like a radiator that pushes hard when much is missing, and gently
+      when little is missing. Three simple ideas, added to each other, are often enough. What does each one
+      fix, and what does it break?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: proportional P, steady-state error
+        phrases:
+          - "P corrects in proportion: Kp watts per missing degree. With Kp = 160 W/°C, an error of 1 °C adds
+            160 W to the 600 W."
+          - "The outside goes from 5 to −5 °C. We need 400 W more. But P pushes only if something is missing:
+            the air settles at 18 °C, and an error of 2 °C remains."
+          - "With 800 W/°C, 0.48 °C remains: less, but never zero. Save this program as boucle.py; the next
+            ones use it."
+        formule: u = Kp · e; final error = 400 / (40 + Kp)
+        formuleTex: \begin{gathered} u = K_p\,e \\ \text{final error} = \dfrac{400}{40 + K_p} \end{gathered}
+        code: code/boucle.py
+        image:
+          fichier: 07-proportionnel.webp
+          credit: originale
+          alt: "Title: P alone always leaves an error. The air over 30 h, outside now at −5 °C, with the 20 °C setpoint
+            dashed. Kp = 800 ends at 19.5 °C, Kp = 160 at 18 °C, no controller at 10 °C, outside the frame."
+        enSavoirPlus: >-
+          ## The proof
+
+
+          When everything has settled, the heat received equals the heat lost. With the air at 20 − e and −5
+          °C outside:
+
+
+          = 600 + Kp · e = 40 · (25 − e)
+
+          (Kp + 40) · e = 1,000 − 600
+
+          e = 400 / (40 + Kp)
+
+
+          Two conditions are needed: the loop really settles, and the radiator is not at its limit. Here, with
+          Kp = 800, it gives 981 W.
+
+
+          ## Reading the program
+
+
+          - piece: the room, with the exact step from one reading to the next; n = 1 for the
+          single-temperature room, n = 2 in chapter 4
+
+          - loi: the rule of the controller, from the error to the power
+
+          - dehors, bruit, retard, depart: outside, noise, delay, start
+
+          - np.clip: the limits, 0 and 1,200 W
+
+
+          Why not take a huge Kp? Chapter 3 answers.
+      - motCle: integral I
+        phrases:
+          - I adds up the error, hour after hour, and heats according to this total. As long as a little is
+            missing, it rises.
+          - It stops only if the error is zero. With Kp = 400 W/°C, Ki = 100 W/(°C·h) and −5 °C outside, the
+            air falls to 19.2 °C, then returns to 20.0 °C. I then supplies the 400 W alone.
+          - This holds for a disturbance that has become constant. If the outside loses 1 °C per hour, 0.4 °C
+            remains, until full power. Save this program as pid.py.
+        formule: u = Kp · e + Ki · (area under e)
+        formuleTex: u = K_p\,e + K_i \int_0^t e\,dt
+        code: code/pid.py
+        image:
+          fichier: 08-integral.webp
+          credit: originale
+          alt: "Title: I pushes until nothing is missing. At the top, the air over 30 h: with P alone, it stays at 19.1
+            °C; with P and I, it falls to 19.2 °C then returns to 20 °C. At the bottom, the I part climbs from
+            0 to 400 W."
+        enSavoirPlus: >-
+          ## Why the error becomes zero
+
+
+          Suppose everything settles: the air, the power, and so the I part too. But I grows by Ki · e every
+          hour. If it no longer moves, Ki · e = 0, so e = 0.
+
+
+          The argument does not require an exact model. But it assumes three things: the loop settles, the
+          disturbance is constant, and the radiator is not stuck at its limit.
+
+
+          ## When the outside keeps falling
+
+
+          After a few hours, to follow a fall of 1 °C per hour, I must gain 40 W every hour:
+
+
+          = Ki · e = 40
+
+          e = 40 / 100 = 0.4 °C
+
+
+          ## Reading the program
+
+
+          “gel” (freeze) blocks I when the radiator is at its limit: this is the “windup” card. The output
+          “min” is the lowest temperature, “120 h” the one at the end. “f” is the filtered error used by D.
+      - motCle: derivative D
+        phrases:
+          - "P looks at the present, I at the past. D looks at where we are heading: it acts on the speed of
+            the air."
+          - The air is at 20 °C, but falling by 1 °C per hour. P sees nothing. D, with Kd = 100 W·h/°C,
+            already adds 100 W. If the air rises quickly towards the setpoint, D brakes before arrival.
+          - "D does not know the future: it extends the slope. And if the air no longer moves, D is zero. So
+            it does not remove a final error."
+        formule: u = Kp · e + Ki · (area under e) − Kd · (speed of the air)
+        formuleTex: \begin{gathered} u = K_p\,e + K_i \int_0^t e\,dt \\ {} - K_d \times \text{speed of the air}
+          \end{gathered}
+        image:
+          fichier: 09-derive.webp
+          credit: originale
+          alt: "Title: three readings of the same error. A curve of the error e over time. P: the height, now. I: the
+            area already covered, coloured. D: the slope, extended as a dashed line."
+        enSavoirPlus: >-
+          ## Why the speed of the air, and not that of the error?
+
+
+          If the setpoint does not move, they are the same, up to the sign. But move the setpoint from 17 to
+          20 °C. The error jumps by 3 °C between two readings, that is in 1/12 h. Its apparent speed gives:
+
+
+          = 100 × 3 × 12 = 3,600 W
+
+
+          This is a useless jolt, three times the power of the radiator. The air itself does not jump. So we
+          differentiate the measurement.
+
+
+          ## When is D useful?
+
+
+          - single-mass room: P and I are often enough
+
+          - object with momentum: D brakes; for a robot arm, it becomes almost essential
+
+
+          “Dynamics and force control”, in robotics, tunes a PID on one axis: the same three terms, but the
+          output is a torque.
+      - motCle: filtered derivative
+        phrases:
+          - Each reading is slightly wrong, here by 0.2 °C (standard deviation). Between two readings, the air
+            therefore seems to jump, although it has not moved.
+          - "D divides this false jump by 5 minutes: it believes in a high speed. With Kd = 100 W·h/°C, the
+            power shakes by 339 W (standard deviation), for nothing."
+          - So we smooth the measurement before computing its speed. A 7.5-minute filter brings this shaking
+            down to 107 W. In return, D reacts a little later.
+        image:
+          fichier: 10-bruit.webp
+          credit: originale
+          alt: "Title: D takes noise for motion. The air is not moving. At the top, the D part without a filter, shaking
+            a lot, 339 W. At the bottom, with a 7.5 min filter, shaking three times less, 107 W. Same scale, 6
+            hours of readings."
+        enSavoirPlus: >-
+          ## Where does 339 W come from?
+
+
+          The difference of two independent errors has a standard deviation multiplied by √2:
+
+
+          = 0.2 × √2 = 0.283 °C
+
+          100 × 0.283 × 12 = 339 W
+
+
+          For comparison, P with 400 W/°C shakes by only 80 W.
+
+
+          ## The filter
+
+
+          At each reading, f keeps a fraction a of its old value: this is the recurrence of “Laplace, the Z
+          transform and linear systems”. With a filter time T_f and 5 minutes between readings:
+
+
+          = a = T_f / (T_f + 5 min)
+
+          7.5 / 12.5 = 0.6
+
+
+          We take T_f = Kd / (2 · Kp) everywhere, here 100/800 h, that is 7.5 minutes. The book by Åström and
+          Murray advises dividing Kd/Kp by a number between 2 and 20. Dividing by 2 filters the most.
+      - motCle: integral windup
+        phrases:
+          - "The room has stayed cold: 12 °C, and 0 °C outside. We switch on the PI controller, with Kp = 400
+            W/°C and Ki = 100 W/(°C·h). The radiator is at full power at once."
+          - It cannot do more, but I keeps adding. When the air reaches 20 °C, I asks for 2,300 W, although
+            200 are enough. The air climbs to 23.3 °C.
+          - "Remedy: freeze I while the radiator is at its limit and the error pushes it further. The air then
+            settles at 20 °C without overshooting."
+        image:
+          fichier: 11-emballement.webp
+          credit: originale
+          alt: "Title: I keeps counting while the radiator is flat out. The air over 36 h, starting from 12 °C, 20 °C
+            setpoint dashed. Without freezing, it climbs to 23.3 °C then comes down. With freezing, it settles
+            at 20 °C without overshooting."
+        enSavoirPlus: >-
+          ## Following the calculation
+
+
+          At 0 °C outside, holding 20 °C takes 800 W, so u = 200 W. But the error takes 6.2 h to go from 8 °C
+          to 0. Its area is about 23 °C·h:
+
+
+          = 100 × 23 = 2,300 W
+
+
+          There are 2,100 W too many in I. To empty them, the error must be negative, so the room too warm.
+          The radiator stays at full power until 9.7 h, well after arrival.
+
+
+          ## Does freezing slow the climb?
+
+
+          Barely, here: the air is within 0.5 °C of the setpoint after 5.9 h, instead of 5.7 h.
+
+
+          ## Another remedy
+
+
+          The book by Åström and Murray feeds back to I the difference between the power requested and the
+          power received: I empties at once. The word “saturation” means this blocking at a limit.
+      - motCle: three gains and a delay
+        phrases:
+          - Your turn to tune. The room starts at 17 °C, the setpoint is 20 °C, and it is 5 °C outside. After
+            12 hours, the outside suddenly falls to −5 °C.
+          - Read the overshoot before the cold, the lowest point after it, and the final error. Readings are
+            free of error here, and I is frozen when the radiator is at its limit.
+          - "Start with Ki = 0 to see the error left by P. Then make your prediction: what does a longer delay
+            change?"
+        simulation: trois-gains-et-retard
+        image:
+          fichier: 12-essai.webp
+          credit: originale
+          alt: "Title: three knobs, one delay. Three sliders named P, I and D, and a clock named delay. Below: air, then
+            a question mark."
+        enSavoirPlus: >-
+          ## Useful tries
+
+
+          - Ki = 0, Kp from 100 to 800: the final error follows 400 / (40 + Kp)
+
+          - Kp = 100, Ki = 400: I goes too fast for P, and the air sways
+
+          - Kd = 100 instead of 0: compare the overshoot
+
+
+          ## Reading the summary
+
+
+          The simulator gives a final error only if the air hardly moves during the last six hours. Otherwise,
+          it gives the bounds of its motion.
+
+
+          ## What the simulator does not show
+
+
+          The “0 min” delay keeps the readings every 5 minutes: the power stays fixed between two readings.
+          The room has a single temperature here, and the weather changes all at once, which is harsher than
+          in reality.
+    questions:
+      - question: With P alone, Kp = 360 W/°C, and −5 °C outside, at which temperature does our room settle?
+        reponse: "The error is 400 / (40 + 360) = 1 °C: it settles at 19 °C. Check: it receives 600 + 360 = 960 W, and
+          40 × 24 = 960 W."
+      - question: A PI controller holds a tank. Yet an error has remained for hours. Give two possible causes.
+        reponse: "The actuator is at its limit: asking for more changes nothing. Or the disturbance keeps changing: I
+          is always chasing it. Also check that I is not frozen by mistake."
+      - question: The thermometer is read every minute instead of every 5 minutes, with the same error. What happens
+          to the shaking of an unfiltered derivative?
+        reponse: "It is multiplied by 5: the same false jump is divided by a time five times shorter. Reading faster
+          without filtering therefore makes the noise of D worse."
+  - titre: Stability of the loop
+    introduction: "The room alone is calm: it always returns to its equilibrium. The controller alone is a simple
+      calculation. Yet, once connected, they can start to oscillate endlessly. Where does this danger come
+      from, and how do we know how far away it is?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: effect of a delay
+        phrases:
+          - With a delay, the controller acts on old news. The air reaches 20 °C, it cuts the heating, but the
+            heat requested earlier is still arriving.
+          - The air rises too far. The controller then cuts back a lot, and this also arrives too late. The
+            correction ends up pushing the wrong way.
+          - For a sine wave of angular frequency ω, a delay θ keeps the size and turns the phase. On a
+            one-hour oscillation, 15 minutes are a quarter turn, that is 90°. The faster the oscillation, the
+            more the same delay costs.
+        formule: "delay θ: multiply by e^(−s · θ); phase lost = ω · θ"
+        formuleTex: "\\begin{gathered} \\text{delay } \\theta : \\ \\times\\, e^{-s\\,\\theta} \\\\ \\text{phase lost}
+          = \\omega\\,\\theta \\end{gathered}"
+        image:
+          fichier: 13-retard.webp
+          credit: originale
+          alt: "Title: same delay, different cost. Two sine waves and their dashed copy, 15 min late. At the top, 1 h
+            period: the copy is shifted by a quarter turn, 90°. At the bottom, 4 h period: only 22.5°."
+        enSavoirPlus: >-
+          ω is the angular frequency, here in radians per hour, and θ the delay in hours. A one-hour
+          oscillation has ω = 2π = 6.28 rad/h:
+
+
+          = 6.28 × 0.25 = 1.57 rad = 90°
+
+
+          ## Why e^(−s · θ)?
+
+
+          A signal delayed by θ has as its Laplace transform that of the signal, multiplied by e^(−s · θ), if
+          it is zero before the start. This is the continuous version of z^(−1), which delayed a sequence by
+          one point.
+
+
+          With s = i · ω, this factor has a modulus of 1 and an angle of −ω · θ: the size stays, the phase
+          falls back.
+
+
+          ## What the simulator showed
+
+
+          With a 15-minute delay, the air overshot by only 0.15 °C. With one hour, it was still ranging from
+          19.2 to 20.3 °C at the end.
+      - motCle: loop transfer function L
+        phrases:
+          - Cut the loop at one point, and send in a small sine wave. It goes through the controller, the
+            delay and the room. What has it become after one trip round?
+          - Each element multiplies the amplitudes and adds its phase. Their product is L(s), the transfer
+            function of the open loop.
+          - "Suppose that at some frequency it comes back exactly upside down, at −180°. The controller
+            subtracts the measurement, so flips it again: it is the right way up. If it is also as large as at
+            the start, the oscillation sustains itself."
+        formule: L(s) = (Kp + Ki/s) · e^(−s · θ) · 1 / (40 · (1 + 10 · s))
+        formuleTex: \begin{gathered} L(s) = \left(K_p + \dfrac{K_i}{s}\right) e^{-s\,\theta} \\ {} \times
+          \dfrac{1}{40\,(1 + 10\,s)} \end{gathered}
+        image:
+          fichier: 14-un-tour.webp
+          credit: originale
+          alt: "Diagram. Title: one trip round the loop. A sine wave enters on the left, goes through three boxes,
+            controller, delay, room, and comes out upside down. A last box, “minus”, flips it again: it
+            returns as it started. At the bottom: same size, so it never stops."
+        enSavoirPlus: >-
+          s is in “per hour”, like ω. The last factor is the room: 1/40 °C per watt after a long wait, and a
+          time constant of 10 h. For s = i · ω, we read a gain and a phase, as on a Bode diagram.
+
+
+          ## The link with the poles
+
+
+          In closed loop, e = −L · e when nothing enters from outside. So we need:
+
+
+          = 1 + L(s) = 0
+
+
+          The solutions s are the poles of the closed loop. It is stable if they all have a strictly negative
+          real part. With a delay, this equation has infinitely many solutions: so we prefer to look at L(i ·
+          ω), a simple curve.
+
+
+          L has no unit: watts per degree, multiplied by degrees per watt.
+      - motCle: phase margin
+        phrases:
+          - Find the frequency where the gain of L is 1, and read its phase. If it is above −180°, the loop is
+            stable. What is left before −180° is the phase margin.
+          - "Conditions: L has no pole with a strictly positive real part, at most one pole at 0, a positive
+            gain at low frequencies, and its gain always falls as the frequency rises."
+          - "With Kp = 800, Ki = 400 and a 15-minute delay, the margin is 50°. With one hour, −39°: unstable.
+            Save this program as marges.py."
+        formule: phase margin = 180° + phase of L, where |L| = 1
+        formuleTex: \begin{gathered} \text{margin} = 180° + \text{phase of } L \\ \text{where } |L| = 1 \end{gathered}
+        code: code/marges.py
+        image:
+          fichier: 15-phase.webp
+          credit: originale
+          alt: "Bode diagram of L. Title: how much phase is left? At the top, the gain falls and crosses 1 at 2.1 rad/h.
+            At the bottom, the phase, with −180° dashed. Delay 15 min: 50° above the limit. Delay 1 h: 39°
+            below."
+        enSavoirPlus: >-
+          ## Where does this test come from?
+
+
+          It is a simple case of the Nyquist criterion, which we accept here without proof: we count the turns
+          of the curve L(i · ω) around the point −1. If the gain only falls and crosses 1 once, the phase
+          followed without jumps from the low frequencies is enough. If the gain stays below 1, the loop is
+          stable too.
+
+
+          If one condition is missing, draw the whole Nyquist curve.
+
+
+          ## As a tolerable delay
+
+
+          The gain is 1 at ω = 2.06 rad/h. 50° make 0.87 rad:
+
+
+          = 0.87 / 2.06 = 0.42 h
+
+          = 25 min
+
+
+          So the loop tolerates 15 + 25 = 40 minutes in total, including the wait between readings: about 37
+          of true delay.
+
+
+          ## Reading the program
+
+
+          Columns: room, Kp, Ki, delay (“retard”), phase margin, gain margin. PIECES[1] is the room of this
+          chapter, PIECES[2] that of the next. The program assumes continuous measurement.
+      - motCle: gain margin
+        phrases:
+          - "Another question: by how much can we multiply L before instability? Find the frequency where the
+            phase is −180°. If L is 1/3 there, the gain margin is 3."
+          - P alone, with no delay, would tolerate any Kp in this model. With a 15-minute delay, the limit is
+            2,539 W/°C. With 30 minutes, 1,282. With one hour, 654.
+          - Åström and Murray advise a gain margin of 2 to 5, and a phase margin of 30 to 60°. These
+            calculations assume continuous measurement and a radiator without limits.
+        formule: gain margin = 1 / |L|, where the phase is −180°
+        formuleTex: \begin{gathered} \text{gain margin} = \dfrac{1}{|L|} \\ \text{where the phase is } -180°
+          \end{gathered}
+        image:
+          fichier: 16-gain.webp
+          credit: originale
+          alt: "Title: more delay, less gain allowed. Three bars, the largest possible Kp with P alone: 15 min, 2,539
+            W/°C; 30 min, 1,282; 60 min, 654. At the bottom: one-mass room, continuous reading, no limit."
+        enSavoirPlus: >-
+          ## Finding 2,539
+
+
+          The phase of the room and the delay is −180° when:
+
+
+          = arctan(10·ω) + 0.25·ω = π
+
+
+          We find ω = 6.35 rad/h, an oscillation of about one hour. The gain of the room there is 1/(40 ×
+          63.5). So the limit is:
+
+
+          = 40 × 63.5 = 2,540 W/°C
+
+
+          (63.5 is rounded; the full calculation gives 2,539.)
+
+
+          With a reading every 5 minutes, the limit falls: 2,161 W/°C.
+
+
+          ## With a limited radiator
+
+
+          Beyond the limit, the real oscillation does not grow endlessly: the radiator hits 0 and 1,200 W. It
+          keeps a bounded size, but does not stop. This is what the simulator showed.
+
+
+          ## The two margins together
+
+
+          One margin can be good and the other bad. Look at both, and check with a simulation.
+      - motCle: sampled loop
+        phrases:
+          - Remove the delay, but read the air only every T_s hours, with a fixed power between two readings.
+            In the meantime, the controller is blind.
+          - From one reading to the next, the error is multiplied by a number p, the pole. If |p| exceeds 1,
+            the error changes sign and grows at each reading.
+          - For P and our single-mass room, the limit is 801 W/°C with one reading per hour, and 9,600 with
+            one every 5 minutes. Reading too rarely destabilises, even without a delay.
+        formule: p = a − (1 − a) · Kp / 40, with a = e^(−T_s/10); stable if |p| < 1
+        formuleTex: \begin{gathered} p = a - (1 - a)\,\dfrac{K_p}{40} \\ a = e^{-T_s/10} \\ \text{stable if } |p| < 1
+          \end{gathered}
+        image:
+          fichier: 17-lecture.webp
+          credit: originale
+          alt: "Title: one reading per hour, no delay. Deviation of the air over 7 hours, starting from 0.1 °C. Kp =
+            400: the deviation dies out. Kp = 1,000: it changes sign at each reading and grows. At the bottom:
+            limit 801 W/°C."
+        enSavoirPlus: >-
+          With no extra heating, the deviation x keeps a fraction a. The power −Kp · x, held for T_s, adds (1
+          − a) · (−Kp · x)/40. Hence p.
+
+
+          ## The limit
+
+
+          As Kp is positive, p cannot exceed 1. What remains is p > −1:
+
+
+          = Kp < 40 · (1 + a) / (1 − a)
+
+
+          With T_s = 1 h, a = 0.9048:
+
+
+          = 40 × 1.9048 / 0.0952 ≈ 800
+
+
+          Without rounding, we find 801. With Kp = 1,000, p = −1.47: a deviation of 0.1 °C becomes −0.15, then
+          +0.22.
+
+
+          ## A simple rule
+
+
+          Holding a value for T_s looks like a delay of T_s/2. Here, 5 minutes therefore add about 2.5 minutes
+          to the 15 of the delay.
+      - motCle: model-based tuning
+        phrases:
+          - "Where do we find Kp and Ki? Skogestad’s rule starts from a step test. It gives three numbers: the
+            losses G, the time constant τ and the delay θ."
+          - You choose T_b, the reaction time you want for the loop. At its fastest, the rule advises T_b = θ.
+          - "For our room, G = 40 W/°C and τ = 10 h. With T_b = θ = 0.25 h: Kp = 800 W/°C, and Ki = 800/2 =
+            400 W/(°C·h). These are the starting gains of the simulator. The rule assumes a single-mass room
+            and a well-known delay."
+        formule: Kp = G · τ / (T_b + θ); Ki = Kp / T_i; T_i = the smaller of τ and 4 · (T_b + θ)
+        formuleTex: \begin{gathered} K_p = \dfrac{G\,\tau}{T_b + \theta}, \quad K_i = \dfrac{K_p}{T_i} \\ T_i =
+          \min\big(\tau,\ 4\,(T_b + \theta)\big) \end{gathered}
+        image:
+          fichier: 18-regler.webp
+          credit: originale
+          alt: "Title: from the test to the gains. On the left, the response to a step, with the delay θ, the rise τ and
+            the plateau 1/G. An arrow leads to two gains: Kp = 800 W/°C and Ki = 400 W/(°C·h)."
+        enSavoirPlus: >-
+          ## The calculation
+
+
+          = Kp = 40 × 10 / 0.5 = 800
+
+          T_i = 4 × 0.5 = 2 h
+
+
+          This is less than τ = 10 h, so we keep 2 h. T_i is the integral time: Ki = Kp / T_i. Many devices
+          ask for T_i rather than Ki. Here G is the losses, not a gain in decibels.
+
+
+          ## Gentler
+
+
+          With T_b = 0.75 h, we find Kp = 400 and Ki = 100, the gains of the “integral” card. The phase margin
+          rises to 67°, the gain margin to 6.2. In return, the air falls further when the cold arrives.
+
+
+          ## What about the other rules?
+
+
+          A study tried eight methods on a real air heater. Those of Ziegler and Nichols left a gain margin
+          too small in the author’s view. The study ranks Skogestad’s rule first, with a factor of 2 instead
+          of 4 in T_i; it adds that this judgement is partly personal.
+    questions:
+      - question: A loop oscillates a bit too much. We replace the sensor with a more accurate one that answers 10
+          minutes later. A good idea?
+        reponse: "No. The delay takes ω · θ away from the phase margin: the oscillation may well get worse. It is
+          better to lower the gain, or shorten the delay."
+      - question: The gain of a loop is 1 at ω = 2 rad/h, with a phase margin of 57.3°, that is 1 radian. How much
+          extra delay does it tolerate?
+        reponse: 1 / 2 = 0.5 h, that is 30 minutes. At exactly 30 minutes, it is at the limit; stay well below.
+      - question: A room loses 50 W/K, with τ = 8 h and a delay of 0.5 h. Give Kp and Ki by Skogestad’s rule, with T_b
+          = θ.
+        reponse: Kp = 50 × 8 / 1 = 400 W/°C. T_i is the smaller of 8 and 4 × 1 = 4 h, so Ki = 400 / 4 = 100 W/(°C·h).
+  - titre: State-space representation
+    introduction: All was well with a room at a single temperature. But a radiator first heats the air, which is
+      light, and the wall much later. Do our fine settings still hold? And how do we describe a room that
+      hides a second temperature?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: a model that is too simple
+        phrases:
+          - "Room A: a single temperature. Room B: the air, light, and the wall, heavy. Both lose 40 W/K and
+            store 1.44 MJ/K."
+          - "Put the gentle settings of A into B: Kp = 400, Ki = 100, 15-minute delay. In A, the air settles.
+            In B, it oscillates without stopping."
+          - In B, the radiator first jolts the air, which responds much faster. With P alone and continuous
+            measurement, the limit falls from 2,539 to 359 W/°C. A good margin does not protect against a
+            wrong model.
+        image:
+          fichier: 19-deux-pieces.webp
+          credit: originale
+          alt: "Title: same gains, two rooms. The air over 24 h, starting from 17 °C, 20 °C setpoint dashed. Room A: it
+            settles at 20 °C. Room B, air and wall: it oscillates endlessly around 20 °C."
+        enSavoirPlus: >-
+          B is the room of “Stiff systems and implicit methods” and of “Observability and the Kalman filter”:
+
+
+          - air: 0.10 MJ/K
+
+          - wall: 1.34 MJ/K, linked to the air by 200 W/K
+
+          - losses: 40 W/K, from the air to the outside
+
+
+          ## Why the limit collapses
+
+
+          At the critical frequency, about 9 rad/h, the wall has no time to move. The radiator heats almost
+          only the air, 13 times lighter than the wall. With a reading every 5 minutes, the limit falls from
+          2,161 to 328 W/°C.
+
+
+          ## The computed margin
+
+
+          With Kp = 400 and Ki = 100, the formula gives A a gain margin of 6.2. For B, marges.py gives 0.9:
+          the gain is already too high. The phase margin there is −35°.
+
+
+          So we must test the real room, or tune on a model that sees the air. “Identifying a system” shows
+          how to obtain one.
+      - motCle: state-space representation
+        phrases:
+          - "The state x gathers the numbers that are enough to predict what follows: here the air and the
+            wall, counted as deviations from 20 °C. The input is u, in watts around 600."
+          - "The matrix A says how the state evolves by itself. B says where the power enters: into the air,
+            and not into the wall. H says what we read: y, the air."
+          - The same notation serves a room, a robot or an aircraft. Only the matrices change. Here, the
+            outside stays at 5 °C.
+        formule: x′ = A·x + B·u; y = H·x; A = [−8.64 7.20 ; 0.537 −0.537]; B = [0.036 ; 0]; H = [1 0]
+        formuleTex: \begin{gathered} x' = A\,x + B\,u, \quad y = H\,x \\ A = \begin{pmatrix} -8.64 & 7.20 \\ 0.537 &
+          -0.537 \end{pmatrix} \\ B = \begin{pmatrix} 0.036 \\ 0 \end{pmatrix}, \ H = \begin{pmatrix} 1 & 0
+          \end{pmatrix} \end{gathered}
+        image:
+          fichier: 20-etat.webp
+          credit: originale
+          alt: "Diagram. Title: the state, what enters, what we read. The power u enters the air through B. The air and
+            the wall exchange both ways: this is A. The air goes out through H to y. At the bottom: nothing
+            enters the wall directly."
+        enSavoirPlus: |-
+          The slopes are in °C per hour. For the air, which stores 0.10 MJ/K:
+
+          = 3,600 × 240 / 100,000 = 8.64
+          3,600 × 200 / 100,000 = 7.20
+          3,600 / 100,000 = 0.036
+
+          240 W/K is 40 to the outside plus 200 to the wall. For the wall: 3,600 × 200 / 1,340,000 = 0.537.
+
+          ## Letters to watch
+
+          - A and B: two matrices here; rooms A and B have nothing to do with them
+          - H: the measurement row, as in the Kalman lesson; it is not a transfer function
+          - C: many books write y = C·x; here, C remains the heat stored per degree
+
+          ## If the outside changes
+
+          A disturbance w, in degrees, adds a term: 1.44 · w in the row of the air.
+      - motCle: eigenvalues of A
+        phrases:
+          - "Without control, u = 0 and x′ = A · x. The eigenvalues λ of A then tell everything about the
+            pace: they are the poles of the room."
+          - "Here, −9.09 and −0.085 per hour. Both are negative: the room is stable. The first dies out in 6.6
+            minutes, the air joins the wall. The second in 11.8 hours, the whole joins its equilibrium."
+          - Controlling will mean moving these two numbers. Save this program as etat.py; its last lines are
+            for chapter 5.
+        formule: x(t) = e^(A·t) · x(0); stable if all real parts are < 0
+        formuleTex: "\\begin{gathered} x(t) = e^{A\\,t}\\,x(0) \\\\ \\text{stable: } \\operatorname{Re}\\lambda < 0
+          \\\\ \\text{for each } \\lambda \\end{gathered}"
+        code: code/etat.py
+        image:
+          fichier: 21-valeurs.webp
+          credit: originale
+          alt: "Title: two paces in one room. The air and the wall, as deviations from equilibrium, over 12 h. The air
+            starts at 3 °C and joins the wall, which started at 1 °C, within minutes. Then both fall together,
+            slowly. Labels: 6.6 min and 11.8 h."
+        enSavoirPlus: >-
+          A duration follows from each eigenvalue:
+
+
+          = 1 / 9.09 = 0.11 h = 6.6 min
+
+          1 / 0.085 = 11.8 h
+
+
+          “Dies out in” here means: is divided by 2.7.
+
+
+          ## By hand
+
+
+          For a 2 × 2 matrix, the sum and the product are enough:
+
+
+          - sum: −8.64 − 0.537 = −9.18
+
+          - product: (8.64 − 7.20) × 0.537 = 0.77
+
+
+          And we find −9.09 and −0.085 again.
+
+
+          ## What if the system is not linear?
+
+
+          We zoom in on an equilibrium, as in “Phase space, equilibria and stability”. A is then the Jacobian,
+          and this whole chapter holds only near that equilibrium.
+      - motCle: controllability
+        phrases:
+          - "Can we bring the state wherever we want, with the power alone? B shows what u touches at once:
+            the air. A · B shows what it touches next, through the air: the wall."
+          - "Put B and A · B side by side. If the rank equals the number of states, the system is
+            controllable. Here, it is 2: yes."
+          - "Split the wall into two twin walls. The rank stays 2, for 3 states: no power will heat one twin
+            more. The test assumes a linear system and a power without limits."
+        formule: rank of [B  A·B] = 2 = number of states
+        formuleTex: \begin{gathered} \begin{pmatrix} B & AB \end{pmatrix} = \begin{pmatrix} 0.036 & -0.311 \\ 0 &
+          0.019 \end{pmatrix} \\ \text{rank } 2 = \text{number of states} \end{gathered}
+        image:
+          fichier: 22-commandable.webp
+          credit: originale
+          alt: "Title: does u reach every state? On the left, one wall: u heats the air, the air heats the wall, yes. On
+            the right, two twin walls: the air always heats them alike, their difference escapes u, no."
+        enSavoirPlus: >-
+          This is the Kalman criterion, which we accept here without proof. With n states, we go up to Aⁿ⁻¹ ·
+          B. It mirrors observability: there, the air did not see the difference between the twins; here, it
+          cannot create it.
+
+
+          ## Controllable, but at what price?
+
+
+          Air and wall at 17 °C, 5 °C outside. We want both at 20 °C, with two power levels held for equal
+          times:
+
+
+          - in 1 h: 3,392 W, then 570 W; impossible
+
+          - in 4.3 h: 1,200 W, then 600 W, just at the limit
+
+
+          The rank says yes in both cases. It speaks neither of limits nor of time.
+
+
+          ## Reaching is not holding
+
+
+          We can pass through air at 20 °C and a wall at 25 °C, but not stay there: at rest, the wall takes
+          the temperature of the air.
+    questions:
+      - question: A system has two independent states, x₁′ = −x₁ + u and x₂′ = −2 · x₂. Is it controllable?
+        reponse: "No. B = [1 ; 0] and A · B = [−1 ; 0]: two columns in the same direction, rank 1. Nothing links u to
+          x₂. But x₂ dies out by itself: this is not always serious."
+      - question: Why does room B oscillate with settings that suit A, although both store as much heat?
+        reponse: "In the short term, the radiator of B heats only the air, which is light: the same watt moves it much
+          more. The loop gain exceeds 1 where the delay has already turned the phase over."
+      - question: One eigenvalue of A is +0.2 per hour. What does the system do without control? Can we hope to hold
+          it?
+        reponse: "It drifts away: a small deviation is multiplied by 2.7 every 5 hours. If the system is controllable
+          and the actuator strong enough, feedback can move this eigenvalue to the negative side."
+  - titre: Reaching the desired state
+    introduction: We can describe the room, and we know that the power reaches the wall. Can we then choose the
+      pace of the loop, instead of putting up with it? And, in the end, which controller should we keep for
+      the real room, where the thermometer errs and the weather changes?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: state feedback, pole placement
+        phrases:
+          - "Instead of the air alone, use the whole state: each deviation has its own gain, gathered in the
+            row K. Once the loop is closed, A becomes A − B · K."
+          - "If the system is controllable, we can choose its eigenvalues. We keep −9 and replace −0.085 by
+            −1: one hour instead of 11.8."
+          - The calculation gives 23 W per degree of deviation of the air, and 402 per degree of deviation of
+            the wall. It assumes a known state and a radiator without limits.
+        formule: u = −K · x; x′ = (A − B·K) · x; K = [23 402]
+        formuleTex: \begin{gathered} u = -K\,x \\ x' = (A - B\,K)\,x \\ K = \begin{pmatrix} 23 & 402 \end{pmatrix}
+          \text{ W/°C} \end{gathered}
+        image:
+          fichier: 23-retour.webp
+          credit: originale
+          alt: "Title: choose where the poles go. An axis of eigenvalues, in 1/h. Without control: −9.09 and −0.085,
+            very close to zero. With K = [23 402]: −9 and −1. An arrow shows the slow pole moving left. At the
+            bottom: 11.8 h becomes 1 h."
+        enSavoirPlus: >-
+          ## Finding K by hand
+
+
+          Call the two gains k₁ and k₂. We need a sum of −10 and a product of 9:
+
+
+          = −9.177 − 0.036 · k₁ = −10
+
+          k₁ = 0.823 / 0.036 = 23
+
+
+          = 0.01934 · (k₁ + k₂) = 8.226
+
+          k₁ + k₂ = 425, so k₂ = 402
+
+
+          (0.01934 is 0.036 × 0.537; 8.226 is 9 − 0.774.)
+
+
+          ## How far can we go?
+
+
+          For −2 instead of −1, we need 51 and 840 W/°C: a deviation of one degree everywhere already asks for
+          891 W. The radiator saturates, and the calculation no longer holds.
+
+
+          ## Which poles should we choose?
+
+
+          Another lesson, on optimal control, will choose K by weighing the error against the effort. The
+          letter K also denotes the gain of the Kalman filter: they are two different matrices.
+      - motCle: following a setpoint
+        phrases:
+          - "u = −K · x brings the room back to 20 °C. To aim r degrees higher, add N · r. N can be
+            calculated: 40 W to hold one more degree, and 425 to offset the feedback. That is 465 W/°C."
+          - "Ask for +1 °C: the air first climbs to +1.60 °C, because the cold wall must be heated. After
+            three hours, it is at +1.05, then +1.00."
+          - But N knows nothing of the weather. With 10 °C less outside, an error of 0.86 °C remains. To
+            cancel it, we add an I term.
+        formule: u = −K · x + N · r; N = 40 + 23 + 402 = 465
+        formuleTex: \begin{gathered} u = -K\,x + N\,r \\ N = 40 + 23 + 402 = 465 \end{gathered}
+        image:
+          fichier: 24-consigne.webp
+          credit: originale
+          alt: "Title: ask for one more degree. The air and the wall over 8 h, as deviations from 20 °C, target +1
+            dashed. The wall rises gently towards 1. The air overshoots to 1.60, then returns towards 1. Known
+            state, no delay, no limit."
+        enSavoirPlus: >-
+          r is the setpoint, also counted from 20 °C. Elsewhere in the course, r is often a residual.
+
+
+          ## The general formula
+
+
+          At rest, x′ = 0. From this we get, if A − B · K has no zero eigenvalue:
+
+
+          = N = −1 / (H·(A − B·K)⁻¹·B)
+
+
+          This is the “N” line of etat.py. N needs an exact model of the losses.
+
+
+          ## Poles do not tell everything
+
+
+          Both poles, −9 and −1, are real. Yet the air overshoots. The zero of the room, at −0.537 per hour,
+          is the cause: the air must stay warmer than the wall to make it rise. The card adjusts the power
+          continuously; every 5 minutes, the peak would be +1.65 °C.
+
+
+          ## Adding I
+
+
+          We add one state: the area under the error. We then place three poles. If the loop stays stable and
+          the disturbance constant, the final error is zero.
+      - motCle: unmeasured state
+        phrases:
+          - K asks for the temperature of the wall, but the thermometer reads only the air.
+          - "Use the air in place of the wall? The air would then receive the whole gain: 23 + 402 = 425 W/°C.
+            This exceeds the limit of 359 found with a 15-minute delay: the loop oscillates."
+          - So we must estimate the wall. A Kalman filter deduces it from the readings of the air, if the
+            model is good and the state observable. Its estimate then goes to K. Or we keep a PI, which needs
+            only the air.
+        image:
+          fichier: 25-non-mesure.webp
+          credit: originale
+          alt: "Diagram. Title: the wall is not measured. The room sends the air reading to a Kalman filter, which also
+            receives u. It gives the estimated air and wall to K, which computes u and sends it back to the
+            room."
+        enSavoirPlus: >-
+          “Observability and the Kalman filter” builds this filter for room B. For the air and the wall, the
+          observability rank is 2: the wall can be deduced.
+
+
+          ## Can the two be tuned separately?
+
+
+          Yes, for a linear, exact model, with no limits and no forgotten delay. The poles of the whole are
+          then those of A − B · K and those of the filter, together. This is the separation principle, which
+          we accept here without proof; Åström and Murray prove it in chapter 7.
+
+
+          But it speaks of poles, not of margins: those of the whole must be recomputed, or simulated.
+
+
+          ## And the delay, with the true wall?
+
+
+          With a 15-minute delay and a known state, this state feedback keeps a phase margin of 82° and a gain
+          margin of 7. The air carries only 23 W/°C: that is why it copes.
+      - motCle: a fair comparison
+        phrases:
+          - "The same rules for all, written beforehand. Two other days are used for tuning, for A and B
+            together: we keep the smallest typical error, the root of the mean square."
+          - "Then we judge over three days, with twelve start times of the cold. Time outside 19 to 21 °C, in
+            A then B. Do nothing: 57 and 56%. On-off: 24 and 63%. P: 40 and 40%. PI and PID: 1.8 and 0.3%."
+          - "PI and PID tie: we keep the simpler one, the PI. Save this program as duel.py."
+        code: code/duel.py
+        image:
+          fichier: 26-duel.webp
+          credit: originale
+          alt: "Title: time outside 19 to 21 °C. Bars for rooms A, in blue, and B, in red. Do nothing: 57 and 56%.
+            On-off: 24 and 63%. P: 40 and 40%. PI: 1.8 and 0.3%. PID: 1.8 and 0.3%. At the bottom: 12 start
+            times, 40 noise draws."
+        enSavoirPlus: >-
+          ## The chosen settings
+
+
+          - on-off: thresholds at ±1 °C; B decides, and A alone would want them tighter
+
+          - P: Kp = 130
+
+          - PI: Kp = 130, Ki = 60
+
+          - PID: Kp = 130, Ki = 60, Kd = 1
+
+
+          ## The lists tried
+
+
+          Kp from 40 to 200 and Ki from 10 to 100, in steps of 10; thresholds from ±0.1 to ±1 °C. The PID also
+          tries six values of Kd, from 1 to 12, so more settings than the PI. Margins required, readings
+          included: 45° and 2.5, in A and B.
+
+
+          The best PID took the smallest Kd in its list: it is almost the PI. D adds nothing here.
+
+
+          ## Reading the output
+
+
+          Columns: room (1 for A, 2 for B), time off target, typical error, worst error. “0/1200” is on-off
+          control.
+
+
+          ## The price
+
+
+          Doing nothing uses less, 43 kWh against 53: the room is cold.
+      - motCle: when the simplest is enough
+        phrases:
+          - If you heat only a slow room, like A, go back to on-off control. With thresholds at ±0.2 °C,
+            chosen afterwards, the air is outside 19 to 21 °C only 0.4% of the time, 0.5% at most depending on
+            when the cold starts.
+          - "The PI of the comparison ranges from 0 to 5.8%: either can win. The price: 16 switch-ons per day,
+            and brief errors of up to 1.4 °C."
+          - In B, every threshold tried, from ±0.1 to ±1 °C, leaves the air off target more than half the time.
+        image:
+          fichier: 27-simple.webp
+          credit: originale
+          alt: "Title: on-off, in two rooms. The air over 12 h, with the zone from 19 to 21 °C coloured. Room A,
+            thresholds ±0.2 °C: it stays in the zone. Room B, thresholds ±0.5 °C: it leaves the zone widely,
+            above and below."
+        enSavoirPlus: >-
+          ## The time changes the ranking
+
+
+          Cold of 8 °C over 12 h, time off target in A:
+
+
+          - start between 24 and 32 h: PI 0%, relay 0.4 to 0.5%
+
+          - start at 38 h: PI 5.8%, relay 0.4%
+
+
+          ## Is this a victory for the relay?
+
+
+          Not quite. The PI of the comparison must also serve in B. Chosen for A alone, under the same
+          margins, a PI (Kp = 700, Ki = 400) never goes off target in these trials. Its typical error is 0.10
+          °C, against 0.39.
+
+
+          The rule of the comparison, for A alone, would give thresholds of ±0.1 °C: 0.1% off target, but 23
+          switch-ons per day.
+
+
+          ## How to choose
+
+
+          - a relay: slow room, a device that can stand frequent switching
+
+          - a PI: adjustable power, tight tolerance
+
+          - D: only if a test shows that it helps, with a filter
+
+          - state feedback: several states, or several inputs
+      - motCle: holding 20 °C when the weather changes
+        phrases:
+          - "Measure the air, compare with 20 °C, and correct: 130 W per missing degree, plus 60 W per degree
+            and per hour of accumulated error, frozen when the radiator hits its limit."
+          - In our trials, the outside loses 8 °C, at any hour, without going below −6 °C. The error stays
+            below 1.3 °C if this cold comes over 12 hours, below 1.9 °C if it falls in one hour.
+          - "Conditions: a 15-minute delay, readings good to 0.2 °C (standard deviation). Separately: in
+            constant cold, the radiator is enough down to −10 °C outside."
+        formule: power = 600 + 130 · e + 60 · (area under e), from 0 to 1,200 W
+        formuleTex: \begin{gathered} \text{power} = 600 + 130\,e \\ {} + 60 \int_0^t e\,dt, \text{ from 0 to 1,200 W}
+          \end{gathered}
+        image:
+          fichier: 28-reponse.webp
+          credit: originale
+          alt: "Title: the outside changes, the room holds. At the top, the outside over 72 h, from 8 to −6 °C. At the
+            bottom, the air in room A, with the zone within 1.2 °C of 20 °C coloured: with the PI, it stays
+            there; with a fixed 600 W, it falls below 13 °C. At the bottom: room A, 72 h, cold from 38 h, one
+            noise draw."
+        enSavoirPlus: >-
+          ## What was tested
+
+
+          Rooms A and B, 40 noise draws, and 24 start times of the cold, one per hour. Typical error in the
+          comparison: 0.5 °C in A, 0.4 °C in B. Worst error, by duration of the fall:
+
+
+          - in 1 h: 1.9 °C
+
+          - in 3 h: 1.8 °C
+
+          - in 6 h: 1.6 °C
+
+          - in 12 h: 1.2 °C
+
+          - in 24 h: 1.0 °C
+
+
+          Margins, readings included: 49° and 16 in A, 88° and 2.6 in B. The last one is close to the 2.5
+          required.
+
+
+          ## What would change the answer
+
+
+          - below −10 °C outside: at −15 °C, the room ends at 15 °C
+
+          - one hour of delay: 1.3 °C instead of 1.2, cold over 12 h
+
+          - too warm outside: the radiator cannot cool
+
+          - another room: identify it, then recompute the margins
+
+
+          Everything here is invented. Nothing proves what a real house would do.
+    questions:
+      - question: Room B is at +1 °C in the air and +0.5 °C in the wall. Which correction u does K = [23 402] give?
+        reponse: u = −(23 × 1 + 402 × 0.5) = −224 W. The radiator goes from 600 to 376 W. The deviation of the wall
+          counts much more than that of the air.
+      - question: A colleague compares two controllers. The first was tuned on the three days used for judging, the
+          other was not. What do you tell them?
+        reponse: "The first starts with an advantage: it has seen the answer. Both must be tuned on the same test
+          days, then judged on other days, with the same limits and the same noise."
+      - question: With the PI of the answer, it is −12 °C outside for a week. At which temperature does the room
+          settle? Should we increase Ki?
+        reponse: "At full power, the radiator gives 30 °C more than the outside: 18 °C. Increasing Ki changes nothing,
+          because the radiator is at its limit. We need a stronger radiator, or smaller losses."
