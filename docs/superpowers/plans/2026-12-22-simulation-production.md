@@ -2,7 +2,7 @@
 
 [Conception](../specs/2026-12-22-simulation/README.md) · [Suivi](../../../todo/2026-12-22-parcours-simulation.md).
 Architecture validée par l’auteur le 22 décembre 2026. Pilote validé le même jour, vague 1 le 23 décembre.
-Vagues 2 et 3 faites. Suite en autonomie à la demande de l’auteur, sans validation entre les vagues ; vague 4 faite, vague 5 en cours.
+Vagues 2 et 3 faites. Suite en autonomie à la demande de l’auteur, sans validation entre les vagues ; vagues 4 et 5 faites, vague 6 en cours.
 
 ## Vagues
 
@@ -218,6 +218,11 @@ La publication du 23 décembre a échoué une fois : une valeur de référence p
 | 2 | F4, filtrer un signal et une image | 27 | 4 | 1 | 11 |
 | 2 | Q4, plans d’expériences | 28 | 4 | 1 | 17 |
 | 2 | K2, explorer une loi avec MCMC | 27 | 4 | 1 | 13 |
+| 3 | V3, modèles de substitution et processus gaussiens | 28 | 4 | 1 | 13 |
+| 3 | J8, projet de contrôle dimensionnel | 30 | 8 | 1 | 10 |
+| 3 | V4, analyse de sensibilité | 28 | 4 | 1 | 18 |
+| 3 | V5, calibrer un modèle avec son défaut | 27 | 4 | 1 | 12 |
+| | **Total** | **335** | **51** | **13** | **160** |
 
 Lot 1 : un exemple de chaos calculé avec un pas trop grand (S5), un conseil final qui oubliait des méthodes meilleures (S5), une
 énergie « divisée par 10 000 » fausse pour la masse de la leçon (F3), un geste conseillé qui ne marche pas (F3), des seuils à nous
@@ -229,6 +234,10 @@ Lot 2 : un filtre jugé mauvais à cause d’un décalage mal choisi (F4), un é
 de ± 2,0 mm due à un bruit estimé par chance trop petit, plutôt ± 3,6 (Q4), un contrôle de domaine par axe qui acceptait une
 extrapolation (Q4), une méthode comparée avec une information que l’autre n’avait pas (K2), un résultat chaotique dans la référence, qui
 changeait avec le dernier bit d’une exponentielle (K2).
+
+Lot 3 : un progrès attribué à la méthode avancée alors qu’une descente ordinaire fait presque aussi bien (V3), un « oui » sans ses
+conditions (J8), un classement inversé par des prix inventés et attribué à la décision (V4), une mesure conseillée qui ne mesure pas
+ce que le modèle suppose (V4), des réglages choisis en connaissant la vérité sans le dire (V5), des murs dits froids à 15 °C (V5).
 
 ## Circuit d’une leçon
 

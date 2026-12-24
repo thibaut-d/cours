@@ -1,0 +1,1405 @@
+# Leçon en brouillon (vague 5, leçon V3).
+# Public : supérieur, spécialisation. Frontière : indices de Sobol, écart de modèle et réseaux de neurones sont dans d’autres leçons.
+# Exemple : un silencieux d’échappement (gaz à 500 m/s, bruit du moteur inventé à 100, 200 et 300 Hz). Le calcul est immédiat ; il est joué comme s’il durait une nuit.
+# Lettres : x longueur de la chambre (cm), y niveau calculé (dB), ℓ longueur du noyau (cm), ρ corrélation, K matrice de covariance des nuits,
+# m₀ et u₀ moyenne et écart type a priori, m₁ et u₁ a posteriori (dB), η pépite (dB), σ écart type d’un vrai bruit, b meilleure nuit.
+# Nombres : scripts/simulation/processus-gaussiens-et-substituts.py, code/ et le simulateur.
+titre: Modèles de substitution et processus gaussiens
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 68
+langue: fr
+statut: brouillon
+resume: Remplace une simulation trop lente par un modèle rapide qui dit son propre doute. Construis-le à
+  partir de la loi normale, choisis son noyau, contrôle sa bande, puis laisse-le proposer le calcul suivant.
+sources:
+  - libelle: "Rasmussen et Williams · Gaussian Processes for Machine Learning, chapitre 2 : loi sur des fonctions,
+      moyenne et variance a posteriori, calcul par Cholesky (algorithme 2.1)"
+    url: https://gaussianprocess.org/gpml/chapters/RW2.pdf
+  - libelle: "Rasmussen et Williams · chapitre 4 : exponentielle carrée, Matérn, et pourquoi la première est
+      souvent trop lisse"
+    url: https://gaussianprocess.org/gpml/chapters/RW4.pdf
+  - libelle: "Rasmussen et Williams · chapitre 5 : vraisemblance des longueurs, sommets multiples, nuits mises de
+      côté une à une"
+    url: https://gaussianprocess.org/gpml/chapters/RW5.pdf
+  - libelle: "Gramacy · Surrogates, chapitre 5 : pépite numérique ou bruit, retour à la moyenne loin des points,
+      coût cubique"
+    url: https://bookdown.org/rbg/surrogates/chap5.html
+  - libelle: "Gramacy · Surrogates, chapitre 4 : hypercube latin et plans qui écartent les points"
+    url: https://bookdown.org/rbg/surrogates/chap4.html
+  - libelle: "Frazier · A Tutorial on Bayesian Optimization : amélioration espérée, exploration et exploitation,
+      moins de vingt entrées"
+    url: https://arxiv.org/abs/1807.02811
+  - libelle: "Loeppky, Sacks et Welch · Choosing the Sample Size of a Computer Experiment : la règle de dix
+      calculs par entrée et ses limites"
+    url: https://www.asc.ohio-state.edu/statistics/comp_exp/jour.club/LoeppkySacksWelch_TNX2009.pdf
+  - libelle: "Wikipedia · Transmission loss (duct acoustics) : formule de la chambre simple et ses conditions"
+    url: https://en.wikipedia.org/wiki/Transmission_loss_(duct_acoustics)
+introduction: >-
+  Un silencieux d’échappement est une chambre plus large que le tuyau. Sa longueur change le bruit qui sort.
+  Une équipe la cherche avec une simulation, mais chaque calcul dure une nuit. Elle voudrait mille réponses.
+  Peut-on les deviner à partir de quelques nuits, et savoir à combien près ?
+
+
+  Oui, sous conditions. On apprend une fonction rapide à partir de peu de calculs. Le processus gaussien a un
+  avantage : il donne aussi une bande de doute. Cette bande peut mentir. Une bonne partie de la leçon apprend
+  à la contrôler.
+
+
+  Il te faut la loi normale à plusieurs variables de « Du hasard aux données », la loi a priori et la
+  vraisemblance de « Estimer, de la vraisemblance à Bayes », et la factorisation de Cholesky de « Résoudre un
+  système linéaire ». L’hypercube latin vient de « Réduire la variance ». Les quatre programmes utilisent
+  NumPy, et le dernier SciPy. Tu peux les sauter.
+
+
+  À la fin, tu sauras construire un substitut, lire sa bande, et choisir le calcul suivant. Notre silencieux
+  est inventé. Sa simulation est en vrai une formule immédiate, que nous jouons comme si elle durait une nuit
+  : nous comptons les nuits, et nous pouvons comparer chaque réponse à la vérité.
+chapitres:
+  - titre: Remplacer un code lent
+    introduction: Une nuit de calcul pour une longueur. L’équipe a mille questions et quelques semaines. Avant de
+      chercher une méthode savante, essayons les courbes les plus simples, et comptons.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: le silencieux et la question
+        phrases:
+          - Le bruit du moteur entre par un tuyau, traverse une chambre plus large, puis sort. La chambre
+            renvoie une partie du son en arrière.
+          - On note x sa longueur, de 20 à 120 cm, et y le bruit à la sortie, en décibels (dB). Plus y est
+            petit, mieux c’est.
+          - Une simulation donne y pour un x choisi. Elle dure une nuit. Dans cette leçon, « une nuit » veut
+            donc dire « un calcul ».
+        image:
+          fichier: 01-situation.webp
+          credit: originale
+          alt: "Un tuyau étroit, une chambre large, puis un tuyau étroit. À gauche, le bruit du moteur entre ; à droite,
+            le bruit sort, en dB. Sous la chambre : x = 20 à 120 cm. En bas : une longueur = une nuit de
+            calcul. Titre : quelle longueur pour la chambre ?"
+        enSavoirPlus: >-
+          ## Notre fausse nuit
+
+          Le vrai calcul prend moins d’une milliseconde. C’est la formule des ondes planes dans une chambre
+          dix fois plus large, en section, que le tuyau :
+
+
+          = h = ¼ · 9,9² · sin²(k · x)
+
+          baisse = 10 · log₁₀(1 + h)
+
+
+          Ici 9,9 vient de 10 − 1/10, et k vaut 2π fois la fréquence, divisé par la vitesse du son. Dans k ·
+          x, la longueur est en mètres.
+
+
+          ## Les données inventées
+
+          - gaz d’échappement: chaud, son à 500 m/s
+
+          - moteur: 98, 100 et 92 dB, à 100, 200 et 300 Hz
+
+
+          On retire la baisse à chaque fréquence, puis on additionne les énergies.
+
+
+          ## Ce que la formule oublie
+
+          Le son renvoyé par le bout du tuyau, l’écoulement du gaz, les parois qui vibrent, les sons aigus.
+          Une vraie étude les calcule, et c’est ce qui prend une nuit.
+      - motCle: modèle de substitution (surrogate model)
+        phrases:
+          - "Mille calculs, une nuit chacun : 2 ans et 9 mois. Personne n’attendra."
+          - On calcule donc quelques nuits, puis on apprend une fonction rapide qui les imite. C’est un modèle
+            de substitution, ou substitut.
+          - Le substitut n’est pas la simulation. Il devine entre les nuits, et il faut dire à combien près.
+        image:
+          fichier: 02-mille-nuits.webp
+          credit: originale
+          alt: "À gauche, un grand bloc de mille petits carrés : 1 000 nuits, 2 ans et 9 mois. À droite, 50 carrés, 50
+            nuits, puis une flèche vers une boîte « substitut », puis 1 000 réponses en moins d’une seconde.
+            En bas : rapide, mais approché. Titre : une doublure rapide pour un code lent."
+        enSavoirPlus: >-
+          Le calcul de la durée :
+
+
+          = 1 000 / 365,25 = 2,74 ans
+
+
+          ## À quoi servent mille réponses ?
+
+          - dessiner une carte: le bruit pour toutes les longueurs
+
+          - propager un doute: la longueur réelle varie d’une pièce à l’autre
+
+          - chercher le meilleur réglage: et voir s’il est seul
+
+
+          « Propager des incertitudes dans une simulation » demandait dix mille tirages. Avec un code lent, un
+          substitut est une façon d’y arriver.
+
+
+          ## Deux erreurs différentes
+
+          Le substitut s’écarte de la simulation. La simulation s’écarte du vrai silencieux. Cette leçon ne
+          parle que du premier écart. Le second se voit avec des mesures, comme dans « Vérifier et valider une
+          simulation ».
+      - motCle: deux substituts simples
+        phrases:
+          - Six nuits, tous les 20 cm, donnent 96,2 ; 91,9 ; 90,0 ; 92,9 ; 91,8 et 98,8 dB.
+          - "Une parabole, la surface de degré 2 de « Plans d’expériences », n’a qu’un creux. Elle rate la
+            bosse près de 80 cm : jusqu’à 2,6 dB d’écart. Une spline cubique passe par les six points, mais se
+            trompe encore de 1,5 dB au pire."
+          - Nous le savons parce que nous connaissons la vraie courbe. La spline, elle, ne dit rien de son
+            doute.
+        image:
+          fichier: 03-parabole.webp
+          credit: originale
+          alt: "Six points noirs, de 20 à 120 cm. Une parabole en tirets violets, à un seul creux : 2,6 dB d’écart au
+            pire. Une spline bleue par tous les points, à deux creux : 1,5 dB d’écart au pire. Axes : longueur
+            en cm, bruit en dB. Titre : six nuits, deux courbes simples."
+        enSavoirPlus: >-
+          ## Quand la parabole suffit
+
+          Reste près du creux, de 45 à 77 cm, avec six nuits tous les 5 cm, de 50 à 75 cm. La parabole ne
+          s’écarte plus que de 0,36 dB au pire. Dans un petit domaine à un seul creux, elle est simple, rapide
+          et facile à expliquer.
+
+
+          ## Quand la spline suffit
+
+          Une seule entrée, une courbe lisse, et assez de nuits pour que l’ajout d’une nuit ne change plus
+          rien d’important. « Interpoler et approcher » montre comment prévoir son erreur.
+
+
+          ## Ce qui manque
+
+          Ici, l’erreur la plus grande de la spline est à 73 cm, entre deux nuits. Sans la vraie courbe, rien
+          ne la signale. On voudrait un substitut qui dise lui-même : « ici, je ne sais pas bien ».
+      - motCle: ce que vaut un substitut
+        phrases:
+          - "Compte toutes les nuits : celles qui servent à apprendre, et celles gardées pour vérifier. Par
+            exemple 40 + 10 = 50."
+          - "Avec mille questions, le substitut en épargne 950. Avec trente questions seulement, lance la
+            simulation trente fois : c’est moins long, et sans erreur de substitut."
+          - "Il faut aussi que l’erreur du substitut reste petite devant ce que tu veux distinguer : ici,
+            disons 1 dB, une limite inventée."
+        formule: nuits pour apprendre + nuits pour vérifier < nombre de questions
+        formuleTex: \begin{gathered} n_{\text{apprendre}} + n_{\text{vérifier}} \\ < \text{nombre de questions}
+          \end{gathered}
+        image:
+          fichier: 04-utile.webp
+          credit: originale
+          alt: "Une longue barre : questions, 1 000. Une barre vingt fois plus courte : nuits pour apprendre et
+            vérifier, 40 + 10. En rouge : seulement 30 questions ? Lance le code lent lui-même. Titre : est-ce
+            utile ? Compte les nuits."
+        enSavoirPlus: >-
+          ## Essaie d’abord plus simple
+
+          - accélérer le code: un maillage plus grossier, contrôlé, suffit parfois
+
+          - lancer en parallèle: dix machines font dix nuits en une
+
+          - réduire la question: a-t-on vraiment besoin de mille réponses ?
+
+
+          ## Une limite à fixer avant
+
+          L’équipe veut distinguer deux silencieux qui diffèrent de 1 dB. Un substitut qui se trompe de 0,1 dB
+          convient ; un substitut qui se trompe de 2 dB ne sert à rien, même s’il est rapide.
+
+
+          Écris cette limite avant de regarder les résultats. Sinon, on est tenté de l’adapter à l’erreur
+          obtenue.
+    questions:
+      - question: Ton code dure 6 heures. Tu as besoin de 80 résultats, et tu estimes qu’un substitut demanderait 60
+          calculs pour apprendre et 15 pour vérifier. Que fais-tu ?
+        reponse: Je lance les 80 calculs. Le substitut n’en épargne que 80 − 75 = 5, et ajoute son erreur. Il
+          deviendrait utile si le nombre de résultats voulus montait à plusieurs centaines.
+      - question: "Une spline passe exactement par tes huit calculs. Un collègue conclut : « L’erreur du substitut est
+          nulle. » Que réponds-tu ?"
+        reponse: Elle est nulle aux huit points, par construction. Ailleurs, on ne sait pas. Il faut deviner des
+          calculs qui n’ont pas servi à la construire, puis comparer.
+  - titre: Une loi sur des fonctions
+    introduction: "Nous voulons deviner le bruit là où rien n’a été calculé, avec un doute honnête. L’idée : deux
+      longueurs voisines donnent des bruits voisins. La loi normale à plusieurs variables sait écrire cela."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: deux bruits liés
+        phrases:
+          - "Avant tout calcul, l’équipe se fonde sur d’autres silencieux : le bruit tourne autour de m₀ = 94
+            dB, avec un écart type u₀ = 3 dB. C’est la loi a priori, la même à chaque longueur."
+          - Prends 40 et 50 cm. Si l’un est bruyant, l’autre l’est sans doute aussi. On les décrit par une loi
+            normale à deux variables, avec une corrélation ρ = 0,88.
+          - Cette valeur est une supposition. La carte « noyau de covariance » dira d’où elle vient.
+        image:
+          fichier: 05-deux-nuits.webp
+          credit: originale
+          alt: "Deux ellipses penchées, l’une dans l’autre, centrées à 94 dB. Bruit à 40 cm en abscisse, bruit à 50 cm
+            en hauteur. La grande contient 95 % des couples. ρ = 0,88. Titre : deux longueurs, à 10 cm l’une
+            de l’autre."
+        enSavoirPlus: >-
+          ## La matrice de covariance
+
+          La covariance est la corrélation fois les deux écarts types :
+
+
+          = 0,88 × 3 × 3 = 7,9 dB²
+
+
+          La matrice est donc, en dB² :
+
+
+          = [9 7,9 ; 7,9 9]
+
+
+          ## Où est le hasard ?
+
+          Nulle part dans la simulation : relancée, elle donne le même nombre. La loi décrit ce que nous
+          ignorons avant de calculer, comme l’a priori de « Estimer, de la vraisemblance à Bayes ».
+
+
+          ## D’où viennent 94 et 3 ?
+
+          Ils sont inventés ici, comme le souvenir d’autres silencieux. Sans un tel souvenir, on prend la
+          moyenne des nuits pour m₀, et on règle u₀ sur les données. Nous le ferons plus loin.
+      - motCle: conditionner sur une nuit
+        phrases:
+          - "La nuit à 40 cm est calculée : y = 91,9 dB, soit 2,1 de moins que prévu. Que devient notre idée
+            du bruit à 50 cm ?"
+          - "Elle descend aussi, d’une part ρ de cet écart : m₁ = 94 + 0,8825 × (−2,1) = 92,15 dB. Et le doute
+            se resserre : u₁ = 1,41 dB au lieu de 3."
+          - "m₁ et u₁ sont la moyenne et l’écart type a posteriori : ce qu’on pense après la nuit. La vraie
+            valeur est 90,67 dB, à un peu plus d’un écart type."
+        formule: m₁ = m₀ + ρ · (y − m₀) ; u₁ = u₀ · √(1 − ρ²)
+        formuleTex: \begin{gathered} m_1 = m_0 + \rho\,(y - m_0) \\ u_1 = u_0\sqrt{1 - \rho^2} \end{gathered}
+        image:
+          fichier: 06-conditionner.webp
+          credit: originale
+          alt: "Deux cloches pour le bruit à 50 cm. Avant, en gris : centre 94 dB, écart type 3. Après, en bleu, plus
+            haute et plus étroite : centre 92,15 dB, écart type 1,41. Titre : une nuit à 40 cm, 91,9 dB."
+        enSavoirPlus: >-
+          ## Une coupe dans la colline
+
+          La loi à deux variables est une colline. Savoir que le bruit à 40 cm vaut 91,9, c’est la couper le
+          long d’une droite. La tranche, ramenée à une aire de 1, est encore une cloche. On l’admet ici.
+
+
+          ## Le calcul du doute
+
+          = 0,8825² = 0,7788
+
+          1 − 0,7788 = 0,2212
+
+          3 × √0,2212 = 1,41 dB
+
+
+          ## Deux cas extrêmes
+
+          - ρ = 0: rien ne change, m₁ = 94 et u₁ = 3
+
+          - ρ = 1: le doute tombe à 0, les deux bruits sont liés exactement
+
+
+          ## Remarque
+
+          u₁ ne dépend pas de y. Seule la distance entre les deux longueurs compte. On peut donc connaître le
+          doute d’un plan avant de lancer la première nuit, si l’on fixe déjà le noyau.
+      - motCle: noyau de covariance (covariance kernel)
+        phrases:
+          - "Il faut une corrélation pour chaque paire de longueurs. On la calcule avec une fonction de leur
+            distance d : c’est le noyau."
+          - "Le plus connu est l’exponentielle carrée. Sa longueur ℓ dit jusqu’où deux nuits se ressemblent.
+            Avec ℓ = 20 cm : 0,88 à 10 cm, 0,61 à 20 cm, 0,14 à 40 cm."
+          - La covariance de deux bruits est alors u₀² · ρ(d). Choisir ℓ, c’est supposer. Le chapitre suivant
+            apprend à le faire.
+        formule: ρ(d) = e^(−d² / (2ℓ²))
+        formuleTex: \rho(d) = e^{-d^2/(2\ell^2)}
+        image:
+          fichier: 07-noyau.webp
+          credit: originale
+          alt: "Une courbe violette part de 1 et descend vers 0 quand la distance va de 0 à 80 cm. Trois points : 0,88 à
+            10 cm, 0,61 à 20 cm, 0,14 à 40 cm. Longueur ℓ = 20 cm. Axes : distance d, corrélation ρ. Titre :
+            longueurs proches, bruits proches."
+        enSavoirPlus: >-
+          Le calcul pour 10 cm :
+
+
+          = d² / (2ℓ²) = 100 / 800 = 0,125
+
+          e^(−0,125) = 0,8825
+
+
+          ## N’importe quelle fonction ?
+
+          Non. Avec un noyau permis, aucune combinaison de nuits n’a une variance négative. La matrice de
+          covariance est alors définie positive, ou presque, et Cholesky va au bout. L’exponentielle carrée
+          est permise. « 1 si d est plus petit que ℓ, 0 sinon » ne l’est pas.
+
+
+          ## Un exemple interdit
+
+          Trois longueurs : 0, 15 et 30 cm, avec cette dernière règle et ℓ = 20 cm. La première ressemble à la
+          deuxième, la deuxième à la troisième, mais pas la première à la troisième :
+
+
+          = variance = 3 − 2 − 2 = −1
+
+
+          C’est la variance, en u₀², de « premier − deuxième + troisième ». Elle serait négative : impossible.
+
+
+          ## La lettre ℓ
+
+          Dans « Interpoler et approcher », ℓ nommait les polynômes de Lagrange. Ici, c’est une longueur, en
+          cm.
+      - motCle: processus gaussien (Gaussian process)
+        phrases:
+          - "Prends maintenant toutes les longueurs à la fois. Un processus gaussien dit : quelles que soient
+            les longueurs choisies, en nombre fini, leurs bruits suivent ensemble une loi normale à plusieurs
+            variables."
+          - "Il suffit de donner m₀ et le noyau. Un tirage n’est plus un nombre : c’est une courbe entière. On
+            a donc une loi sur des fonctions."
+          - L’image montre cinq courbes tirées avant toute nuit. En chaque longueur, 95 % des courbes passent
+            entre 88,1 et 99,9 dB.
+        formule: "94 ± 1,96 × 3 dB : de 88,1 à 99,9 dB, à 95 %"
+        formuleTex: \begin{gathered} 94 \pm 1{,}96 \times 3\ \text{dB} \\ 88{,}1\ \text{à}\ 99{,}9\ \text{dB}\
+          (95\,\%) \end{gathered}
+        image:
+          fichier: 08-processus.webp
+          credit: originale
+          alt: "Cinq courbes lisses de couleurs différentes, de 20 à 120 cm, autour d’une ligne en tirets à 94 dB. Une
+            bande claire va de 88 à 100 dB ; une des courbes en sort à droite. En bas : longueur, bruit, avant
+            toute nuit. Titre : cinq fonctions tirées au hasard."
+        enSavoirPlus: >-
+          ## Tirer une courbe
+
+          « Propager des incertitudes dans une simulation » le fait pour deux entrées liées. Pour 51 longueurs
+          :
+
+
+          - écris la matrice K: covariances des 51 bruits, deux à deux
+
+          - factorise: K = G · Gᵀ, avec Cholesky
+
+          - tire z: 51 nombres normaux indépendants, d’écart type 1
+
+          - calcule m₀ + G · z: les 51 hauteurs d’une courbe
+
+
+          Les courbes de l’image viennent d’un générateur à graine fixe, 2026. Elles n’ont pas été choisies.
+
+
+          ## Une courbe sort de la bande
+
+          C’est normal. La bande contient 95 % des courbes en chaque longueur, prise seule. Sur toute la
+          largeur, une courbe a plus d’occasions d’en sortir.
+
+
+          ## Le nom
+
+          « Processus » désigne une famille de grandeurs aléatoires, ici une par longueur. « Gaussien »
+          rappelle la loi normale.
+      - motCle: conditionner sur plusieurs nuits
+        phrases:
+          - "Ajoute la nuit à 60 cm : 90,0 dB. À 50 cm, on est à 10 cm des deux nuits, et elles sont à 20 cm
+            l’une de l’autre. Par symétrie, elles ont le même poids p."
+          - p = 0,8825 / (1 + 0,6065) = 0,549. Donc m₁ = 94 + 0,549 × (−2,1 − 4,0) = 90,65 dB, et le doute
+            tombe à u₁ = 0,52 dB.
+          - "La vraie valeur est 90,67 dB : une si bonne réponse est en partie un coup de chance. Le programme
+            fait ce calcul pour n’importe quelles nuits."
+        formule: "m₁ = m₀ + k · K⁻¹(y − m₀) ; u₁² = u₀² − k · K⁻¹k ; K : covariances des nuits ; k : covariances avec
+          x"
+        formuleTex: "\\begin{gathered} m_1 = m_0 + k \\cdot K^{-1}(y - m_0) \\\\ u_1^2 = u_0^2 - k \\cdot K^{-1} k
+          \\\\ K : \\text{covariances des nuits} \\\\ k : \\text{covariances avec } x \\end{gathered}"
+        code: code/01-bande.py
+        image:
+          fichier: 09-ensemble.webp
+          credit: originale
+          alt: "Deux points noirs, à 40 cm et 60 cm. La courbe bleue y passe, avec une bande très fine entre eux et
+            large au loin. Un trait rouge à 50 cm. Texte : à 50 cm, 90,65 dB, écart type 0,52 au lieu de 1,41.
+            Titre : deux nuits, elles travaillent ensemble."
+        enSavoirPlus: >-
+          ## D’où vient le poids p ?
+
+          On cherche K · w = k, avec K = 9 · [1 0,6065 ; 0,6065 1] et k = 9 · (0,8825 ; 0,8825). Les deux
+          poids w sont égaux à p, et chaque ligne dit :
+
+
+          = p + 0,6065 · p = 0,8825
+
+
+          ## Pourquoi pas 0,8825 chacun ?
+
+          Les deux nuits se ressemblent déjà. Les compter chacune pleinement compterait deux fois ce qu’elles
+          disent en commun.
+
+
+          ## Le doute
+
+          = 2 × 0,5493 × 0,8825 = 0,9695
+
+          1 − 0,9695 = 0,0305
+
+          3 × √0,0305 = 0,52 dB
+
+
+          ## Dans le programme
+
+          « ou » contient les longueurs où l’on devine. On n’inverse pas K : on factorise K = G · Gᵀ, puis on
+          résout deux systèmes triangulaires. Il affiche n nuits, la longueur, m₁, puis u₁. Un très petit
+          nombre est ajouté à la diagonale de K ; la carte « pépite » dira pourquoi.
+      - motCle: moyenne et bande
+        phrases:
+          - Avec les six nuits et ℓ = 20 cm, trace m₁ partout, puis une bande de m₁ − 1,96 · u₁ à m₁ + 1,96 ·
+            u₁. Elle se ferme sur chaque nuit et s’ouvre entre elles.
+          - "Elle se lit : « si le modèle est juste, le bruit en ce point a 95 % de chances d’être dedans ».
+            Tout est dans le « si »."
+          - Ici, la bande ne contient que 37 % des 101 longueurs de la vraie courbe. Elle est belle, et elle
+            ment. Nous avions choisi ℓ = 20 cm sans raison.
+        formule: "bande à 95 % : m₁ ± 1,96 · u₁, sous le modèle"
+        formuleTex: \begin{gathered} m_1 \pm 1{,}96\,u_1 \\ (95\,\%,\ \text{sous le modèle}) \end{gathered}
+        image:
+          fichier: 10-bande.webp
+          credit: originale
+          alt: "Six points noirs, une courbe bleue et une bande étroite. La vraie courbe, en tirets verts, sort de la
+            bande entre les nuits, surtout vers 70 cm et 85 cm. Texte : dans la bande, 37 %. ℓ = 20 cm. Titre
+            : une belle bande… et la vérité."
+        enSavoirPlus: >-
+          ## Un point précis
+
+          À 85 cm, le modèle donne m₁ = 92,59 dB et u₁ = 0,18 dB. La vraie valeur est 93,63 dB :
+
+
+          = (93,63 − 92,59) / 0,18 ≈ 6
+
+
+          La vérité est à près de 6 écarts types.
+
+
+          Sous un modèle juste, un tel écart n’arriverait presque jamais.
+
+
+          ## Pourquoi si sûr ?
+
+          Avec ℓ = 20 cm, le modèle suppose des courbes très douces, sans bosse étroite. Les nuits, tous les
+          20 cm, suffisent alors à presque tout fixer. La vraie bosse, près de 83 cm, est plus étroite que ce
+          qu’il imagine.
+
+
+          ## Que veut dire « 95 % des longueurs » ?
+
+          La bande promet 95 % en chaque point, sous le modèle. Compter les longueurs couvertes est un
+          contrôle, pas une définition. Des points voisins se trompent ensemble : on ne tomberait pas
+          exactement sur 95 %, même avec un bon modèle.
+      - motCle: loin des nuits
+        phrases:
+          - Demande maintenant le bruit à 200 cm, à 80 cm de la dernière nuit. Le modèle répond 94 dB, avec un
+            écart type de 3 dB.
+          - C’est exactement l’a priori. Les nuits sont trop loin pour rien dire, alors m₁ revient à m₀ et u₁
+            à u₀.
+          - "Ce n’est pas une prévision : c’est l’aveu qu’on ne sait rien. Juste après 120 cm, c’est pire : la
+            courbe monte encore sur sa lancée, puis redescend sans aucune raison physique."
+        formule: "loin de toute nuit : m₁ → m₀ et u₁ → u₀"
+        formuleTex: "\\begin{gathered} \\text{loin de toute nuit} : \\\\ m_1 \\to m_0, \\quad u_1 \\to u_0
+          \\end{gathered}"
+        image:
+          fichier: 11-loin.webp
+          credit: originale
+          alt: "Six nuits de 20 à 120 cm, avec une bande fine. Au-delà, sur fond gris, « rien de calculé » : la courbe
+            monte un peu, puis redescend à 94 dB, et la bande s’élargit jusqu’à une largeur fixe. Titre : loin
+            des nuits, seulement l’a priori."
+        enSavoirPlus: >-
+          À 80 cm de la dernière nuit, avec ℓ = 20 cm :
+
+
+          = ρ(80) = e^(−8) = 0,0003
+
+
+          Aucune nuit n’a de poids.
+
+
+          ## Et la vérité à 200 cm ?
+
+          Notre formule donne 90,67 dB. C’est dans la bande, de 88,1 à 99,9 dB, mais une bande aussi large
+          contiendrait presque n’importe quel silencieux de l’équipe.
+
+
+          ## Comparer avec la parabole
+
+          Loin des essais, la parabole de « Plans d’expériences » partait vers des valeurs absurdes, sans
+          prévenir. Le processus gaussien s’arrête à l’a priori et élargit sa bande. C’est plus prudent, si u₀
+          est raisonnable. Ce n’est pas plus savant.
+
+
+          ## La règle
+
+          Garde les questions dans le domaine calculé. Si tu dois en sortir, calcule une nuit dehors.
+    questions:
+      - question: "A priori : 94 dB, écart type 3 dB. Une nuit donne 97 dB, et sa corrélation avec le point voulu est
+          0,6. Calcule m₁ et u₁."
+        reponse: m₁ = 94 + 0,6 × 3 = 95,8 dB. u₁ = 3 × √(1 − 0,36) = 3 × 0,8 = 2,4 dB.
+      - question: Sur une nuit déjà calculée, que valent m₁ et u₁, si la simulation est sans bruit ?
+        reponse: La distance est nulle, donc ρ = 1. m₁ est la valeur calculée, et u₁ = 0. La courbe passe par la nuit
+          et la bande s’y ferme.
+      - question: Ton substitut annonce 94 ± 5,9 dB à 95 %, avec m₀ = 94 dB et u₀ = 3 dB. Qu’as-tu appris sur ce point
+          ?
+        reponse: "Rien : 1,96 × 3 = 5,9, c’est l’a priori intact. Toutes les nuits sont trop loin, à l’échelle de ℓ.
+          Il faut en calculer une plus près."
+  - titre: Choisir un noyau
+    introduction: "La bande promettait 95 % et n’en tenait que 37. Le calcul était juste : c’est la supposition
+      qui était mauvaise. Que suppose-t-on exactement, et comment laisser les nuits corriger ce choix ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: longueur et amplitude
+        phrases:
+          - "Garde les six nuits et change ℓ. Avec 5 cm, le modèle oublie chaque nuit très vite : la courbe
+            revient à 94 dB entre elles, et la bande est énorme. Elle contient tout, mais n’apprend rien."
+          - Avec 30 cm, il se croit sûr partout, et ne contient que 7 % de la vraie courbe. Avec 10 cm, elle
+            contient 100 % et reste utilisable.
+          - L’amplitude u₀, elle, règle la hauteur des variations. À ℓ fixé et sans pépite, doubler u₀ double
+            la largeur de la bande, sans déplacer la moyenne.
+        image:
+          fichier: 12-longueur.webp
+          credit: originale
+          alt: "Trois petits graphiques des mêmes six nuits. ℓ = 5 cm : bande très large entre les nuits, elle contient
+            100 %. ℓ = 10 cm : bande moyenne, 100 %. ℓ = 30 cm : bande presque invisible, 7 %. Tirets verts :
+            la vraie courbe. Titre : mêmes six nuits, trois longueurs."
+        enSavoirPlus: >-
+          ## Lire ℓ
+
+          Une nuit sert surtout à moins de ℓ d’elle. Avec des nuits tous les 20 cm, le milieu est à 10 cm :
+
+
+          - ℓ = 5 cm: ρ = 0,14, le milieu est presque inconnu
+
+          - ℓ = 10 cm: ρ = 0,61
+
+          - ℓ = 30 cm: ρ = 0,95, le milieu est presque fixé
+
+
+          ## Pourquoi u₀ ne déplace pas la moyenne
+
+          Dans m₁, k et K sont tous deux multipliés par u₀². Le rapport ne change pas. Dans u₁², tout est
+          multiplié par u₀².
+
+
+          ## Une bande trop large est aussi un défaut
+
+          Contenir 100 % ne suffit pas. Une bande de 0 à 200 dB contiendrait tout. On veut la bande la plus
+          étroite qui tienne encore sa promesse.
+      - motCle: régularité, noyau de Matérn
+        phrases:
+          - Le noyau dit aussi à quel point les courbes sont lisses. L’exponentielle carrée n’imagine que des
+            courbes parfaitement lisses. Beaucoup de phénomènes physiques ne le sont pas autant.
+          - "Le noyau de Matérn 5/2 est plus souple : ses courbes ont une pente et une courbure, mais rien
+            n’est promis au-delà. C’est un choix de départ courant."
+          - À l’autre bout, l’exponentielle simple, e^(−d/ℓ), donne des courbes brisées, sans pente définie.
+        formule: "Matérn 5/2 : ρ(d) = (1 + q + q²/3) · e^(−q), avec q = √5 · d/ℓ"
+        formuleTex: \begin{gathered} \rho(d) = \left(1 + q + \tfrac{q^2}{3}\right) e^{-q} \\ q = \sqrt{5}\,d/\ell
+          \end{gathered}
+        image:
+          fichier: 13-regularite.webp
+          credit: originale
+          alt: "Trois tirages. Exponentielle : une ligne brisée, pleine de petites dents. Matérn 5/2 : une courbe lisse.
+            Exponentielle carrée : une courbe très lisse. Un tirage chacun, même longueur ℓ. Titre : à quel
+            point la réponse est-elle lisse ?"
+        enSavoirPlus: >-
+          ## Combien de dérivées ?
+
+          - exponentielle: courbe continue, aucune dérivée
+
+          - Matérn 3/2: une dérivée
+
+          - Matérn 5/2: deux dérivées
+
+          - exponentielle carrée: autant qu’on veut
+
+
+          ## L’avis des sources
+
+          Rasmussen et Williams rapportent l’argument de Stein : supposer une courbe parfaitement lisse est
+          irréaliste pour beaucoup de phénomènes physiques. Il recommande la famille de Matérn. Ils ajoutent
+          que l’exponentielle carrée reste sans doute la plus employée.
+
+
+          ## Et notre silencieux ?
+
+          Sa formule est lisse, mais sa bosse est étroite et ses creux sont larges. Un seul ℓ pour toute la
+          courbe est donc déjà une approximation, avec n’importe lequel de ces noyaux.
+
+
+          ## Comparer deux ℓ
+
+          Un ℓ de 20 cm n’a pas le même effet dans deux noyaux différents. Compare les courbes obtenues, pas
+          les longueurs.
+      - motCle: la longueur la plus vraisemblable
+        phrases:
+          - "Pour chaque ℓ, le modèle donne une densité à l’ensemble des nuits : c’est la vraisemblance ℒ(ℓ).
+            On garde la longueur où elle est la plus haute."
+          - Elle équilibre deux forces. Une longueur trop grande explique mal les nuits. Une longueur trop
+            petite explique tout, donc n’annonce rien de précis.
+          - "Avec six nuits et Matérn 5/2, ln ℒ n’a pas de sommet. Ajoute cinq nuits au milieu des intervalles
+            : avec onze, le sommet est à ℓ = 19 cm, et u₀ = 3,4 dB."
+        formule: ln ℒ = −½ r · K⁻¹r − ½ ln(det K) − (n/2) ln(2π) ; r = y − m₀, n nuits
+        formuleTex: \begin{gathered} \ln\mathcal{L} = -\tfrac12\, r \cdot K^{-1} r \\ {} - \tfrac12 \ln(\det K) -
+          \tfrac n2 \ln(2\pi) \\ r = y - m_0,\ n \text{ nuits} \end{gathered}
+        code: code/02-longueur.py
+        image:
+          fichier: 14-vraisemblance.webp
+          credit: originale
+          alt: "ln ℒ selon la longueur ℓ, de 3 à 100 cm. En gris, six nuits : plat puis descend, pas de sommet. En
+            violet, onze nuits : une bosse, avec un sommet marqué à 19 cm. Titre : quelle longueur est la plus
+            vraisemblable ?"
+        enSavoirPlus: >-
+          C’est la densité de la loi normale à plusieurs variables, prise en y.
+
+
+          ## Deux termes qui s’opposent
+
+          - −½ r · K⁻¹r: grand et négatif si les nuits surprennent le modèle
+
+          - −½ ln(det K): pénalise un modèle prêt à tout accepter
+
+
+          ## L’amplitude, sans chercher
+
+          Pour chaque ℓ, la meilleure amplitude a une formule directe. Écris K = u₀² · C, où C ne contient que
+          des corrélations :
+
+
+          = u₀² = r · C⁻¹r / n
+
+
+          Il ne reste que ℓ à chercher.
+
+
+          ## Un sommet large
+
+          Avec onze nuits, toutes les longueurs de 9 à 36 cm restent plausibles : leur ln ℒ est à moins de
+          1,92 du sommet, le seuil habituel, approché, à 95 %. La bande, elle, fait comme si 19 cm était sûr.
+
+
+          ## Dans le programme
+
+          « ln_L » rend ln ℒ et u₀. Il l’affiche pour ℓ = 3, 6, 12, 19, 40 et 80 cm, puis la meilleure de 300
+          longueurs, de 3 à 200 cm.
+      - motCle: les pièges de la vraisemblance
+        phrases:
+          - "Peu de nuits : avec 30, 45, 60 et 110 cm, le modèle à exponentielle carrée préfère ℓ = 30 cm
+            parmi 5, 10, 15, 20 et 30. Sa bande ne contient que 49 % de la vraie courbe. Il n’a pas vu la
+            bosse."
+          - "Réponse au bord : avec six nuits, la meilleure longueur est la plus petite essayée. Cela veut
+            dire « je ne vois aucun lien entre les nuits », pas « ℓ vaut 3 cm »."
+          - "Deux sommets : avec huit nuits, on trouve 17 cm et environ 70 cm, deux récits différents. Une
+            recherche peut s’arrêter sur le moins bon. Trace donc toujours ln ℒ."
+        image:
+          fichier: 15-pieges.webp
+          credit: originale
+          alt: "Trois cadres. Trop peu de nuits : 4 nuits, une bande fine que la vraie courbe quitte, elle contient 49
+            %. Au bord : 6 nuits, ln ℒ selon ℓ, plate à gauche puis en chute. Deux sommets : 8 nuits, ln ℒ
+            selon ℓ, avec une bosse puis une chute hors du cadre. En bas : regarde toujours la courbe de ln ℒ.
+            Titre : trois pièges."
+        enSavoirPlus: >-
+          ## Peu de nuits
+
+          Avec u₀ = 3 dB, ln ℒ vaut, pour les quatre nuits :
+
+
+          - ℓ = 5 cm: −9,4
+
+          - ℓ = 10 cm: −9,0
+
+          - ℓ = 20 cm: −8,0
+
+          - ℓ = 30 cm: −7,6
+
+
+          L’écart entre 10 et 30 cm est de 1,4 : un rapport de vraisemblances de 4 environ. C’est peu. Quatre
+          nuits ne départagent pas ces longueurs, et la meilleure des cinq est la moins prudente.
+
+
+          ## Huit nuits, deux sommets
+
+          Ils apparaissent avec l’exponentielle carrée. Celui de 17 cm est bien plus haut : l’autre est trop
+          bas pour le cadre de l’image. Rasmussen et Williams montrent un cas voisin, et disent que ces
+          sommets multiples existent sans être un désastre en pratique.
+
+
+          ## Se protéger
+
+          Lance la recherche depuis plusieurs départs, borne ℓ, et contrôle la bande.
+      - motCle: pépite (nugget, jitter)
+        phrases:
+          - "Deux nuits à 1 mm l’une de l’autre, avec ℓ = 20 cm : leurs lignes dans K sont presque égales. Le
+            conditionnement κ vaut 160 000. Beaucoup de nuits serrées font pire : avec une par centimètre,
+            Cholesky échoue."
+          - "Le remède : ajouter un très petit nombre η² à la diagonale de K. On l’appelle une pépite. Ici η =
+            0,003 dB, bien moins que ce qui nous intéresse."
+          - La courbe ne passe plus exactement par les nuits, mais, pour nos six nuits, à moins d’un millième
+            de décibel. Et mieux vaut ne pas serrer les nuits.
+        formule: K + η² · I, avec η = 0,003 dB
+        formuleTex: K + \eta^2 I, \quad \eta = 0{,}003\ \text{dB}
+        image:
+          fichier: 16-pepite.webp
+          credit: originale
+          alt: "Un tableau de corrélations : 1 et 0,9999875, puis 0,9999875 et 1. À côté : lignes presque égales, κ =
+            160 000. Dessous : 101 nuits, une par cm ; tel quel, Cholesky échoue ; avec une pépite, il marche.
+            En bas : pépite, un très petit nombre ajouté à la diagonale. Titre : deux nuits à 1 mm l’une de
+            l’autre."
+        enSavoirPlus: >-
+          ## Le conditionnement des deux nuits
+
+          Les valeurs propres de [1 ρ ; ρ 1] sont 1 + ρ et 1 − ρ :
+
+
+          = 1 − ρ = 0,0000125
+
+          κ ≈ 2 / 0,0000125 = 160 000
+
+
+          On peut perdre environ cinq chiffres, selon la règle de « Résoudre un système linéaire ».
+
+
+          ## Les 101 nuits
+
+          En théorie, K est définie positive. En pratique, sa plus petite valeur propre est plus petite que
+          les arrondis. Cholesky rencontre alors la racine d’un nombre négatif. Avec η² = 10⁻⁶ · u₀², κ
+          redescend vers 4 · 10⁷ et le calcul passe.
+
+
+          ## Quelle taille ?
+
+          La plus petite qui fait passer le calcul, sans dépasser la précision de la simulation. Une pépite
+          trop grande lisse la courbe et élargit la bande : elle devient un bruit.
+
+
+          ## Ailleurs
+
+          λ jouait un rôle semblable dans « Newton, quasi-Newton et ajustement non linéaire », et β dans «
+          Problèmes inverses et régularisation » : on renforce une diagonale.
+      - motCle: pépite ou vrai bruit
+        phrases:
+          - "Notre simulation, relancée, redonne le même nombre : la courbe doit passer par la nuit. La pépite
+            ne sert qu’à l’ordinateur."
+          - Une simulation qui tire au hasard, ou une mesure, change à chaque fois. Son écart type σ est un
+            vrai bruit. On ajoute σ² à la diagonale, et la courbe passe seulement près du point.
+          - Avec σ = 0,5 dB, la nuit à 40 cm donne m₁ = 91,96 dB au lieu de 91,9, et un doute u₁ = 0,49 dB sur
+            place, au lieu de presque 0.
+        formule: "K + σ² · I : σ, écart type d’un résultat refait"
+        formuleTex: "\\begin{gathered} K + \\sigma^2 I \\\\ \\sigma : \\text{écart type d’un résultat refait}
+          \\end{gathered}"
+        image:
+          fichier: 17-bruit.webp
+          credit: originale
+          alt: "Deux graphiques autour d’une nuit à 40 cm, 91,9 dB. À gauche, pépite de 0,003 dB : la bande se ferme sur
+            le point ; relancé, même réponse. À droite, bruit σ = 0,5 dB : la bande garde une épaisseur au
+            point ; relancé, autre réponse. Titre : par le point, ou près de lui ?"
+        enSavoirPlus: >-
+          ## Le calcul avec bruit
+
+          Une seule nuit, au même endroit : la covariance vaut u₀² = 9, et K devient 9 + 0,25.
+
+
+          = 9 / 9,25 = 0,973
+
+          m₁ = 94 − 0,973 × 2,1 = 91,96
+
+          u₁² = 9 − 81 / 9,25 = 0,243
+
+          u₁ = 0,49 dB
+
+
+          ## Une courbe ou une mesure ?
+
+          u₁ est le doute sur la courbe. Si tu veux prévoir une nouvelle mesure, elle aura son propre bruit :
+          la variance devient u₁² + σ².
+
+
+          ## Refaire une nuit ?
+
+          Sans bruit, c’est une nuit perdue. Avec du bruit, répéter fait connaître σ, et resserre le doute,
+          comme les répétitions de « Plans d’expériences ».
+
+
+          ## Ne pas cacher un défaut
+
+          Si le modèle s’ajuste mal, on est tenté de grossir σ. Vérifie d’abord en relançant deux fois le même
+          calcul. Une simulation sans hasard n’a pas de bruit de ce type.
+      - motCle: deviner chaque nuit sans elle
+        phrases:
+          - "Pas de vraie courbe sous la main ? Retire une nuit, devine-la avec les autres, et compte l’écart
+            en écarts types : z = (y − m₁) / u₁. Recommence pour chaque nuit. C’est une validation croisée."
+          - "Si le modèle convient, |z| dépasse 1,96 environ une fois sur vingt. Avec ℓ = 20 cm, quatre nuits
+            sur six le dépassent, jusqu’à 3,4 : le contrôle attrape le mauvais modèle. Avec 10 cm, aucune."
+          - Cela ne coûte aucune nuit de plus. Mais « aucune sur six » ne prouve pas les 95 %.
+        formule: z = (y − m₁) / u₁, avec m₁ et u₁ calculés sans cette nuit
+        formuleTex: "\\begin{gathered} z = \\dfrac{y - m_1}{u_1} \\\\ m_1, u_1 : \\text{sans cette nuit} \\end{gathered}"
+        code: code/03-controle.py
+        image:
+          fichier: 18-mis-de-cote.webp
+          credit: originale
+          alt: "Pour chaque nuit, de 20 à 120 cm, l’écart z. Une bande verte va de −1,96 à 1,96. En rouge, ℓ = 20 cm : 4
+            points sur 6 dehors. En bleu, ℓ = 10 cm : tous dedans. Titre : devine chaque nuit sans elle."
+        enSavoirPlus: >-
+          Le programme affiche les six valeurs de z pour chaque longueur, puis le nombre de celles qui
+          dépassent 1,96.
+
+
+          ## Avec onze nuits
+
+          Reprends Matérn 5/2, ℓ = 19 cm et u₀ = 3,4 dB. Dix valeurs de z restent sous 1,8 ; la onzième, au
+          bord, vaut 1,956, juste sous 1,96. Le contrôle ne proteste pas, mais de justesse.
+
+
+          Pourtant, la bande contient 87 % de la vraie courbe, pas 95 %. Toutes les longueurs manquées sont
+          entre 74 et 87 cm, sur la bosse. L’erreur typique est de 0,25 dB, et la pire de 0,9 dB.
+
+
+          ## Ce que ce contrôle ne voit pas
+
+          Il ne teste que là où il y a des nuits. Entre elles, il ne sait rien. Et les nuits du bord, devinées
+          de l’extérieur, sont les plus difficiles.
+
+
+          ## L’erreur typique
+
+          C’est la racine de la moyenne des carrés des écarts.
+      - motCle: quand la bande ment
+        phrases:
+          - "Autre étude : on garde une chambre de 83 cm, on ajoute sur le côté un tube fermé, et on fait
+            varier la longueur de ce tube. Six nuits donnent toutes 93,7 ou 93,8 dB."
+          - La bande, réglée par la vraisemblance, va de 93,7 à 93,9 dB. Les six nuits, devinées une à une,
+            passent le contrôle. Pourtant, à 42 cm, le bruit tombe à 89,7 dB.
+          - "Le modèle n’a vu que du plat, donc il promet du plat. Un creux étroit entre deux nuits reste
+            invisible, et le contrôle nuit par nuit ne peut pas le voir : seule la physique, ou une nuit de
+            plus, peut le révéler."
+        image:
+          fichier: 19-fente.webp
+          credit: originale
+          alt: "Six points alignés vers 93,8 dB, et une bande bleue très fine, de 93,7 à 93,9 dB. La vraie courbe, en
+            tirets verts, plonge à 89,7 dB vers 42 cm, puis monte en pointe vers 62 cm. Axes : longueur du
+            tube de côté, bruit. Titre : six nuits calmes, un creux caché."
+        enSavoirPlus: >-
+          ## Pourquoi ce creux ?
+
+          Un tube fermé de 41,7 cm mesure un quart de la longueur d’onde du son à 300 Hz :
+
+
+          = 500 / 300 / 4 = 0,417 m
+
+
+          Il renvoie alors ce son presque entièrement. L’acoustique aurait conseillé une nuit là.
+
+
+          ## La promesse et la réalité
+
+          Matérn 5/2, m₀ moyenne des nuits, ℓ = 18 cm et u₀ = 0,04 dB. La bande contient 56 % de la vraie
+          courbe, au lieu de 95 %. Les six |z| restent sous 1,9.
+
+
+          ## Une marche
+
+          Essai inventé : 95 dB avant 70 cm, 91 dB après. Avec six nuits, l’exponentielle carrée et ℓ = 20 cm,
+          la moyenne monte à 95,6, descend à 90,5, et la bande contient 60 % de la marche. Les nuits montrent
+          bien le saut, mais pas sa place. Et devinées une à une, elles passent le contrôle : le plus grand
+          |z| est de 1,6. Mieux vaut un modèle de chaque côté, si l’on sait où il est.
+    questions:
+      - question: Un logiciel rend ℓ = 200 cm, exactement la plus grande valeur permise. Que fais-tu ?
+        reponse: "Je ne lis pas ce nombre comme une mesure : la recherche a buté sur sa limite. Je trace ln ℒ,
+          j’élargis l’intervalle, et je me demande si la sortie dépend vraiment de cette entrée. Une longueur
+          immense dit que la sortie change très peu avec elle, sur ces nuits."
+      - question: Ta simulation est sans hasard, mais tu as mis σ = 1 dB « pour que Cholesky passe ». Qu’as-tu changé
+          sans le vouloir ?
+        reponse: La courbe ne passe plus par les nuits, et la bande garde environ 1 dB d’écart type même là où tout
+          est connu. Une pépite de quelques millièmes suffisait.
+      - question: "Dix nuits devinées une à une : cinq |z| dépassent 1,96. Le modèle est-il trop sûr ou pas assez ?"
+        reponse: "Trop sûr. On en attendait environ une sur vingt, donc 0 ou 1 sur dix. Les bandes sont trop étroites
+          : essaie une longueur plus courte ou un noyau moins lisse, ou cherche une marche."
+      - question: "Dix nuits devinées une à une : les dix |z| sont sous 0,1. Bonne nouvelle ?"
+        reponse: "À moitié. La moyenne devine très bien, mais les bandes sont bien trop larges pour ses erreurs : sous
+          un modèle juste, |z| dépasserait 0,1 neuf fois sur dix. L’amplitude est sans doute trop grande, ou
+          la longueur trop courte."
+  - titre: Placer l’essai suivant
+    introduction: "Jusqu’ici, les nuits étaient données. Or elles coûtent cher : où les placer ? D’abord toutes
+      ensemble, sans rien savoir. Puis une par une, en écoutant le modèle."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: plan d’expériences numériques
+        phrases:
+          - "Le vrai projet a deux chambres à la suite, reliées par 10 cm de tuyau. Chacune mesure de 20 à 90
+            cm : il y a deux entrées."
+          - "Une simulation sans hasard ne se répète pas : la refaire n’apprend rien. On étale donc les
+            points. L’hypercube latin de « Réduire la variance » donne à chaque entrée une nuit par tranche."
+          - "Un repère courant pour commencer : dix nuits par entrée, donc 20. Nous en prenons 40, car la
+            réponse a des bosses."
+        image:
+          fichier: 20-plan.webp
+          credit: originale
+          alt: "Un carré quadrillé en 40 colonnes et 40 lignes, avec 40 points noirs bien étalés. En abscisse, chambre
+            1, de 20 à 90 cm ; en hauteur, chambre 2. À droite : une nuit par colonne, une par ligne. Titre :
+            40 nuits, deux chambres."
+        enSavoirPlus: >-
+          ## Notre plan
+
+          Tirage à graine fixe, non choisi. L’image montre les points tirés. Chaque longueur est ensuite
+          arrondie au centimètre : quelques nuits changent alors de tranche. Les deux chambres ont des
+          sections de 10 et 5 fois celle du tuyau.
+
+
+          ## Combien de nuits ?
+
+          Voici l’erreur typique du substitut, sur mille couples. C’est la médiane de vingt plans différents :
+
+
+          - 10 nuits: 1,3 dB
+
+          - 20 nuits: 0,7 dB
+
+          - 40 nuits: 0,4 dB
+
+
+          Loeppky, Sacks et Welch défendent la règle des dix nuits par entrée comme premier plan. Ils disent
+          aussi qu’elle ne suffit pas quand la réponse est compliquée.
+
+
+          ## Un mauvais tirage
+
+          Le hasard peut laisser un grand vide. On tire souvent plusieurs hypercubes, et on garde celui dont
+          les points sont les mieux écartés.
+
+
+          ## Et les coins ?
+
+          « Plans d’expériences » mettait des essais aux coins, pour ajuster une formule simple malgré le
+          bruit. Ici, pas de bruit, et la forme est inconnue : on remplit l’intérieur.
+      - motCle: dix nuits pour vérifier
+        phrases:
+          - Le noyau est Matérn 5/2, m₀ la moyenne des 40 nuits, et chaque entrée reçoit sa propre longueur.
+            Les 40 nuits et la vraisemblance donnent environ 60 cm pour la première chambre et 40 cm pour la
+            seconde.
+          - Puis dix nuits neuves, tirées au hasard, qui n’ont servi à rien d’autre. Neuf erreurs restent sous
+            0,4 dB ; la dixième vaut 1,8 dB. Neuf bandes à 95 % sur dix contiennent la vraie valeur.
+          - "Neuf sur dix, est-ce bon ? Peut-être. Dix nuits jugent mal une bande : une bande qui ne tiendrait
+            que 80 % du temps donnerait souvent un aussi bon résultat."
+        formule: d² / ℓ² devient d₁² / ℓ₁² + d₂² / ℓ₂²
+        formuleTex: \dfrac{d^2}{\ell^2} \;\to\; \dfrac{d_1^2}{\ell_1^2} + \dfrac{d_2^2}{\ell_2^2}
+        image:
+          fichier: 21-validation.webp
+          credit: originale
+          alt: "Dix points près d’une diagonale en tirets : bruit calculé en abscisse, bruit deviné en hauteur, de 90 à
+            102 dB. Chaque point porte sa bande verticale. Neuf bandes, en bleu, touchent la diagonale ; un
+            point rouge est à côté. Texte : 9 bandes sur 10 tiennent, 1 non. Titre : dix nuits neuves jugent
+            le modèle."
+        enSavoirPlus: >-
+          d₁ et d₂ sont les écarts de longueur de chaque chambre ; ℓ₁ et ℓ₂, leurs longueurs de noyau.
+
+
+          ## Trouver ℓ₁ et ℓ₂
+
+          Nous essayons neuf valeurs par entrée, de 10 à 160 cm : 57 et 40 cm gagnent. En essayant chaque
+          centimètre, on trouve 61 et 38 cm, et une bande de plus manque : 8 sur 10.
+
+
+          ## Avec mille couples
+
+          Trichons, notre calcul est rapide :
+
+
+          - erreur typique: 0,43 dB, contre 1,4 pour une surface de degré 2
+
+          - pire erreur: 2,8 dB
+
+          - bandes à 95 % tenues: 84 %
+
+
+          Trop sûr de lui. Sur vingt autres plans de 40 nuits : 86 % en médiane.
+
+
+          ## Pourquoi les contrôles se taisent
+
+          Avec 84 % de bandes tenues, on en voit au moins neuf bonnes sur dix une fois sur deux :
+
+
+          = 0,84¹⁰ = 0,175
+
+          10 × 0,84⁹ × 0,16 = 0,333
+
+          total = 0,51
+
+
+          Deviner chacune des 40 nuits sans elle n’alerte pas non plus : une seule sort de sa bande, pour deux
+          attendues.
+      - motCle: où passer la prochaine nuit ?
+        phrases:
+          - Reviens à une seule chambre, et cherche la longueur la moins bruyante. Quatre nuits sont faites.
+            La meilleure est à 60 cm, et un grand trou s’étend jusqu’à 110 cm.
+          - "Près de la meilleure nuit, le bruit est sûrement bas, mais on y sait déjà beaucoup. Dans le trou,
+            on ne sait presque rien : il peut cacher mieux, ou pire."
+          - "Pour chaque longueur, le modèle calcule le gain espéré : de combien, en moyenne, elle battrait la
+            meilleure nuit. Il propose la plus prometteuse. Prédis son choix, puis règle ℓ."
+        simulation: prochaine-nuit
+        image:
+          fichier: 22-prochain.webp
+          credit: originale
+          alt: "Quatre points : 30, 45, 60 et 110 cm. Celui de 60 cm, le plus bas, est marqué « meilleur jusqu’ici ».
+            Deux grands points d’interrogation, à gauche et dans le trou entre 60 et 110 cm. Texte : près du
+            meilleur, ou dans le trou ? Titre : où passer la prochaine nuit ?"
+        enSavoirPlus: >-
+          ## Ce que fait le simulateur
+
+          Il emploie l’exponentielle carrée, avec m₀ = 94 dB et u₀ = 3 dB, au centimètre près. Les quatre
+          premières nuits sont fixées. La cinquième et la sixième sont celles que le modèle choisit avec la
+          longueur que tu as réglée.
+
+
+          ## Ce qu’il faut regarder
+
+          - la flèche: la prochaine nuit proposée
+
+          - la bande: large ou fine à cet endroit ?
+
+          - les tirets: la vraie courbe, que l’équipe ne connaît pas
+
+
+          ## Une question à garder
+
+          Le choix dépend de ℓ, et ℓ est une supposition. Change-la sans changer les nuits : le conseil du
+          modèle change-t-il beaucoup ? S’il change, ce conseil est fragile.
+      - motCle: amélioration espérée (expected improvement)
+        phrases:
+          - Le gain espéré a une formule. Soit b la meilleure nuit, ici 90 dB. En un point, le modèle attend
+            m₁ = 92 dB, avec un écart type u₁ = 2 dB. En moyenne, ce point est pire. Mais sa cloche passe un
+            peu sous 90 dB.
+          - "Le gain est b moins le bruit obtenu, ou 0 si l’on ne fait pas mieux. Sa moyenne sous la cloche
+            s’appelle l’amélioration espérée. Ici : 0,17 dB."
+          - "Une règle qui note ainsi chaque point est une fonction d’acquisition. Exploiter, c’est creuser là
+            où la moyenne est bonne ; explorer, c’est aller là où le doute est grand. Un point sage, à 90,5 dB
+            avec un écart type de 0,3, ne promet que 0,006 dB : ici, le pari hardi gagne."
+        formule: "gain = (b − m₁) · Φ(z) + u₁ · φ(z) ; z = (b − m₁) / u₁ ; φ : cloche réduite ; Φ : aire à gauche de
+          z"
+        formuleTex: "\\begin{gathered} \\text{gain} = (b - m_1)\\,\\Phi(z) + u_1\\,\\varphi(z) \\\\ z = (b - m_1)/u_1
+          \\\\ \\varphi : \\text{cloche réduite} \\\\ \\Phi : \\text{aire à gauche de } z \\end{gathered}"
+        image:
+          fichier: 23-amelioration.webp
+          credit: originale
+          alt: "Deux cloches, chacune dessinée à sa propre hauteur, et une ligne rouge en tirets à 90 dB : la meilleure
+            nuit. En haut, étroite, le pari sage : 90,5 dB, écart type 0,3, gain 0,006 dB. En bas, large, le
+            pari hardi : 92 dB, écart type 2, gain 0,167 dB. La partie sous 90 dB est colorée. En bas : le
+            pari hardi gagne cette fois. Titre : pari sage ou pari hardi ?"
+        enSavoirPlus: >-
+          Applique la formule au pari hardi :
+
+
+          = z = (90 − 92) / 2 = −1
+
+          Φ(−1) = 0,1587
+
+          φ(−1) = 0,2420
+
+          −2 × 0,1587 = −0,317
+
+          2 × 0,2420 = 0,484
+
+          0,484 − 0,317 = 0,167 dB
+
+
+          Le premier terme grandit quand la moyenne est bonne, le second quand le doute est grand. Avec un
+          écart type de 0,5 dB seulement, le pari hardi perdrait.
+
+
+          ## Ses limites
+
+          Ce gain est une moyenne sur les courbes que le modèle imagine. Si la bande est fausse, il l’est
+          aussi. Et il ne regarde qu’une nuit à l’avance.
+
+
+          ## D’autres règles
+
+          - probabilité de faire mieux: elle oublie de combien
+
+          - borne basse, m₁ − c · u₁: un c plus grand explore davantage
+
+          - plus grand u₁: pour une bonne carte partout
+
+
+          ## Les lettres
+
+          φ désigne ailleurs une phase. Ici, c’est la cloche de moyenne 0 et d’écart type 1, et Φ sa fonction
+          de répartition. z compte toujours un écart en écarts types.
+    questions:
+      - question: Ta simulation a trois entrées et ne contient aucun hasard. Combien de nuits pour un premier plan, et
+          combien de répétitions ?
+        reponse: "Environ 3 × 10 = 30 nuits, étalées par un hypercube latin, et aucune répétition. C’est un début : si
+          le contrôle montre de grandes erreurs, il en faut plus."
+      - question: En un point, m₁ est égal à la meilleure nuit b, et u₁ = 1 dB. Que vaut l’amélioration espérée ?
+          (φ(0) = 0,399)
+        reponse: Le premier terme est nul et z = 0. Il reste u₁ · φ(0) = 0,399 dB, soit environ 0,4 dB. Le doute seul
+          donne un espoir de gain.
+      - question: Tu as choisi ℓ en regardant aussi tes dix nuits de contrôle. Peux-tu encore annoncer l’erreur
+          mesurée sur elles ?
+        reponse: "Pas comme un contrôle : elles ont servi à apprendre, et l’erreur risque d’être flatteuse. Il faut de
+          nouvelles nuits, ou dire clairement comment elles ont servi."
+  - titre: Optimiser avec peu d’essais
+    introduction: "Nous savons noter chaque point. Reste à enchaîner : une nuit, une mise à jour, une nouvelle
+      proposition. Est-ce vraiment mieux que d’étaler toutes les nuits d’avance ? Et la question du début, les
+      mille réponses ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: optimisation bayésienne (Bayesian optimization)
+        phrases:
+          - "La boucle a quatre gestes : ajuster le modèle, calculer le gain espéré partout, lancer la nuit la
+            mieux notée, recommencer."
+          - "Pars de 30, 50, 90 et 110 cm, avec ℓ = 15 cm. Le modèle demande 65 cm, puis 60, puis 75. Ensuite,
+            le gain espéré passe sous 0,05 dB, la limite que nous avions fixée : on s’arrête."
+          - Sept nuits en tout, et 89,95 dB à 65 cm. Le vrai minimum est 89,94 dB, à 64 cm. Essayer chaque
+            centimètre aurait pris 101 nuits.
+        code: code/04-boucle.py
+        image:
+          fichier: 24-boucle.webp
+          credit: originale
+          alt: "La vraie courbe en tirets verts, à deux creux. En noir, les quatre premières nuits. En rouge, celles
+            choisies par le modèle : 5 et 6 au fond du creux de gauche, 7 plus à droite, sur la pente de la
+            bosse. ℓ = 15 cm. Titre : une nuit après l’autre."
+        enSavoirPlus: >-
+          ## Lire le programme
+
+          Chaque ligne donne le nombre de nuits faites, la meilleure valeur, la longueur proposée et le gain
+          espéré : 0,632, puis 0,171, puis 0,055, puis 0,025 dB. Au dernier, on s’arrête sans lancer la nuit.
+          « nuit » est la simulation.
+
+
+          ## La nuit 7 semble perdue
+
+          À 75 cm, le bruit est plus fort : 91,1 dB. Mais elle a appris au modèle que le trou ne cachait rien
+          de bon de ce côté.
+
+
+          ## Ajuster ℓ en route
+
+          Ici, ℓ est fixé pour rester simple. En pratique, on le règle de nouveau après chaque nuit. Avec
+          quatre nuits, la vraisemblance le règle mal, comme le montre la carte « les pièges de la
+          vraisemblance ». Commence avec un vrai plan.
+
+
+          ## Chercher le plus haut gain
+
+          Le gain espéré a souvent plusieurs bosses. Ici, on l’évalue sur 101 longueurs. Avec plusieurs
+          entrées, on lance une méthode quasi-Newton depuis plusieurs départs : c’est permis, car le substitut
+          est rapide.
+      - motCle: à budget égal
+        phrases:
+          - Reprends les deux chambres. Chaque méthode a 20 nuits, et nous répétons tout 40 fois, avec des
+            départs différents. Le vrai minimum est 90,9 dB. Qui arrive à moins de 0,1 dB ?
+          - "Vingt nuits étalées d’avance : 13 fois sur 40. Dix-neuf nuits étalées, puis une dernière au creux
+            du substitut : 32 fois. Huit étalées, puis douze choisies par le gain espéré : 40 fois."
+          - Une descente ordinaire, sans dérivée ni substitut, partie des mêmes huit nuits, y arrive 39 fois.
+            Ici, avec deux entrées et un creux dominant, l’essentiel est donc de choisir chaque nuit d’après
+            les précédentes. Le processus gaussien gagne surtout en finesse, et donne en plus une carte et un
+            doute.
+        image:
+          fichier: 25-duel.webp
+          credit: originale
+          alt: "Quatre barres. 20 nuits étalées : 13 sur 40. 19 étalées, puis le creux du modèle : 32 sur 40. 8 étalées,
+            puis une descente ordinaire : 39 sur 40. 8 étalées, puis 12 choisies par le gain : 40 sur 40. En
+            bas : combien de fois à moins de 0,1 dB du meilleur. Titre : 20 nuits chacun, 40 répétitions."
+        enSavoirPlus: >-
+          ## La descente ordinaire
+
+          C’est la méthode de Nelder-Mead : un triangle de trois points avance en remplaçant son plus mauvais
+          sommet. Son premier pas est ici de 15 cm. Avec 10, 20 ou 30 cm, elle réussit 40, 39 et 40 fois.
+
+
+          À 0,03 dB près, elle ne réussit plus que 22 à 34 fois, selon le pas ; le gain espéré, encore 40.
+
+
+          ## Que valent ces comptes ?
+
+          À 95 %, la vraie part de réussites est :
+
+
+          - 13 sur 40: entre 19 et 49 %
+
+          - 32 sur 40: entre 64 et 91 %
+
+          - 39 sur 40: plus de 86 %
+
+          - 40 sur 40: plus de 91 %
+
+
+          39 et 40 ne se distinguent donc pas.
+
+
+          ## Une comparaison honnête
+
+          Même nombre de nuits, départ compris ; même but ; quarante graines, aucune retirée. Pires écarts :
+          0,9 dB (étalées), 0,5 (creux), 0,2 (descente).
+
+
+          ## Le prix caché
+
+          Les nuits étalées se lancent toutes ensemble. Les nuits choisies attendent chacune la précédente.
+      - motCle: aucune garantie
+        phrases:
+          - "Reviens au tube de côté et à ses six nuits plates. Le meilleur gain espéré est de 0,00 dB. Notre
+            règle d’arrêt, « moins de 0,05 dB », dit : c’est fini."
+          - Pourtant, à 42 cm, le bruit est 4 dB plus bas. Le modèle ne peut pas désirer ce qu’il n’imagine
+            pas.
+          - L’optimisation bayésienne ne garantit pas le vrai minimum. S’arrêter veut dire « le modèle
+            n’espère plus rien », pas « il n’y a plus rien ». Garde quelques nuits pour les endroits que la
+            physique désigne.
+        image:
+          fichier: 26-garantie.webp
+          credit: originale
+          alt: "Trois boîtes reliées par des flèches : 6 nuits plates, puis gain 0,00 dB, puis « arrêter ? » en rouge. À
+            gauche, en vert : pourtant, à 42 cm, 4 dB de moins. En bas : le modèle ne peut pas désirer ce
+            qu’il n’imagine pas. Titre : la règle dit stop, trop tôt !"
+        enSavoirPlus: >-
+          ## Et sans règle d’arrêt ?
+
+          Nous avons forcé dix nuits de plus, en réglant de nouveau le modèle à chaque fois. La première va à
+          56 cm, puis 49, 48, 47… jusqu’à 41. Une nuit du plan, à 50 cm, était un tout petit peu plus basse,
+          et le modèle suit cette pente. Il trouve 89,7 dB à 42 cm.
+
+
+          Ici, insister suffisait. Avec un creux plus étroit, aucune pente ne l’aurait guidé.
+
+
+          ## Ce que dit la théorie
+
+          Des théorèmes assurent que certaines versions finissent par approcher le minimum, sous des
+          hypothèses sur la fonction et le noyau, avec un nombre d’essais sans limite. Avec vingt nuits, ils
+          ne promettent rien. Nous n’en avons pas besoin ici.
+
+
+          ## Trois précautions
+
+          - recommencer avec un autre plan de départ
+
+          - ajouter quelques nuits au hasard
+
+          - regarder si le minimum tombe au bord du domaine
+      - motCle: mille réponses, cinquante nuits
+        phrases:
+          - "Voici la réponse au début. Pour les deux chambres : 40 nuits étalées, un processus gaussien, puis
+            10 nuits de contrôle. Les mille réponses suivent aussitôt. Cinquante nuits au lieu de mille."
+          - "À combien près ? Sur les dix contrôles, neuf erreurs restent sous 0,4 dB, et une atteint 1,8 dB.
+            Nous avons triché pour vérifier les mille : une erreur sur vingt dépasse 1 dB, et la pire est de
+            2,8 dB. Les bandes « à 95 % » ne tiennent que 84 fois sur 100 : elles sont trop étroites."
+          - "Conditions : deux entrées, une réponse lisse, aucun creux étroit entre les nuits, et de la
+            prudence près des bords, où sont les plus grandes erreurs. Pour une décision, lance la vraie
+            simulation aux points retenus."
+        formule: 40 + 10 = 50 nuits pour 1 000 réponses ; 9 contrôles sur 10 sous 0,4 dB, le pire à 1,8 dB
+        formuleTex: "\\begin{gathered} 40 + 10 = 50 \\text{ nuits} \\\\ \\text{pour } 1\\,000 \\text{ réponses} \\\\ 9
+          \\text{ contrôles sur } 10 < 0{,}4\\ \\text{dB} \\\\ \\text{le pire} : 1{,}8\\ \\text{dB}
+          \\end{gathered}"
+        image:
+          fichier: 27-mille.webp
+          credit: originale
+          alt: "Une carte carrée du bruit deviné : chambre 1 en abscisse, chambre 2 en hauteur, de 20 à 90 cm. La zone
+            la plus foncée, donc la plus calme, est vers 70 et 50 cm. Texte : 9 contrôles sur 10 sous 0,4 dB,
+            le pire à 1,8 dB ; bandes à 95 % trop étroites. Titre : 1 000 réponses avec 50 nuits."
+        enSavoirPlus: >-
+          ## Où sont les erreurs
+
+          - à moins de 7 cm d’un bord: 0,7 dB typique, 73 % des bandes tiennent
+
+          - à l’intérieur: 0,15 dB typique, 91 % tiennent
+
+
+          La pire est presque dans un coin, vers (22 ; 20). Pour tenir 95 % en tout, il faudrait des bandes
+          1,6 fois plus larges.
+
+
+          ## Une vraie question
+
+          Combien des mille couples restent sous 92 dB ? Le substitut en compte 195 ; la simulation, 192. Pour
+          un compte, des erreurs dans les deux sens se compensent en partie.
+
+
+          ## Le meilleur couple
+
+          Le substitut désigne 72 et 47 cm, et promet 90,7 dB. La simulation y donne 91,0 dB. Le vrai minimum
+          est à 74 et 50 cm, 90,9 dB. Le creux d’un substitut est souvent trop beau : on choisit l’endroit où
+          il est le plus optimiste.
+
+
+          ## La limite de 1 dB
+
+          Dix-neuf erreurs sur vingt passent, pas la pire. La carte sert donc à trier ; les finalistes
+          méritent une nuit chacun.
+      - motCle: choisir son substitut
+        phrases:
+          - "Un seul creux, un petit domaine : une parabole suffit. Une seule entrée et beaucoup de nuits :
+            une spline. Peu de nuits, peu d’entrées, une réponse lisse, et besoin d’un doute : un processus
+            gaussien."
+          - "Il s’essouffle quand les nuits se comptent en dizaines de milliers : Cholesky coûte environ ⅓ n³
+            opérations pour n nuits, et K prend n² cases. Et quand les entrées sont nombreuses, tout point est
+            loin de toute nuit."
+          - Une marche ou un creux caché trompe chacun d’eux. Garde toujours quelques nuits pour vérifier.
+        formule: "coût ≈ ⅓ n³ opérations ; mémoire : n² nombres"
+        formuleTex: "\\begin{gathered} \\text{coût} \\approx \\tfrac13 n^3 \\text{ opérations} \\\\ \\text{mémoire} :
+          n^2 \\text{ nombres} \\end{gathered}"
+        image:
+          fichier: 28-choisir.webp
+          credit: originale
+          alt: "Quatre lignes. Une bosse, un domaine étroit : parabole. Une entrée, beaucoup de nuits : spline. Peu de
+            nuits, peu d’entrées : processus gaussien. Une marche, un creux caché : aucun n’est sûr. En bas :
+            puis garde quelques nuits pour vérifier. Titre : quel substitut ?"
+        enSavoirPlus: >-
+          ## Le coût, en nombres
+
+          - n = 1 000: 3 · 10⁸ opérations, 8 Mo
+
+          - n = 10 000: 3 · 10¹¹ opérations, 800 Mo
+
+          - n = 100 000: 3 · 10¹⁴ opérations, 80 Go
+
+
+          Et il faut recommencer pour chaque longueur essayée.
+
+
+          ## Beaucoup d’entrées
+
+          Coupe chaque entrée en 4 tranches. Avec 2 entrées : 16 cases. Avec 10 : 4¹⁰, plus d’un million.
+          Quarante nuits n’y suffisent plus, sauf si peu d’entrées comptent vraiment. Frazier donne vingt
+          entrées comme limite habituelle de l’optimisation bayésienne.
+
+
+          ## Seulement un minimum ?
+
+          Avec un creux dominant, une descente ordinaire peut suffire.
+
+
+          ## Des outils tout prêts
+
+          La bibliothèque scikit-learn a un « GaussianProcessRegressor ». Regarde ses longueurs, leurs bornes
+          et sa pépite avant de croire sa bande.
+
+
+          ## La fiche à joindre
+
+          Entrées et domaine, nombre de nuits, noyau, longueurs, pépite, erreur sur des nuits neuves, part des
+          bandes tenues.
+    questions:
+      - question: "Ton optimisation s’arrête : le gain espéré est minuscule partout. Un collègue annonce : « Nous
+          avons le minimum. » Que corriges-tu ?"
+        reponse: « Nous avons la meilleure des nuits calculées, et notre modèle n’espère plus rien gagner. » Si le
+          modèle est trop lisse ou trop sûr, un meilleur point peut exister. Un autre départ et quelques nuits
+          au hasard donnent une idée de ce risque.
+      - question: Tu passes de 2 000 à 8 000 points. Par combien le coût de Cholesky est-il multiplié ? Et la mémoire ?
+        reponse: "n est multiplié par 4 : le coût par 4³ = 64, la mémoire par 4² = 16."
+      - question: Tu as 20 nuits et 20 machines libres ce soir seulement. Étaler ou choisir une à une ?
+        reponse: "Étaler : les vingt calculs tournent ensemble ce soir. Ajuste ensuite un substitut ; si une machine
+          se libère plus tard, calcule son creux. Choisir une à une demanderait plus de dix nuits à la suite."
+      - question: Un substitut promet 90,7 dB à son creux, et la vraie simulation y donne 91,0 dB. Est-ce une surprise
+          ?
+        reponse: Non. En choisissant le point le plus bas du substitut, on choisit souvent un endroit où il se trompe
+          dans le bon sens pour nous. C’est pourquoi on calcule toujours le point retenu avec la vraie
+          simulation avant de décider.

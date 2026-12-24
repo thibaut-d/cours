@@ -1,0 +1,1202 @@
+# Leçon en brouillon (vague 5, leçon V5).
+# Public : supérieur, spécialisation. Frontière : jumeau numérique, filtres et réseaux de neurones sont dans d’autres leçons.
+# Exemple : la pièce qui refroidit, 20 °C au départ et 5 °C dehors. La « réalité » est fabriquée : deux capacités de 0,72 MJ/K, échange 150 W/K, pertes G = 40 W/K, C/G = 10 h.
+# Lettres : τ constante de temps du modèle (h), δ écart de modèle (°C), u₀ et ℓ taille (°C) et longueur (h) de son noyau, K covariance des écarts,
+# σ = 0,2 °C écart type du bruit, S somme des carrés, r résidu, ℒ vraisemblance, H échange entre les deux parties (W/K).
+# Nombres : scripts/simulation/calibrer-un-modele.py, code/ et le simulateur.
+titre: Calibrating a model with its defect
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 70
+langue: en
+statut: brouillon
+resume: Tune a model on measurements without blaming its defects on the parameter. Add a discrepancy term, see
+  when it gets confused with the parameter, and say how far your prediction holds.
+sources:
+  - libelle: "Kennedy and O’Hagan (2001) · Bayesian calibration of computer models: reality = model + discrepancy
+      + error, and the meaning of the “true” parameter (§ 4.3)"
+    url: https://www.asc.ohio-state.edu/statistics/comp_exp/jour.club/kennedy01.pdf
+  - libelle: "Brynjarsdóttir and O’Hagan (2014) · Learning about physical parameters (abstract): without
+      discrepancy, over-confident and off target; with it, a realistic prior is needed"
+    url: https://tonyohagan.co.uk/academic/abs/simmach.html
+  - libelle: "O’Hagan · Delft slides (2016): more data do not remove the confusion, extrapolation is not reliable"
+    url: https://www.4tu.nl/ami/Agenda-Events/Past-events/slidestonyohagan.pdf
+  - libelle: "Gramacy · Surrogates, chapter 8: calibration with discrepancy, programs and the falling ball example"
+    url: https://bookdown.org/rbg/surrogates/chap8.html
+  - libelle: "Gramacy · Surrogates, chapter 5: Gaussian process and return to the prior far from the data"
+    url: https://bookdown.org/rbg/surrogates/chap5.html
+  - libelle: "Roberts et al. (2017) · Cross-validation strategies: hold data back in blocks when neighbouring data
+      are alike"
+    url: https://www.biometrie.uni-freiburg.de/mitarbeiter/dormann/roberts-et-al-2017-ecography.pdf
+introduction: >-
+  A room cools down. You tune a simple model on twenty readings. The curve passes close to the points, and the
+  calculation gives a small margin. What if this best fit were hiding a wrong model?
+
+
+  It can happen, and the measurements alone do not always warn you. In this lesson we make up the reality: a
+  room with air and walls. The model has only one block. So we know its defect. The person tuning it does not.
+  We watch what they believe they have found.
+
+
+  You need the residuals from “Newton, quasi-Newton and nonlinear fitting”, the posterior distribution from
+  “Estimating, from likelihood to Bayes” and the validation from “Verifying and validating a simulation”.
+  Another lesson, on Gaussian processes, builds the tool used in chapter 3; we recall the main points. The
+  four programs use NumPy, and the last one SciPy. You can skip them.
+
+
+  By the end, you will be able to calibrate a model while leaving room for its defect, and to recognise what
+  this method cannot do.
+chapitres:
+  - titre: Fitting is not validating
+    introduction: Twenty readings, a single number to tune. The fit works first time. Let us see what it hides.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: one night of readings
+        phrases:
+          - The heating stops. The room is at 20 °C, and it stays at 5 °C outside all night.
+          - We read the air temperature every half hour for 10 h. Each reading carries noise with a standard
+            deviation σ = 0.2 °C.
+          - The model has only one number to tune, τ, the time constant in hours. Tuning it on the readings is
+            called calibrating.
+        formule: "model: T(t) = 5 + 15·e^(−t/τ)"
+        formuleTex: T(t)=5+15\,e^{-t/\tau}
+        image:
+          fichier: 01-nuit.webp
+          credit: originale
+          alt: "Twenty points go down from 18.6 to 10.2 °C in 10 hours. Beside them: model: 5 + 15 · e^(−t/τ), which τ?
+            At the bottom: hours since the heating stopped; °C. Title: one night, twenty readings."
+        enSavoirPlus: >-
+          ## What the model says
+
+          The whole room is a single block, at a single temperature. It loses heat to the outside, and the
+          warmer it is than the outside, the faster it loses heat.
+
+
+          - C: heat capacity, the energy to remove to cool by one degree, in J/K
+
+          - G: losses, the power lost per degree of difference with the outside, in W/K
+
+          - τ: C divided by G, to be converted into hours
+
+
+          ## An example
+
+          With τ = 10 h, the difference with the outside is 15 °C at the start. After 10 h, it is divided by e
+          ≈ 2.72 and is 5.5 °C. So the model predicts 10.5 °C.
+
+
+          ## Where the readings come from
+
+          They are computed, then blurred by a random draw with a fixed seed. The next card says by which
+          program.
+      - motCle: a made-up reality
+        phrases:
+          - "Here the “reality” is a program richer than the model. In it, the room has two parts: a quick one
+            and a slow one."
+          - The quick part loses its heat fast. Then the walls warm it, with a delay. The one-block model
+            cannot do that.
+          - We know this defect because we made it. In a real project, you do not know it.
+        image:
+          fichier: 02-realite.webp
+          credit: originale
+          alt: "At the top, two linked boxes: quick part (air, furniture, wall surface) and slow part (heart of the
+            walls). An arrow marked losses leaves the quick part. At the bottom, a single box: one block, one
+            τ, our model. Caption: we know the defect; the person fitting does not. Title: our made-up
+            reality."
+        enSavoirPlus: >-
+          ## The numbers of the reality
+
+          - Quick part: 0.72 MJ/K, with the air, the furniture and the surface of the walls
+
+          - Slow part: 0.72 MJ/K, the heart of the walls
+
+          - Exchange H: 150 W/K between the two parts
+
+          - Losses G: 40 W/K to the outside, from the quick part
+
+
+          Everything is made up for the example. In total, C = 1.44 MJ/K, and C/G = 10 h.
+
+
+          ## Two time constants
+
+          The air temperature is the sum of two exponentials: one of 0.62 h, the other of 10.71 h. The first
+          dies out in a few hours. After that, the second is left alone.
+
+
+          ## Another way to split
+
+          “Stiff systems and implicit methods” separates the air alone from the rest. Here the quick part also
+          contains the furniture and the surface of the walls, so it is heavier.
+      - motCle: the best fit
+        phrases:
+          - We look for the τ that makes S as small as possible. S is the sum of the squared residuals, and a
+            residual r is a reading minus the model.
+          - The best is τ = 9.4 h. The typical residual is 0.34 °C.
+          - By eye, the curve passes close to the points. Many people would stop there.
+        formule: S(τ) = Σ (reading − T(t))²
+        formuleTex: S(\tau)=\sum_i\bigl(y_i-T(t_i)\bigr)^2
+        code: code/01-ajuster.py
+        image:
+          fichier: 03-ajuster.webp
+          credit: originale
+          alt: "The twenty points and a blue curve passing close to them. Beside them: τ = 9.4 h, typical residual: 0.34
+            °C. Axes in hours and °C. Title: the best fit."
+        enSavoirPlus: >-
+          ## Reading the program
+
+          It tries 3,801 values of τ, from 2 to 40 h, and keeps the one that gives the smallest sum S. With a
+          single number to tune, that is enough: Newton’s method is not needed.
+
+
+          - y: the twenty readings, in °C
+
+          - M: the model, one column per value of τ
+
+          - S: the sum of squares, one value per τ
+
+          - rms: the typical residual, root of the mean of the squares
+
+
+          The line “r :” shows one residual in three. The last two lines of the program are used later.
+
+
+          ## A first clue
+
+          Noise alone would give S ≈ 19 × 0.2² = 0.76. We find 2.36, three times more. This check is possible
+          only if we know σ.
+      - motCle: organised residuals
+        phrases:
+          - Look at the residuals in order. The room is colder than the model for 5 h, then warmer for 5 h.
+          - Noise changes sign at random, about one time in two. Here there is only one change in 19 steps
+            from one reading to the next.
+          - "These residuals are small, but organised. This is no longer noise: the model is missing
+            something."
+        image:
+          fichier: 04-residus.webp
+          credit: originale
+          alt: "Twenty sticks around zero. The first ten go down, as far as −0.95 °C: too cold for 5 hours. The last ten
+            go up, as far as 0.4 °C: then too warm for 5 hours. Axis: reading − model, in °C. Title: the
+            residuals tell a story."
+        enSavoirPlus: >-
+          ## The physical story
+
+          At first, the quick part empties its heat: the air drops faster than predicted. Then the heart of
+          the walls gives back its own heat, and the air cools more slowly than predicted.
+
+
+          ## Counting sign changes
+
+          Between 20 readings, there are 19 steps. For pure noise, we expect 9 or 10 sign changes.
+
+
+          Where should the alarm be set? With 5 changes or fewer, a correct model triggers it only 2 times in
+          100. Our defect triggers it in 77% of the nights: so this check can miss it. Our night, with a
+          single change, is a very clear case; only 9% of the nights look like it.
+
+
+          ## Why it matters
+
+          The fit assumes independent errors. Ten errors of the same sign in a row are not independent. So the
+          margin it computes can no longer be trusted.
+
+
+          “Newton, quasi-Newton and nonlinear fitting” already runs this check on another example.
+      - motCle: τ depends on the duration
+        phrases:
+          - Let us repeat the fit with more or fewer hours of listening, in the same room.
+          - With 5 h, we find 8.6 h. With 10 h, 9.4 h. With 20 h, 9.8 h. With 40 h, 10.0 h.
+          - The room has not changed. A parameter that moves like this, by much more than its margin, is
+            absorbing a defect of the model.
+        image:
+          fichier: 05-duree.webp
+          credit: originale
+          alt: "Four points go up: 8.6 h for 5 h of listening, 9.4 h for 10 h, 9.8 h for 20 h, 10.0 h for 40 h. Title:
+            listen longer, get another τ."
+        enSavoirPlus: >-
+          ## Is it only the noise?
+
+          No. Without any noise, the same calculation gives 8.66 h, 9.40 h, 9.81 h and 9.94 h. The drift comes
+          from the model.
+
+
+          ## Why in this direction
+
+          Short listening mainly sees the fast drop at the start. The model answers with a small τ. Long
+          listening mainly sees the slow tail, and τ grows.
+
+
+          ## A cheap check
+
+          You can do it without a new trial: fit on the first half of the readings, then on all of them. If
+          the two 95% intervals do not touch, be wary.
+
+
+          Here this check warns better than the sign changes. Between 5 h and 10 h of listening, the intervals
+          are separate in 96% of the nights with our defect, and almost never when the model is right.
+
+
+          The converse is not a proof. A stable parameter can also hide a defect, if every duration sees the
+          same one.
+      - motCle: which “true τ”?
+        phrases:
+          - When the model is wrong, there is no “true τ” on its own. You must say which quantity you mean.
+          - "First answer: C/G, the whole capacity divided by the losses. Here, 10.0 h."
+          - "Second answer: the time constant of the late cooling, once the first few hours have passed. Here,
+            10.7 h. We will call it the slow slope."
+        image:
+          fichier: 06-vrai.webp
+          credit: originale
+          alt: "Two drawings of the same room over 40 h. On the left, the area under the curve: all the heat lost, C/G =
+            10.0 h. On the right, on a log scale, the curve joins a straight line: late slope, slow slope:
+            10.7 h. Title: which “true τ”?"
+        enSavoirPlus: >-
+          ## Where C/G comes from
+
+          All the heat in the room ends up outside, however it is split between air and walls. So the area
+          between the curve and 5 °C is exactly 15 °C × C/G, that is 150 °C·h. We measure it by listening to
+          the end.
+
+
+          ## Which one to choose
+
+          - C/G: for the energy needed to warm the whole room again
+
+          - Slow slope: to predict a morning temperature, after a long night
+
+
+          The two would be equal if the model were right. Their difference, 0.7 h, comes from the defect.
+
+
+          ## What Kennedy and O’Hagan say
+
+          In their 2001 paper, the “true value” of a parameter is defined by the chosen statistical model. So
+          it can differ from the physical value that bears the same name.
+      - motCle: holding data back
+        phrases:
+          - Validating means predicting readings that the fit has not seen. Which readings you choose matters
+            a lot.
+          - Picked at random, they have neighbours half an hour before and after. A wrong curve still passes
+            close to them.
+          - Instead, hold back the end of the night, or a whole trial done differently. Choose according to
+            what you want to predict.
+        image:
+          fichier: 07-separer.webp
+          credit: originale
+          alt: "Three rows of dots, solid to fit, hollow to check. At random: scattered hollow dots, easy: neighbours
+            tell. Later hours: hollow dots at the end, harder: must extend. Another trial: a whole hollow row,
+            hardest: must transfer. Title: three ways to hold data back."
+        enSavoirPlus: >-
+          ## The random check, in numbers
+
+          We make up 200 nights. In each, we hide five readings, then fit τ on the other fifteen. The typical
+          error on the five hidden ones is 0.38 °C. Noise alone would give 0.20. So the warning is weak, and
+          easy to miss.
+
+
+          On a different trial, described in chapter 5, the same model is wrong by 1.69 °C.
+
+
+          ## The rule
+
+          Measurements close in time are alike. A team of ecologists, Roberts and colleagues, compared the
+          methods in 2017. They recommend hiding whole blocks as soon as the data have such a structure.
+
+
+          A block may, however, force the model to extrapolate. That is harsh, but it is often the real
+          question.
+    questions:
+      - question: "The residuals of a fit are about 0.1 °C, less than the stated noise of the sensor. Their signs are:
+          ten times plus, then ten times minus. Is the model validated?"
+        reponse: "No. Noise would change sign about one time in two. A single change shows an organised defect, even a
+          small one. Besides, these readings were used for the fit: they cannot validate."
+      - question: You want to predict the temperature 24 h after the heating stops, with 30 h of readings. Which ones
+          do you hold back?
+        reponse: "The last ones, for example everything after 15 h. The check then looks like the real question:
+          extrapolating. Readings hidden at random would only test the passage between two neighbours."
+      - question: A colleague finds τ = 8.6 h and you find 9.8 h, in the same room. You used the same model. Who is
+          wrong?
+        reponse: "Perhaps nobody. First compare how long you listened: 5 h and 20 h give exactly these two values
+          here. The disagreement shows that the one-block model is too simple for both durations at once."
+  - titre: Calibrating a whole distribution
+    introduction: A single number does not say how closely it is known. Let us compute a distribution for τ, then
+      give it ten times more readings.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: a distribution for τ
+        phrases:
+          - Before the readings, we accept any τ between 2 and 40 h, with no preference. This is the prior.
+          - "Then each τ gets a weight according to its agreement with the readings. We obtain the posterior
+            distribution: this is Bayesian calibration."
+          - The middle is at 9.4 h, and the 95% interval goes from 9.2 to 9.6 h. This calculation assumes that
+            the model is right.
+        formule: weight(τ) = e^(−S(τ)/(2σ²))
+        formuleTex: \text{weight}(\tau)=e^{-S(\tau)/(2\sigma^2)}
+        image:
+          fichier: 08-loi.webp
+          credit: originale
+          alt: "A narrow bell centred near 9.4 h, on an axis from 8 to 11.5 h. Beside it: 95%: from 9.2 to 9.6 h. At the
+            bottom: time constant τ (h); no discrepancy allowed. Title: a distribution for τ."
+        enSavoirPlus: >-
+          ## The calculation
+
+          We take a grid of values of τ. For each, we compute S, then the weight. Finally we divide by the sum
+          of the weights. The last lines of the first program do this.
+
+
+          ## An example
+
+          The best τ gives S = 2.36. Suppose another τ gives S = 2.52. The difference, 0.16, divided by 2σ² =
+          0.08, is 2. So its weight is e⁻² ≈ 0.14 times that of the best.
+
+
+          ## And with several parameters?
+
+          A grid soon becomes huge. We then turn to a Metropolis chain, which wanders through the
+          distribution. Another lesson, on these chains, shows how to check them: for example, we reject an R̂
+          above 1.01.
+
+
+          A perfect chain explores the distribution of a wrong model very well. Its checks do not see that
+          defect.
+      - motCle: surer, still off target
+        phrases:
+          - "Now let us take a reading every 3 minutes: 200 readings in the same night. The 95% interval
+            tightens, from 9.35 to 9.48 h."
+          - It contains neither C/G = 10.0 h nor the slow slope, 10.7 h.
+          - Over 300 nights repeated with other noise, it never contains them. More readings reduce the noise,
+            not the defect.
+        image:
+          fichier: 09-plus.webp
+          credit: originale
+          alt: "A wide blue bell for 20 readings and a very narrow red bell for 200 readings, both near 9.4 h. Far to
+            the right, two dashed lines: C/G at 10 h and slow slope at 10.7 h. Title: ten times more
+            readings."
+        enSavoirPlus: >-
+          ## The margin and its promise
+
+          With n independent readings, the margin shrinks as 1/√n. Here ten times more readings divide it by
+          3.2: the width goes from 0.38 to 0.12 h. But the centre stays where the defect has put it.
+
+
+          “Estimating, from likelihood to Bayes” shows the same thing with another mistake, a wrong outdoor
+          temperature.
+
+
+          ## Inflating the noise?
+
+          We can replace σ = 0.20 °C with the standard deviation drawn from the residuals, √(2.36/19) ≈ 0.35
+          °C. The 95% interval widens: from 9.06 to 9.71 h. It still does not contain 10 h, and over the 300
+          nights it almost never does.
+
+
+          The reason is simple. Stronger noise is still independent from one reading to the next. The defect
+          pushes ten readings in a row to the same side.
+    questions:
+      - question: You are given “τ = 9.42 h ± 0.07 h, at 95%”. What question do you ask before using this number?
+        reponse: Does this calculation assume that the model is right? If so, the margin speaks only of the noise. Ask
+          to see the residuals in order, and a trial that the fit has not seen.
+      - question: Why not simply increase σ to cover the defect?
+        reponse: "Because noise is drawn afresh for each reading. Many readings make it average out. A defect lasts
+          for hours: it does not average out. We need a description in which neighbouring errors are alike."
+  - titre: Modelling the discrepancy itself
+    introduction: The model is wrong in a smooth way, for hours. Let us give this error a name, then a
+      distribution, and repeat the calculation.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the model discrepancy
+        phrases:
+          - "We write the reading as the sum of three terms: the model, the discrepancy and the noise."
+          - The model discrepancy, written δ(t) and in °C, is what the model still misses once τ is chosen. It
+            depends on time, and it is the same if we repeat the trial.
+          - Here, with τ = 10 h, it goes down to −0.7 °C, then climbs slightly above zero.
+        formule: reading = T(t) + δ(t) + noise
+        formuleTex: y=T(t)+\delta(t)+\text{noise}
+        image:
+          fichier: 11-ecart.webp
+          credit: originale
+          alt: "A purple curve starts at zero, goes down to −0.7 °C near 1.5 h, crosses zero near 11 h, then stays
+            slightly above until 40 h. Text: reality − model, for τ = 10 h, at most 0.7 °C. At the bottom:
+            hours; model discrepancy δ, in °C. Title: what the model cannot say."
+        enSavoirPlus: >-
+          ## Three terms, three behaviours
+
+          - Model: changes when we tune τ
+
+          - Discrepancy δ: smooth, and identical each time the same trial is repeated
+
+          - Noise: new at each reading, with a standard deviation of 0.2 °C
+
+
+          This is how Kennedy and O’Hagan wrote it in 2001. Their version also allows the model to be
+          multiplied by a factor; we take it equal to 1.
+
+
+          ## An example
+
+          At 3 h, the model with τ = 10 h gives 16.11 °C. The reality is at 15.55 °C. So the discrepancy is
+          −0.57 °C, up to rounding.
+
+
+          ## A word about the word
+
+          δ depends on the chosen τ. With another τ, the discrepancy is another curve. This remark will be the
+          subject of chapter 4.
+
+
+          Nobody sees this curve in a real project: one would have to know the reality.
+      - motCle: a distribution for the discrepancy
+        phrases:
+          - "We do not know δ, but we can say what it looks like: a smooth curve, of moderate size, around
+            zero."
+          - A Gaussian process expresses this with two numbers. u₀ is the typical size of the discrepancy, in
+            °C. ℓ is the time over which it roughly keeps its value, in hours.
+          - We first take u₀ = 1 °C and ℓ = 3 h, chosen by hand. We will call this choice the “free”
+            discrepancy.
+        formule: cov(δ(t), δ(t′)) = u₀²·e^(−(t−t′)²/(2ℓ²))
+        formuleTex: \begin{gathered}\operatorname{cov}(\delta(t),\delta(t'))\\=u_0^2\,e^{-(t-t')^2/(2\ell^2)}\end{gathered}
+        image:
+          fichier: 12-processus.webp
+          credit: originale
+          alt: "Four smooth curves wave around zero for 20 hours, almost always inside a band from −2 to 2 °C. Text: u₀
+            = 1 °C, ℓ = 3 h. At the bottom: four draws, before any reading. Title: discrepancies we find
+            plausible."
+        enSavoirPlus: >-
+          ## The same tool, another use
+
+          Another lesson, on Gaussian processes, uses it to replace a slow simulation. There, it guesses the
+          gap between the surrogate and the simulation. Here, it describes the gap between the simulation and
+          reality. These are two different errors.
+
+
+          ## Reading the formula
+
+          The covariance says how alike two values of δ are.
+
+
+          - Same instant: u₀² = 1 °C²
+
+          - 1 h apart: e^(−1/18) ≈ 0.95 °C², almost the same value
+
+          - 3 h apart: e^(−1/2) ≈ 0.61 °C²
+
+          - 9 h apart: 0.01 °C², hardly any link
+
+
+          ## What we assume
+
+          95% of the values of δ lie between −2 and 2 °C before any reading. The mean is zero: we do not know
+          in advance whether the model is too warm or too cold.
+      - motCle: discrepancy plus noise
+        phrases:
+          - For a given τ, the residual is the discrepancy plus the noise. Their variances add up in a table,
+            the covariance matrix.
+          - The noise enters only on the diagonal, because it is new at each reading. The discrepancy fills
+            the whole table, because it lasts.
+          - Two neighbouring residuals with the same sign then become normal. Two neighbouring residuals with
+            opposite signs become suspicious.
+        formule: covariance of the residuals = K + σ²·I
+        formuleTex: K+\sigma^2 I
+        image:
+          fichier: 13-covariance.webp
+          credit: originale
+          alt: "A table with two rows and two columns, at 1 h and at 2 h, in °C². On the diagonal, 1.04; elsewhere,
+            0.95. Texts: diagonal: discrepancy 1 + noise 0.04; elsewhere: discrepancy only. At the bottom:
+            noise is new each time; the discrepancy lasts. Title: two readings, 1 hour apart."
+        enSavoirPlus: >-
+          ## The letters
+
+          - K: covariances of the discrepancy between all the reading times, in °C²
+
+          - σ²: variance of the noise, 0.2² = 0.04 °C²
+
+          - I: matrix with 1s on the diagonal and 0s elsewhere
+
+
+          ## The calculation by hand
+
+          Let us call the disagreement Q. Without discrepancy, it is S/σ². With it, it is r·(K + σ²I)⁻¹·r.
+          Take two residuals of 0.5 °C, 1 h apart.
+
+
+          - No discrepancy: Q = 0.5/0.04 = 12.5
+
+          - With it, same sign: Q = 0.5/(1.04 + 0.95) ≈ 0.25
+
+          - With it, opposite signs: Q ≈ 5.3
+
+
+          The 0.5 is the sum of the squares, 0.25 + 0.25. For opposite signs, we divide by the difference 1.04
+          − 0.946, not by the sum.
+
+
+          So the discrepancy makes an error that lasts ordinary. It does not forgive an error that jumps.
+      - motCle: the distribution of τ with discrepancy
+        phrases:
+          - "We keep the same recipe as in chapter 2. Only the weight changes: S/σ² becomes the disagreement
+            Q, computed with the covariance of the discrepancy and the noise."
+          - The 95% interval now goes from 7.2 to 13.3 h, instead of 9.2 to 9.6 h.
+          - "It contains C/G and the slow slope. It is also much less precise: under this assumption, a single
+            night teaches no more than that."
+        formule: weight(τ) = e^(−Q/2), Q = r·(K + σ²I)⁻¹·r
+        formuleTex: \begin{gathered}\text{weight}(\tau)=e^{-Q/2}\\Q=r^{\mathsf T}(K+\sigma^2I)^{-1}r\end{gathered}
+        code: code/02-ecart.py
+        image:
+          fichier: 14-vraisemblance.webp
+          credit: originale
+          alt: "Two bells on an axis from 4 to 17 h. The blue one, very narrow, no discrepancy: 9.2 to 9.6 h. The purple
+            one, very wide, free discrepancy: 7.2 to 13.3 h. Title: same readings, two assumptions."
+        enSavoirPlus: >-
+          ## Reading the program
+
+          It runs three calculations, which differ only by K. For each, the output gives the 95% bounds and
+          the middle.
+
+
+          - Line 0: no discrepancy
+
+          - Line 1: free discrepancy
+
+          - Line g: another prior, presented in chapter 4
+
+
+          The program writes K + σ²I = G·Gᵀ, the Cholesky factorisation, then solves G·w = r. The disagreement
+          Q is the sum of the squares of w. Here G is a matrix, unrelated to the losses.
+
+
+          ## Is it luck?
+
+          No. Over 300 nights repeated with other noise, the interval contains C/G every time, and the slow
+          slope too. That is even more than the promised 95%: this interval is cautious.
+
+
+          ## The forgotten factor
+
+          The likelihood also contains the determinant of K + σ²I. It does not depend on τ, so we can ignore
+          it here. It matters as soon as we compare several K, as on the card “choosing the size”.
+      - motCle: choosing the size
+        phrases:
+          - The size u₀ changes the answer. So we compare several sizes through their likelihood ℒ, averaged
+            over all the possible τ.
+          - With no discrepancy, ln ℒ = −20.8. With a free discrepancy of 0.3 to 0.5 °C, it rises to about
+            −0.5. So the readings call for a discrepancy.
+          - But 1 °C is still plausible. The readings do not choose the size for us.
+        image:
+          fichier: 15-taille.webp
+          credit: originale
+          alt: "A curve of points: ln ℒ against u₀, from 0 to 3 °C. The first point, in red, none: −20.8. The curve
+            rises fast towards zero between 0.3 and 0.5 °C, the top, then comes down slowly to −6.6 for 3 °C.
+            Title: how large a discrepancy?"
+        enSavoirPlus: >-
+          ## Reading a difference in ln ℒ
+
+          A difference of 2 means “e² ≈ 7 times more likely”. Between 0.3 and 1 °C, it is 1.8: that is little.
+          Between “no discrepancy” and 0.3 °C, it is 20: that is huge.
+
+
+          ## What it changes for τ
+
+          95% intervals, for the same night, with a free discrepancy:
+
+
+          - u₀ = 0.5 °C: from 8.2 to 11.2 h
+
+          - u₀ = 1 °C: from 7.2 to 13.3 h
+
+          - u₀ = 2 °C: from 5.8 to 20.7 h
+
+
+          For u₀ = 1 °C, moving ℓ to 2 h or 5 h changes the interval much less.
+
+
+          ## Going further
+
+          We can give u₀ and ℓ a distribution, and explore everything with a Metropolis chain. The doubt about
+          the size then enters the interval for τ. At the very least, show the answer for several sizes.
+    questions:
+      - question: "We repeat the trial the next day, under the same conditions. Which of the three terms changes: the
+          model, the discrepancy or the noise?"
+        reponse: "Only the noise. The discrepancy comes from the missing physics: it comes back unchanged. That is why
+          averaging a hundred identical nights does not remove it."
+      - question: With the discrepancy, the interval for τ is fifteen times wider. Have we lost information?
+        reponse: "No: the readings are the same. We have removed a certainty that came from the assumption “the model
+          is right”. The narrow interval was reassuring, but off target."
+      - question: Your residuals jump from +0.5 to −0.5 °C from one reading to the next. Can a smooth discrepancy with
+          ℓ = 3 h explain them?
+        reponse: "No. A smooth discrepancy almost keeps its value over half an hour. Such jumps come from the noise:
+          the chosen σ is then too small, or the sensor has a problem."
+  - titre: Parameter or defect, which is which?
+    introduction: "The discrepancy term makes the interval more cautious. It also raises a new problem: it can
+      take the place of the parameter."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: two explanations, one sum
+        phrases:
+          - With τ = 8 h, the model ends up too cold, and a discrepancy of +1.2 °C at 10 h catches up with
+            reality. With τ = 12 h, it ends up too warm, and a discrepancy of −1.0 °C catches up too.
+          - The two sums are the same curve, and the readings only see the sum. In the formula, the index 8 or
+            12 is the chosen τ.
+          - "So τ and δ are confounded: they cannot be told apart. For any τ, there is a δ that fits
+            perfectly."
+        formule: T₈ + δ₈ = T₁₂ + δ₁₂
+        formuleTex: T_{8}+\delta_{8}=T_{12}+\delta_{12}
+        image:
+          fichier: 16-confusion.webp
+          credit: originale
+          alt: "Two drawings. On the left, τ = 8 h, δ warms: the blue model curve ends below reality, shown in green
+            dashes, and the purple discrepancy warms it. On the right, τ = 12 h, δ cools: the blue curve stays
+            above the same reality, and the discrepancy cools it. At the bottom: model + discrepancy = the
+            same curve. Title: two stories, the same readings."
+        enSavoirPlus: >-
+          ## Let us check at 10 h
+
+          The reality is at 10.48 °C.
+
+
+          - τ = 8 h: the model gives 9.30 °C, +1.18 °C is missing
+
+          - τ = 12 h: the model gives 11.52 °C, −1.04 °C is needed
+
+
+          ## What we know, and what we do not
+
+          The calculation shows it well. At 5 h, with the free discrepancy, the sum T + δ is 13.8 °C, with a
+          standard deviation of 0.09 °C. The model’s share alone is 14.0 °C, with a standard deviation of 0.7
+          °C, eight times more.
+
+
+          So we know the temperature, but not how it is shared between the parameter and the defect.
+
+
+          ## Why τ is not completely free
+
+          Our prior prefers a small, smooth δ. That prior, and nothing else, rules out τ = 4 h or τ = 30 h.
+          With a larger free discrepancy, the interval widens again.
+      - motCle: ten times more readings?
+        phrases:
+          - We go from 20 to 200 readings during the same night. With no discrepancy, the 95% interval for τ
+            becomes three times narrower.
+          - With the free discrepancy, it only goes from 6.2 to 5.2 h wide, on average over 300 nights.
+          - This doubt does not come from the noise. Reading the same curve more often does not separate τ
+            from δ.
+        image:
+          fichier: 17-sature.webp
+          credit: originale
+          alt: "Four horizontal bars, width of the 95% interval for τ. No discrepancy: 0.4 h for 20 readings, 0.1 h for
+            200. Free discrepancy: 6.2 h for 20 readings, 5.2 h for 200. At the bottom: same night, mean of
+            300 draws."
+        enSavoirPlus: >-
+          ## Compared with what noise promises
+
+          If the doubt came from the noise, ten times more readings would divide it by √10 ≈ 3.2. With no
+          discrepancy, that is what we find: 0.38 h, then 0.12 h. With the free discrepancy, the width is only
+          divided by 1.2.
+
+
+          O’Hagan makes the same observation on another example: once the discrepancy is added, piling up
+          measurements gains almost nothing.
+
+
+          ## And listening longer?
+
+          A little better, no more. With 40 h of listening, the 95% interval goes from 8.0 to 12.5 h.
+
+
+          ## What would really help
+
+          - Another quantity: for example the temperature inside the wall
+
+          - Another trial: with a different heating time
+
+          - Some knowledge: what we know about the discrepancy before measuring
+
+
+          The next card tries the last route. Chapter 5 tries the others.
+      - motCle: a physical prior
+        phrases:
+          - "What do we know about the discrepancy before measuring? At the start, the whole room is at 20 °C:
+            δ is zero."
+          - "Then the walls lag by a few hours. Much later, everything is close to 5 °C: we assume that the
+            discrepancy fades away."
+          - "So we give δ a size that changes: zero at the start, 1 °C near 4 h, then smaller and smaller.
+            This is a choice, not a measurement. We picked 1 °C, 3 h and 4 h knowing the reality."
+        formule: size(t) = u₀·(t/4)·e^(1 − t/4)
+        formuleTex: g(t)=u_0\,\tfrac{t}{4}\,e^{1-t/4}
+        image:
+          fichier: 18-physique.webp
+          credit: originale
+          alt: "A purple band starts at zero, opens to ±2 °C near 4 h, then almost closes at 24 h. Texts: 0 at the
+            start; then fades away. Two dashed lines at −2 and 2 °C: free prior. At the bottom: 95% band for
+            δ, before any reading. Title: a physical prior for δ."
+        enSavoirPlus: >-
+          ## The new covariance
+
+          We write g(t) for the size of the discrepancy at hour t, in °C. The covariance becomes g(t) · g(t′)
+          · e^(−(t−t′)²/(2ℓ²)).
+
+
+          - At 1 h: g is 0.53 °C
+
+          - At 4 h: 1 °C, the maximum
+
+          - At 10 h: 0.56 °C
+
+          - At 20 h: 0.09 °C
+
+
+          ## For the 10 h night
+
+          The 95% interval for τ goes from 7.7 to 11.5 h. This is line g of the program on the card “the
+          distribution of τ with discrepancy”.
+
+
+          ## How fragile this choice is
+
+          With a maximum at 2 h instead of 4 h, the interval would be 9.2 to 10.3 h; at 6 h, 6.8 to 11.7 h.
+
+
+          In a real project, you do not know the reality when you choose. Try several settings, and show what
+          each one gives.
+      - motCle: your turn to predict
+        phrases:
+          - The simulator repeats the calibration for listening times from 5 to 40 h. It shows the 95%
+            interval for τ.
+          - "You choose the defect of the reality and what you allow the discrepancy to be: none, free or
+            physical."
+          - Make your prediction before changing the prior. Look above all at where the interval goes, not
+            only at its width.
+        simulation: parametre-qui-derive
+        image:
+          fichier: 19-derive.webp
+          credit: originale
+          alt: "A timeline from 0 to 40 h, with a mark at 10 h. Below, the question what do you allow δ to be? and three
+            boxes: none, free, physical. At the bottom: where will the interval for τ go? Title: listen for 10
+            h, then for 40 h."
+        enSavoirPlus: >-
+          ## Reading the picture
+
+          - Area: the 95% interval for τ, for each listening time
+
+          - Curve: the middle of the distribution
+
+          - Lines: C/G and the slow slope, known only to us
+
+
+          ## Three useful trials
+
+          - No defect: the model is right, and allowing a discrepancy costs precision
+
+          - Stronger defect: the walls exchange half as much with the air
+
+          - Free discrepancy: compare the width at 10 h and at 40 h
+
+
+          With no defect but with the physical prior, the interval sits slightly above 10 h between 25 and 30
+          h. Two very noisy readings, near 25 h, cause this. With other noise, it happens about once in a
+          hundred.
+
+
+          ## What the simulator does not show
+
+          It has only one series of noise, the same for every setting. The next card counts over 300 nights.
+      - motCle: the prior decides
+        phrases:
+          - With the physical prior, 40 h of listening give a 95% interval from 10.3 to 10.8 h. It is narrow,
+            and C/G = 10.0 h is outside.
+          - The prior switches the discrepancy off. So the late readings are put down to the model alone, and
+            τ is pulled towards the slow slope.
+          - A prior on the discrepancy brings real information. If it is wrong or too confident, it gives a
+            narrow, misplaced interval once more.
+        image:
+          fichier: 20-decide.webp
+          credit: originale
+          alt: "A purple bump, size allowed for the physical δ, rises fast, peaks at 4 h and dies out near 25 h. After
+            20 h, an arrow: almost no δ allowed here. At the bottom: who explains these readings? Title: the
+            size the prior allows."
+        enSavoirPlus: >-
+          ## Over 300 nights
+
+          With the physical prior, the 95% interval contains each “true τ” in this share of the nights:
+
+
+          - 10 h night: C/G 100%, slow slope 100%
+
+          - 20 h of listening: C/G 99%, slow slope 76%
+
+          - 40 h of listening: C/G 18%, slow slope 28%
+
+
+          The free discrepancy always contains them at 40 h, but it stays 4.5 h wide.
+
+
+          ## Why
+
+          At 20 h, for τ = 10 h, the true discrepancy is still +0.12 °C. The prior allows 0.09, then almost
+          nothing.
+
+
+          With a maximum at 6 h instead of 4 h, the discrepancy fades more slowly: at 40 h, the interval
+          contains C/G in 84% of the nights. With 2 h, in 12%.
+
+
+          ## And with no discrepancy?
+
+          At 40 h, the interval contains C/G in 85% of the nights. This is specific to this defect: nothing
+          guarantees it elsewhere.
+    questions:
+      - question: "A report adds a discrepancy term and writes: “the parameter is now corrected for the model’s
+          defect”. What do you answer?"
+        reponse: Not necessarily. The readings only see the sum of the model and the discrepancy. The split comes from
+          the prior on the discrepancy. Ask which one was chosen, why, and what happens to the parameter with
+          another one.
+      - question: You have a budget for 200 readings. Is it better to read the air every 3 minutes, or to read the air
+          and the heart of the wall every 6 minutes?
+        reponse: Rather the second one. The doubt comes from the split between τ and the discrepancy, not from the
+          noise. A new quantity tells us about what the model is missing, provided that the model can compute
+          it.
+      - question: Why do we say that δ(0) = 0 is good information, and “δ fades quickly” risky information?
+        reponse: "The first comes from a known fact: the whole room is at 20 °C at the start. The second is a guess
+          about a duration we do not know. Here it is too fast, and it shifts τ when we listen for 40 h."
+  - titre: Predicting beyond the trials
+    introduction: We calibrate in order to predict. Let us first stay inside the measured night, then leave it,
+      one stage at a time.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: predicting inside the night
+        phrases:
+          - The posterior prediction gathers all the plausible τ, each with its own discrepancy, according to
+            their weights. It gives a temperature and a band.
+          - At 6 h, with the physical prior, it says 13.0 ± 0.2 °C, at 95%. The reality is at 12.96 °C.
+          - From 3 to 9 h, the band contains the truth in 95 to 97% of the 300 test nights. The model alone,
+            without discrepancy, misses it every time at 3 h and at 9 h.
+        code: code/03-prevoir.py
+        image:
+          fichier: 21-posteriori.webp
+          credit: originale
+          alt: "The first five hours. A narrow purple band, model + δ, 95% band, follows the points and reality in
+            dashes. The blue curve, best model alone, passes above at the start. Title: inside the night."
+        enSavoirPlus: >-
+          ## Why it works here
+
+          Inside the measurements, only the sum T + δ matters. It does not matter that the split is unknown:
+          the neighbouring readings pin down the sum.
+
+
+          ## A weakness and an exception
+
+          At 1 h, the band contains the truth in only 87% of the nights. The discrepancy changes very fast at
+          the start, faster than ℓ = 3 h assumes.
+
+
+          The model alone contains the truth at 6 h in 90% of the nights. That is a coincidence: its curve
+          crosses reality there. At 1, 3 and 9 h, it never contains it.
+
+
+          ## Reading the program
+
+          - ou: French for “where”, the times to predict, 6, 12 and 24 h
+
+          - g: the size of the discrepancy by hour, k its covariance
+
+          - m1, u1: the mean and standard deviation of the prediction
+
+
+          The last line of the calculation adds two doubts: the one about τ, and the one left about the
+          discrepancy. The margin is 1.96 × u1.
+      - motCle: after the last reading
+        phrases:
+          - After 10 h, no reading holds the discrepancy any more. It gradually returns to its prior, with a
+            mean of zero.
+          - The prediction then rests on the model alone, and the band on the size we chose for the
+            discrepancy.
+          - At 24 h, we predict 6.2 ± 0.6 °C, at 95%. The reality, 6.48 °C, is inside the band. This band
+            mostly repeats our own assumption.
+        image:
+          fichier: 22-apres.webp
+          credit: originale
+          alt: "From 0 to 10 h, the points and a narrow band. From 10 to 30 h, a shaded area, nothing measured: the
+            purple band, model + δ, 95% band, widens, and reality in dashes stays in its upper part. At the
+            bottom: physical prior, u₀ = 1 °C. Title: after the last reading."
+        enSavoirPlus: >-
+          ## Two returns at once
+
+          - Far from the readings, in time: the covariance with them dies out, as for any Gaussian process
+
+          - With the physical prior: the size allowed also decreases with time
+
+
+          The first effect widens the band, the second tightens it. The 95% margin is 0.2 °C at 9 h, 1.0 °C at
+          16 h and 0.4 °C at 30 h.
+
+
+          ## With the free discrepancy
+
+          The size allowed stays at 1 °C. The margin at 24 h is then 2.2 °C. It says frankly: I do not know.
+
+
+          ## What O’Hagan says
+
+          Predicting between the measurements often works. Predicting beyond them requires knowing the
+          discrepancy where nothing was measured. No calculation provides that knowledge.
+      - motCle: a band that lies
+        phrases:
+          - We repeat 300 nights, and count those in which the 95% band contains the truth.
+          - With u₀ = 1 °C, the band holds after 10 h. With u₀ = 0.3 °C, it contains the truth in only 55% of
+            the nights at 20 h, and 23% at 30 h.
+          - Yet between 3 and 9 h, the two settings look equally good. A check inside the night does not
+            validate what comes after.
+        image:
+          fichier: 23-mensonge.webp
+          credit: originale
+          alt: "Two curves: share of the nights in which the band holds the truth, from 1 to 30 h. The purple one, u₀ =
+            1 °C, starts at 87% and stays between 95 and 100%. The red one, u₀ = 0.3 °C, starts at 3%, is
+            about 95% from 3 to 12 h, then falls to 23% at 30 h. A line marks last reading: 10 h. Title: does
+            the 95% band keep its word?"
+        enSavoirPlus: >-
+          ## If the defect is stronger
+
+          Take walls that exchange half as much with the air. With u₀ = 0.3 °C, the band contains the truth in
+          41% of the nights at 12 h, then in almost none from 16 h on. With u₀ = 1 °C, it holds until 24 h,
+          then goes down to 88% at 30 h.
+
+
+          So a band that holds here may lie elsewhere. Our 300 nights prove nothing for another defect.
+
+
+          ## Why the two look the same
+
+          Between 3 and 9 h, the readings are close, and the size of the prior matters little. At 1 h, there
+          is a warning: there, the small size contains the truth in only 3% of the nights.
+
+
+          ## In a real project
+
+          Hide the end of the trials, and see whether the band contains what follows. You then check the
+          hidden duration, and nothing more.
+      - motCle: a truly new trial
+        phrases:
+          - Let us change the trial. The room is at 5 °C throughout. We heat it for only 3 h, up to 20 °C in
+            the air, then switch off.
+          - The one-block model predicts the same cooling as before. In reality, the heart of the walls is
+            only at 15 °C at switch-off, and the air drops much faster.
+          - The discrepancy learnt on the first night saves nothing. Over 200 nights, the model with
+            discrepancy is still wrong by 1.53 °C, against 1.69 °C without it.
+        image:
+          fichier: 24-neuf.webp
+          credit: originale
+          alt: "The blue curve, model: same curve as before, goes down from 20 to 10 °C in 10 h. Reality in dashes,
+            walls at 15 °C, drops to 16 °C in one hour, then ends at 9.5 °C. Title: new trial, heated for only
+            3 hours."
+        enSavoirPlus: >-
+          ## The temperatures
+
+          - After 1 h: 16.2 °C in reality, 18.5 °C for the model
+
+          - After 3 h: 13.7 °C, against 15.9 °C
+
+          - After 6 h: 11.6 °C, against 12.9 °C
+
+
+          We heat at constant power. At switch-off, the heart of the walls has gained 10 °C while the air has
+          gained 15. The model has no walls.
+
+
+          ## Why the discrepancy does not travel
+
+          We learnt δ as a function of the time since switch-off, for a room that is warm to the core. Nothing
+          in this function says “walls lagging by 5 °C”. In the new trial, it is another δ.
+
+
+          The band gives no warning: it contains fewer than 1% of the new readings.
+
+
+          ## What the new trial brings
+
+          It is the harshest check of chapter 1. It makes the defect visible without knowing the reality: a
+          gap of 2 °C cannot hide in a noise of 0.2 °C.
+      - motCle: correcting the physics
+        phrases:
+          - The residuals said “too cold, then too warm”. That suggests a slow store of heat. Let us give the
+            model a second block.
+          - Tuned on the first night only, it predicts the new trial to within 0.35 °C on average, noisy
+            readings included.
+          - "It has an advantage: our reality is precisely made of two blocks. In a real project, the
+            corrected model would keep a smaller defect."
+        code: code/04-deux.py
+        image:
+          fichier: 25-deux.webp
+          credit: originale
+          alt: "Three curves of the new trial. The blue one, one store, is clearly too high. The red one, two stores,
+            closely follows reality in dashes. At the bottom: both fitted on the first night only. Title: the
+            same trial, two heat stores."
+        enSavoirPlus: >-
+          ## The three parameters
+
+          - tau: C/G, in hours
+
+          - a: the share of C in the quick block
+
+          - q: the exchange H divided by the losses G
+
+
+          The program starts from two different settings and reaches the same one: C/G = 9.9 h and S = 0.37.
+          Then it compares with the noise-free reality: a typical error of 0.2 °C, against 1.7 °C for a single
+          block. The last line of the output, with tau = 9.4 h, is the single block.
+
+
+          ## What if the reality is richer still?
+
+          We repeated the study with a wall cut into ten slices. There, the air differs by at most 0.5 °C from
+          our first reality. So two blocks are no longer the truth. Yet they predict the new trial to within
+          0.32 °C, against 2.57 °C for one block.
+
+
+          That is a good sign, on one example. The added block answers the real cause, even roughly.
+      - motCle: measuring where in doubt
+        phrases:
+          - A richer model has more parameters, and the air alone knows them poorly. At 95%, the share of heat
+            in the quick block would go from almost nothing to 60%.
+          - Let us compare with equal numbers, over 60 nights. With 40 readings of the air, this interval is
+            38 points wide on average. With 20 readings of the air and 20 in the heart of the wall, 21 points.
+          - Here a well-placed thermometer teaches more than extra readings in the same place. Measure where
+            your explanations disagree.
+        image:
+          fichier: 26-mur.webp
+          credit: originale
+          alt: "Three bars, the width of the 95% interval for the share of the heat in the quick part. 20 air readings:
+            56 points. 40 air readings: 38 points. 20 air + 20 wall: 21 points. At the bottom: width of the
+            95% interval, in percentage points; share of heat in the quick part, mean of 60 nights. Title: one
+            more thermometer, in the wall."
+        enSavoirPlus: >-
+          ## For the night in the lesson
+
+          95% intervals, with 20 readings of the air, then 20 more in the wall:
+
+
+          - Quick share: from 2 to 60%, then from 46 to 66%
+
+          - Exchange H: from 100 to 760 W/K, then from 80 to 160 W/K
+
+          - C/G: from 9.5 to 10.2 h, then from 9.7 to 10.2 h
+
+
+          The truth is 50%, 150 W/K and 10 h. The 2% bound comes from our prior, which forbids a share below
+          0.5%. The air readings themselves do not rule out a share close to zero.
+
+
+          ## With 200 readings
+
+          The air alone gives a width of 15 points; 100 readings of the air and 100 of the wall, 10 points.
+
+
+          ## Choosing the measurement
+
+          Take two settings that explain the air equally well. Look for a quantity they predict differently:
+          here, the temperature of the wall.
+
+
+          We assume that this thermometer sees the mean of the slow block. In a real wall, its depth would
+          matter.
+      - motCle: comparing models
+        phrases:
+          - To compare models, we ask each one to predict readings it has not seen. Noise alone already gives
+            0.20 °C.
+          - "At random or later in the night, the discrepancy term beats the single block and comes close to
+            the two blocks: 0.23 and 0.29 °C, against 0.22 °C."
+          - "The new trial separates them: 1.53 °C against 0.35 °C. So compare on the situation you really
+            want to predict."
+        image:
+          fichier: 27-comparer.webp
+          credit: originale
+          alt: "A table of typical errors in °C, on unseen readings: random, later, new trial. One store: 0.38, 0.42,
+            1.69. + physical δ: 0.23, 0.29, 1.53. Two stores: 0.22, 0.22, 0.35. At the bottom: noise alone
+            gives 0.2; mean of 200 made-up nights. Title: typical gap to unseen readings."
+        enSavoirPlus: >-
+          ## The three checks
+
+          “Random” hides five readings of the night. “Later” predicts from 10.5 to 20 h. “New trial” is the
+          trial heated for 3 h.
+
+
+          ## And without hidden data?
+
+          Two numbers compare models using only the readings of the fit.
+
+
+          - Akaike criterion: S/σ² + 2 × number of parameters; the smallest wins
+
+          - Evidence: the likelihood averaged over the whole prior; the largest wins
+
+
+          For the first night, Akaike gives 61 for one block and 15 for two. The logarithm of the evidence is
+          −20.8 for one block, −3.1 with the physical discrepancy and 3.1 with two blocks.
+
+
+          The evidence depends on the width of the priors. For two blocks, C/G starts here from 8 to 13 h;
+          with 2 to 40 h, the 3.1 would fall to about 1.1.
+
+
+          These numbers say nothing about a trial heated for 3 h: they come after validation.
+      - motCle: the answer
+        phrases:
+          - "What if the best fit were hiding a wrong model? Yes, it can happen: here, τ = 9.4 h ± 0.2 h, at
+            95%, misses both C/G and the slow slope."
+          - Look for organised residuals, a parameter that changes with the duration, and an error on a new
+            trial. If you find them and can guess the cause, first correct the physics. Check that your
+            measurements can set the new parameters; if not, measure where you are in doubt.
+          - If you cannot correct the model, add a discrepancy term. It helps to predict between your
+            measurements if its size is realistic. It does not recover the parameter on its own, and
+            guarantees nothing beyond them.
+        image:
+          fichier: 28-reponse.webp
+          credit: originale
+          alt: "Three questions, one below the other: residuals: any pattern? longer: does τ move? new trial: does it
+            hold? An arrow leads to: if not: correct the physics, or let δ say how little you know. Title: a
+            small margin is not a proof."
+        enSavoirPlus: >-
+          ## What an honest report contains
+
+          - The meaning of the parameter: C/G or slow slope, for example
+
+          - The assumption on the discrepancy: none, free or physical, with its size
+
+          - The sensitivity: the interval for two or three other sizes
+
+          - The validation: which trials were hidden, and the result
+
+          - The domain: durations and conditions actually tried
+
+
+          ## An example sentence
+
+          “C/G between 7.7 and 11.5 h, at 95%, for a 10 h night, with a discrepancy of 1 °C at its largest and
+          zero at the start. Not validated for short heating.”
+
+
+          ## What would change this answer
+
+          Our numbers come from a single, made-up room, with known and independent noise. A defect smaller
+          than the noise would be hard to see in the residuals; yet a new trial could make it larger. A badly
+          calibrated sensor would imitate a discrepancy: check it first.
+    questions:
+      - question: The 95% band of a model with discrepancy contains all the readings hidden at random. Can you use it
+          to predict three times further ahead?
+        reponse: Not on this basis alone. Far from the measurements, the band depends on the size chosen for the
+          discrepancy. The random check does not test that size. Hide the end of the trials instead.
+      - question: A two-block model and a one-block model with discrepancy give the same error later in the night.
+          Which one do you keep to predict a short heating?
+        reponse: "Rather the two blocks, if they have a physical reason: they follow the state of the walls, whereas
+          the discrepancy only knows the time. But run a trial with short heating before relying on it."
+      - question: You can neither run another trial nor change the code, and you must hand in an interval for τ
+          tomorrow. What do you do?
+        reponse: Add a discrepancy and give the interval for several plausible sizes. Say which “τ” you mean and what
+          you assume about the discrepancy. State clearly that nothing has been validated outside the measured
+          night.

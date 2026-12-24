@@ -1,0 +1,1508 @@
+# Leçon en brouillon (vague 5, leçon V4).
+# Public : master. Frontière : la calibration, le défaut de modèle et le jumeau numérique ont leurs propres leçons.
+# Nombres : scripts/simulation/analyse-de-sensibilite.py et les programmes de code/. Résidence, lois et prix inventés.
+# Lettres : S_i premier ordre ; « total » en toutes lettres ; m* et s de Morris ; r trajectoires ; d entrées ; N lignes ; T_c température réglée.
+titre: Analyse de sensibilité
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 69
+langue: fr
+statut: brouillon
+resume: "Cinq paramètres mal connus, une seule mesure à payer. Laquelle ? Pentes, méthode de Morris, indices
+  de Sobol : partage le doute entre les entrées, puis calcule ce qu’une mesure changerait vraiment."
+sources:
+  - libelle: "Iooss et Lemaître · A review on global sensitivity analysis methods : Morris (section 2), indices de
+      Sobol, entrées indépendantes, coût n(d + 2) (section 3.2), substituts et part manquée (section 4.2)"
+    url: https://arxiv.org/pdf/1404.2405
+  - libelle: "SciPy 1.16 · sobol_indices : estimateurs de Saltelli (2010), n(d + 2) calculs, puissance de 2,
+      valeurs négatives, rééchantillonnage"
+    url: https://docs.scipy.org/doc/scipy-1.16.2/reference/generated/scipy.stats.sobol_indices.html
+  - libelle: "Gramacy · Surrogates, section 8.2 : effets principaux, premier ordre et total, indépendance des
+      entrées, doute du substitut dans les indices"
+    url: https://bookdown.org/rbg/surrogates/chap8.html
+  - libelle: "UQTestFuns · fonction d’Ishigami : formule, variance et indices exacts"
+    url: https://uqtestfuns.readthedocs.io/en/latest/test-functions/ishigami.html
+  - libelle: "SALib · guide : nombre de calculs avec et sans les couples, intervalles de confiance"
+    url: https://salib.readthedocs.io/en/latest/user_guide/basics_with_interface.html
+  - libelle: "Heath, Manolopoulou et Baio · A Review of Methods for the Analysis of the Expected Value of
+      Information : valeur d’une information partielle, nulle si elle ne change pas la décision"
+    url: https://ar5iv.labs.arxiv.org/html/1507.02513
+introduction: >-
+  Le gestionnaire d’une résidence veut prévoir le chauffage d’avril de 100 chambres identiques. L’isolation,
+  la météo, le soleil, le thermostat : tout est un peu flou. Il peut payer une seule mesure avant de choisir
+  entre un forfait, 18 € par chambre, et le compteur. Quel paramètre mérite d’être mieux mesuré ?
+
+
+  L’isolation, dirait-on. Nous allons le vérifier de quatre façons, et la réponse changera en route : selon le
+  point regardé, selon le modèle, et selon la décision à prendre et le prix des mesures.
+
+
+  Il te faut l’incertitude composée de « Propager des incertitudes dans une simulation » et les séries
+  brouillées de « Réduire la variance ». L’analyse de variance de « Valider un moyen de mesure, MSA et Gage
+  R&R » et les interactions d’une autre leçon, sur les plans d’expériences, aident. Les quatre programmes, en
+  Python avec NumPy et SciPy, sont facultatifs.
+
+
+  À la fin, tu sauras trier les entrées d’une simulation, chiffrer leur part du doute avec une marge, et
+  choisir une mesure. La résidence, les lois, le forfait et les prix sont inventés.
+chapitres:
+  - titre: Bouger un seul bouton
+    introduction: Cinq nombres mal connus, et de quoi payer une seule meilleure mesure. Le plus simple est de
+      bouger un nombre à la fois, un tout petit peu, et de regarder la facture. Que dit cette étude, et quand
+      se tait-elle ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: analyse de sensibilité (sensitivity analysis)
+        phrases:
+          - "Une résidence a 100 chambres identiques. Avant avril, son gestionnaire choisit : un forfait de
+            chauffage, 18 € par chambre, ou le compteur. Il voudrait donc prévoir la facture d’avril."
+          - "Cinq entrées sont mal connues : les pertes G, la température dehors T_d, la chaleur gratuite Q,
+            la température réglée T_c et la capacité C. L’image donne leur valeur prévue et leur dispersion."
+          - "L’analyse de sensibilité cherche d’où vient le doute sur la sortie. Elle aide à répondre : quelle
+            entrée mérite d’être mieux mesurée ?"
+        image:
+          fichier: 01-situation.webp
+          credit: originale
+          alt: "Tableau : valeur prévue, puis dispersion. Pertes G : 40 W/K, 4. Dehors T_d : 14 °C, 1,5. Chaleur
+            gratuite Q : 250 W, de 150 à 350. Réglage T_c : 20 °C, 0,5. Capacité C : 1,44 MJ/K, 0,144. Dessous
+            : 100 chambres identiques, avril prochain ; dispersion : écart type, ou étendue. Titre : une seule
+            mesure, laquelle ?"
+        enSavoirPlus: >-
+          Les chambres se ressemblent : même mur, même météo, mêmes habitudes en moyenne. Si G est mal connue,
+          elle l’est de la même façon pour les cent. Les erreurs ne se compensent donc pas.
+
+
+          ## Les lois supposées
+
+
+          - G: cloche, 40 W/K, écart type 4
+
+          - T_d: cloche, 14 °C, écart type 1,5
+
+          - Q: rectangle, de 150 à 350 W
+
+          - T_c: cloche, 20 °C, écart type 0,5
+
+          - C: cloche, 1,44 MJ/K, écart type 0,144
+
+
+          Elles sont supposées indépendantes : savoir l’une n’apprend rien sur les autres.
+
+
+          ## Deux modèles
+
+
+          Les chapitres 1 à 4 emploient une formule d’une ligne pour le mois. Le chapitre 5 simule la pièce
+          heure par heure, comme « Réduire la variance ». Garde cette question en tête : donnent-ils la même
+          réponse ?
+      - motCle: sensibilité locale
+        phrases:
+          - "Commençons par janvier, déjà vu dans « Propager des incertitudes dans une simulation » : 5 °C
+            dehors, 200 W gratuits. La formule donne 57,60 €."
+          - "Ajoute 4 W/K aux pertes, sans toucher au reste : 8,64 € de plus. La pente vaut 8,64 / 4 = 2,16 €
+            par W/K. C’est la sensibilité locale : une dérivée partielle, prise en un point."
+          - Celle de T_c vaut 5,76 € par °C. Laquelle est la plus grande ? On ne peut pas comparer des W/K et
+            des °C.
+        formule: facture = 0,144 · (G · (T_c − T_d) − Q), jamais sous 0 €
+        formuleTex: \begin{gathered} \text{facture} = 0{,}144\,\bigl(G\,(T_c - T_d) - Q\bigr) \\ \text{(jamais
+          négative)} \end{gathered}
+        image:
+          fichier: 02-pente.webp
+          credit: originale
+          alt: "Facture de janvier selon les pertes G, de 30 à 50 W/K : une droite bleue qui monte. Au point 40, 57,60
+            €. Un pas de +4 vers la droite, puis une flèche vers le haut : +8,64 €. En bas : 8,64 / 4 = 2,16 €
+            par W/K. Titre : la pente, bouger un peu un bouton."
+        enSavoirPlus: >-
+          0,144 change des watts en euros pour un mois : 0,72 kWh par watt, à 0,20 € le kWh, un prix inventé.
+
+
+          ## Les pentes de janvier
+
+
+          - G: 0,144 × 15 = 2,16 € par W/K
+
+          - T_d: −0,144 × 40 = −5,76 € par °C
+
+          - T_c: +5,76 € par °C
+
+          - Q: −0,144 € par W
+
+          - C: 0, la formule ne la lit pas
+
+
+          ## Et si chaque simulation dure une heure ?
+
+
+          Deux simulations par entrée suffisent, une de chaque côté. Pour mille entrées, « Différentiation
+          automatique et méthode adjointe » donne toutes les pentes pour le prix de quelques calculs. Mais
+          cela reste des pentes en un seul point. Aller vite n’agrandit pas la zone regardée.
+      - motCle: sensibilité relative
+        phrases:
+          - "Première idée : compter en pour cent. Quand l’entrée x monte de 1 %, de combien de % change la
+            sortie y ? Pour G, en janvier : 1,5. Pour T_c : 2. Il n’y a plus d’unité."
+          - Mais essaie T_d. À 5 °C, on trouve −0,5. En kelvins, la même température s’écrit 278 K, et l’on
+            trouve −27,8. Même météo, deux réponses.
+          - Un « pour cent » n’a de sens que si le zéro de l’échelle en a un. Pour des W/K, oui. Pour des °C,
+            non.
+        formule: sensibilité relative = (x / y) · ∂y/∂x
+        formuleTex: \text{sensibilité relative} = \dfrac{x}{y}\,\dfrac{\partial y}{\partial x}
+        image:
+          fichier: 03-relative.webp
+          credit: originale
+          alt: "Barres des sensibilités relatives, facture de janvier de 57,60 €. G : 1,5. T_c : 2,0. T_d en °C : −0,5.
+            T_d en kelvins : −27,8, barre coupée car trop longue. En rouge : même météo, deux réponses. Titre
+            : 1 % de plus à l’entrée, combien de % à la sortie ?"
+        enSavoirPlus: >-
+          Le calcul pour G :
+
+
+          = 40 × 2,16 / 57,60 = 1,5
+
+
+          C’est l’effet de levier de « Propager des incertitudes dans une simulation » : 10 % de pertes en
+          plus, 15 % de facture en plus.
+
+
+          Pour T_d, en °C puis en kelvins :
+
+
+          = 5 × (−5,76) / 57,60 = −0,5
+
+          278 × (−5,76) / 57,60 = −27,8
+
+
+          T_c a le même défaut : son 2 est un nombre de degrés Celsius.
+
+
+          ## Un second défaut
+
+
+          Dire « 1 % de chaque entrée » suppose que toutes les entrées sont connues aussi bien, à 1 % près.
+          Rien ne le garantit. Une longueur se mesure à 0,1 % près, une fuite d’air à 50 % près.
+
+
+          ## Quand s’en servir ?
+
+
+          Pour une loi en produit de puissances, comme A · x² · z, ces nombres sont les exposants : 2 pour x,
+          1 pour z.
+      - motCle: pente × écart type
+        phrases:
+          - "Multiplie plutôt la pente c par u, l’écart type de l’entrée. Tu obtiens des euros : l’effet d’un
+            écart habituel. T_d et T_c ont la même pente, à un signe près. Mais T_d est floue à 1,5 °C, T_c à
+            0,5 °C : 8,64 € contre 2,88 €."
+          - "Divise le carré de chaque effet par la somme des carrés. Ces parts n’ont pas d’unité, et ne
+            dépendent ni du zéro ni de l’échelle : 33 % pour T_d, 4 % pour T_c."
+          - "Une grande pente avec un petit doute pèse peu. En janvier : G 33 %, T_d 33 %, Q 30 %, T_c 4 %, C
+            0 %."
+        formule: part locale de l’entrée i = (cᵢ · uᵢ)² / somme des (c · u)²
+        formuleTex: \text{part locale}_i = \dfrac{(c_i\,u_i)^2}{\sum_j (c_j\,u_j)^2}
+        image:
+          fichier: 04-part-locale.webp
+          credit: originale
+          alt: "Deux cadres. Dehors T_d : 5,76 € par °C × 1,5 °C = 8,64 € ; 33 %. Réglage T_c : 5,76 € par °C × 0,5 °C =
+            2,88 € ; 4 %. Dessous : part des carrés, janvier ; 3 fois moins de dispersion, 9 fois moins de
+            part. Titre : même pente, pas le même doute."
+        enSavoirPlus: >-
+          Les cinq effets de janvier, en euros : 8,64 pour G, 8,64 pour T_d, 8,31 pour Q, 2,88 pour T_c, 0
+          pour C. La somme des carrés vaut 226,7, et sa racine 15,06 € : c’est l’incertitude composée u_c de
+          la formule du premier ordre.
+
+
+          = 8,64² / 226,7 = 33 %
+
+          2,88² / 226,7 = 4 %
+
+
+          ## Pourquoi pas 14,78 €, comme avant ?
+
+
+          « Propager des incertitudes dans une simulation » gardait le thermostat exactement à 20 °C. Ici, T_c
+          a son propre doute : une entrée de plus, un peu plus de dispersion.
+
+
+          ## Ce que la part suppose
+
+
+          - des entrées indépendantes
+
+          - une sortie presque droite sur la largeur des écarts
+
+          - des écarts types bien choisis : double u, et le carré est multiplié par 4
+
+
+          Le résultat décrit donc ton doute autant que le modèle.
+      - motCle: une étude muette
+        phrases:
+          - "Passe à avril : 14 °C dehors, 250 W gratuits. Les pertes prévues, 40 × 6 = 240 W, sont couvertes
+            : facture 0 €. Bouge un peu n’importe quelle entrée : toujours 0 €."
+          - "Les cinq pentes sont nulles. L’étude locale dit que rien ne compte, et le programme affiche « ? »
+            : on ne partage pas zéro."
+          - Pourtant, si l’on tire les cinq entrées au hasard, la facture n’est pas nulle dans 45 % des cas.
+            Moyenne 4,49 €, écart type 7,07 €. Une pente ne voit que son point.
+        code: code/05-local.py
+        image:
+          fichier: 05-avril.webp
+          credit: originale
+          alt: "Facture d’avril selon la température dehors T_d, de 10 à 18 °C. Le trait noir descend de plus de 20 €
+            jusqu’à 0 un peu avant 14 °C, puis reste plat. Un point rouge à 14 °C, sur la partie plate.
+            Derrière, une cloche orange centrée sur 14 : la météo possible. En bas : à 14 °C, facture 0 €,
+            pente 0. Titre : avril, plat ici, pentu à côté."
+        enSavoirPlus: >-
+          Le premier bloc de la sortie est janvier, le second avril. Chaque ligne donne une entrée, l’effet
+          d’un écart type en euros, puis sa part locale.
+
+
+          - facture: la formule, avec son plancher à 0 €
+
+          - u: les cinq écarts types ; celui de Q est 100/√3 = 58 W
+
+          - h: un centième d’écart type, d’un seul côté à la fois
+
+
+          ## Un degré de moins
+
+
+          À 13 °C dehors, tout change :
+
+
+          = 40 × 7 − 250 = 30 W
+
+          0,144 × 30 = 4,32 €
+
+
+          Les pentes ne sont plus nulles. Moins d’un écart type plus loin, l’étude locale aurait donné une
+          autre réponse.
+
+
+          ## Le contrôle
+
+
+          Refais l’étude locale en trois ou quatre points éloignés. Si le classement change, elle ne suffit
+          pas. Le chapitre suivant fait de ce contrôle une méthode.
+
+
+          D’où vient le 45 % ? D’une intégration sur les lois, sans tirage.
+    questions:
+      - question: Une entrée a une pente de 10 € par unité et un écart type de 0,2 unité. Une autre a une pente de 1 €
+          et un écart type de 6 unités. Laquelle pèse le plus, au premier ordre ?
+        reponse: "La seconde : 1 × 6 = 6 €, contre 10 × 0,2 = 2 €. En parts : 36/40 = 90 % contre 10 %."
+      - question: "Un rapport annonce : « la sortie est trois fois plus sensible à la température qu’à la pression »,
+          en comparant des pour cent. Que demandes-tu ?"
+        reponse: "En quelle unité est la température : en °C ou en kelvins, le rapport change. Et de combien chaque
+          entrée est vraiment incertaine. Je préfère pente × écart type."
+      - question: Toutes les pentes locales d’un modèle sont nulles. Peux-tu dire que ses entrées ne comptent pas ?
+        reponse: Non. Le point peut être sur un plateau, comme en avril, ou au creux d’une cuvette. Il faut essayer
+          d’autres points, sur toute la largeur du doute.
+  - titre: Balayer tout l’espace, Morris
+    introduction: Un seul point de départ trompe. Prenons-en plusieurs, dispersés au hasard, et refaisons la même
+      étude depuis chacun. En 1991, Max Morris a proposé une façon économe de le faire. Elle trie les entrées
+      avec peu de simulations.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: effet élémentaire (elementary effect)
+        phrases:
+          - "Donne à chaque entrée une étendue : ici, deux écarts types de chaque côté, et de 150 à 350 W pour
+            Q. Place-la sur quatre niveaux : 0, 1/3, 2/3 et 1 de cette étendue."
+          - "Un effet élémentaire : bouge une seule entrée de 2/3 de son étendue, et divise le changement de
+            la sortie par 2/3. Il se lit en euros, pour l’étendue entière."
+          - L’image fait le même geste sur G depuis deux départs. Avec 350 W gratuits, l’effet est nul. Avec
+            150 W, il vaut 15,4 €. L’effet de G dépend de Q.
+        formule: effet = (sortie après − sortie avant) / (±2/3)
+        formuleTex: \text{effet} = \dfrac{y_{\text{après}} - y_{\text{avant}}}{\pm\,2/3}
+        image:
+          fichier: 06-effet.webp
+          credit: originale
+          alt: "Deux cadres, avec 13 °C dehors et un réglage de 19,7 °C. À gauche, chaleur gratuite 350 W : G passe de
+            32 à 42,7, la facture de 0 à 0 €, effet 0. À droite, chaleur gratuite 150 W : même geste, de 9,12
+            à 19,36 €, effet 15,4 €. En bas : effet, le changement divisé par 2/3 de l’étendue. Titre : même
+            geste, deux points de départ."
+        enSavoirPlus: >-
+          Le calcul du cadre de droite, sans arrondir en route :
+
+
+          = 32 × 6,667 − 150 = 63,3 W
+
+          0,144 × 63,3 = 9,12 €
+
+
+          = 42,67 × 6,667 − 150 = 134 W
+
+          0,144 × 134,4 = 19,36 €
+
+
+          = 10,24 / (2/3) = 15,4 €
+
+
+          ## Les étendues
+
+
+          - G: de 32 à 48 W/K
+
+          - T_d: de 11 à 17 °C
+
+          - Q: de 150 à 350 W
+
+          - T_c: de 19 à 21 °C
+
+          - C: de 1,152 à 1,728 MJ/K
+
+
+          ## Pourquoi diviser par ± 2/3 ?
+
+
+          Le geste peut monter ou descendre. Diviser par −2/3 quand il descend garde le bon signe : un effet
+          positif veut toujours dire « la sortie monte avec l’entrée ».
+
+
+          ## Un choix de plus
+
+
+          Deux écarts types, c’est notre décision. Une étendue plus large donnerait des effets plus grands.
+          L’étendue fait partie du résultat.
+      - motCle: trajectoire
+        phrases:
+          - "Une étude depuis un point coûte cher si l’on y revient après chaque geste. Morris n’y revient pas
+            : il part d’un point au hasard, bouge une entrée, reste là, bouge la suivante, et ainsi de suite."
+          - "Avec d entrées, une trajectoire fait d + 1 simulations et donne d effets, un par entrée. Ici, d =
+            5 : six simulations."
+          - On recommence depuis r départs tirés au hasard. Avec r = 10, cela fait 60 simulations. Essayer les
+            quatre niveaux de tout avec tout en demanderait 4⁵ = 1 024.
+        formule: coût = r · (d + 1) simulations
+        formuleTex: \text{coût} = r\,(d + 1) \text{ simulations}
+        image:
+          fichier: 07-trajectoire.webp
+          credit: originale
+          alt: "Facture d’avril le long d’une trajectoire de six points. G monte : la facture reste à 0. Q descend :
+            9,76 €. T_c monte : 17,95 €. C monte : toujours 17,95 €. T_d monte : retour à 0. En bas : un
+            bouton à la fois, chacun une seule fois ; puis un nouveau départ au hasard. Titre : 6 simulations,
+            5 effets."
+        enSavoirPlus: >-
+          La trajectoire de l’image part de G = 32 W/K, T_d = 13 °C, Q = 350 W et T_c = 19,67 °C. Nous l’avons
+          choisie pour montrer chaque cas. Celles du programme sont tirées au hasard.
+
+
+          - G ↑: 0 → 0 €, effet 0
+
+          - Q ↓: 0 → 9,76 €, effet −14,6 €
+
+          - T_c ↑: 9,76 → 17,95 €, effet +12,3 €
+
+          - C ↑: rien ne bouge, effet 0
+
+          - T_d ↑: 17,95 → 0 €, effet −26,9 €
+
+
+          Pour Q, le geste descend :
+
+
+          = 9,76 / (−2/3) = −14,6 €
+
+
+          ## Avec plus d’entrées
+
+
+          - 30 entrées, r = 10: 310 simulations
+
+          - une pente de chaque côté, en 10 points: 610
+
+
+          ## La lettre r
+
+
+          Ici, r compte les départs. Ailleurs dans le parcours, r est un résidu ou un rang.
+      - motCle: moyenne m* et écart type s
+        phrases:
+          - Chaque entrée a maintenant r effets. On les résume par deux nombres.
+          - "m* est la moyenne de leurs valeurs absolues : l’entrée agit-elle, dans un sens ou dans l’autre ?
+            Sans valeur absolue, des effets +6, −6, +6, −6 donneraient 0, et l’on croirait l’entrée inutile."
+          - s est l’écart type des effets, avec leur signe. S’il est petit, l’effet est presque le même
+            partout. S’il est grand, l’effet change d’un départ à l’autre.
+        formule: m* = moyenne des |effets| ; s = écart type des effets
+        formuleTex: \begin{gathered} m^* = \text{moyenne des } |\text{effets}| \\ s = \text{écart type des effets}
+          \end{gathered}
+        image:
+          fichier: 08-deux-nombres.webp
+          credit: originale
+          alt: "Quatre flèches le long d’un axe : +6, −6, +6, −6. Dessous, en rouge : moyenne simple, 0. En vert :
+            moyenne des valeurs absolues, m* = 6. En bas : dispersion des effets, s. Titre : pourquoi des
+            valeurs absolues ?"
+        enSavoirPlus: >-
+          Les livres et les logiciels écrivent souvent μ* et σ. Dans ce parcours, μ et σ ont déjà d’autres
+          rôles : nous gardons m* et s.
+
+
+          ## L’exemple, jusqu’au bout
+
+
+          Pour +6, −6, +6, −6, la moyenne est 0. Avec quatre effets, on divise par 3 :
+
+
+          = s = √(4 × 36 / 3) = 6,9
+
+
+          Ici s dépasse m* : l’effet change même de signe.
+
+
+          ## Où voit-on des signes contraires ?
+
+
+          La pompe à chaleur de « Réduire la variance » : en hiver, un degré de plus économise ; en été, il
+          coûte. Chercher la moyenne simple cacherait la température, l’entrée la plus importante.
+
+
+          ## Le signe garde une utilité
+
+
+          Si la moyenne simple et m* ont la même taille, l’entrée agit toujours dans le même sens, au moins
+          sur les essais faits.
+      - motCle: trier les entrées
+        phrases:
+          - "Avril, dix trajectoires, 60 simulations. L’ordre des m* : T_d 17,3 €, G 7,9 €, T_c 6,5 €, Q 4,8
+            €, C 0 €. L’étude muette parle enfin."
+          - "Vérifie avec dix fois plus : T_d 16,8 €, Q 14,5 €, G 8,6 €, T_c 4,7 €, C 0 €. Q était mal
+            classée. Ce premier essai était très malchanceux : cela arrive une fois sur cent environ."
+          - "L’erreur courante est plus petite : Q passe devant T_d une fois sur quatre. Dix trajectoires
+            donnent l’ordre complet dans 54 % des essais ; cent, dans 98 %."
+        code: code/09-morris.py
+        image:
+          fichier: 09-plan-morris.webp
+          credit: originale
+          alt: "Plan : m* en largeur, s en hauteur, en euros, pour cent trajectoires en avril. C au coin, à 0 et 0. T_c
+            vers 5 et 6. G vers 9 et 9. Q vers 14 et 13. T_d vers 17 et 15. Les points montent presque en
+            ligne. En bas : nos dix premières mettaient Q quatrième, un essai sur 100. Titre : cent
+            trajectoires, avril."
+        enSavoirPlus: >-
+          Le premier bloc de la sortie compte 60 simulations, le second 600, avec une autre graine. Aucune n’a
+          été choisie.
+
+
+          - trajectoire: rend cinq effets
+
+          - sens: +1 si l’entrée monte, −1 si elle descend
+
+          - v: la place de chaque entrée, de 0 à 1
+
+
+          ## Pourquoi garder un essai malchanceux ?
+
+
+          Le remplacer aurait été choisir. Les fréquences de la carte viennent de 20 000 essais de dix
+          trajectoires.
+
+
+          ## Et une entrée presque inutile ?
+
+
+          Ici, C ne peut donner que 0 : la formule ne la lit pas. Dans la simulation par heures du chapitre 5,
+          elle agit un peu : m* = 3,4 €, contre 23 € pour T_d. Dix trajectoires l’ont classée dernière dans
+          nos 2 000 essais.
+
+
+          ## Lire la hauteur
+
+
+          Pour les quatre entrées actives, s est à peu près aussi grand que m*. Leur effet dépend donc
+          fortement du départ.
+
+
+          ## Combien de trajectoires ?
+
+
+          Une revue citée en source conseille entre 4 et 10. Ici, c’est trop peu pour classer T_d et Q.
+      - motCle: ce que Morris ne chiffre pas
+        phrases:
+          - "m* nul : aucun effet vu, on peut sans doute fixer l’entrée. m* grand et s petit : elle agit
+            régulièrement, comme une droite. m* et s grands : son effet varie."
+          - "Mais pourquoi varie-t-il ? Une courbe qui se plie, ou une interaction avec une autre entrée :
+            Morris ne les distingue pas."
+          - "Et m* n’est pas une part du doute. Il traite tous les niveaux à égalité, sans la forme des lois :
+            un mois à 11 °C, rare, compte autant qu’un mois à 13 °C."
+        image:
+          fichier: 10-tri.webp
+          credit: originale
+          alt: "Trois cadres. Gris, m* = 0 : aucun effet vu, à retirer peut-être. Vert, m* grand et s petit : agit
+            régulièrement. Orange, m* et s grands : courbure ou interaction. En bas : il ne dit pas laquelle
+            des deux, ni quelle part de la variance. Titre : ce que Morris sait trier."
+        enSavoirPlus: >-
+          « Sans doute » a un sens précis ici. Un effet qui n’apparaît que dans un coin peut échapper à dix
+          trajectoires.
+
+
+          ## Un cas de chaque sorte
+
+
+          - une courbe seule: y = x². L’effet change selon le départ, sans aucune autre entrée.
+
+          - une interaction: y = x · z. À z fixé, tout est droit ; l’effet de x change quand z change.
+
+
+          Les deux donnent un grand s.
+
+
+          ## Morris sert de filtre
+
+
+          Imagine un code lent avec 40 entrées :
+
+
+          - étape 1: Morris, 10 × 41 = 410 simulations ; il reste 6 entrées actives
+
+          - étape 2: une étude plus fine sur ces 6-là
+
+
+          Avant d’écarter une entrée, demande-toi si la physique est d’accord. Si tu fixes les 34 autres,
+          compare ensuite quelques sorties avec et sans elles.
+    questions:
+      - question: Ton code a 24 entrées et tu peux payer 200 simulations. Combien de trajectoires de Morris ?
+        reponse: Une trajectoire coûte 24 + 1 = 25 simulations. 200 / 25 = 8 trajectoires.
+      - question: "Une entrée a les effets 5,0 ; 5,1 ; 4,9 ; 5,0. Une autre : 0 ; 10 ; 0 ; 10. Compare leurs m* et
+          leurs s."
+        reponse: "m* vaut 5 pour les deux. s est presque nul pour la première : elle agit comme une droite. Il est
+          grand pour la seconde, 5,8 : son effet dépend de l’endroit, par courbure ou par interaction."
+      - question: Morris place une entrée quatrième sur cinq, avec dix trajectoires. Peux-tu l’écarter ?
+        reponse: "Non. Son m* n’est pas nul, et l’ordre de dix trajectoires est fragile : dans la leçon, un essai
+          malchanceux met quatrième une entrée qui passe deuxième avec cent. On n’écarte qu’une entrée dont m*
+          est négligeable, et avec l’accord de la physique."
+  - titre: Partager la variance, Sobol
+    introduction: Morris trie, sans dire combien. Or « Valider un moyen de mesure, MSA et Gage R&R » savait
+      partager une variance entre ses causes. Peut-on faire de même avec les entrées d’une simulation, coudes
+      et interactions compris ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: moyenne par tranche
+        phrases:
+          - Tire beaucoup de factures d’avril, avec la formule. Range-les selon T_d, puis coupe en cinq
+            tranches égales, du plus froid au plus doux. Fais la moyenne de chaque tranche.
+          - "Tu trouves 11,5 ; 5,8 ; 3,3 ; 1,6 et 0,3 €. Dans une tranche, les autres entrées changent encore
+            : leur hasard s’efface dans la moyenne. Ce qui reste vient de T_d."
+          - La variance de ces cinq moyennes, divisée par celle de toutes les factures, vaut 31 %. Avec des
+            tranches de plus en plus fines, elle monte à 37 %.
+        image:
+          fichier: 11-tranches.webp
+          credit: originale
+          alt: "Cinq barres rouges, la facture moyenne d’avril par tranche de T_d, du plus froid au plus doux : 11,5 ;
+            5,8 ; 3,3 ; 1,6 ; 0,3 €. Un trait en tirets marque la moyenne générale, 4,49 €. En bas : 5
+            tranches de T_d, 20 % des tirages chacune. Titre : couper selon la météo, puis faire la moyenne."
+        enSavoirPlus: >-
+          Le calcul, avec la moyenne générale 4,5 € :
+
+
+          = 7,0² + 1,3² + 1,2²
+            + 2,9² + 4,2² = 78,2
+
+          = 78,2 / 5 = 15,6 €²
+
+          15,6 / 7,07² = 31 %
+
+
+          ## Pourquoi 37 % avec des tranches fines ?
+
+
+          Dans la tranche la plus froide, il y a des mois à 12 °C et des mois à 9 °C. Leur différence vient
+          aussi de T_d, mais la moyenne de la tranche l’efface. Des tranches fines ne perdent presque rien.
+
+
+          ## Un nom pour la limite
+
+
+          Quand la tranche se réduit à une seule valeur, sa moyenne s’appelle la moyenne conditionnelle : la
+          facture moyenne sachant T_d.
+
+
+          - à 12 °C: 10,85 €
+
+          - à 14 °C: 3,27 €
+
+          - à 16 °C: 0,22 €
+
+
+          ## Le lien avec les strates
+
+
+          « Réduire la variance » effaçait ainsi la part d’une entrée en la découpant. C’est la même part.
+      - motCle: indice de Sobol du premier ordre
+        phrases:
+          - "Refais ces tranches fines pour chaque entrée. La part obtenue s’appelle l’indice du premier
+            ordre, S_i pour l’entrée numéro i. En avril : T_d 37 %, Q 30 %, G 7 %, T_c 4 %, C 0 %."
+          - "Il se lit comme une promesse : si tu apprenais T_d exactement, et elle seule, la variance de la
+            facture baisserait de 37 %, en moyenne sur ce que tu peux apprendre. Cet indice ne parle que de la
+            variance, pas des pires mois."
+          - La somme ne fait que 77 %. Les cinq entrées sont pourtant les seules causes. Où est passé le reste
+            ?
+        formule: S_i = Var(moyenne de y sachant x_i) / Var(y)
+        formuleTex: S_i = \dfrac{\mathrm{Var}(\text{moyenne de } y \text{ sachant } x_i)}{\mathrm{Var}(y)}
+        image:
+          fichier: 12-premier-ordre.webp
+          credit: originale
+          alt: "Barres horizontales : pertes G 7 %, dehors T_d 37 %, chaleur gratuite Q 30 %, réglage T_c 4 %, capacité
+            C 0 %. Dessous : somme, 77 %. En gris : où sont les 23 % restants ? Titre : indice du premier
+            ordre, avril."
+        enSavoirPlus: >-
+          Le nom vient d’Ilya Sobol. C’est aussi le nom de la suite de points de « Réduire la variance ». Même
+          personne, deux idées : l’indice partage une variance, la suite place des points. L’un se calcule
+          très bien sans l’autre.
+
+
+          ## Pourquoi une baisse « en moyenne » ?
+
+
+          La variance totale se coupe en deux morceaux, comme dans l’analyse de variance :
+
+
+          = Var(y) = entre tranches
+            + moyenne des Var internes
+
+          Le premier morceau est S_i · Var(y). Quand T_d est connue, il ne reste que le second. Si tu apprends
+          « 16 °C », l’écart type tombe à 1 €. Si tu apprends « 11 °C », il monte à 9,9 €, plus que les 7,1 €
+          du départ. La promesse porte sur la moyenne.
+
+
+          ## Ces nombres
+
+
+          Ils viennent d’une intégration, sans tirage. Avant arrondi, la somme est 77,1 %.
+
+
+          ## La lettre S
+
+
+          Ailleurs, S est une somme de carrés. Ici, avec un indice, c’est une part.
+      - motCle: trois boutons
+        phrases:
+          - "Pour le comprendre, prends une sortie minuscule : trois entrées sans unité, tirées à égalité
+            entre −1 et 1. x₁ agit seule. x₂ et x₃ se multiplient, et k règle la force de ce produit."
+          - Au centre, où tout vaut 0, seule x₁ a une pente. Le simulateur montre 256 simulations, rangées
+            selon une entrée, avec la moyenne de huit tranches.
+          - Pousse k à 3. Qui est responsable de la plus grande part de la variance ? Choisis, puis essaie.
+        formule: y = x₁ + k · x₂ · x₃
+        formuleTex: y = x_1 + k\,x_2\,x_3
+        simulation: trois-boutons
+        image:
+          fichier: 13-trois-boutons.webp
+          credit: originale
+          alt: "Trois boutons ronds : x₁ en bleu, x₂ en vert, x₃ en violet. Dessous : y = x₁ + k · x₂ · x₃ ; k, la force
+            de l’interaction. En bas : lequel domine quand k grandit ? Titre : trois boutons, de −1 à 1."
+        enSavoirPlus: >-
+          Les 256 simulations sont placées par une suite de Sobol, toujours la même. Elles ne servent qu’au
+          dessin et aux moyennes par tranche. Les pourcentages de variance écrits sous le graphique sont
+          exacts, calculés à la main.
+
+
+          ## Ce qu’il faut lire
+
+
+          - les points: une simulation chacun
+
+          - la ligne: la moyenne de chaque tranche de l’entrée montrée
+
+          - la phrase: les moyennes extrêmes, puis le partage de la variance
+
+
+          ## À essayer
+
+
+          - k = 0: que devient le nuage quand on montre x₂ ?
+
+          - montre x₁, puis x₂, puis x₃ avec le même k
+
+          - change l’étendue de x₁, sans toucher à k
+
+
+          Regarde les points autant que la ligne.
+      - motCle: décomposition de la variance
+        phrases:
+          - "Avec k = 3, les moyennes par tranche de x₂ sont plates : S₂ = 0, et S₃ = 0 aussi. Pourtant le
+            couple porte 75 % de la variance, x₁ seule 25 %."
+          - "x₂ ne pousse pas y dans un sens. Elle décide si x₃ la fait monter ou descendre : c’est une
+            interaction, comme dans une autre leçon, sur les plans d’expériences. Aucune entrée prise seule ne
+            la montre."
+          - "La variance entière se coupe donc en parts : chaque entrée seule, chaque couple, puis les trois
+            ensemble. Condition : des entrées indépendantes."
+        formule: 1 = S₁ + S₂ + S₃ + S₁₂ + S₁₃ + S₂₃ + S₁₂₃, entrées indépendantes
+        formuleTex: \begin{gathered} 1 = S_1 + S_2 + S_3 \\ {} + S_{12} + S_{13} + S_{23} + S_{123} \\ \text{(entrées
+          indépendantes)} \end{gathered}
+        image:
+          fichier: 14-interaction.webp
+          credit: originale
+          alt: "Le produit x₂ · x₃ selon x₃, de −1 à 1. En vert, x₂ = 1 : une droite qui monte. En violet, x₂ = −1 : une
+            droite qui descend. En tirets gris, la moyenne : plate. En bas : le produit x₂ · x₃, une
+            interaction. Titre : x₂ décide de ce que fait x₃."
+        enSavoirPlus: >-
+          Une entrée à égalité entre −1 et 1 a pour variance 1/3. Celle du produit x₂ · x₃ est (1/3)² = 1/9 :
+
+
+          = Var(x₁) = 1/3
+
+          Var(3 · x₂ · x₃) = 9/9 = 1
+
+          total = 4/3
+
+
+          = S₁ = (1/3) / (4/3) = 25 %
+
+          S₂₃ = 1 / (4/3) = 75 %
+
+
+          ## Et la facture de janvier ?
+
+
+          Écris chaque cloche avec z, compté en écarts types, et Q = 200 + 100x. La puissance devient :
+
+
+          = 400 + 60 z_G − 60 z_d
+            + 20 z_c − 100 x
+            − 6 z_G · z_d + 2 z_G · z_c
+
+          Les variances sont 3 600, 3 600, 400, 3 333, 36 et 4. Les deux produits font 0,4 % du total : en
+          janvier, les effets s’ajoutent presque. L’étude locale y suffisait.
+
+
+          En avril, le plancher à 0 € lie toutes les entrées : 23 % passe en interactions.
+      - motCle: indice total
+        phrases:
+          - "L’indice total d’une entrée réunit tout ce à quoi elle participe : sa part seule, plus toutes ses
+            interactions. Pour x₂, avec k = 3 : 0 + 75 = 75 %."
+          - "Autre lecture : suppose toutes les autres entrées déjà connues. Le total est la part de variance
+            qui reste, en moyenne, à cause de celle-ci."
+          - "La somme des totaux dépasse 100 % dès qu’il y a une interaction : 25 + 75 + 75 = 175 %, car le
+            couple est compté deux fois. L’écart entre total et premier ordre mesure les interactions de
+            l’entrée."
+        formule: total de x₂ = S₂ + S₁₂ + S₂₃ + S₁₂₃
+        formuleTex: \begin{gathered} \text{total de } x_2 = \\ S_2 + S_{12} + S_{23} + S_{123} \end{gathered}
+        image:
+          fichier: 15-total.webp
+          credit: originale
+          alt: "Quatre cadres. En vert : x₂ seule. En gris : couple x₁, x₂ ; couple x₂, x₃ ; les trois ensemble. En bas
+            : premier ordre, le cadre vert seulement ; total, les quatre cadres. Titre : tout ce à quoi x₂
+            participe."
+        enSavoirPlus: >-
+          Deux questions, deux indices :
+
+
+          - quelle entrée mesurer, si je n’en mesure qu’une ? le premier ordre
+
+          - quelle entrée puis-je oublier ? le total
+
+
+          ## Un cas frappant
+
+
+          Avec k = 3, apprends x₂ exactement, et rien d’autre. La variance ne baisse pas du tout, en moyenne :
+          S₂ = 0. Si x₂ vaut 0, il ne reste que 1/3. Si elle vaut 1, il reste :
+
+
+          = 1/3 + 9 × 1/3 = 10/3
+
+
+          C’est plus qu’au départ, 4/3 ! La moyenne sur toutes les valeurs de x₂ redonne 4/3. Mesurer x₂ seule
+          ne sert qu’avec x₃.
+
+
+          ## Calculer le total
+
+
+          = total = moyenne des variances
+            restantes / Var(y)
+
+          La variance restante se prend quand toutes les autres entrées sont fixées.
+
+
+          ## Et les parts des couples ?
+
+
+          Avec d entrées, il y a 2ᵈ − 1 parts : 31 pour cinq, un million pour vingt. On se contente souvent du
+          premier ordre et du total.
+      - motCle: un total de zéro
+        phrases:
+          - "Avril, avec la formule : le total de T_d est 56 %, celui de Q 48 %, G 14 %, T_c 7 %. Celui de C
+            est 0."
+          - "Un total de 0 veut dire : quelles que soient les autres entrées, celle-ci ne change pas la
+            sortie. Tu peux la fixer où tu veux dans son étendue, et ne plus la mesurer. C’est vrai de ce
+            modèle et de ces lois."
+          - "Un premier ordre de 0 ne le permet pas : x₂, dans les trois boutons, avait S₂ = 0 et portait un
+            couple énorme."
+        image:
+          fichier: 16-zero.webp
+          credit: originale
+          alt: "Tableau d’avril : premier ordre, puis total. Pertes G : 7 %, 14 %. Dehors T_d : 37 %, 56 %. Chaleur
+            gratuite Q : 30 %, 48 %. Réglage T_c : 4 %, 7 %. Capacité C : 0 %, 0 %. En bas : total 0, C peut
+            garder n’importe quelle valeur, dans cette formule, qui ne la lit jamais. Titre : avril, seule et
+            au total."
+        enSavoirPlus: >-
+          La formule compte tout le mois d’un bloc. La capacité C, qui dit combien de chaleur la pièce garde,
+          n’y figure pas. Son zéro est donc écrit d’avance : il parle de la formule, pas de la pièce. Le
+          chapitre 5 y revient.
+
+
+          ## Un total presque nul
+
+
+          Avec un total de 1 %, fixer l’entrée déplace encore un peu la sortie. Le doute oublié est petit en
+          moyenne, pas forcément dans chaque cas.
+
+
+          ## Janvier et avril, côte à côte
+
+
+          - janvier: somme des premiers ordres 99,6 %, presque aucune interaction
+
+          - avril: somme 77 %, beaucoup d’interactions
+
+
+          Même pièce, même formule. Les parts dépendent du point autour duquel on tire, et de l’étendue des
+          lois. Une analyse de sensibilité ne se transporte pas d’un mois à l’autre.
+
+
+          ## « Exactement 0 »
+
+
+          En théorie, un total nul laisse échapper des valeurs qui n’arrivent jamais, de probabilité nulle.
+          C’est sans importance ici.
+      - motCle: entrées liées
+        phrases:
+          - "Prends y = x₁ + x₂, deux entrées de même dispersion. Indépendantes, chacune explique 50 % : la
+            somme fait 100 %."
+          - "Lie-les avec une corrélation de 0,8. Connaître x₁ renseigne aussi sur x₂. Les tranches donnent
+            alors 90 % pour chacune : la somme fait 180 %."
+          - Les parts ne s’ajoutent plus, et un premier ordre peut dépasser le total. Avant de lancer un
+            calcul d’indices, demande donc si tes entrées sont indépendantes. Un mois ensoleillé est peut-être
+            aussi un mois doux.
+        formule: part de x₁ par tranches = (1 + ρ) / 2, avec ρ la corrélation
+        formuleTex: "\\begin{gathered} \\text{part de } x_1 = \\dfrac{1 + \\rho}{2} \\\\ \\rho : \\text{corrélation}
+          \\end{gathered}"
+        image:
+          fichier: 17-liees.webp
+          credit: originale
+          alt: "Deux nuages de x₁ et x₂. À gauche, en bleu, sans lien : un nuage rond, 50 % + 50 %. À droite, en rouge,
+            corrélation 0,8 : un nuage allongé qui monte, 90 % + 90 %. En bas : les parts ne s’ajoutent que
+            sans lien. Titre : y = x₁ + x₂, entrées liées."
+        enSavoirPlus: >-
+          Prends deux cloches de variance 1. Sachant x₁, la moyenne de x₂ est 0,8 · x₁. Donc :
+
+
+          = moyenne de y sachant x₁
+
+          = 1,8 · x₁, de variance 3,24
+
+
+          La variance de y vaut 1 + 1 + 2 × 0,8 = 3,6 :
+
+
+          = 3,24 / 3,6 = 90 %
+
+
+          Et le total ? Quand x₂ est connue, il reste de x₁ une variance 1 − 0,8² = 0,36, soit 10 % de 3,6. Le
+          premier ordre, 90 %, dépasse le total, 10 %. Avec des entrées indépendantes, c’est impossible.
+
+
+          ## Que faire ?
+
+
+          - chercher la cause commune: tire l’ensoleillement du mois, puis calcule Q et T_d à partir de lui
+
+          - grouper: traite x₁ et x₂ comme une seule entrée, un couple
+
+          - le dire: « indices calculés avec des entrées supposées indépendantes »
+
+
+          Les programmes de cette leçon échangent des colonnes entre deux tables. Avec des entrées liées, ils
+          fabriqueraient des cas qui n’existent pas.
+    questions:
+      - question: "Une sortie a trois entrées indépendantes : S₁ = 60 %, S₂ = 25 %, S₃ = 0 %. Le total de x₃ est 15 %.
+          Que sais-tu des interactions ?"
+        reponse: "60 + 25 + 0 = 85 % : il reste 15 % d’interactions. Le total de x₃ vaut 15 %, donc x₃ participe à
+          toutes. On ne peut pas la fixer sans risque, malgré S₃ = 0."
+      - question: Pour y = 2 · x₁ + x₂, avec deux entrées indépendantes de même variance, calcule S₁, S₂ et les totaux.
+        reponse: "Les variances sont dans le rapport 4 à 1 : S₁ = 80 %, S₂ = 20 %. Il n’y a pas de produit, donc pas
+          d’interaction : les totaux sont les mêmes, 80 % et 20 %."
+      - question: Un tableau donne une somme des premiers ordres de 130 %, avec des marges de 1 %. Que soupçonnes-tu ?
+        reponse: "Avec des entrées indépendantes, cette somme ne dépasse pas 100 %, au hasard du calcul près. Ici
+          l’écart est trop grand : les entrées sont sans doute liées, ou le programme a une erreur."
+  - titre: Calculer les indices
+    introduction: "Des tranches fines pour chaque entrée, puis une moyenne dans chaque tranche : cela coûterait
+      trop de simulations. Une astuce évite les tranches. Il faudra ensuite la contrôler sur un cas connu, et
+      donner une marge."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: deux tables échangées
+        phrases:
+          - "Tire deux tables indépendantes de N lignes, une colonne par entrée. Puis fabrique une table mêlée
+            : la table 1, avec la seule colonne x₂ prise dans la table 2. Simule les trois : y₁, y₂ et y_m."
+          - "Entre table 1 et table mêlée, seule x₂ change : leurs écarts donnent le total de x₂. Entre table
+            2 et table mêlée, seule x₂ est commune : leur ressemblance donne le premier ordre."
+          - "Une table mêlée par entrée, plus les deux premières : N · (d + 2) simulations. Pour d = 5 et N =
+            1 024 : 7 168."
+        formule: total ≈ moyenne de (y₁ − y_m)² / (2V) ; premier ordre ≈ moyenne de y₂ · (y_m − y₁) / V ; V = Var(y)
+        formuleTex: \begin{gathered} \text{total} \approx \dfrac{\text{moyenne de } (y_1 - y_m)^2}{2V} \\ S \approx
+          \dfrac{\text{moyenne de } y_2\,(y_m - y_1)}{V} \\ V = \mathrm{Var}(y) \end{gathered}
+        image:
+          fichier: 18-deux-tables.webp
+          credit: originale
+          alt: "Trois petites tables de quatre colonnes. Table 1 en bleu, table 2 en rouge, table mêlée en bleu avec sa
+            deuxième colonne en rouge. Dessous : table 1 et mêlée, seule x₂ diffère, donc le total de x₂.
+            Table 2 et mêlée, seule x₂ est commune, donc le premier ordre de x₂. Titre : échanger une
+            colonne."
+        enSavoirPlus: >-
+          Pourquoi diviser par 2 ? Fixe toutes les entrées sauf x₂. y₁ et y_m sont alors deux tirages
+          indépendants de même variance W. La moyenne du carré de leur écart vaut 2W : on retrouve la variance
+          restante, celle du total.
+
+
+          Pour le premier ordre, y₂ et y_m n’ont que x₂ en commun. Leur covariance est la variance de la
+          moyenne sachant x₂. Retrancher y₁, indépendante de y₂, enlève la moyenne au carré.
+
+
+          ## Les noms
+
+
+          La formule du total est due à Jansen, celle du premier ordre à Saltelli et ses collègues, en 2010.
+          SciPy emploie ce choix par défaut dans « sobol_indices ».
+
+
+          ## Et les couples ?
+
+
+          Avec d tables mêlées de plus, on obtient aussi chaque couple. Le coût passe à N · (2d + 2).
+
+
+          ## Un détail utile
+
+
+          Retire à y sa moyenne avant le calcul si elle est grande devant son écart type : le premier ordre
+          sera moins bruité.
+      - motCle: fonction d’Ishigami
+        phrases:
+          - Avant de croire un programme d’indices, donne-lui un cas dont la réponse est connue. La fonction
+            d’Ishigami, à trois entrées entre −π et π, sert souvent à cela.
+          - "Premiers ordres exacts : 31,4 %, 44,2 % et 0. Totaux exacts : 55,8 %, 44,2 % et 24,4 %. L’entrée
+            x₃ n’agit que par son couple avec x₁."
+          - Le programme place les deux tables avec une suite de Sobol. Avec N = 1 024, il retrouve les six
+            valeurs à moins d’un point près. Il a appris à compter ; il reste à savoir à combien près sur un
+            cas inconnu.
+        formule: y = sin x₁ + 7 · sin² x₂ + 0,1 · x₃⁴ · sin x₁
+        formuleTex: \begin{gathered} y = \sin x_1 + 7\sin^2 x_2 \\ {} + 0{,}1\,x_3^4 \sin x_1 \end{gathered}
+        code: code/19-indices.py
+        image:
+          fichier: 19-ishigami.webp
+          credit: originale
+          alt: "Tableau : valeurs exactes (premier ordre, total), premier ordre estimé, total estimé. x₁ : 31 % et 56 %
+            ; 30,9 ± 0,6 % ; 55,5 ± 0,2 %. x₂ : 44 % et 44 % ; 44,3 ± 0,2 % ; 44,2 ± 0,2 %. x₃ : 0 % et 24 % ;
+            −0,2 ± 0,3 % ; 24,4 ± 0,2 %. En bas : 8 séries, N = 1 024, marges à 95 %. Titre : d’abord, un
+            essai dont la réponse est connue."
+        enSavoirPlus: >-
+          La sortie donne deux blocs, N = 64 puis N = 1 024. Sur chaque ligne : le premier ordre S et le
+          total, en parts de 1, avec leur marge à 95 %.
+
+
+          - x1, x2: les deux tables
+
+          - m: la table mêlée
+
+          - k, moy, marge: les huit séries, leur moyenne, la marge
+
+
+          ## D’où viennent les valeurs exactes ?
+
+
+          D’intégrales faites à la main. La variance totale est 13,845. Le terme en x₂ en porte 49/8 = 6,125 :
+
+
+          = 6,125 / 13,845 = 44,2 %
+
+
+          Le facteur sin x₁ a une moyenne nulle : à x₃ fixée, la moyenne de y ne dépend donc pas de x₃. D’où
+          S₃ = 0.
+
+
+          ## Ce que ce contrôle attrape
+
+
+          Une colonne mal échangée, un facteur 2 oublié : les six nombres ne tombent plus juste. Il ne dit
+          rien de ton propre modèle, qui peut être plus rude, avec un seuil par exemple.
+      - motCle: indice négatif et marge
+        phrases:
+          - "Pour x₃, le programme affiche S = −0,002. Une part de variance négative ? Non : une estimation,
+            qui tombe parfois sous 0 quand la vraie valeur est nulle ou presque. Ne l’efface pas, donne sa
+            marge."
+          - "La marge vient de 8 séries brouillées indépendantes, comme dans « Réduire la variance » : t · s_k
+            / √8, avec s_k l’écart type des k = 8 séries et t = 2,36."
+          - À 95 %, N = 64 donne 0,015 ± 0,101. N = 1 024 donne −0,002 ± 0,003. Seul le second permet de dire
+            « presque nul ».
+        formule: marge à 95 % = 2,36 · s_k / √8, pour 8 séries
+        formuleTex: \begin{gathered} \text{marge à 95 \%} = 2{,}36\,\dfrac{s_k}{\sqrt{8}} \\ \text{(8 séries)}
+          \end{gathered}
+        image:
+          fichier: 20-intervalle.webp
+          credit: originale
+          alt: "Axe du premier ordre de x₃, de −0,1 à 0,1, avec un trait en tirets à 0, la valeur exacte. En gris, N =
+            64 : 0,015 ± 0,101, un long intervalle. En vert, N = 1 024 : −0,002 ± 0,003, un intervalle
+            minuscule. En bas : une estimation négative veut dire environ zéro ; marges à 95 %, 8 séries.
+            Titre : premier ordre de x₃, exactement 0."
+        enSavoirPlus: >-
+          Le programme affiche douze intervalles. Dix contiennent la valeur exacte, deux la manquent de peu :
+          S de x₁ avec N = 64, et le total de x₁ avec N = 1 024. Sur douze, on en attendait un environ.
+
+
+          Nous avons tout recommencé cent fois : 95 % des intervalles contiennent la valeur exacte avec N =
+          64, et 97 % avec N = 1 024.
+
+
+          ## Un autre moyen : le rééchantillonnage
+
+
+          Avec des tirages au hasard simples, on peut reprendre les lignes des tables au hasard, avec remise,
+          et recalculer les indices des centaines de fois (bootstrap). Cela ne coûte aucune simulation de
+          plus. SciPy et SALib le proposent.
+
+
+          Avec une suite de Sobol, les lignes sont liées : les séries brouillées sont plus sûres.
+
+
+          ## Combien de simulations ?
+
+
+          = 8 × 1 024 × (3 + 2)
+
+          = 40 960
+
+
+          C’est beaucoup pour un code lent. La carte « lire les parts sur un polynôme » donne une issue.
+      - motCle: lire les parts sur un polynôme
+        phrases:
+          - "Simulation trop lente ? Ajuste un substitut avec peu de calculs, puis étudie le substitut. Avec
+            un chaos polynomial, la variance est une somme de carrés de coefficients : chaque part se lit sans
+            tirage."
+          - "Janvier, 60 simulations, degré 2 : les parts sont exactes. La formule y est un polynôme, sauf
+            quand son plancher joue, presque jamais."
+          - En avril, le plancher fait un coude. Sur ces 60 simulations, le degré 1 manque 32 % de la
+            variance, le degré 2 en manque 7 %, dont près de la moitié faute de simulations. Le degré 1 donne
+            ainsi 41 % à Q, au lieu de 30. Mesure l’erreur du substitut sur des simulations neuves.
+        formule: S_i = somme des c² des termes où x_i est seule / somme de tous les c², sans la constante
+        formuleTex: \begin{gathered} S_i = \dfrac{\sum c^2 \text{ (termes en } x_i \text{ seule)}}{\sum c^2 \text{
+          (tous)}} \\ \text{(sans la constante)} \end{gathered}
+        image:
+          fichier: 21-chaos.webp
+          credit: originale
+          alt: "Tableau : part manquée, part de T_d, part de Q. Janvier, degré 2 : 0 %, 33 %, 30 %. Avril, degré 1 : 32
+            %, 49 %, 41 %. Avril, degré 2 : 7 %, 32 %, 27 %. Dessous : avril, vraies parts, 37 % et 30 % ; 60
+            simulations pour chaque polynôme. En rouge : ce qu’il manque, ses parts le manquent aussi. Titre :
+            lire les parts sur un polynôme."
+        enSavoirPlus: >-
+          La formule de la carte demande des polynômes orthogonaux ramenés à une taille 1 : la moyenne de leur
+          carré vaut 1. Ici, c est le coefficient d’un terme, pas une pente.
+
+
+          ## Le compte
+
+
+          Quatre entrées suffisent, car la formule ignore C. Au degré 2 :
+
+
+          = 6! / (4! · 2!) = 15 termes
+
+
+          Soixante simulations, par moindres carrés : assez en janvier, un peu juste en avril. D’un jeu de 60
+          à l’autre, la part de T_d va d’environ 33 à 41 % (huit essais sur dix). Avec 100 000, le degré 2 ne
+          manque plus que 3,6 % ; le degré 1, encore 30 %.
+
+
+          ## Mesurer ce qui manque
+
+
+          Sur des simulations neuves, divise la moyenne des carrés des erreurs par la variance de la sortie :
+          c’est la part manquée. Avec vingt ou trente cas, elle reste approximative.
+
+
+          ## Un autre substitut
+
+
+          Un processus gaussien convient aussi : on lui applique les deux tables échangées, avec beaucoup de
+          points. Mais N ne réduit alors que l’erreur de tirage, jamais celle du substitut.
+    questions:
+      - question: Tu as 8 entrées et 5 000 simulations. Quel est le plus grand N, puissance de 2, pour une seule série
+          de tables échangées ?
+        reponse: Le coût est N · (8 + 2) = 10 N. Donc N ≤ 500, et la plus grande puissance de 2 est 256, soit 2 560
+          simulations. Il en reste, mais pas assez pour une seconde série complète.
+      - question: Un logiciel affiche S₄ = −0,03 ± 0,05, à 95 %. Un collègue met 0 dans le rapport. Qu’en penses-tu ?
+        reponse: La valeur est compatible avec 0, mais aussi avec 2 %. Il vaut mieux écrire l’estimation et sa marge,
+          ou « au plus 2 % environ ». Écrire 0 cache que l’on n’en sait pas plus.
+      - question: Un substitut explique 80 % de la variance sur des simulations neuves. Il donne un total de 0,1 % à
+          une entrée. Peux-tu l’oublier ?
+        reponse: Pas encore. 20 % de la variance échappent au substitut, et cette entrée peut agir dans cette
+          partie-là. Il faut un meilleur substitut, ou quelques vraies simulations où elle seule bouge.
+  - titre: Décider quoi mesurer
+    introduction: "La formule met la chaleur gratuite Q loin devant les pertes G. Avant de payer une mesure sur
+      cet avis, posons quatre questions. Le modèle est-il le bon ? Peut-on mesurer cette entrée ? Que
+      gagnerait la prévision ? Et surtout : cela changerait-il le choix du gestionnaire, et à quel prix ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: un indice décrit le modèle
+        phrases:
+          - "La formule suppose que la chaleur de midi sert aussi la nuit. Simulons plutôt heure par heure :
+            la nuit est plus froide, et toute la chaleur gratuite arrive entre 10 h et 16 h. Une partie se
+            perd quand la pièce dépasse 20 °C."
+          - Tout change. La facture moyenne passe de 4,50 à 18,20 €. G monte de 7 à 23 %, Q tombe de 30 à 9 %.
+            T_d reste première, avec 59 %.
+          - Aucun des deux calculs d’indices n’est faux. Un indice décrit le modèle, pas la pièce. Nous
+            gardons le modèle par heures, car la nuit existe.
+        code: code/22-heures.py
+        image:
+          fichier: 22-heures.webp
+          credit: originale
+          alt: "Tableau : formule du mois, puis heure par heure. Facture moyenne : 4,5 € ; 18,2 €. Pertes G : 7 %, 23 %.
+            Dehors T_d : 37 %, 59 %. Chaleur gratuite Q : 30 %, 9 %. Réglage T_c : 4 %, 7 %. Capacité C : 0 %,
+            1 %. En bas : G et Q échangent leurs places ; indices du premier ordre. Titre : même avril, autre
+            modèle."
+        enSavoirPlus: >-
+          C’est la simulation de « Réduire la variance », avec T_c et C en plus. L’air varie de 4 °C autour de
+          T_d dans la journée.
+
+
+          ## Lire le programme
+
+
+          - facture: la pièce, heure par heure
+
+          - lois: change des nombres entre 0 et 1 en entrées
+
+          - melanges: les cinq tables mêlées
+
+
+          Chaque ligne de la sortie : le premier ordre S et le total, avec leur marge à 95 %.
+
+
+          ## Le coude a disparu
+
+
+          La somme des premiers ordres est de 99 % : les nuits d’avril demandent presque toujours du
+          chauffage. L’étude locale donne ici 23, 60, 9, 7 et 1 % : elle aurait suffi. Le total de C, lui,
+          passe de 0 à 1,4 % : le « zéro exact » venait de la formule, pas de la physique.
+
+
+          ## Et janvier ?
+
+
+          G 42 %, T_d 37 %, Q 15 %, T_c 4 %. « Réduire la variance » donnait 44, 39 et 16 % : même simulation,
+          mais T_c et C y étaient fixes. Le chapitre 1 donnait 33, 33, 30 et 4 % : la formule compte toute la
+          chaleur de midi.
+      - motCle: hasard ou ignorance ?
+        phrases:
+          - "T_d porte 59 % de la variance : faut-il mieux la mesurer ? C’est la météo d’avril prochain. Aucun
+            thermomètre ne la donnera avant le choix du gestionnaire."
+          - "C’est du hasard, au sens de « Propager des incertitudes dans une simulation ». G et C sont de
+            l’ignorance : elles ont déjà une valeur, qu’un essai peut préciser. Q et T_c se cernent en
+            observant les habitudes."
+          - L’entrée qui pèse le plus n’est donc pas toujours celle qu’on peut améliorer. Parmi les autres, G
+            est en tête, avec 23 %.
+        image:
+          fichier: 23-mesurable.webp
+          credit: originale
+          alt: "Tableau : part, puis mesurable avant avril ? Dehors T_d : 59 %, non, c’est la météo. Pertes G : 23 %,
+            essai de chauffage. Chaleur gratuite Q : 9 %, compteurs de prise. Réglage T_c : 7 %, thermomètre.
+            Capacité C : 1 %, essai de refroidissement. En rouge : la plus grande part est hors d’atteinte. En
+            bas : modèle par heures, avril. Titre : la part, et peut-on la mesurer ?"
+        enSavoirPlus: >-
+          Q mêle les deux. Les appareils se mesurent, avec des compteurs de prise. Le soleil d’avril prochain,
+          non. Une mesure de Q réduit donc le doute, sans jamais l’effacer.
+
+
+          ## Attendre est aussi une option
+
+
+          Si le choix pouvait se faire à la mi-avril, la moitié de la météo serait connue. Une décision
+          reportée vaut parfois une mesure.
+
+
+          ## Se protéger sans savoir
+
+
+          Contre le hasard, on ne mesure pas, on s’organise : une réserve d’argent, ou un forfait, qui fait
+          porter le risque à quelqu’un d’autre.
+
+
+          ## Le plafond
+
+
+          Même si toutes les autres entrées devenaient parfaitement connues, la météo laisserait environ 60 %
+          de la variance :
+
+
+          = 7,6 × √0,6 = 5,9 €
+
+
+          L’écart type ne descendrait pas plus bas, contre 7,6 € aujourd’hui.
+      - motCle: gain sur la prévision
+        phrases:
+          - "Aucune mesure n’est parfaite. Supposons qu’elle divise par deux l’écart type d’une entrée. Sa
+            variance est divisée par 4 : on gagne les trois quarts de sa part."
+          - L’écart type de la facture est de 7,6 €. Mesurer G le ramène à 6,9 € ; T_c, à 7,4 € ; Q, à 7,3 €.
+          - "À 95 %, la facture va d’environ 5 à 34 € aujourd’hui, soit 29,7 € de large. Si l’essai confirme
+            40 W/K pour G : 26,9 € de large. Le meilleur choix ne resserre l’intervalle que d’un dixième : la
+            météo reste."
+        formule: écart type après ≈ écart type avant · √(1 − ¾ · S_i)
+        formuleTex: s_{\text{après}} \approx s_{\text{avant}}\,\sqrt{1 - \tfrac34\,S_i}
+        image:
+          fichier: 24-marge.webp
+          credit: originale
+          alt: "Trois intervalles à 95 % pour la facture d’avril, sur un axe de 0 à 40 €. Aujourd’hui : 29,7 € de large,
+            d’environ 5 à 34 €. Q mesurée : 28,6 € de large. G mesurée : 26,9 € de large. En bas : doute sur
+            une entrée divisé par deux ; la météo garde la barre longue. Titre : la facture d’avril, à 95 %."
+        enSavoirPlus: >-
+          Vérifie avec la formule, pour G puis Q :
+
+
+          = 7,6 × √(1 − 0,75 × 0,23)
+
+          = 6,9 €
+
+
+          = 7,6 × √(1 − 0,75 × 0,09)
+
+          = 7,3 €
+
+
+          Elle est exacte si l’effet de l’entrée est une droite et si elle n’interagit pas. Ici, c’est presque
+          le cas. Nous l’avons aussi vérifiée en refaisant les tirages avec un G resserré.
+
+
+          ## Une moyenne
+
+
+          6,9 € est l’écart type habituel après la mesure, avant d’en connaître le résultat.
+
+
+          ## Pour Q
+
+
+          « Deux fois moins de doute » veut dire ici : savoir dans quelle moitié de l’étendue elle se trouve,
+          de 150 à 250 W ou de 250 à 350 W. L’intervalle de l’image est celui d’une mesure centrée, de 200 à
+          300 W.
+
+
+          ## Le premier ordre, pas le total
+
+
+          On n’améliore qu’une seule entrée : c’est S_i qui compte. Dans ce modèle, les deux indices sont
+          presque égaux. Avec la formule du mois, le total aurait promis trop.
+      - motCle: valeur d’une mesure (value of information)
+        phrases:
+          - "Reviens au choix : forfait à 18 €, ou compteur, 18,20 € en moyenne. Sans mesure, le gestionnaire
+            prend le moins cher en moyenne : le forfait."
+          - "Suppose que des compteurs de prise disent dans quelle moitié est Q, donc que le doute vienne
+            surtout des appareils, pas du soleil. Il prend alors le moins cher dans chaque cas : en moyenne
+            17,1 € au lieu de 18, soit 89 € pour 100 chambres."
+          - "Le même calcul donne 117 € pour G : avant de payer, G reste devant. Mais son essai coûte 80 €,
+            les compteurs 20 €, des prix inventés. Il reste 37 € pour G, 69 € pour Q : c’est le prix qui
+            inverse le classement."
+        formule: valeur = coût moyen du meilleur choix sans mesure − coût moyen du meilleur choix avec mesure
+        formuleTex: \begin{gathered} \text{valeur} = \text{coût sans mesure} \\ {} - \text{coût avec mesure} \\
+          \text{(meilleur choix, en moyenne)} \end{gathered}
+        image:
+          fichier: 25-forfait.webp
+          credit: originale
+          alt: "Un cadre « mesurer Q » mène à deux cas. Moitié basse : compteur 20,2 €, on garde le forfait à 18 €.
+            Moitié haute : compteur 16,2 €, on passe au compteur. Dessous : (18 + 16,2) / 2 = 17,1 € au lieu
+            de 18 ; pour 100 chambres, avant les prix : Q 89 €, G 117 €. Titre : chaleur gratuite Q, qu’est-ce
+            que cela changerait ?"
+        enSavoirPlus: >-
+          Pour G, le résultat de l’essai n’est pas « une moitié », mais une valeur centrale. Vue
+          d’aujourd’hui, elle peut tomber plus haut ou plus bas que 40 W/K, avec un écart type de :
+
+
+          = √(4² − 2²) = 3,5 W/K
+
+
+          Pour chaque résultat possible, on calcule la facture moyenne, on garde le plus petit des deux coûts,
+          puis on fait la moyenne : 16,83 € au lieu de 18.
+
+
+          ## Et si la mesure de Q était floue, elle aussi ?
+
+
+          Elle vaudrait 77 € au lieu de 89 : l’ordre, prix compris, resterait le même. Il change si l’écart de
+          prix entre les deux mesures passe sous 117 − 89 = 28 €.
+
+
+          ## La règle supposée
+
+
+          Le gestionnaire vise la dépense moyenne la plus basse. S’il craint surtout les mauvais mois, ces
+          valeurs changent.
+
+
+          ## Avec la formule du mois
+
+
+          Le compteur coûterait 4,49 € en moyenne, loin sous 18 € : il l’aurait pris sans hésiter. Par heures,
+          les deux choix se valent presque : la formule cachait l’hésitation.
+      - motCle: ce qui renverse le classement
+        phrases:
+          - Le choix d’abord. Avec un forfait à 16 € ou à 20 €, aucune des deux mesures ne rembourse son prix.
+            À prix égaux, G serait devant. Les parts de variance, elles, n’ont pas bougé.
+          - "Les lois ensuite. Si G est déjà connue à 5 % près (écart type de 2 W/K), la part de Q dépasse la
+            sienne : 11 % contre 7 %."
+          - "Le modèle enfin. Si la moitié de la chaleur gratuite arrive jour et nuit, la part de Q dépasse
+            celle de G. Mais le compteur ne coûte plus que 11,3 € en moyenne : prends-le, sans rien mesurer."
+        image:
+          fichier: 26-renverse.webp
+          credit: originale
+          alt: "Tableau des indices du premier ordre de G et de Q, en avril. Nos hypothèses : 23 %, 9 %. G déjà connue à
+            5 % : 7 %, 11 %. Q de 50 à 450 W : 17 %, 30 %. La moitié de Q jour et nuit : 17 %, 23 %. Formule
+            du mois : 7 %, 30 %. En bas : la moitié jour et nuit, le compteur gagne. Titre : quand Q
+            passe-t-elle devant G ?"
+        enSavoirPlus: >-
+          La valeur d’une mesure pour 100 chambres, selon le forfait :
+
+
+          - forfait à 16 €: G 46 €, Q 0 €
+
+          - forfait à 18 €: G 117 €, Q 89 €
+
+          - forfait à 20 €: G 56 €, Q 9 €
+
+
+          Avant de payer, G reste devant à chaque fois. Mais une mesure ne vaut quelque chose que si l’on
+          hésite : loin de 18,20 €, le choix est déjà fait.
+
+
+          ## Si la chaleur s’étale, forfait à 18 €
+
+
+          Part reçue jour et nuit, puis compteur moyen et valeur des mesures :
+
+
+          - rien: 18,2 € ; G 117 €, Q 89 €
+
+          - un cinquième: 15,4 € ; G 32 €, Q 0 €
+
+          - la moitié: 11,3 € ; G 1 €, Q 0 €
+
+
+          ## Une étendue plus large
+
+
+          Si Q va de 50 à 450 W, sa part passe à 30 %, contre 17 % pour G. Écris de telles conditions à côté
+          de ta réponse.
+      - motCle: quel paramètre mieux mesurer ?
+        phrases:
+          - "Demande d’abord quand arrive la chaleur gratuite : c’est sans frais. Si un cinquième arrive jour
+            et nuit, prends le compteur : il bat le forfait à 18 €, et aucune des deux mesures n’est
+            rentable."
+          - "Sinon, avec notre modèle par heures et nos lois, pour mieux prévoir la facture : les pertes G.
+            T_d pèse plus, mais c’est la météo à venir."
+          - "Pour choisir face au forfait à 18 € : la chaleur gratuite Q. Elle rapporte 69 € net pour 100
+            chambres, contre 37 € pour G, car nous avons supposé sa mesure 60 € moins chère. À 16 € ou à 20 €,
+            ne mesure rien."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Trois cadres. Orange, 1 : la chaleur gratuite arrive-t-elle aussi la nuit ? Un cinquième suffit : prends
+            le compteur. Bleu, 2 : sinon, pour mieux connaître la facture, les pertes G. Vert, 3 : pour un
+            forfait à 18 €, à nos prix, la chaleur gratuite Q. En bas : à 16 € ou à 20 €, aucune des deux.
+            Titre : laquelle mieux mesurer ?"
+        enSavoirPlus: >-
+          ## Une phrase prête à l’emploi
+
+
+          « D’après notre simulation par heures, avec toute la chaleur gratuite entre 10 h et 16 h, la météo
+          porte 59 % de la variance de la facture d’avril, et les pertes G 23 %. Mesurer G ramènerait l’écart
+          type de 7,6 à 6,9 €. Face au forfait à 18 €, des compteurs de prise à 20 € rapportent plus, s’ils
+          divisent par deux le doute sur Q. Entrées supposées indépendantes. »
+
+
+          ## La même méthode ailleurs
+
+
+          Dans « Thermique d’un bâtiment », mesurer le mur ou la pompe ramenait l’écart type de 59 à 46 ou 47
+          kWh. C’est une part de variance :
+
+
+          = 1 − (46 / 59)² = 39 %
+
+
+          ## Ce que nous n’avons pas fait
+
+
+          - comparer à de vraies factures: aucun indice ne remplace cette validation
+
+          - vérifier que des compteurs de prise divisent vraiment par deux le doute sur Q
+
+          - mesurer plusieurs entrées ensemble: les gains ne s’ajoutent pas toujours
+      - motCle: choisir sa méthode
+        phrases:
+          - Commence par pente × écart type, en plusieurs points. Si les parts restent les mêmes, cela suffit
+            souvent.
+          - Beaucoup d’entrées et un code lent ? Morris, pour écarter celles qui ne font rien ; avec cinq
+            entrées seulement, il n’est pas le meilleur choix. Il te faut des parts, ou des interactions ? Les
+            indices de Sobol, avec leur marge, si les entrées sont indépendantes. Code trop lent pour cela ?
+            Un substitut, dont tu mesures l’erreur.
+          - "Un choix à faire ? Calcule ce que la mesure y changerait, prix compris. Et avant tout : demande
+            quelles entrées tu peux vraiment améliorer."
+        image:
+          fichier: 28-choisir.webp
+          credit: originale
+          alt: "Quatre lignes. Presque des droites : pentes × dispersion. Beaucoup d’entrées, code lent : Morris. Parts
+            et interactions : indices de Sobol. Un choix à faire : valeur de la mesure. En bas : demande
+            d’abord, que puis-je mesurer ? Titre : quelle méthode ?"
+        enSavoirPlus: >-
+          Les coûts, pour d entrées :
+
+
+          - local: 2d + 1 simulations par point
+
+          - Morris: r · (d + 1), avec r de 10 à 100
+
+          - Sobol: N · (d + 2) par série, N de 64 à des milliers
+
+          - polynôme: quelques fois le nombre de termes
+
+
+          ## À budget égal ?
+
+
+          Avril, formule du mois, 55 à 60 simulations. Part des essais qui rangent bien les quatre entrées
+          actives, à 5 points près :
+
+
+          - polynôme de degré 2: 90 %
+
+          - pentes en cinq points: 80 %
+
+          - Morris: 55 %
+
+          - régression linéaire: 50 %
+
+
+          Morris sert quand les entrées sont nombreuses : son coût croît doucement, et il ne suppose aucune
+          forme.
+
+
+          ## Quand la variance ne convient pas
+
+
+          Pour un risque rare, l’entrée qui pèse sur la variance n’est pas toujours celle qui cause les pires
+          cas. Étudie alors directement la probabilité de dépasser la limite, avec les tirages de « Réduire la
+          variance ».
+    questions:
+      - question: Une entrée a S = 40 %. Une mesure diviserait son écart type par deux. De combien baisse l’écart type
+          de la sortie, si l’effet est une droite sans interaction ?
+        reponse: "√(1 − 0,75 × 0,40) = √0,70 = 0,84 : il baisse de 16 % seulement. Une grande part de variance donne
+          un gain modeste sur l’écart type."
+      - question: Tu choisis entre deux solutions. Une mesure a deux résultats possibles, à égalité. Dans les deux
+          cas, tu garderais la solution A. Que vaut cette mesure ?
+        reponse: Rien pour ce choix, même si elle réduit beaucoup la variance. Elle peut servir à autre chose, comme
+          prévoir un budget.
+      - question: "Un article annonce : « le paramètre p n’a aucune influence : son indice total est 0 ». Quelles
+          questions poses-tu ?"
+        reponse: Dans quel modèle ? Avec quelle étendue pour p et quelles lois pour les autres ? Avec quelle marge ?
+          Et par un substitut ? Dans la leçon, C avait un total de 0 dans la formule, et 1,4 % dans la
+          simulation par heures.

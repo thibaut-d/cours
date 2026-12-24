@@ -1,0 +1,1389 @@
+# Leçon en brouillon (vague 5, leçon V3).
+# Public : supérieur, spécialisation. Frontière : indices de Sobol, écart de modèle et réseaux de neurones sont dans d’autres leçons.
+# Exemple : un silencieux d’échappement (gaz à 500 m/s, bruit du moteur inventé à 100, 200 et 300 Hz). Le calcul est immédiat ; il est joué comme s’il durait une nuit.
+# Lettres : x longueur de la chambre (cm), y niveau calculé (dB), ℓ longueur du noyau (cm), ρ corrélation, K matrice de covariance des nuits,
+# m₀ et u₀ moyenne et écart type a priori, m₁ et u₁ a posteriori (dB), η pépite (dB), σ écart type d’un vrai bruit, b meilleure nuit.
+# Nombres : scripts/simulation/processus-gaussiens-et-substituts.py, code/ et le simulateur.
+titre: Surrogate models and Gaussian processes
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 68
+langue: en
+statut: brouillon
+resume: Replace a simulation that is too slow with a fast model that states its own doubt. Build it from the
+  normal distribution, choose its kernel, check its band, then let it suggest the next run.
+sources:
+  - libelle: "Rasmussen and Williams · Gaussian Processes for Machine Learning, chapter 2: distribution over
+      functions, posterior mean and variance, Cholesky computation (algorithm 2.1)"
+    url: https://gaussianprocess.org/gpml/chapters/RW2.pdf
+  - libelle: "Rasmussen and Williams · chapter 4: squared exponential, Matérn, and why the first is often too smooth"
+    url: https://gaussianprocess.org/gpml/chapters/RW4.pdf
+  - libelle: "Rasmussen and Williams · chapter 5: likelihood of the lengths, multiple optima, leave-one-out"
+    url: https://gaussianprocess.org/gpml/chapters/RW5.pdf
+  - libelle: "Gramacy · Surrogates, chapter 5: jitter or nugget, return to the mean far from the points, cubic cost"
+    url: https://bookdown.org/rbg/surrogates/chap5.html
+  - libelle: "Gramacy · Surrogates, chapter 4: Latin hypercube and designs that spread the points"
+    url: https://bookdown.org/rbg/surrogates/chap4.html
+  - libelle: "Frazier · A Tutorial on Bayesian Optimization: expected improvement, exploration and exploitation,
+      fewer than twenty inputs"
+    url: https://arxiv.org/abs/1807.02811
+  - libelle: "Loeppky, Sacks and Welch · Choosing the Sample Size of a Computer Experiment: the rule of ten runs
+      per input and its limits"
+    url: https://www.asc.ohio-state.edu/statistics/comp_exp/jour.club/LoeppkySacksWelch_TNX2009.pdf
+  - libelle: "Wikipedia · Transmission loss (duct acoustics): the simple chamber formula and its conditions"
+    url: https://en.wikipedia.org/wiki/Transmission_loss_(duct_acoustics)
+introduction: >-
+  An exhaust silencer is a chamber wider than the pipe. Its length changes the noise that comes out. A team is
+  looking for the right length with a simulation, but each run takes a night. They would like a thousand
+  answers. Can we guess them from a few nights, and know how far off we may be?
+
+
+  Yes, under conditions. We learn a fast function from a few runs. The Gaussian process has one advantage: it
+  also gives a band of doubt. That band can lie. A good part of the lesson teaches you to check it.
+
+
+  You need the normal distribution in several variables from “From randomness to data”, the prior and the
+  likelihood from “Estimating, from likelihood to Bayes”, and the Cholesky factorisation from “Solving a
+  linear system”. The Latin hypercube comes from “Reducing the variance”. The four programs use NumPy, and the
+  last one SciPy. You can skip them.
+
+
+  By the end, you will be able to build a surrogate, read its band and choose the next run. Our silencer is
+  invented. Its simulation is really an instant formula, which we play as if it took a night: we count the
+  nights, and we can compare every answer with the truth.
+chapitres:
+  - titre: Replacing a slow code
+    introduction: One night of computing for one length. The team has a thousand questions and a few weeks. Before
+      looking for a clever method, let us try the simplest curves, and count.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the silencer and the question
+        phrases:
+          - The engine noise enters through a pipe, crosses a wider chamber, then leaves. The chamber sends
+            part of the sound back.
+          - We write x for its length, from 20 to 120 cm, and y for the noise at the outlet, in decibels (dB).
+            The smaller y is, the better.
+          - A simulation gives y for a chosen x. It takes a night. So in this lesson, “a night” means “a run”.
+        image:
+          fichier: 01-situation.webp
+          credit: originale
+          alt: "A narrow pipe, a wide chamber, then a narrow pipe. On the left, engine noise comes in; on the right,
+            noise goes out, in dB. Under the chamber: x = 20 to 120 cm. At the bottom: one length = one night
+            of computing. Title: how long should the chamber be?"
+        enSavoirPlus: >-
+          ## Our pretend night
+
+          The real calculation takes less than a millisecond. It is the plane-wave formula for a chamber ten
+          times wider, in cross-section, than the pipe:
+
+
+          = h = ¼ · 9.9² · sin²(k · x)
+
+          drop = 10 · log₁₀(1 + h)
+
+
+          Here 9.9 comes from 10 − 1/10, and k is 2π times the frequency, divided by the speed of sound. In k
+          · x, the length is in metres.
+
+
+          ## The invented data
+
+          - exhaust gas: hot, sound at 500 m/s
+
+          - engine: 98, 100 and 92 dB, at 100, 200 and 300 Hz
+
+
+          We subtract the drop at each frequency, then add up the energies.
+
+
+          ## What the formula leaves out
+
+          The sound sent back by the end of the pipe, the flow of the gas, the vibrating walls, the
+          high-pitched sounds. A real study computes them, and that is what takes a night.
+      - motCle: surrogate model
+        phrases:
+          - "A thousand runs, one night each: 2 years and 9 months. Nobody will wait."
+          - So we compute a few nights, then learn a fast function that imitates them. That is a surrogate
+            model, or surrogate.
+          - The surrogate is not the simulation. It guesses between the nights, and we must say how far off it
+            may be.
+        image:
+          fichier: 02-mille-nuits.webp
+          credit: originale
+          alt: "On the left, a large block of a thousand small squares: 1,000 nights, 2 years, 9 months. On the right,
+            50 squares, 50 nights, then an arrow to a box “surrogate”, then 1,000 answers in under a second.
+            At the bottom: fast, but approximate. Title: a fast stand-in for a slow code."
+        enSavoirPlus: >-
+          The duration:
+
+
+          = 1,000 / 365.25 = 2.74 years
+
+
+          ## What are a thousand answers for?
+
+          - drawing a map: the noise for every length
+
+          - propagating a doubt: the real length varies from part to part
+
+          - finding the best setting: and seeing whether it is the only one
+
+
+          “Propagating uncertainties in a simulation” asked for ten thousand draws. With a slow code, a
+          surrogate is one way to get there.
+
+
+          ## Two different errors
+
+          The surrogate differs from the simulation. The simulation differs from the real silencer. This
+          lesson is only about the first gap. The second shows up with measurements, as in “Verifying and
+          validating a simulation”.
+      - motCle: two simple surrogates
+        phrases:
+          - Six nights, every 20 cm, give 96.2, 91.9, 90.0, 92.9, 91.8 and 98.8 dB.
+          - "A parabola, the degree-2 surface from “Design of experiments”, has only one dip. It misses the
+            bump near 80 cm: up to 2.6 dB off. A cubic spline goes through the six points, but is still 1.5 dB
+            off at worst."
+          - We know this because we know the true curve. The spline itself says nothing about its doubt.
+        image:
+          fichier: 03-parabole.webp
+          credit: originale
+          alt: "Six black points, from 20 to 120 cm. A dashed purple parabola with a single dip: 2.6 dB off at worst. A
+            blue spline through all the points, with two dips: 1.5 dB off at worst. Axes: length in cm, noise
+            in dB. Title: six nights, two simple curves."
+        enSavoirPlus: >-
+          ## When the parabola is enough
+
+          Stay near the dip, from 45 to 77 cm, with six nights every 5 cm, from 50 to 75 cm. The parabola is
+          then only 0.36 dB off at worst. In a small range with a single dip, it is simple, fast and easy to
+          explain.
+
+
+          ## When the spline is enough
+
+          A single input, a smooth curve, and enough nights for one more night to change nothing important.
+          “Interpolation and approximation” shows how to predict its error.
+
+
+          ## What is missing
+
+          Here, the largest error of the spline is at 73 cm, between two nights. Without the true curve,
+          nothing points to it. We would like a surrogate that says by itself: “here, I am not sure”.
+      - motCle: what a surrogate is worth
+        phrases:
+          - "Count all the nights: those used to learn, and those kept to check. For example 40 + 10 = 50."
+          - "With a thousand questions, the surrogate saves 950 of them. With only thirty questions, run the
+            simulation thirty times: it is quicker, and has no surrogate error."
+          - "The surrogate error must also stay small compared with what you want to tell apart: here, say 1
+            dB, an invented limit."
+        formule: nights to learn + nights to check < number of questions
+        formuleTex: \begin{gathered} n_{\text{learn}} + n_{\text{check}} \\ < \text{number of questions} \end{gathered}
+        image:
+          fichier: 04-utile.webp
+          credit: originale
+          alt: "A long bar: questions to answer, 1,000. A bar twenty times shorter: nights to learn and check, 40 + 10.
+            In red: only 30 questions? Run the slow code itself. Title: is it worth it? Count the nights."
+        enSavoirPlus: >-
+          ## Try something simpler first
+
+          - speed up the code: a coarser mesh, once checked, is sometimes enough
+
+          - run in parallel: ten machines do ten nights in one
+
+          - shrink the question: do we really need a thousand answers?
+
+
+          ## A limit to set beforehand
+
+          The team wants to tell apart two silencers that differ by 1 dB. A surrogate that is 0.1 dB off is
+          fine; one that is 2 dB off is useless, however fast.
+
+
+          Write this limit down before looking at the results. Otherwise it is tempting to adapt it to the
+          error you got.
+    questions:
+      - question: Your code takes 6 hours. You need 80 results, and you estimate that a surrogate would take 60 runs
+          to learn and 15 to check. What do you do?
+        reponse: I run all 80. The surrogate only saves 80 − 75 = 5, and adds its own error. It would become useful if
+          the number of results needed rose to several hundred.
+      - question: "A spline goes exactly through your eight runs. A colleague concludes: “The surrogate error is
+          zero.” What do you answer?"
+        reponse: It is zero at the eight points, by construction. Elsewhere, we do not know. You must guess runs that
+          were not used to build it, then compare.
+  - titre: A distribution over functions
+    introduction: "We want to guess the noise where nothing has been computed, with an honest doubt. The idea: two
+      neighbouring lengths give similar noises. The normal distribution in several variables can express
+      this."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: two linked noises
+        phrases:
+          - "Before any run, the team relies on other silencers: the noise is around m₀ = 94 dB, with a
+            standard deviation u₀ = 3 dB. This is the prior, the same at every length."
+          - Take 40 and 50 cm. If one is noisy, the other probably is too. We describe them by a normal
+            distribution in two variables, with a correlation ρ = 0.88.
+          - This value is an assumption. The card “covariance kernel” will say where it comes from.
+        image:
+          fichier: 05-deux-nuits.webp
+          credit: originale
+          alt: "Two tilted ellipses, one inside the other, centred at 94 dB. Noise at 40 cm across, noise at 50 cm up.
+            The large one contains 95% of the pairs. ρ = 0.88. Title: two lengths, 10 cm apart."
+        enSavoirPlus: >-
+          ## The covariance matrix
+
+          The covariance is the correlation times the two standard deviations:
+
+
+          = 0.88 × 3 × 3 = 7.9 dB²
+
+
+          So the matrix is, in dB²:
+
+
+          = [9 7.9 ; 7.9 9]
+
+
+          ## Where is the randomness?
+
+          Nowhere in the simulation: run again, it gives the same number. The distribution describes what we
+          do not know before computing, like the prior in “Estimating, from likelihood to Bayes”.
+
+
+          ## Where do 94 and 3 come from?
+
+          They are invented here, as a memory of other silencers. Without such a memory, we take the mean of
+          the nights for m₀, and tune u₀ on the data. We will do so later.
+      - motCle: conditioning on one night
+        phrases:
+          - "The night at 40 cm has been run: y = 91.9 dB, 2.1 less than expected. What becomes of our idea of
+            the noise at 50 cm?"
+          - "It goes down too, by a share ρ of that gap: m₁ = 94 + 0.8825 × (−2.1) = 92.15 dB. And the doubt
+            shrinks: u₁ = 1.41 dB instead of 3."
+          - "m₁ and u₁ are the posterior mean and standard deviation: what we think after the night. The true
+            value is 90.67 dB, a little over one standard deviation away."
+        formule: m₁ = m₀ + ρ · (y − m₀); u₁ = u₀ · √(1 − ρ²)
+        formuleTex: \begin{gathered} m_1 = m_0 + \rho\,(y - m_0) \\ u_1 = u_0\sqrt{1 - \rho^2} \end{gathered}
+        image:
+          fichier: 06-conditionner.webp
+          credit: originale
+          alt: "Two bells for the noise at 50 cm. Before, in grey: centre 94 dB, standard deviation (sd) 3. After, in
+            blue, taller and narrower: centre 92.15 dB, sd 1.41. Title: one night at 40 cm, 91.9 dB."
+        enSavoirPlus: >-
+          ## A cut through the hill
+
+          The distribution in two variables is a hill. Knowing that the noise at 40 cm is 91.9 means cutting
+          it along a straight line. The slice, rescaled to an area of 1, is again a bell. We accept this here
+          without proof.
+
+
+          ## Working out the doubt
+
+          = 0.8825² = 0.7788
+
+          1 − 0.7788 = 0.2212
+
+          3 × √0.2212 = 1.41 dB
+
+
+          ## Two extreme cases
+
+          - ρ = 0: nothing changes, m₁ = 94 and u₁ = 3
+
+          - ρ = 1: the doubt falls to 0, the two noises are tied exactly
+
+
+          ## Remark
+
+          u₁ does not depend on y. Only the distance between the two lengths matters. So the doubt of a design
+          can be known before the first night is run, if the kernel is already fixed.
+      - motCle: covariance kernel
+        phrases:
+          - "We need a correlation for each pair of lengths. We compute it with a function of their distance
+            d: this is the kernel."
+          - "The best known is the squared exponential. Its length ℓ says how far apart two nights still look
+            alike. With ℓ = 20 cm: 0.88 at 10 cm, 0.61 at 20 cm, 0.14 at 40 cm."
+          - The covariance of two noises is then u₀² · ρ(d). Choosing ℓ is making an assumption. The next
+            chapter teaches you how.
+        formule: ρ(d) = e^(−d² / (2ℓ²))
+        formuleTex: \rho(d) = e^{-d^2/(2\ell^2)}
+        image:
+          fichier: 07-noyau.webp
+          credit: originale
+          alt: "A purple curve starts at 1 and falls towards 0 as the distance goes from 0 to 80 cm. Three points: 0.88
+            at 10 cm, 0.61 at 20 cm, 0.14 at 40 cm. Length ℓ = 20 cm. Axes: distance d, correlation ρ. Title:
+            close lengths, similar noise."
+        enSavoirPlus: >-
+          The calculation for 10 cm:
+
+
+          = d² / (2ℓ²) = 100 / 800 = 0.125
+
+          e^(−0.125) = 0.8825
+
+
+          ## Any function at all?
+
+          No. With an allowed kernel, no combination of nights has a negative variance. The covariance matrix
+          is then positive definite, or nearly so, and Cholesky runs to the end. The squared exponential is
+          allowed. “1 if d is smaller than ℓ, 0 otherwise” is not.
+
+
+          ## A forbidden example
+
+          Three lengths: 0, 15 and 30 cm, with that last rule and ℓ = 20 cm. The first resembles the second,
+          the second resembles the third, but the first does not resemble the third:
+
+
+          = variance = 3 − 2 − 2 = −1
+
+
+          This is the variance, in u₀², of “first − second + third”. It would be negative: impossible.
+
+
+          ## The letter ℓ
+
+          In “Interpolation and approximation”, ℓ named the Lagrange polynomials. Here, it is a length, in cm.
+      - motCle: Gaussian process
+        phrases:
+          - "Now take all the lengths at once. A Gaussian process says: whichever lengths you choose, in
+            finite number, their noises together follow a normal distribution in several variables."
+          - "You only need to give m₀ and the kernel. A draw is no longer a number: it is a whole curve. So we
+            have a distribution over functions."
+          - The image shows five curves drawn before any night. At each length, 95% of the curves pass between
+            88.1 and 99.9 dB.
+        formule: "94 ± 1.96 × 3 dB: from 88.1 to 99.9 dB, at 95%"
+        formuleTex: \begin{gathered} 94 \pm 1.96 \times 3\ \text{dB} \\ 88.1\ \text{to}\ 99.9\ \text{dB}\ (95\%)
+          \end{gathered}
+        image:
+          fichier: 08-processus.webp
+          credit: originale
+          alt: "Five smooth curves in different colours, from 20 to 120 cm, around a dashed line at 94 dB. A light band
+            runs from 88 to 100 dB; one of the curves leaves it on the right. At the bottom: length, noise,
+            before any night. Title: five functions drawn at random."
+        enSavoirPlus: >-
+          ## Drawing a curve
+
+          “Propagating uncertainties in a simulation” does it for two linked inputs. For 51 lengths:
+
+
+          - write the matrix K: covariances of the 51 noises, two by two
+
+          - factorise: K = G · Gᵀ, with Cholesky
+
+          - draw z: 51 independent normal numbers, with standard deviation 1
+
+          - compute m₀ + G · z: the 51 heights of one curve
+
+
+          The curves in the image come from a generator with a fixed seed, 2026. They were not hand-picked.
+
+
+          ## One curve leaves the band
+
+          That is normal. The band contains 95% of the curves at each length, taken alone. Over the whole
+          width, a curve has more chances to leave it.
+
+
+          ## The name
+
+          “Process” means a family of random quantities, here one per length. “Gaussian” recalls the normal
+          distribution.
+      - motCle: conditioning on several nights
+        phrases:
+          - "Add the night at 60 cm: 90.0 dB. At 50 cm, we are 10 cm from both nights, and they are 20 cm
+            apart. By symmetry, they have the same weight p."
+          - p = 0.8825 / (1 + 0.6065) = 0.549. So m₁ = 94 + 0.549 × (−2.1 − 4.0) = 90.65 dB, and the doubt
+            falls to u₁ = 0.52 dB.
+          - "The true value is 90.67 dB: such a good answer is partly luck. The program does this calculation
+            for any set of nights."
+        formule: "m₁ = m₀ + k · K⁻¹(y − m₀); u₁² = u₀² − k · K⁻¹k; K: covariances of the nights; k: covariances with
+          x"
+        formuleTex: "\\begin{gathered} m_1 = m_0 + k \\cdot K^{-1}(y - m_0) \\\\ u_1^2 = u_0^2 - k \\cdot K^{-1} k
+          \\\\ K : \\text{covariances of nights} \\\\ k : \\text{covariances with } x \\end{gathered}"
+        code: code/01-bande.py
+        image:
+          fichier: 09-ensemble.webp
+          credit: originale
+          alt: "Two black points, at 40 cm and 60 cm. The blue curve goes through them, with a very thin band between
+            them and a wide one far away. A red line at 50 cm. Text: at 50 cm, 90.65 dB, sd 0.52 instead of
+            1.41. Title: two nights: they work together."
+        enSavoirPlus: >-
+          ## Where does the weight p come from?
+
+          We solve K · w = k, with K = 9 · [1 0.6065 ; 0.6065 1] and k = 9 · (0.8825, 0.8825). Both weights w
+          equal p, and each row says:
+
+
+          = p + 0.6065 · p = 0.8825
+
+
+          ## Why not 0.8825 each?
+
+          The two nights already resemble each other. Counting each in full would count twice what they say in
+          common.
+
+
+          ## The doubt
+
+          = 2 × 0.5493 × 0.8825 = 0.9695
+
+          1 − 0.9695 = 0.0305
+
+          3 × √0.0305 = 0.52 dB
+
+
+          ## In the program
+
+          “ou” (French for “where”) holds the lengths where we guess. We do not invert K: we factorise K = G ·
+          Gᵀ, then solve two triangular systems. It prints the number n of nights, the length, m₁, then u₁. A
+          very small number is added to the diagonal of K; the card “nugget” will say why.
+      - motCle: mean and band
+        phrases:
+          - With the six nights and ℓ = 20 cm, draw m₁ everywhere, then a band from m₁ − 1.96 · u₁ to m₁ +
+            1.96 · u₁. It closes on each night and opens between them.
+          - "It reads: “if the model is right, the noise at this point has a 95% chance of being inside”.
+            Everything lies in the “if”."
+          - Here, the band contains only 37% of the 101 lengths of the true curve. It looks good, and it lies.
+            We had chosen ℓ = 20 cm for no reason.
+        formule: "95% band: m₁ ± 1.96 · u₁, under the model"
+        formuleTex: \begin{gathered} m_1 \pm 1.96\,u_1 \\ (95\%,\ \text{under the model}) \end{gathered}
+        image:
+          fichier: 10-bande.webp
+          credit: originale
+          alt: "Six black points, a blue curve and a narrow band. The true curve, in green dashes, leaves the band
+            between the nights, especially near 70 cm and 85 cm. Text: inside the band, 37%. ℓ = 20 cm. Title:
+            a fine band… and the truth."
+        enSavoirPlus: >-
+          ## One precise point
+
+          At 85 cm, the model gives m₁ = 92.59 dB and u₁ = 0.18 dB. The true value is 93.63 dB:
+
+
+          = (93.63 − 92.59) / 0.18 ≈ 6
+
+
+          The truth is nearly 6 standard deviations away.
+
+
+          Under a correct model, such a gap would almost never happen.
+
+
+          ## Why so sure?
+
+          With ℓ = 20 cm, the model assumes very gentle curves, with no narrow bump. Nights every 20 cm are
+          then enough to fix almost everything. The real bump, near 83 cm, is narrower than anything it
+          imagines.
+
+
+          ## What does “95% of the lengths” mean?
+
+          The band promises 95% at each point, under the model. Counting the covered lengths is a check, not a
+          definition. Neighbouring points go wrong together: we would not land exactly on 95%, even with a
+          good model.
+      - motCle: far from the nights
+        phrases:
+          - Now ask for the noise at 200 cm, 80 cm from the last night. The model answers 94 dB, with a
+            standard deviation of 3 dB.
+          - That is exactly the prior. The nights are too far away to say anything, so m₁ goes back to m₀ and
+            u₁ to u₀.
+          - "This is not a prediction: it is an admission that we know nothing. Just after 120 cm, it is
+            worse: the curve keeps rising on its momentum, then falls back for no physical reason."
+        formule: "far from every night: m₁ → m₀ and u₁ → u₀"
+        formuleTex: "\\begin{gathered} \\text{far from every night} : \\\\ m_1 \\to m_0, \\quad u_1 \\to u_0
+          \\end{gathered}"
+        image:
+          fichier: 11-loin.webp
+          credit: originale
+          alt: "Six nights from 20 to 120 cm, with a thin band. Beyond, on a grey background, “nothing computed”: the
+            curve rises a little, then comes back to 94 dB, and the band widens to a fixed width. Title: far
+            from the nights: only the prior."
+        enSavoirPlus: >-
+          80 cm from the last night, with ℓ = 20 cm:
+
+
+          = ρ(80) = e^(−8) = 0.0003
+
+
+          No night has any weight.
+
+
+          ## And the truth at 200 cm?
+
+          Our formula gives 90.67 dB. That is inside the band, from 88.1 to 99.9 dB, but so wide a band would
+          contain almost any of the team’s silencers.
+
+
+          ## Compare with the parabola
+
+          Far from the runs, the parabola of “Design of experiments” went off to absurd values, without
+          warning. The Gaussian process stops at the prior and widens its band. That is more cautious, if u₀
+          is reasonable. It is not more knowledgeable.
+
+
+          ## The rule
+
+          Keep your questions inside the computed range. If you must leave it, compute a night out there.
+    questions:
+      - question: "Prior: 94 dB, standard deviation 3 dB. One night gives 97 dB, and its correlation with the point
+          you want is 0.6. Work out m₁ and u₁."
+        reponse: m₁ = 94 + 0.6 × 3 = 95.8 dB. u₁ = 3 × √(1 − 0.36) = 3 × 0.8 = 2.4 dB.
+      - question: At a night already computed, what are m₁ and u₁, if the simulation has no noise?
+        reponse: The distance is zero, so ρ = 1. m₁ is the computed value, and u₁ = 0. The curve goes through the
+          night and the band closes there.
+      - question: Your surrogate gives 94 ± 5.9 dB at 95%, with m₀ = 94 dB and u₀ = 3 dB. What have you learned about
+          this point?
+        reponse: "Nothing: 1.96 × 3 = 5.9, that is the prior, untouched. All the nights are too far away, on the scale
+          of ℓ. You need to compute one closer."
+  - titre: Choosing a kernel
+    introduction: "The band promised 95% and delivered only 37. The calculation was right: the assumption was
+      wrong. What exactly do we assume, and how can the nights correct that choice?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: length and amplitude
+        phrases:
+          - "Keep the six nights and change ℓ. With 5 cm, the model forgets each night very quickly: the curve
+            goes back to 94 dB between them, and the band is huge. It contains everything, but teaches
+            nothing."
+          - With 30 cm, it feels sure everywhere, and contains only 7% of the true curve. With 10 cm, it
+            contains 100% and is still usable.
+          - The amplitude u₀ sets the height of the variations. With ℓ fixed and no nugget, doubling u₀
+            doubles the width of the band, without moving the mean.
+        image:
+          fichier: 12-longueur.webp
+          credit: originale
+          alt: "Three small charts of the same six nights. ℓ = 5 cm: a very wide band between the nights, it covers
+            100%. ℓ = 10 cm: a medium band, 100%. ℓ = 30 cm: an almost invisible band, 7%. Green dashes: the
+            true curve. Title: same six nights, three lengths."
+        enSavoirPlus: >-
+          ## Reading ℓ
+
+          A night is mostly useful within ℓ of itself. With nights every 20 cm, the midpoint is 10 cm away:
+
+
+          - ℓ = 5 cm: ρ = 0.14, the midpoint is almost unknown
+
+          - ℓ = 10 cm: ρ = 0.61
+
+          - ℓ = 30 cm: ρ = 0.95, the midpoint is almost fixed
+
+
+          ## Why u₀ does not move the mean
+
+          In m₁, k and K are both multiplied by u₀². The ratio does not change. In u₁², everything is
+          multiplied by u₀².
+
+
+          ## Too wide a band is also a flaw
+
+          Containing 100% is not enough. A band from 0 to 200 dB would contain everything. We want the
+          narrowest band that still keeps its promise.
+      - motCle: smoothness, Matérn kernel
+        phrases:
+          - The kernel also says how smooth the curves are. The squared exponential imagines only perfectly
+            smooth curves. Many physical phenomena are not that smooth.
+          - "The Matérn 5/2 kernel is more flexible: its curves have a slope and a curvature, but nothing is
+            promised beyond that. It is a common starting choice."
+          - At the other end, the plain exponential, e^(−d/ℓ), gives broken curves, with no defined slope.
+        formule: "Matérn 5/2: ρ(d) = (1 + q + q²/3) · e^(−q), with q = √5 · d/ℓ"
+        formuleTex: \begin{gathered} \rho(d) = \left(1 + q + \tfrac{q^2}{3}\right) e^{-q} \\ q = \sqrt{5}\,d/\ell
+          \end{gathered}
+        image:
+          fichier: 13-regularite.webp
+          credit: originale
+          alt: "Three draws. Exponential: a jagged line, full of small teeth. Matérn 5/2: a smooth curve. Squared
+            exponential: a very smooth curve. One random draw each, same length ℓ. Title: how smooth is the
+            answer?"
+        enSavoirPlus: >-
+          ## How many derivatives?
+
+          - exponential: continuous curve, no derivative
+
+          - Matérn 3/2: one derivative
+
+          - Matérn 5/2: two derivatives
+
+          - squared exponential: as many as you like
+
+
+          ## What the sources say
+
+          Rasmussen and Williams report Stein’s argument: assuming a perfectly smooth curve is unrealistic for
+          many physical processes. He recommends the Matérn family. They add that the squared exponential is
+          probably still the most widely used.
+
+
+          ## And our silencer?
+
+          Its formula is smooth, but its bump is narrow and its dips are wide. So a single ℓ for the whole
+          curve is already an approximation, with any of these kernels.
+
+
+          ## Comparing two lengths
+
+          An ℓ of 20 cm does not have the same effect in two different kernels. Compare the curves you get,
+          not the lengths.
+      - motCle: the most likely length
+        phrases:
+          - "For each ℓ, the model gives a density to the whole set of nights: this is the likelihood ℒ(ℓ). We
+            keep the length where it is highest."
+          - It balances two forces. Too large a length explains the nights badly. Too small a length explains
+            anything, so it predicts nothing precise.
+          - "With six nights and Matérn 5/2, ln ℒ has no summit. Add five nights in the middle of the
+            intervals: with eleven, the summit is at ℓ = 19 cm, and u₀ = 3.4 dB."
+        formule: ln ℒ = −½ r · K⁻¹r − ½ ln(det K) − (n/2) ln(2π); r = y − m₀, n nights
+        formuleTex: \begin{gathered} \ln\mathcal{L} = -\tfrac12\, r \cdot K^{-1} r \\ {} - \tfrac12 \ln(\det K) -
+          \tfrac n2 \ln(2\pi) \\ r = y - m_0,\ n \text{ nights} \end{gathered}
+        code: code/02-longueur.py
+        image:
+          fichier: 14-vraisemblance.webp
+          credit: originale
+          alt: "ln ℒ against the length ℓ, from 3 to 100 cm. In grey, six nights: flat then falling, no summit. In
+            purple, eleven nights: a hump, with its summit marked at 19 cm. Title: which length is most
+            plausible?"
+        enSavoirPlus: >-
+          This is the density of the normal distribution in several variables, taken at y.
+
+
+          ## Two opposing terms
+
+          - −½ r · K⁻¹r: large and negative if the nights surprise the model
+
+          - −½ ln(det K): penalises a model ready to accept anything
+
+
+          ## The amplitude, without a search
+
+          For each ℓ, the best amplitude has a direct formula. Write K = u₀² · C, where C contains only
+          correlations:
+
+
+          = u₀² = r · C⁻¹r / n
+
+
+          Only ℓ is left to search for.
+
+
+          ## A broad summit
+
+          With eleven nights, every length from 9 to 36 cm remains plausible: its ln ℒ is within 1.92 of the
+          summit, the usual, approximate 95% threshold. The band behaves as if 19 cm were certain.
+
+
+          ## In the program
+
+          “ln_L” returns ln ℒ and u₀; “nuit” (night) is the simulation. It prints ln ℒ for ℓ = 3, 6, 12, 19,
+          40 and 80 cm, then the best of 300 lengths, from 3 to 200 cm.
+      - motCle: the traps of the likelihood
+        phrases:
+          - "Few nights: with 30, 45, 60 and 110 cm, the squared exponential model prefers ℓ = 30 cm among 5,
+            10, 15, 20 and 30. Its band contains only 49% of the true curve. It has not seen the bump."
+          - "Answer at the edge: with six nights, the best length is the smallest one tried. That means “I see
+            no link between the nights”, not “ℓ is 3 cm”."
+          - "Two summits: with eight nights, we find 17 cm and about 70 cm, two different stories. A search
+            can stop on the worse one. So always plot ln ℒ."
+        image:
+          fichier: 15-pieges.webp
+          credit: originale
+          alt: "Three frames. Too few nights: 4 nights, a thin band that the true curve leaves, it covers 49%. At the
+            edge: 6 nights, ln ℒ against ℓ, flat on the left then falling. Two summits: 8 nights, ln ℒ against
+            ℓ, with a hump then a fall out of the frame. At the bottom: always look at the curve of ln ℒ.
+            Title: three traps."
+        enSavoirPlus: >-
+          ## Few nights
+
+          With u₀ = 3 dB, ln ℒ is, for the four nights:
+
+
+          - ℓ = 5 cm: −9.4
+
+          - ℓ = 10 cm: −9.0
+
+          - ℓ = 20 cm: −8.0
+
+          - ℓ = 30 cm: −7.6
+
+
+          The gap between 10 and 30 cm is 1.4: a likelihood ratio of about 4. That is not much. Four nights do
+          not separate these lengths, and the best of the five is the least cautious.
+
+
+          ## Eight nights, two summits
+
+          They appear with the squared exponential. The one at 17 cm is much higher: the other is too low for
+          the frame of the image. Rasmussen and Williams show a similar case, and say that these multiple
+          summits exist without being a disaster in practice.
+
+
+          ## Protecting yourself
+
+          Start the search from several points, set bounds on ℓ, and check the band.
+      - motCle: nugget (jitter)
+        phrases:
+          - "Two nights 1 mm apart, with ℓ = 20 cm: their rows in K are almost equal. The condition number κ
+            is 160,000. Many crowded nights are worse: with one per centimetre, Cholesky fails."
+          - "The remedy: add a very small number η² to the diagonal of K. It is called a nugget. Here η =
+            0.003 dB, far less than what interests us."
+          - The curve no longer goes exactly through the nights, but, for our six nights, within a thousandth
+            of a decibel. And it is better not to crowd the nights.
+        formule: K + η² · I, with η = 0.003 dB
+        formuleTex: K + \eta^2 I, \quad \eta = 0.003\ \text{dB}
+        image:
+          fichier: 16-pepite.webp
+          credit: originale
+          alt: "A table of correlations: 1 and 0.9999875, then 0.9999875 and 1. Beside it: nearly equal rows, κ =
+            160,000. Below: 101 nights, one per cm; plain, Cholesky fails; with a nugget, it works. At the
+            bottom: nugget, a tiny number added to the diagonal. Title: two nights 1 mm apart."
+        enSavoirPlus: >-
+          ## The condition number of the two nights
+
+          The eigenvalues of [1 ρ ; ρ 1] are 1 + ρ and 1 − ρ:
+
+
+          = 1 − ρ = 0.0000125
+
+          κ ≈ 2 / 0.0000125 = 160,000
+
+
+          You can lose about five digits, by the rule in “Solving a linear system”.
+
+
+          ## The 101 nights
+
+          In theory, K is positive definite. In practice, its smallest eigenvalue is smaller than the rounding
+          errors. Cholesky then meets the square root of a negative number. With η² = 10⁻⁶ · u₀², κ comes down
+          to about 4 · 10⁷ and the calculation goes through.
+
+
+          ## What size?
+
+          The smallest that lets the calculation through, without exceeding the precision of the simulation.
+          Too large a nugget smooths the curve and widens the band: it becomes noise.
+
+
+          ## Elsewhere
+
+          λ played a similar part in “Newton, quasi-Newton and nonlinear fitting”, and β in “Inverse problems
+          and regularisation”: we strengthen a diagonal.
+      - motCle: nugget or real noise
+        phrases:
+          - "Our simulation, run again, gives the same number: the curve must go through the night. The nugget
+            only serves the computer."
+          - A simulation that uses random draws, or a measurement, changes each time. Its standard deviation σ
+            is real noise. We add σ² to the diagonal, and the curve passes only near the point.
+          - With σ = 0.5 dB, the night at 40 cm gives m₁ = 91.96 dB instead of 91.9, and a doubt u₁ = 0.49 dB
+            on the spot, instead of almost 0.
+        formule: "K + σ² · I: σ, standard deviation of a repeated result"
+        formuleTex: "\\begin{gathered} K + \\sigma^2 I \\\\ \\sigma : \\text{sd of a repeated result} \\end{gathered}"
+        image:
+          fichier: 17-bruit.webp
+          credit: originale
+          alt: "Two charts around one night at 40 cm, 91.9 dB. On the left, a nugget of 0.003 dB: the band closes on the
+            point; rerun, same answer. On the right, noise σ = 0.5 dB: the band keeps some thickness at the
+            point; rerun, another answer. Title: through the point, or near it?"
+        enSavoirPlus: >-
+          ## The calculation with noise
+
+          A single night, at the same place: the covariance is u₀² = 9, and K becomes 9 + 0.25.
+
+
+          = 9 / 9.25 = 0.973
+
+          m₁ = 94 − 0.973 × 2.1 = 91.96
+
+          u₁² = 9 − 81 / 9.25 = 0.243
+
+          u₁ = 0.49 dB
+
+
+          ## A curve or a measurement?
+
+          u₁ is the doubt about the curve. If you want to predict a new measurement, it will have its own
+          noise: the variance becomes u₁² + σ².
+
+
+          ## Repeat a night?
+
+          Without noise, it is a wasted night. With noise, repeating reveals σ, and tightens the doubt, like
+          the repeats in “Design of experiments”.
+
+
+          ## Do not hide a flaw
+
+          If the model fits badly, it is tempting to enlarge σ. First check by running the same calculation
+          twice. A simulation without random draws has no noise of this kind.
+      - motCle: guessing each night without it
+        phrases:
+          - "No true curve at hand? Remove one night, guess it from the others, and count the gap in standard
+            deviations: z = (y − m₁) / u₁. Repeat for each night. This is a cross-validation."
+          - "If the model is suitable, |z| exceeds 1.96 about one time in twenty. With ℓ = 20 cm, four nights
+            out of six exceed it, up to 3.4: the check catches the bad model. With 10 cm, none does."
+          - It costs no extra night. But “none out of six” does not prove the 95%.
+        formule: z = (y − m₁) / u₁, with m₁ and u₁ computed without that night
+        formuleTex: "\\begin{gathered} z = \\dfrac{y - m_1}{u_1} \\\\ m_1, u_1 : \\text{without that night}
+          \\end{gathered}"
+        code: code/03-controle.py
+        image:
+          fichier: 18-mis-de-cote.webp
+          credit: originale
+          alt: "For each night, from 20 to 120 cm, the gap z. A green band runs from −1.96 to 1.96. In red, ℓ = 20 cm: 4
+            points out of 6 outside. In blue, ℓ = 10 cm: all inside. Title: guess each night without it."
+        enSavoirPlus: >-
+          The program prints the six values of z for each length, then how many exceed 1.96.
+
+
+          ## With eleven nights
+
+          Take Matérn 5/2 again, ℓ = 19 cm and u₀ = 3.4 dB. Ten values of z stay below 1.8; the eleventh, at
+          the edge, is 1.956, just under 1.96. The check raises no objection, but only just.
+
+
+          Yet the band contains 87% of the true curve, not 95%. All the missed lengths are between 74 and 87
+          cm, on the bump. The typical error is 0.25 dB, and the worst 0.9 dB.
+
+
+          ## What this check does not see
+
+          It only tests where there are nights. Between them, it knows nothing. And the nights at the edge,
+          guessed from outside, are the hardest.
+
+
+          ## The typical error
+
+          It is the square root of the mean of the squared gaps.
+      - motCle: when the band lies
+        phrases:
+          - "Another study: we keep an 83 cm chamber, add a closed tube on the side, and vary the length of
+            that tube. Six nights all give 93.7 or 93.8 dB."
+          - The band, tuned by the likelihood, runs from 93.7 to 93.9 dB. The six nights, guessed one by one,
+            pass the check. Yet at 42 cm, the noise drops to 89.7 dB.
+          - "The model has seen only flatness, so it promises flatness. A narrow dip between two nights stays
+            invisible, and the night-by-night check cannot see it: only physics, or one more night, can reveal
+            it."
+        image:
+          fichier: 19-fente.webp
+          credit: originale
+          alt: "Six points lined up near 93.8 dB, and a very thin blue band, from 93.7 to 93.9 dB. The true curve, in
+            green dashes, plunges to 89.7 dB near 42 cm, then spikes up near 62 cm. Axes: length of the side
+            tube, noise. Title: six quiet nights, a hidden dip."
+        enSavoirPlus: >-
+          ## Why this dip?
+
+          A closed tube of 41.7 cm is a quarter of the wavelength of sound at 300 Hz:
+
+
+          = 500 / 300 / 4 = 0.417 m
+
+
+          It then sends that sound back almost entirely. Acoustics would have suggested a night there.
+
+
+          ## Promise and reality
+
+          Matérn 5/2, m₀ the mean of the nights, ℓ = 18 cm and u₀ = 0.04 dB. The band contains 56% of the true
+          curve, instead of 95%. All six |z| stay below 1.9.
+
+
+          ## A step
+
+          Another trial, invented: 95 dB before 70 cm, 91 dB after. With six nights, the squared exponential
+          and ℓ = 20 cm, the mean rises to 95.6, falls to 90.5, and the band contains 60% of the step. The
+          nights do show the jump, but not where it is. And guessed one by one, they pass the check: the
+          largest |z| is 1.6. Better one model on each side, if you know where the jump is.
+    questions:
+      - question: A program returns ℓ = 200 cm, exactly the largest value allowed. What do you do?
+        reponse: "I do not read this number as a measurement: the search hit its limit. I plot ln ℒ, widen the
+          interval, and ask whether the output really depends on this input. A huge length says that the
+          output changes very little with it, on these nights."
+      - question: Your simulation has no randomness, but you set σ = 1 dB “so that Cholesky goes through”. What have
+          you changed without meaning to?
+        reponse: The curve no longer goes through the nights, and the band keeps a standard deviation of about 1 dB
+          even where everything is known. A nugget of a few thousandths was enough.
+      - question: "Ten nights guessed one by one: five |z| exceed 1.96. Is the model too sure or not sure enough?"
+        reponse: "Too sure. We expected about one in twenty, so 0 or 1 in ten. The bands are too narrow: try a shorter
+          length or a less smooth kernel, or look for a step."
+      - question: "Ten nights guessed one by one: all ten |z| are below 0.1. Good news?"
+        reponse: "Only partly. The mean guesses very well, but the bands are far too wide for its errors: under a
+          correct model, |z| would exceed 0.1 nine times out of ten. The amplitude is probably too large, or
+          the length too short."
+  - titre: Placing the next run
+    introduction: "So far, the nights were given. But they are expensive: where should they go? First all
+      together, knowing nothing. Then one by one, listening to the model."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: design of computer experiments
+        phrases:
+          - "The real project has two chambers in a row, joined by 10 cm of pipe. Each measures from 20 to 90
+            cm: there are two inputs."
+          - "A simulation without randomness is not repeated: doing it again teaches nothing. So we spread the
+            points. The Latin hypercube from “Reducing the variance” gives each input one night per slice."
+          - "A common rule of thumb to start with: ten nights per input, so 20. We take 40, because the
+            response has bumps."
+        image:
+          fichier: 20-plan.webp
+          credit: originale
+          alt: "A square ruled into 40 columns and 40 rows, with 40 black points spread out. Across, chamber 1, from 20
+            to 90 cm; up, chamber 2. On the right: one night in each column, one in each row. Title: 40
+            nights, two chambers."
+        enSavoirPlus: >-
+          ## Our design
+
+          Fixed seed, not hand-picked. The image shows the points as drawn. Each length is then rounded to the
+          centimetre: a few nights then change slice. The two chambers have cross-sections 10 and 5 times that
+          of the pipe.
+
+
+          ## How many nights?
+
+          Here is the typical error of the surrogate, over a thousand pairs. It is the median of twenty
+          different designs:
+
+
+          - 10 nights: 1.3 dB
+
+          - 20 nights: 0.7 dB
+
+          - 40 nights: 0.4 dB
+
+
+          Loeppky, Sacks and Welch defend the rule of ten nights per input as a first design. They also say
+          that it is not enough when the response is complicated.
+
+
+          ## A bad draw
+
+          Chance can leave a large gap. People often draw several hypercubes, and keep the one whose points
+          are best spread.
+
+
+          ## What about the corners?
+
+          “Design of experiments” put runs at the corners, to fit a simple formula despite noise. Here there
+          is no noise, and the shape is unknown: we fill the interior.
+      - motCle: ten nights to check
+        phrases:
+          - The kernel is Matérn 5/2, m₀ the mean of the 40 nights, and each input gets its own length. The 40
+            nights and the likelihood give about 60 cm for the first chamber and 40 cm for the second.
+          - Then ten new nights, drawn at random, used for nothing else. Nine errors stay below 0.4 dB; the
+            tenth is 1.8 dB. Nine 95% bands out of ten contain the true value.
+          - "Is nine out of ten good? Perhaps. Ten nights judge a band poorly: a band that held only 80% of
+            the time would often do just as well."
+        formule: d² / ℓ² becomes d₁² / ℓ₁² + d₂² / ℓ₂²
+        formuleTex: \dfrac{d^2}{\ell^2} \;\to\; \dfrac{d_1^2}{\ell_1^2} + \dfrac{d_2^2}{\ell_2^2}
+        image:
+          fichier: 21-validation.webp
+          credit: originale
+          alt: "Ten points near a dashed diagonal: computed noise across, guessed noise up, from 90 to 102 dB. Each
+            point carries its vertical band. Nine bands, in blue, touch the diagonal; one red point is off.
+            Text: 9 bands out of 10 hold, 1 does not. Title: ten new nights judge the model."
+        enSavoirPlus: >-
+          d₁ and d₂ are the differences in length of each chamber; ℓ₁ and ℓ₂, their kernel lengths.
+
+
+          ## Finding ℓ₁ and ℓ₂
+
+          We try nine values per input, from 10 to 160 cm: 57 and 40 cm win. Trying every centimetre gives 61
+          and 38 cm, and one more band misses: 8 out of 10.
+
+
+          ## With a thousand pairs
+
+          Our calculation is fast, so let us cheat:
+
+
+          - typical error: 0.43 dB, against 1.4 for a degree-2 surface
+
+          - worst error: 2.8 dB
+
+          - 95% bands that held: 84%
+
+
+          Too sure of itself. Over twenty other designs of 40 nights: 86% as a median.
+
+
+          ## Why the checks stay silent
+
+          A band that holds 84 times out of 100 shows at least nine good ones in ten, one time in two:
+
+
+          = 0.84¹⁰ = 0.175
+
+          10 × 0.84⁹ × 0.16 = 0.333
+
+          total = 0.51
+
+
+          Guessing each of the 40 nights without it gives no warning either: only one leaves its band, where
+          two were expected.
+      - motCle: where should the next night go?
+        phrases:
+          - Go back to a single chamber, and look for the least noisy length. Four nights are done. The best
+            is at 60 cm, and a big gap stretches to 110 cm.
+          - "Near the best night, the noise is surely low, but we already know a lot there. In the gap, we
+            know almost nothing: it may hide something better, or worse."
+          - "For each length, the model computes the expected gain: by how much, on average, it would beat the
+            best night. It suggests the most promising one. Predict its choice, then set ℓ."
+        simulation: prochaine-nuit
+        image:
+          fichier: 22-prochain.webp
+          credit: originale
+          alt: "Four points: 30, 45, 60 and 110 cm. The one at 60 cm, the lowest, is marked “best so far”. Two large
+            question marks, on the left and in the gap between 60 and 110 cm. Text: near the best, or in the
+            gap? Title: where should the next night go?"
+        enSavoirPlus: >-
+          ## What the simulator does
+
+          It uses the squared exponential, with m₀ = 94 dB and u₀ = 3 dB, to the nearest centimetre. The first
+          four nights are fixed. The fifth and sixth are the ones the model chooses with the length you have
+          set.
+
+
+          ## What to look at
+
+          - the arrow: the next night suggested
+
+          - the band: wide or thin at that place?
+
+          - the dashes: the true curve, which the team does not know
+
+
+          ## A question to keep
+
+          The choice depends on ℓ, and ℓ is an assumption. Change it without changing the nights: does the
+          model’s advice change much? If it does, that advice is fragile.
+      - motCle: expected improvement
+        phrases:
+          - The expected gain has a formula. Let b be the best night, here 90 dB. At some point, the model
+            expects m₁ = 92 dB, with a standard deviation u₁ = 2 dB. On average, this point is worse. But its
+            bell reaches a little below 90 dB.
+          - "The gain is b minus the noise obtained, or 0 if we do no better. Its mean under the bell is
+            called the expected improvement. Here: 0.17 dB."
+          - "A rule that scores each point in this way is an acquisition function. To exploit is to dig where
+            the mean is good; to explore is to go where the doubt is large. A safe point, at 90.5 dB with a
+            standard deviation of 0.3, promises only 0.006 dB: here, the bold bet wins."
+        formule: "gain = (b − m₁) · Φ(z) + u₁ · φ(z); z = (b − m₁) / u₁; φ: standard bell; Φ: area to the left of z"
+        formuleTex: "\\begin{gathered} \\text{gain} = (b - m_1)\\,\\Phi(z) + u_1\\,\\varphi(z) \\\\ z = (b - m_1)/u_1
+          \\\\ \\varphi : \\text{standard bell} \\\\ \\Phi : \\text{area left of } z \\end{gathered}"
+        image:
+          fichier: 23-amelioration.webp
+          credit: originale
+          alt: "Two bells, each drawn to its own height, and a dashed red line at 90 dB: the best night. At the top,
+            narrow, the safe bet: 90.5 dB, sd 0.3, gain 0.006 dB. Below, wide, the bold bet: 92 dB, sd 2, gain
+            0.167 dB. The part below 90 dB is coloured. At the bottom: the bold bet wins this time. Title:
+            safe bet or bold bet?"
+        enSavoirPlus: >-
+          Apply the formula to the bold bet:
+
+
+          = z = (90 − 92) / 2 = −1
+
+          Φ(−1) = 0.1587
+
+          φ(−1) = 0.2420
+
+          −2 × 0.1587 = −0.317
+
+          2 × 0.2420 = 0.484
+
+          0.484 − 0.317 = 0.167 dB
+
+
+          The first term grows when the mean is good, the second when the doubt is large. With a standard
+          deviation of only 0.5 dB, the bold bet would lose.
+
+
+          ## Its limits
+
+          This gain is a mean over the curves the model imagines. If the band is wrong, so is the gain. And it
+          looks only one night ahead.
+
+
+          ## Other rules
+
+          - probability of improving: it forgets by how much
+
+          - lower bound, m₁ − c · u₁: a larger c explores more
+
+          - largest u₁: for a good map everywhere
+
+
+          ## The letters
+
+          φ is a phase elsewhere. Here, it is the bell with mean 0 and standard deviation 1, and Φ is its
+          cumulative distribution function. z still counts a gap in standard deviations.
+    questions:
+      - question: Your simulation has three inputs and contains no randomness. How many nights for a first design, and
+          how many repeats?
+        reponse: "About 3 × 10 = 30 nights, spread by a Latin hypercube, and no repeats. It is a start: if the check
+          shows large errors, more are needed."
+      - question: At a point, m₁ equals the best night b, and u₁ = 1 dB. What is the expected improvement? (φ(0) =
+          0.399)
+        reponse: The first term is zero and z = 0. What remains is u₁ · φ(0) = 0.399 dB, about 0.4 dB. Doubt alone
+          gives hope of a gain.
+      - question: You chose ℓ while also looking at your ten check nights. Can you still report the error measured on
+          them?
+        reponse: "Not as a check: they were used for learning, and the error is likely to be flattering. You need new
+          nights, or you must say clearly how they were used."
+  - titre: Optimising with few runs
+    introduction: "We know how to score each point. Now we chain the steps: a night, an update, a new suggestion.
+      Is it really better than spreading all the nights in advance? And what about the opening question, the
+      thousand answers?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: Bayesian optimisation
+        phrases:
+          - "The loop has four moves: fit the model, compute the expected gain everywhere, run the best-scored
+            night, start again."
+          - "Start from 30, 50, 90 and 110 cm, with ℓ = 15 cm. The model asks for 65 cm, then 60, then 75.
+            Then the expected gain falls below 0.05 dB, the limit we had set: we stop."
+          - Seven nights in all, and 89.95 dB at 65 cm. The true minimum is 89.94 dB, at 64 cm. Trying every
+            centimetre would have taken 101 nights.
+        code: code/04-boucle.py
+        image:
+          fichier: 24-boucle.webp
+          credit: originale
+          alt: "The true curve in green dashes, with two dips. In black, the first 4 nights. In red, those chosen by the
+            model: 5 and 6 at the bottom of the left dip, 7 further right, on the slope of the bump. ℓ = 15
+            cm. Title: one night after another."
+        enSavoirPlus: >-
+          ## Reading the program
+
+          Each line gives the number of nights done, the best value, the length suggested and the expected
+          gain: 0.632, then 0.171, then 0.055, then 0.025 dB. At the last one, we stop without running the
+          night. “nuit” (night) is the simulation, and “ou” (where) the lengths tried.
+
+
+          ## Night 7 looks wasted
+
+          At 75 cm, the noise is louder: 91.1 dB. But it taught the model that the gap hid nothing good on
+          that side.
+
+
+          ## Tuning ℓ along the way
+
+          Here, ℓ is fixed to keep things simple. In practice, it is tuned again after each night. With four
+          nights, the likelihood tunes it badly, as the card “the traps of the likelihood” shows. Start with a
+          proper design.
+
+
+          ## Finding the highest gain
+
+          The expected gain often has several humps. Here, we evaluate it at 101 lengths. With several inputs,
+          we run a quasi-Newton method from several starting points: that is affordable, because the surrogate
+          is fast.
+      - motCle: on an equal budget
+        phrases:
+          - Take the two chambers again. Each method has 20 nights, and we repeat everything 40 times, with
+            different starts. The true minimum is 90.9 dB. Who gets within 0.1 dB?
+          - "Twenty nights spread out in advance: 13 times out of 40. Nineteen nights spread out, then a last
+            one at the surrogate’s dip: 32 times. Eight spread out, then twelve chosen by the expected gain:
+            40 times."
+          - An ordinary descent, with no derivative and no surrogate, started from the same eight nights, gets
+            there 39 times. So here, with two inputs and one dominant dip, what matters most is choosing each
+            night from the previous ones. The Gaussian process mainly gains in precision, and also gives a map
+            and a doubt.
+        image:
+          fichier: 25-duel.webp
+          credit: originale
+          alt: "Four bars. 20 nights spread out: 13/40. 19 spread out + the model’s dip: 32/40. 8 spread out + plain
+            descent: 39/40. 8 spread out + 12 chosen by gain: 40/40. At the bottom: how often within 0.1 dB of
+            the best. Title: 20 nights each, 40 repeats."
+        enSavoirPlus: >-
+          ## The ordinary descent
+
+          This is the Nelder-Mead method: a triangle of three points moves by replacing its worst corner. Its
+          first step here is 15 cm. With 10, 20 or 30 cm, it succeeds 40, 39 and 40 times.
+
+
+          To within 0.03 dB, it succeeds only 22 to 34 times, depending on the step; the expected gain, still
+          40.
+
+
+          ## What are these counts worth?
+
+          At 95%, the true share of successes is:
+
+
+          - 13 out of 40: between 19 and 49%
+
+          - 32 out of 40: between 64 and 91%
+
+          - 39 out of 40: more than 86%
+
+          - 40 out of 40: more than 91%
+
+
+          So 39 and 40 cannot be told apart.
+
+
+          ## A fair comparison
+
+          Same number of nights, start included; same goal; forty seeds, none removed. Worst gaps: 0.9 dB
+          (spread out), 0.5 (dip), 0.2 (descent).
+
+
+          ## The hidden price
+
+          Spread-out nights can all be run at once. Chosen nights each wait for the previous one.
+      - motCle: no guarantee
+        phrases:
+          - "Go back to the side tube and its six flat nights. The best expected gain is 0.00 dB. Our stopping
+            rule, “less than 0.05 dB”, says: finished."
+          - Yet at 42 cm, the noise is 4 dB lower. The model cannot want what it cannot imagine.
+          - Bayesian optimisation does not guarantee the true minimum. Stopping means “the model hopes for
+            nothing more”, not “there is nothing more”. Keep a few nights for the places that physics points
+            to.
+        image:
+          fichier: 26-garantie.webp
+          credit: originale
+          alt: "Three boxes joined by arrows: 6 nights, flat, then gain 0.00 dB, then “stop?” in red. On the left, in
+            green: yet at 42 cm, 4 dB quieter. At the bottom: the model cannot want what it cannot imagine.
+            Title: the rule says stop. Too early!"
+        enSavoirPlus: >-
+          ## And without a stopping rule?
+
+          We forced ten more nights, tuning the model again each time. The first goes to 56 cm, then 49, 48,
+          47… down to 41. One night of the design, at 50 cm, was a tiny bit lower, and the model follows that
+          slope. It finds 89.7 dB at 42 cm.
+
+
+          Here, persisting was enough. With a narrower dip, no slope would have guided it.
+
+
+          ## What theory says
+
+          Theorems ensure that some versions end up approaching the minimum, under assumptions on the function
+          and the kernel, with an unlimited number of runs. With twenty nights, they promise nothing. We do
+          not need them here.
+
+
+          ## Three precautions
+
+          - start again with another initial design
+
+          - add a few nights at random
+
+          - check whether the minimum falls at the edge of the range
+      - motCle: a thousand answers, fifty nights
+        phrases:
+          - "Here is the answer to the opening question. For the two chambers: 40 nights spread out, a
+            Gaussian process, then 10 nights to check. The thousand answers follow at once. Fifty nights
+            instead of a thousand."
+          - "How far off? On the ten checks, nine errors stay below 0.4 dB, and one reaches 1.8 dB. We cheated
+            to check all thousand: one error in twenty exceeds 1 dB, and the worst is 2.8 dB. The “95%” bands
+            hold only 84 times out of 100: they are too narrow."
+          - "Conditions: two inputs, a smooth response, no narrow dip between the nights, and care near the
+            edges, where the largest errors are. For a decision, run the real simulation at the points you
+            keep."
+        formule: 40 + 10 = 50 nights for 1,000 answers; 9 checks in 10 below 0.4 dB, the worst at 1.8 dB
+        formuleTex: "\\begin{gathered} 40 + 10 = 50 \\text{ nights} \\\\ \\text{for } 1{,}000 \\text{ answers} \\\\ 9
+          \\text{ checks in } 10 < 0.4\\ \\text{dB} \\\\ \\text{the worst} : 1.8\\ \\text{dB} \\end{gathered}"
+        image:
+          fichier: 27-mille.webp
+          credit: originale
+          alt: "A square map of the guessed noise: chamber 1 across, chamber 2 up, from 20 to 90 cm. The darkest, so
+            quietest, area is near 70 and 50 cm. Text: 9 checks in 10 under 0.4 dB, the worst 1.8 dB; 95%
+            bands too narrow. Title: 1,000 answers from 50 nights."
+        enSavoirPlus: >-
+          ## Where the errors are
+
+          - within 7 cm of an edge: 0.7 dB typical, 73% of the bands hold
+
+          - inside: 0.15 dB typical, 91% hold
+
+
+          The worst is almost in a corner, near (22, 20). To hold 95% overall, the bands would need to be 1.6
+          times wider.
+
+
+          ## A real question
+
+          How many of the thousand pairs stay below 92 dB? The surrogate counts 195; the simulation, 192. For
+          a count, errors in both directions partly cancel.
+
+
+          ## The best pair
+
+          The surrogate points to 72 and 47 cm, and promises 90.7 dB. The simulation gives 91.0 dB there. The
+          true minimum is at 74 and 50 cm, 90.9 dB. The dip of a surrogate is often too good: we pick the
+          place where it is most optimistic.
+
+
+          ## The 1 dB limit
+
+          Nineteen errors in twenty pass, not the worst. So the map is for sorting; the finalists deserve a
+          night each.
+      - motCle: choosing your surrogate
+        phrases:
+          - "A single dip, a small range: a parabola is enough. A single input and many nights: a spline. Few
+            nights, few inputs, a smooth response, and a need to know the doubt: a Gaussian process."
+          - "It struggles when the nights number in the tens of thousands: Cholesky costs about ⅓ n³
+            operations for n nights, and K takes n² entries. And with many inputs, every point is far from
+            every night."
+          - A step or a hidden dip fools each of them. Always keep a few nights to check.
+        formule: "cost ≈ ⅓ n³ operations; memory: n² numbers"
+        formuleTex: "\\begin{gathered} \\text{cost} \\approx \\tfrac13 n^3 \\text{ operations} \\\\ \\text{memory} :
+          n^2 \\text{ numbers} \\end{gathered}"
+        image:
+          fichier: 28-choisir.webp
+          credit: originale
+          alt: "Four rows. One bump, narrow range: parabola. One input, many nights: spline. Few nights, few inputs:
+            Gaussian process. A jump, a hidden dip: none is safe. At the bottom: then keep a few nights to
+            check. Title: which surrogate?"
+        enSavoirPlus: >-
+          ## The cost, in numbers
+
+          - n = 1,000: 3 · 10⁸ operations, 8 MB
+
+          - n = 10,000: 3 · 10¹¹ operations, 800 MB
+
+          - n = 100,000: 3 · 10¹⁴ operations, 80 GB
+
+
+          And it must be done again for each length tried.
+
+
+          ## Many inputs
+
+          Cut each input into 4 slices. With 2 inputs: 16 boxes. With 10: 4¹⁰, more than a million. Forty
+          nights are no longer enough, unless few inputs really matter. Frazier gives twenty inputs as the
+          usual limit of Bayesian optimisation.
+
+
+          ## Only a minimum?
+
+          With one dominant dip, an ordinary descent can be enough.
+
+
+          ## Ready-made tools
+
+          The scikit-learn library has a “GaussianProcessRegressor”. Look at its lengths, their bounds and its
+          nugget before you believe its band.
+
+
+          ## The record to attach
+
+          Inputs and range, number of nights, kernel, lengths, nugget, error on new nights, share of the bands
+          that held.
+    questions:
+      - question: "Your optimisation stops: the expected gain is tiny everywhere. A colleague says: “We have the
+          minimum.” What do you correct?"
+        reponse: “We have the best of the nights computed, and our model hopes to gain nothing more.” If the model is
+          too smooth or too sure, a better point may exist. Another start and a few random nights give an idea
+          of that risk.
+      - question: You go from 2,000 to 8,000 points. By how much is the cost of Cholesky multiplied? And the memory?
+        reponse: "n is multiplied by 4: the cost by 4³ = 64, the memory by 4² = 16."
+      - question: You have 20 nights and 20 machines free, tonight only. Spread out or choose one by one?
+        reponse: "Spread out: the twenty runs go together tonight. Then fit a surrogate; if a machine becomes free
+          later, run its dip. Choosing one by one would take more than ten nights in a row."
+      - question: A surrogate promises 90.7 dB at its dip, and the real simulation gives 91.0 dB there. Is that a
+          surprise?
+        reponse: No. By choosing the lowest point of the surrogate, we often choose a place where its error flatters
+          us. That is why we always run the real simulation at the chosen point before deciding.

@@ -8,8 +8,8 @@ Premier fichier à lire pour reprendre ce chantier. [Retour à TODO.md](../TODO.
 Pilote validé par l’auteur le même jour. 23 décembre 2026 : vague 1 écrite et relue (16 leçons en brouillon), et validée
 par l’auteur le même jour. Vague 2 écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 3
 écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 4
-écrite et relue (13 leçons en brouillon), à lire par l’auteur : le tronc commun est complet, 59 leçons. Vague 5 en cours,
-12 leçons. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
+écrite et relue (13 leçons en brouillon), à lire par l’auteur : le tronc commun est complet, 59 leçons. Vague 5
+écrite et relue (12 leçons en brouillon), à lire par l’auteur. Vague 6 en cours, 14 leçons. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
 
 - [Une première simulation, de bout en bout](../contenu/superieur/simulation/premiere-simulation/lecon.yaml) (D1)
 - [Différences finies pour la diffusion](../contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml) (E2)
@@ -22,6 +22,7 @@ M9 14, P2 15, P3 16, P4 17. Vague 2 : M10 18, M11 19, M12 20, P5 21, P6 22, I4 2
 N3 29, N4 30, L1 31. Vague 3 : L2 32, L3 33, L4 34, F1 35, F2 36, S1 37, S2 38, S3 39, A1 40, A3 41, Q1 42, Q2 43, E1 59,
 E3 61 (E2 est à 60). Vague 4 prévue : T1 à T4 44 à 47, K1 48, R1 49, V1 50, V2 51, H1 52, J1 62, J2 63, J3 64, J5 66.
 Vague 5 prévue : S5 53, F3 54, F4 55, P8 56, A2 57, Q3 58, Q4 65, K2 67, V3 68, V4 69, V5 70, J8 71.
+Vague 6 prévue : S4 72, F5 73, A7 74, K3 75, X1 76, K4 77, K5 78, K6 79, R2 80, R3 81, R4 82, R5 83, J6 84, J7 85.
 
 ## Documents
 
@@ -65,9 +66,12 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 4, lot 3 : J1, J2, J3, R1 ; tronc commun complet
 - [x] Vague 5, lot 1 : S5, F3, P8, A2, Q3
 - [x] Vague 5, lot 2 : F4, Q4, K2
-- [ ] Vague 5, lot 3 : V3, J8
-- [ ] Vague 5, lot 4 : V4, V5
-- [ ] Vagues 6 à 10 : suite des spécialisations
+- [x] Vague 5, lot 3 : V3, J8, V4, V5
+- [ ] Vague 6, lot 1 : S4, F5, A7, K3, X1
+- [ ] Vague 6, lot 2 : K4, K5, K6, R2
+- [ ] Vague 6, lot 3 : R3, R4, J6
+- [ ] Vague 6, lot 4 : R5, J7
+- [ ] Vagues 7 à 10 : suite des spécialisations
 
 ## Décisions
 
