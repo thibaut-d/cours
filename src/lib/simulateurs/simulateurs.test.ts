@@ -1,9 +1,12 @@
 import { readdirSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { dessiner, estTableau, legende } from './dessin';
 import { definitions, parLecon, valeursInitiales } from './index';
 
 const textes = (o: unknown): string[] => (typeof o === 'string' ? [o] : o && typeof o === 'object' ? Object.values(o).flatMap(textes) : []);
+
+// Ces essais s’enchaînent sans pause : on rend la main entre deux, sinon Vitest perd le contact après une minute sur un poste chargé.
+afterEach(() => new Promise<void>((suite) => setImmediate(suite)));
 
 describe('registre', () => {
   it('chaque fichier de lecons/ est inscrit, et chaque identifiant est unique', () => {
