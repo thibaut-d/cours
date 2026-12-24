@@ -1,0 +1,1401 @@
+# Leçon en brouillon (vague 7, leçon E9, avancé).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Inventés, et dits comme tels : la pièce, sa fente, l’eau, le support, les tôles et la colle, la plaque percée.
+# Lettres : T température, H largeur de la fente, G échange avec l’eau (W/K), P chauffage, C₁ et C₂ capacités, h pas de temps,
+# α dilatation (diffusivité dans « Chaleur, échanges et diffusion »), ω part du chemin (pulsation ailleurs), λ conductivité.
+# Nombres : programmes de code/ et scripts/simulation/coupler-plusieurs-physiques.py, qui les écrit dans les références.
+titre: Coupling several kinds of physics and several scales
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 93
+langue: en
+statut: brouillon
+resume: A part heats up, grows longer and opens the very tap that cools it. Learn to draw these exchanges, to
+  calculate each kind of physics in turn, to see when that calculation runs away, and to repair it.
+sources:
+  - libelle: "EN 1993-1-1:2005, Eurocode 3: thermal expansion of steel, 12 · 10⁻⁶ per K up to 100 °C (3.2.6)"
+    url: https://www.phd.eng.br/wp-content/uploads/2015/12/en.1993.1.1.2005.pdf
+  - libelle: "EN 1993-1-2:2005, Eurocode 3: thermal conductivity of steel against temperature (3.4.1.3)"
+    url: https://www.phd.eng.br/wp-content/uploads/2015/12/en.1993.1.2.2005.pdf
+  - libelle: "IAPWS · SR6-08(2011), properties of liquid water at 0.1 MPa: viscosity against temperature, from −20
+      to 110 °C (equation 7)"
+    url: https://iapws.org/technical-guidance/release/LiquidWater
+  - libelle: "Giles · University of Oxford, report NA-95/12 (April 1997 version): heat between a solid and a fluid
+      calculated in turn, role of the ratio of heat capacities, which side should receive the temperature"
+    url: https://people.maths.ox.ac.uk/~gilesm/files/NA-95-12.pdf
+  - libelle: "Banks, Henshaw and Schwendeman · incompressible fluid and shell: taking turns is unstable for any
+      time step if the structure is too light"
+    url: https://arxiv.org/pdf/1308.5913
+  - libelle: "preCICE · documentation: explicit or implicit coupling, stopping criteria"
+    url: https://precice.org/docs/configuration/basics/coupling/
+  - libelle: "preCICE · documentation: constant relaxation, Aitken relaxation, quasi-Newton"
+    url: https://precice.org/docs/configuration/basics/acceleration/
+  - libelle: "preCICE · documentation: mapping between two meshes, conserving a total or reading a value"
+    url: https://precice.org/docs/configuration/basics/mapping/
+  - libelle: "MIT · 18.336, lecture 20: Lie and Strang splitting, orders 1 and 2, cases with no error"
+    url: https://ocw.mit.edu/courses/18-336-numerical-methods-for-partial-differential-equations-spring-2009/4104f8a0cc8a589afc4ff2e5c13b7890_MIT18_336S09_lec20.pdf
+  - libelle: "MIT · 10.626, lecture 33: Wiener bounds, layered materials along and across the layers"
+    url: https://ocw.mit.edu/courses/10-626-electrochemical-energy-systems-spring-2014/f30a160dab55806b8b37be1a33af1ab0_MIT10_626S14_S11lec33.pdf
+  - libelle: "Temple University · 8200, notes on homogenisation: cell problem, harmonic mean in one dimension"
+    url: https://faculty.cst.temple.edu/~seibold/teaching/2024_8200/temple8200_fall2024_notes_homogenization
+introduction: >-
+  A steel part is being heated. It grows longer, and this changes the flow of the water that cools it. So the
+  temperature depends on the water, which depends on the shape, which depends on the temperature. Where do we
+  start?
+
+
+  Each kind of physics is easy on its own. The difficulty lies in the exchanges: we say that the physics are
+  coupled. We will calculate them in turn, watch that calculation fail, then repair it. The last chapter moves
+  from one scale to another: replacing glued sheets with a single material.
+
+
+  You need the balances from “Heat, heat transfer and diffusion”, the extension from “Solid mechanics”, the
+  flow through a slot from “Fluid mechanics”, fixed points and Newton from “Finding a root”, and the implicit
+  methods from “Stiff systems and implicit methods”. The four programs use Python, NumPy and SciPy. You can
+  skip them.
+
+
+  By the end, you will be able to estimate how strong a coupling is, choose a way to calculate it, and check
+  what passes from one kind of physics to the other. The part, the water and the sheets are made up. The model
+  is very simple: it shows a method and is not meant for designing anything.
+chapitres:
+  - titre: Spotting the exchanges
+    introduction: A part, some water, a slot. Before any calculation, let us find out what acts on what, and
+      whether the effect that comes back really matters.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: a part that controls its own water
+        phrases:
+          - A steel part, 200 mm long, receives 300 W of heat. Water at 20 °C cools it, then flows through a
+            narrow slot.
+          - "The part heats up, grows longer and pushes a valve: the slot opens, more water flows, the part
+            cools."
+          - At what temperature does the part settle? To find it, we need the slot. And to find the slot, we
+            need the temperature.
+        image:
+          fichier: 01-piece.webp
+          credit: originale
+          alt: "Title: it heats, grows and opens its own tap. A 200 mm steel part, heated by 300 W, is held on the left.
+            On the right it carries a purple valve and moves it away from a grey wall: slot H opens. Water
+            comes in at 20 °C, flows along the part, then goes out through the slot, at the temperature T of
+            the part. Text: where do we start?"
+        enSavoirPlus: >-
+          Some thermostatic valves use this idea: a material that expands moves a valve, with no electricity.
+
+
+          ## What the model simplifies
+
+
+          - one temperature: the whole part is at T
+
+          - the water: it arrives at 20 °C and does not boil
+
+          - the flow: calm, with no eddies
+
+          - the rest: no other heat loss
+
+
+          Each kind of physics can then be calculated by hand, but these choices matter. A real 1 kg steel bar
+          would be colder where the water enters: from one end to the other, it conducts only 0.16 W per °C.
+          And the water only reaches the temperature of the part if it flows in a very thin layer. The model
+          shows a method, not a real part.
+
+
+          ## The letters
+
+
+          T is the temperature in °C, H the width of the slot in mm, G the exchange with the water, P the
+          heating in watts. Elsewhere, H is a matrix or a transfer function.
+      - motCle: coupled physics
+        phrases:
+          - "Draw one box for each kind of physics: heat, solid, water. Then draw an arrow for each number
+            that one gives to another."
+          - Heat gives T to the solid. The solid gives the slot H to the water. The water gives the exchange G
+            to heat.
+          - "The arrows form a loop: this is two-way coupling. If one arrow were missing, we would simply
+            calculate in order: one-way coupling."
+        image:
+          fichier: 02-fleches.webp
+          credit: originale
+          alt: "Title: three physics, one loop. Three boxes: heat, temperature T; solid, slot H; water, exchange G. One
+            arrow goes from heat to solid, one from solid to water, one from water to heat. Text: follow the
+            arrows: you come back."
+        enSavoirPlus: >-
+          Each arrow must carry a precise number and its unit:
+
+
+          - T: in °C
+
+          - H: in mm
+
+          - G: in watts per °C
+
+
+          An arrow with no unit often hides a mistake: a millimetre taken for a metre, or total heat taken for
+          heat per unit area.
+
+
+          ## Other loops
+
+
+          - a wing and the air: the air bends the wing, the shape changes the air
+
+          - a wire and its current: the current heats the wire, the heat changes its resistance
+
+          - a dam and its water: pressure deforms the ground, the deformation changes the leaks
+
+
+          ## One way only
+
+
+          The Sun heats a bridge, but the bridge does not change the Sun. We calculate the Sun first, then the
+          bridge, just once.
+      - motCle: thermal expansion
+        phrases:
+          - "First arrow: heat makes metal longer. A bar twice as long grows twice as much, and so does twice
+            the temperature rise."
+          - ΔL is the extension and L the length, in mm. ΔT is the temperature rise. For steel, α is 12
+            millionths per °C, up to 100 °C.
+          - "Our part grows by 0.0024 mm per degree. At 70 °C, which is 50 °C hotter: 0.12 mm."
+        formule: ΔL = α · L · ΔT
+        formuleTex: \Delta L = \alpha\,L\,\Delta T
+        image:
+          fichier: 03-dilatation.webp
+          credit: originale
+          alt: "Title: 50 °C hotter, 0.12 mm longer. Two bars held on the left. At 20 °C: 200 mm. At 70 °C: 200.12 mm.
+            An arrow shows the extension, + 0.12 mm. Text: growth drawn much too large."
+        enSavoirPlus: >-
+          The calculation, with α = 0.000012 per °C:
+
+
+          = 0.000012 × 200 × 50
+
+          = 0.12 mm
+
+
+          The value of α comes from Eurocode 3.
+
+
+          ## Free or held
+
+
+          Here the part grows freely: no stress appears. Held at both ends, it would push. We would have to
+          compress it by ε = α · ΔT, so with Hooke’s law:
+
+
+          = 210,000 × 0.0006
+
+          = 126 MPa
+
+
+          That is already more than half of the 235 MPa of S235 steel, with no load at all.
+
+
+          ## The letter α
+
+
+          “Heat, heat transfer and diffusion” uses α for diffusivity. Here α is the coefficient of thermal
+          expansion.
+      - motCle: water through the slot
+        phrases:
+          - "Second arrow: the slot controls the water. In a calm flow driven by a fixed pressure, the flow
+            rate varies as the cube of the width H."
+          - We assume that the water leaves at the temperature of the part, and that its viscosity does not
+            change. The heat carried away per degree, called G, then varies like the flow rate.
+          - "Cold slot, H = 0.2 mm: G = 1.5 W per °C. Twice as wide: eight times as much, 12 W per °C."
+        formule: G = 1.5 · (H / 0.2)³
+        formuleTex: G = 1.5\left(\dfrac{H}{0.2}\right)^{3}
+        image:
+          fichier: 04-fente.webp
+          credit: originale
+          alt: "Title: slot twice as wide: 8 times the exchange. A blue curve of G against slot H, from 0 to 0.4 mm. Two
+            points: 1.5 W per °C at 0.2 mm, 12 W per °C at 0.4 mm."
+        enSavoirPlus: >-
+          Where does the cube come from? “Fluid mechanics” shows that between two walls, the speed in the
+          middle varies as H². The flow rate is a speed multiplied by an opening, so by H once more:
+
+
+          = H² × H = H³
+
+
+          ## When it is wrong
+
+
+          - wide slot: the flow becomes turbulent, the cube no longer holds
+
+          - water too fast: it leaves before reaching the temperature of the part
+
+          - changing pressure: a weak pump does not hold its pressure
+
+
+          ## The letter G
+
+
+          As in “Heat, heat transfer and diffusion”, G is a number of watts per degree. Elsewhere, G can be an
+          amplification factor or a pressure per metre.
+      - motCle: feedback
+        phrases:
+          - "Do we always have to follow the whole loop? Try without. With the cold slot, 300 W give 300 / 1.5
+            = 200 °C above the water: 220 °C."
+          - "As it grows, the part also gains a little surface area. Counting only this effect gives 219 °C:
+            we can neglect it."
+          - Counting the slot that opens gives 69 °C. That feedback changes everything. We only know this by
+            estimating it.
+        image:
+          fichier: 05-retour.webp
+          credit: originale
+          alt: "Title: which feedback changes the answer? Three bars. No feedback: 220 °C. Surface only: 219 °C. Slot
+            feedback: 69 °C, in green. Text: heating 300 W, water at 20 °C."
+        enSavoirPlus: >-
+          At 220 °C the water would boil and the model would be worthless. This number only says that
+          forgetting the slot is absurd.
+
+
+          ## The small effect
+
+
+          Each length grows by 12 millionths per °C, so an area grows by about 24 millionths. For 200 °C more:
+
+
+          = 24 × 200
+
+          = 4,800 millionths
+
+
+          The exchange gains 0.5%, if we assume that it is proportional to the area.
+
+
+          ## Checking 69 °C
+
+
+          At 69.4 °C, the part has grown by 0.119 mm, and the slot is 0.319 mm wide. The exchange is then 6.07
+          W per °C:
+
+
+          = 6.07 × 49.4
+
+          ≈ 300 W
+
+
+          All that comes in goes out. Adding the surface effect changes this result by only 0.02 °C.
+
+
+          ## A feedback we leave out
+
+
+          Hot water flows more easily. We keep a fixed viscosity so that everything can be done by hand. The
+          card “a forgotten arrow”, in the last chapter, shows what this changes.
+      - motCle: the sign of the feedback
+        phrases:
+          - "Same part, but fit the valve the other way round: as it grows, it closes the slot. Less water, so
+            hotter, so even less water."
+          - "When the slot opens, the feedback calms the rise: an equilibrium exists at 300 W. When it closes,
+            the feedback feeds the rise. Above 13 W, our model has no equilibrium at all."
+          - "So look for the sign before you calculate. Here the runaway is real: no program will fix it."
+        image:
+          fichier: 06-signe.webp
+          credit: originale
+          alt: "Title: the part gets hotter, and then? Two columns. On the left: slot opens, more water, cooler,
+            equilibrium at 300 W. On the right: slot closes, less water, hotter still, none above 13 W. Text:
+            same bar, same water."
+        enSavoirPlus: >-
+          Call a the extension of the part, in mm. The slot is 0.2 − a. The heat carried away varies as a ·
+          (0.2 − a)³: it rises, reaches a maximum, then falls, because the slot closes up.
+
+
+          The maximum is at a = 0.05 mm, a quarter of the slot, or 20.8 °C above the water:
+
+
+          = 1.5 × (0.15/0.2)³ × 20.8
+
+          ≈ 13.2 W
+
+
+          Beyond that, more heat always comes in than goes out.
+
+
+          ## With 10 W
+
+
+          A stable equilibrium exists: 29.6 °C, slot of 0.177 mm. Without the feedback, we would have said
+          26.7 °C. A second one exists at 55.7 °C, but it is unstable: a part slightly hotter runs away, even
+          at 10 W.
+
+
+          Unless stated otherwise, the slot opens in the rest of the lesson.
+    questions:
+      - question: An aluminium bar 300 mm long goes from 20 to 60 °C. With α = 23 millionths per °C, by how much does
+          it grow?
+        reponse: 0.000023 × 300 × 40 = 0.276 mm, or about 0.28 mm.
+      - question: The slot goes from 0.2 to 0.3 mm. What happens to the exchange G?
+        reponse: (0.3 / 0.2)³ = 3.375. G goes from 1.5 to about 5.1 W per °C, if the flow stays calm.
+      - question: A wire heats up when a current flows. Its resistance rises with temperature. At fixed voltage, the
+          heat produced then falls. Does this feedback calm the rise or feed it?
+        reponse: "It calms it: hotter gives less heat produced. It has the same sign as our opening slot."
+  - titre: Taking turns
+    introduction: The simplest idea is to calculate one kind of physics, pass its result to the next, and go round
+      again. When does this work? In the middle of the chapter, it is your turn to predict.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: taking turns (staggered solution)
+        phrases:
+          - "Start with a part at 20 °C. Calculate the slot H, then the exchange G, then the temperature T
+            that balances the heating P. One turn is done: start again with this T."
+          - 07-tour.py tries two heating powers. At 100 W, T jumps from 87 to 31 °C, then settles on 48.0 °C.
+          - "At 300 W, T ends up jumping for ever between 161.5 and 30.2 °C. Yet the equilibrium exists: 69.4
+            °C."
+        formule: T = 20 + P / G
+        formuleTex: T = 20 + \dfrac{P}{G}
+        code: code/07-tour.py
+        image:
+          fichier: 07-tour.webp
+          credit: originale
+          alt: "Title: taking turns: one settles, one jumps. Temperature against the number of turns, from 0 to 12. In
+            blue, 100 W: smaller and smaller jumps around 48 °C. In red, 300 W: huge jumps, from about 30 to
+            over 160 °C, that do not stop. The two equilibria are dashed."
+        enSavoirPlus: >-
+          The first two turns at 300 W, by hand:
+
+
+          = 300/1.5 = 200, T = 220 °C
+
+          H = 0.2 + 0.48 = 0.68 mm
+
+          G = 1.5 × 3.4³ ≈ 59
+
+          300 / 59 ≈ 5.1, T = 25.1 °C
+
+
+          The slot opens far too much, then almost closes again. Each kind of physics responds to the
+          temperature of the previous turn.
+
+
+          ## In the program
+
+
+          A is the extension per degree, and “tour” (turn) counts the turns. The program shows the first four
+          and the last two.
+
+
+          ## This is a fixed point
+
+
+          “Finding a root” uses this name for a value that a rule no longer changes. Here the rule is one full
+          turn, and the equilibrium is its fixed point. Whether the sequence gets there is another question.
+      - motCle: gain of one turn
+        phrases:
+          - Shift T by a small amount, and go round once. The gain is the size of the new shift divided by the
+            size of the old one. Below 1, the error shrinks. Above 1, it grows.
+          - For our part, near the equilibrium, it equals three times the extension divided by the slot. The 3
+            comes from the cube.
+          - "At 100 W: 3 × 0.067 / 0.267 = 0.75. At 300 W: 3 × 0.119 / 0.319 = 1.12. The gain exceeds 1 above
+            211 W."
+        formule: gain = 3 · extension / slot
+        formuleTex: \text{gain} = 3\,\dfrac{\text{extension}}{\text{slot}}
+        image:
+          fichier: 08-gain.webp
+          credit: originale
+          alt: "Title: one turn around the loop. A scale of the gain. To the left of 1, in green, the error shrinks: 100
+            W, 0.75. To the right of 1, in red, it grows: 300 W, 1.12. Text: gain = 3 × growth / slot."
+        enSavoirPlus: >-
+          This is the contraction of “Finding a root”: the gain is the slope of the rule, without its sign.
+
+
+          ## Where the formula comes from
+
+
+          A small rise d of T opens the slot by 0.0024 · d. The exchange G varies as H³: its relative change
+          is three times that of H. The difference T − 20 equals P / G: it falls by the same proportion.
+
+
+          = 3 · 0.0024 · d/H · (T − 20)
+
+          = 3 · extension/H · d
+
+
+          The new shift is on the other side: that is the zigzag.
+
+
+          ## Its limits
+
+
+          The gain is calculated at the equilibrium, which we do not know in advance. An estimate is enough to
+          know whether we are far from 1. It only holds very close to the equilibrium: far from it, at 300 W,
+          the jumps stop growing and simply repeat.
+      - motCle: coupling interface
+        phrases:
+          - Now take an even simpler case. A pocket of still water is stuck to the part, and 300 W heat the
+            part. The interface is the surface where they touch.
+          - In our model, two rules hold there at every moment. Both sides have the same temperature. And the
+            heat that leaves the part enters the water, no more and no less.
+          - "When they take turns, each brings one rule: the part gives the temperature, and the water replies
+            with the heat it takes."
+        image:
+          fichier: 09-interface.webp
+          credit: originale
+          alt: "Title: what crosses the boundary. On the left, the part, 500 J per °C. On the right, the water, 1,000 J
+            per °C. A red arrow goes from part to water: temperature. A blue arrow goes from water to part:
+            heat flow. Text: out of one = into the other."
+        enSavoirPlus: >-
+          The heat capacities: C₁ = 500 J per °C for the part, which is about 1 kg of steel. C₂ = 1,000 J per
+          °C for the water, which is about a quarter of a litre.
+
+
+          ## The true answer
+
+
+          Since both have the same temperature, they rise together:
+
+
+          = 300 / (500 + 1,000)
+
+          = 0.2 °C per second
+
+
+          In one minute: from 20 to 32 °C, in a straight line. So we have an exact solution to judge the
+          calculation.
+
+
+          ## In other couplings
+
+
+          Between a fluid and a moving wall, the two rules become: same velocity on both sides, and opposite
+          forces.
+
+
+          ## A model
+
+
+          The water is assumed to be well mixed and the contact perfect. In reality, a thin layer of water
+          always slows the heat a little.
+      - motCle: weak coupling (loose coupling)
+        phrases:
+          - "Move forward in time, with only one turn per step: this is weak coupling. The part uses the heat
+            that the water was taking at the previous step. At the first step, it assumes there is none."
+          - With 1,000 J per °C of water and 10 s steps, the temperatures zigzag more and more. Yet each side
+            does its own calculation with no error at all.
+          - Predict what a step ten times shorter gives, then try it.
+        simulation: piece-et-eau-collees
+        image:
+          fichier: 10-essai.webp
+          credit: originale
+          alt: "Title: six steps of 10 s. Temperature against time, from 0 to 60 s. In dashed green, the true line,
+            rising gently. In red, the first four steps of the calculation: 26, 20, 38 then 8 °C. A question
+            mark for what follows."
+        enSavoirPlus: >-
+          The first two steps, by hand. At first the part thinks it keeps its 300 W:
+
+
+          = 20 + 10 × 300 / 500
+
+          = 26 °C
+
+
+          The water had to follow, by 6 °C in 10 s. So it took:
+
+
+          = 1,000 × 6 / 10
+
+          = 600 W
+
+
+          At the next step, the part thinks it loses 600 W and receives only 300: it goes back down to 20 °C.
+
+
+          ## Three settings
+
+
+          - heat capacity of the water: from 250 to 2,000 J per °C
+
+          - who calculates the temperature: the part, or the water
+
+          - the time step: 1, 5 or 10 s
+
+
+          ## Two meanings of “weak”
+
+
+          Here, “weak” describes the way we calculate. Other texts call a coupling “weak” when its physical
+          effect is small.
+      - motCle: ratio of heat capacities
+        phrases:
+          - An error in the heat exchanged changes the temperature of the part. The water sends it back
+            multiplied by C₂ / C₁, with the opposite sign. C₁ is the heat capacity of the part, C₂ that of the
+            water.
+          - "With 250 J per °C of water, the factor is 0.5: the error fades. With 1,000, it is 2: the error
+            doubles at each step."
+          - "The time step does not appear, because the contact is perfect. The remedy is to swap roles: the
+            side with the larger capacity calculates the temperature."
+        formule: stable if C₂ / C₁ < 1
+        formuleTex: \text{stable if } \dfrac{C_2}{C_1} < 1
+        image:
+          fichier: 11-rapport.webp
+          credit: originale
+          alt: "Title: error in the heat flow, turn by turn. On the left, water 250 J per °C and part 500: four green
+            bars, smaller and smaller, × 0.5. On the right, water 1,000 and part 500: four red bars, larger
+            and larger, × 2. Text: and the sign flips."
+        enSavoirPlus: >-
+          F is the heat taken by the water, in watts, and h the time step. The part rises by h · (300 − F) /
+          C₁. The water takes C₂ times this rise, divided by h. The step cancels out:
+
+
+          = new F = C₂/C₁ · (300 − F)
+
+
+          ## Elsewhere
+
+
+          With 1,000 J per °C of water and an imperfect contact, 2,000 W per °C, the step matters. At 10 s,
+          the error is still multiplied by 1.9; at 0.5 s, it is halved.
+
+
+          Between a fluid and a solid, Giles advises giving the temperature to the fluid and the heat to the
+          solid. For a shell that is too light in an incompressible fluid, Banks and colleagues find
+          instability for any step.
+
+
+          ## And our slot?
+
+
+          There, a small step helps. With one turn per step and 500 J per °C, the calculated limit is about 23
+          min at 300 W.
+
+
+          ## The letter h
+
+
+          In other lessons, h is an exchange per m², a mesh size or a thickness.
+      - motCle: balance at the interface
+        phrases:
+          - Even a stable calculation can lose or create heat. With 250 J per °C of water, we supply 18,000 J
+            in one minute. 12-bilan.py counts the excess kept.
+          - "One turn per step: 984 J, then 500 J with a step half as long. This is the delay. With 60 turns
+            per step: 0 J."
+          - "Let us slip in a mistake: the part loses only 90% of what the water receives. The excess stays at
+            621 J for both steps. Yet the curve looks normal."
+        code: code/12-bilan.py
+        image:
+          fichier: 12-bilan.webp
+          credit: originale
+          alt: "Title: is any heat made from nothing? Three rows, for a 10 s step then a 5 s step. One turn: 984 J, then
+            500 J. 60 turns: 0 J, then 0 J. Part loses only 90%: 621 J, then 621 J. Text: a mistake does not
+            shrink with the step."
+        enSavoirPlus: >-
+          The program shows the final temperature and the excess heat, for the three calculations. The true
+          temperature is 44.0 °C. The mistake gives 44.8 °C: nothing alarming to the eye.
+
+
+          ## The count
+
+
+          = kept = 750 × (T − 20)
+
+          given = 300 × 60 = 18,000 J
+
+
+          ## Where the delay comes from
+
+
+          At each step, the part loses the heat of the previous step, while the water receives that of the
+          present step. The total excess is the step multiplied by the difference between the last heat flow
+          and the first, which is zero here.
+
+
+          ## What the balance does not see
+
+
+          A wrong heat flow that is the same on both sides leaves a perfect balance. The balance checks the
+          exchange, not the physics.
+
+
+          ## In the program
+
+
+          “tours” (turns) counts the turns per step, “part” (share) is the fraction passed on.
+    questions:
+      - question: At equilibrium, a part like ours grows by 0.05 mm and the slot is 0.25 mm wide. Does taking turns
+          converge?
+        reponse: "Gain: 3 × 0.05 / 0.25 = 0.6, below 1. Yes, if we start close enough: the error is multiplied by
+          about 0.6 at each turn."
+      - question: A block of 2,000 J per °C touches 800 J per °C of oil, with perfect contact. With one turn per step,
+          which should calculate the temperature?
+        reponse: "The block. The factor is then 800 / 2,000 = 0.4: stable. The other way round it would be 2.5, and
+          the calculation would blow up whatever the step."
+      - question: "Your balance shows 40 J too much. You halve the step: still 40 J. What do you suspect?"
+        reponse: "A mistake in the exchange: an area, a unit or a missing share. A simple delay would have dropped by
+          about half."
+  - titre: Solving together
+    introduction: "At 300 W our part has an equilibrium, but taking turns misses it. There are two remedies: move
+      less far at each turn, or look for all the unknowns at the same time."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: strong coupling and relaxation
+        phrases:
+          - "Strong coupling repeats the turns until all the physics agree. If each turn goes too far, go only
+            part of the way: this is relaxation."
+          - T_turn is the temperature found by the turn, T the one before, and ω the share of the way. With ω
+            = 0.5, we go from 20 to 120 °C, then to 79.4, 69.6 and 69.4 °C.
+          - Five turns are enough, where ω = 1 jumped for ever.
+        formule: T ← T + ω · (T_turn − T)
+        formuleTex: T \leftarrow T + \omega\,(T_{\text{turn}} - T)
+        image:
+          fichier: 13-allers-retours.webp
+          credit: originale
+          alt: "Title: go only half of the way. Temperature against turns, from 0 to 6, at 300 W. In red, the whole way:
+            large jumps. In green, half way: a rise to 120 °C, then a line resting on the equilibrium, near 69
+            °C."
+        enSavoirPlus: >-
+          Why half? Near the equilibrium, one turn sends the error e to −gain · e. If we go only the share ω
+          of the way, the error becomes:
+
+
+          = e · (1 − ω · (1 + gain))
+
+
+          It almost vanishes for ω = 1/(1 + gain). With 1.12: ω = 0.47. This holds when the turn flips the
+          sign of the error, as it does here. Then ω must stay below 2/(1 + gain) = 0.94.
+
+
+          If the turn keeps the sign of the error and the gain exceeds 1, no positive share is enough. Use one
+          block, and ask whether this equilibrium is stable in reality.
+
+
+          ## And if ω is badly chosen?
+
+
+          To move by less than 0.01 °C, from 20 °C and at 300 W:
+
+
+          - ω = 0.8: 24 turns
+
+          - ω = 0.5: 5 turns
+
+          - ω = 0.2: 13 turns
+
+
+          The software preCICE can also adjust ω along the way. Elsewhere, ω is an angular frequency.
+      - motCle: when to stop
+        phrases:
+          - "We often stop when T hardly moves any more. Beware: moving little does not mean having arrived."
+          - At 300 W with ω = 0.05, the move drops below 0.01 °C after 53 turns. The error is still 0.08 °C,
+            eight times more. We are taking tiny steps.
+          - "Also look at what is missing from the balance: here, 1 W out of 300 is not carried away. For us,
+            aiming for 0.1 W keeps the error near 0.01 °C."
+        image:
+          fichier: 14-arret.webp
+          credit: originale
+          alt: "Title: small move, larger error. Only 5% of the way each turn. On a line, a small red arrow: last move,
+            0.01 °C. Further on, a green point: 69.44 °C. Between them, a long purple arrow: error left, 0.08
+            °C. Text: check the balance: 1 W is missing."
+        enSavoirPlus: >-
+          Call q the ratio of two successive moves. If it is roughly constant, with q between 0 and 1, the
+          distance left is a geometric sum:
+
+
+          = move · q / (1 − q)
+
+
+          Here, q ≈ 0.89:
+
+
+          = 0.0094 × 0.89 / 0.11
+
+          ≈ 0.08 °C
+
+
+          So you can estimate the error without knowing the answer.
+
+
+          ## From watts to degrees
+
+
+          Near 69 °C, one more degree carries away about 12.9 W more: 6.07 × (1 + 1.12). So 0.1 W corresponds
+          to 0.008 °C.
+
+
+          ## One error among others
+
+
+          Stopping later corrects neither the time step nor the model. Set the stopping threshold clearly
+          below the other errors, then stop turning.
+      - motCle: one block (monolithic solution)
+        phrases:
+          - "Another remedy: write all the equations together, and look for T and H at the same time, with
+            Newton. Here 0.0024 is the extension in mm per degree."
+          - "The Jacobian, the table of derivatives, then holds two couplings: how much H changes the heat,
+            how much T changes the slot. When taking turns, the slot responded to an old T."
+          - 15-bloc.py starts from 20 °C with 300 W. It reaches 69.444 °C in seven corrections, with no ω to
+            adjust.
+        formule: G(H) · (T − 20) = P; H = 0.2 + 0.0024 · (T − 20)
+        formuleTex: \begin{gathered} G(H)\,(T - 20) = P \\ H = 0.2 + 0.0024\,(T - 20) \end{gathered}
+        code: code/15-bloc.py
+        image:
+          fichier: 15-bloc.webp
+          credit: originale
+          alt: "Title: one table for both unknowns. Two columns, T and H. Two rows, heat and solid. The heat-H and
+            solid-T cells, in colour, carry the word coupling. Texts: taking turns: the slot sees an old T;
+            the block keeps both, and solves once per turn."
+        enSavoirPlus: >-
+          The program shows T and H after each correction: 220, 157.5, 113.3, 85.3, 72.3, 69.6, then 69.444
+          °C.
+
+
+          ## In the program
+
+
+          F holds the two equations, J the Jacobian, dT and dH the corrections. “pente” (slope) says how much
+          G changes when the slot changes.
+
+
+          ## Block against half way
+
+
+          Here ω = 0.5 is just as fast: five turns. The block wins when we do not know how to choose ω, or
+          when many unknowns respond to one another.
+
+
+          ## What it costs
+
+
+          - writing the couplings: we need the cross derivatives
+
+          - solving a larger system: all the unknowns at once
+
+          - opening the programs: impossible with closed software
+
+
+          And Newton can get lost if the starting point is poor.
+
+
+          ## Two words to look up
+
+
+          Software manuals say “monolithic” for a single block, and “partitioned” for separate calculations
+          that exchange values.
+      - motCle: comparing at equal error
+        phrases:
+          - Now follow the part, with 500 J per °C, for 5 min after the 300 W are switched on. Three
+            calculations, same 15 s step. One pass is one solve.
+          - "One turn per step: 20 passes, worst gap 0.29 °C. Repeated turns: 94 passes. One block: 53. These
+            two solve the same equations and have the same gap, 1.56 °C."
+          - To get down to 0.27 °C, the block needs 240 passes. Here the cheapest wins. That is not a rule.
+        image:
+          fichier: 16-cout.webp
+          credit: originale
+          alt: "Title: same part, same 15 s step. Three rows with the worst gap. One turn, 20 passes: 0.29 °C. Turns, 94
+            passes: 1.56 °C. One block, 53 passes: 1.56 °C. Text: here the cheapest wins: not a rule."
+        enSavoirPlus: >-
+          All three calculations use implicit Euler for the heat. The first keeps the slot from the previous
+          step. The other two look for the slot at the end of the step, to within 0.001 °C. The gap is
+          measured against a very finely calculated solution.
+
+
+          ## Why it is not a rule
+
+
+          - the closing slot: at 10 W with a 60 s step, one turn gives a gap of 0.27 °C, the other two 0.21 °C
+
+          - the attached water: at 1,000 J per °C, one turn per step blows up, for any step
+
+
+          Solving exactly a step that is too long does not make the step more accurate. And one turn per step
+          is lucky here: the error from the old slot and the Euler error partly cancel.
+
+
+          ## The real cost
+
+
+          A pass of the block is heavier: it handles all the unknowns together. For large calculations,
+          measure the time. With repeated turns, 0.27 °C needs 327 passes.
+    questions:
+      - question: The successive moves of a calculation are 0.80, 0.60 then 0.45 °C, always in the same direction.
+          Estimate the distance left.
+        reponse: "Each move is 0.75 times the previous one. What is left is 0.45 × 0.75 / 0.25 = 1.35 °C: three times
+          the last move."
+      - question: The gain of one turn is estimated at 3, and the error changes sign. What share of the way should you
+          try?
+        reponse: "ω = 1/(1 + 3) = 0.25. If the estimate is poor, take a little less: slower, but safer."
+      - question: You have two closed programs, one for the fluid, one for the solid. What strong coupling can you do?
+        reponse: "Repeated turns with relaxation: you only need to exchange the values at the interface. A single
+          block would require their equations and derivatives."
+  - titre: Splitting the operators
+    introduction: "Sometimes two effects act on the same unknowns. We can calculate them one after the other
+      within each step, each with its best method. This has a price: let us measure it."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: operator splitting
+        phrases:
+          - "Put the part on a heavy steel support, both at the temperature of the water, and switch on the
+            300 W. The exchange with the water stays fixed. Two effects act: water plus heating, then contact
+            with the support."
+          - "Splitting means applying one for the whole step, then the other. After one minute, water first
+            leaves the part 6.2 °C above the water. Contact first: 25.7 °C."
+          - Together, the true answer is 13.1 °C. The order matters, so splitting creates an error.
+        image:
+          fichier: 17-separer.webp
+          credit: originale
+          alt: "Title: one minute, starting cold. Three pairs of bars, in °C above the water; the part in red, the
+            support in grey. Water first: part 6.2. Contact first: part 25.7, support at zero. Together: part
+            13.1."
+        enSavoirPlus: >-
+          Our made-up example:
+
+
+          - part: 500 J per °C
+
+          - support: 2,000 J per °C
+
+          - contact: 20 W per °C of difference
+
+          - water: 6 W per °C, fixed slot
+
+
+          In the long run, everything settles at 300 / 6 = 50 °C above the water.
+
+
+          ## Why such a gap?
+
+
+          Contact first: at the start, part and support have the same temperature, so nothing passes. All the
+          heating then stays in the part. Water first: the part heats alone, then gives a lot to the support.
+
+
+          ## When there is no error
+
+
+          If the order changes nothing, splitting is exact. Example: two streams of water at the same
+          temperature cool the same part. One then the other, or the reverse, the result is the same. The MIT
+          lecture listed in the sources proves it.
+      - motCle: simple or symmetric splitting
+        phrases:
+          - Simple splitting does the water, then the contact. Symmetric splitting does half a step of water,
+            the contact, then half a step of water. The errors at the start and at the end largely cancel.
+          - "18-decoupage.py solves each effect exactly. At 5 min, it keeps the larger of the two gaps, part
+            or support: this is the splitting error."
+          - "Simple: 6.0 °C, then 3.2, 1.7 and 0.84. Symmetric: 2.5 °C, then 0.74, 0.19 and 0.049. Order 1
+            against order 2."
+        code: code/18-decoupage.py
+        image:
+          fichier: 18-erreur.webp
+          credit: originale
+          alt: "Title: halve the step: ÷ 2 or ÷ 4. Gap at 5 min, in °C, against the step, from 1/8 of a minute to 1
+            minute, logarithmic scales. A red line, simple: ÷ 2. A steeper green line, symmetric: ÷ 4."
+        enSavoirPlus: >-
+          Each line gives the step in minutes, from 1 to 1/8, the gap of the simple splitting, then that of
+          the symmetric one. At the end:
+
+
+          = 1.660 / 0.841 ≈ 2.0
+
+          0.193 / 0.049 ≈ 3.9
+
+
+          ## Where the error comes from
+
+
+          Let A and B be the matrices of the two effects. Over a step h, splitting gives an error close to:
+
+
+          = h²/2 · (B·A − A·B)
+
+
+          Over 1/h steps, an error of order 1 remains. Symmetry removes this first term. These are called Lie
+          and Strang splitting.
+
+
+          ## When order 2 is lost
+
+
+          Make the contact a hundred times stronger. With the same steps, symmetric splitting gives 6.1, 3.2,
+          1.6 then 0.80 °C: the gap is only divided by 2. If one effect is much faster than the step, measure
+          the order, do not assume it.
+
+
+          ## In the program
+
+
+          EAU (water) and CONTACT are the two matrices, per minute, and “demi” is the half step of water. expm
+          moves each effect forward with no error.
+      - motCle: splitting or keeping it whole
+        phrases:
+          - Same part, same 15 s step. Compare with a single block, keeping the worst gap of the whole 10 min
+            run.
+          - "Order 1: simple splitting 2.4 °C, block with implicit Euler 1.1 °C. Order 2: symmetric splitting
+            0.34 °C, block with the trapezoidal method 0.24 °C."
+          - "Here, at order 2, the advantage of the block becomes small. We split mainly for another reason:
+            to use, for each effect, a program that already exists and a method made for it."
+        image:
+          fichier: 19-comparer.webp
+          credit: originale
+          alt: "Title: same 15 s step, worst gap in 10 min. Four rows. Simple splitting: 2.4 °C. Block, implicit Euler:
+            1.1 °C. Symmetric splitting: 0.34 °C. Block, trapezoidal: 0.24 °C. Text: splitting buys freedom,
+            not accuracy."
+        enSavoirPlus: >-
+          Here the block needs a system of two equations per step. With a million cells and ten chemical
+          species, it becomes huge. Splitting lets us treat the chemistry cell by cell, and the diffusion
+          species by species.
+
+
+          ## A trap at the end
+
+
+          Our splitting keeps the right equilibrium, 50 °C above the water, because neither effect moves away
+          from it. Put the heating on its own, as a third effect, and the calculated equilibrium becomes
+          wrong:
+
+
+          - 1 min step: 34.1 °C
+
+          - 30 s step: 41.5 °C
+
+          - 15 s step: 45.6 °C
+
+
+          So group together the effects that balance each other.
+
+
+          ## How far the test goes
+
+
+          At 5 min alone, the trapezoidal method is wrong by only 0.001 °C, and symmetric splitting by 0.19:
+          the fast start is forgotten. The chosen instant can flatter a method. And this is a single example:
+          repeat the test on your own problem.
+      - motCle: each at its own pace (subcycling)
+        phrases:
+          - The part responds fast, the support slowly. With explicit Euler, the part needs a short step. Give
+            it four steps of 15 s for each 1 min step of the support.
+          - What does the support then receive? The sum of the four amounts of heat. Over 10 min, the part
+            gives 71 kJ and the support receives 71.
+          - "If we pass on only the last heat flow, the part gives 62 kJ and the support receives 77: heat has
+            been made from nothing."
+        image:
+          fichier: 20-sous-pas.webp
+          credit: originale
+          alt: "Title: four small steps for one large. At the top, the part: a point every 15 s. At the bottom, the
+            support: a point every minute. Four arrows meet in the word sum, each minute. Texts: sum: 71 kJ
+            given, 71 received; last flow only: 62 given, 77 received."
+        enSavoirPlus: >-
+          On its own, the part exchanges 26 W per °C, with 500 J per °C. “Stiff systems and implicit methods”
+          gives the longest Euler step, 2/|λ|:
+
+
+          = 2 × 500 / 26
+
+          ≈ 38 s
+
+
+          For the support, with 20 W and 2,000 J per °C: 200 s.
+
+
+          ## The result after 10 min
+
+
+          In °C above the water, part then support:
+
+
+          - true: 37.5 and 34.4
+
+          - sum: 37.4 and 35.5
+
+          - last flow: 39.8 and 38.6
+
+
+          The sum conserves heat, but an error remains: during each minute, the part sees a frozen support.
+          Conserving is not the same as being exact.
+      - motCle: two grids that do not match
+        phrases:
+          - Each kind of physics often has its own grid. Here the same face is cut into five cells on the
+            water side and four on the part side. The water knows the heat per m² in its cells.
+          - Reading this value at the centres of the new cells turns 300 W into 307 W. Sharing it according to
+            the overlapping area keeps 300 W.
+          - "Remember: a temperature is read, a flow is shared. Then compare the totals on both sides."
+        image:
+          fichier: 21-grilles.webp
+          credit: originale
+          alt: "Title: share a flow, do not just read it. At the top, five blue cells on the water side, in kW per m²:
+            78, 38, 19 and two cells with no number. At the bottom, four red cells, offset: 70, 30.4, 13.6 and
+            one cell with no number. Texts: shared by overlap: 300 W stay 300 W; read at the centres: 307 W."
+        enSavoirPlus: >-
+          The face measures 200 mm by 50 mm. On the water side, five cells of 40 mm; on the part side, four of
+          50 mm. The flows, in kW/m²: 78, 38, 19, 10 and 5.
+
+
+          The first cell of the part covers the whole first water cell, and 10 mm of the second:
+
+
+          = (78 × 40 + 38 × 10) / 50
+
+          = 70 kW/m²
+
+
+          In the same way: 30.4, then 13.6 and 6. Total:
+
+
+          = (70 + 30.4 + 13.6 + 6) × 2.5
+
+          = 300 W
+
+
+          Each cell has 0.0025 m², hence the 2.5.
+
+
+          ## Two software words
+
+
+          preCICE calls a mapping that keeps the total “conservative”, and one that reads a value, such as a
+          temperature, “consistent”.
+
+
+          ## Reading is not always so far off
+
+
+          With fine cells and a smooth flow, the difference becomes small. Check it with the totals.
+    questions:
+      - question: You halve the step twice in a row. The splitting error goes from 0.40 to 0.10 then 0.025 °C. What is
+          the order?
+        reponse: "It is divided by 4 = 2² each time: order 2, like symmetric splitting."
+      - question: Three cells of 30 mm carry 60, 30 and 0 kW/m². Share this flow over two cells of 45 mm.
+        reponse: "First: (60 × 30 + 30 × 15) / 45 = 50. Second: (30 × 15 + 0 × 30) / 45 = 10. Check: (60 + 30) × 30 =
+          2,700 and (50 + 10) × 45 = 2,700."
+      - question: Your split calculation conserves energy to the nearest joule. Is it accurate?
+        reponse: We cannot tell. With four small steps for one large, the sum conserves heat, and the support is still
+          wrong by 1.1 °C. Halve the step and compare.
+  - titre: From detail to average
+    introduction: "So far, several kinds of physics. Now several scales: a 20 mm part made of sheets joined by
+      films of glue two hundredths of a millimetre thick. Do we really have to draw everything? Then we will
+      come back to our part."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: homogenisation
+        phrases:
+          - "Some parts are made of glued sheets. Ours has 40 layers in 20 mm: 0.48 mm of steel, 0.02 mm of
+            glue, and so on."
+          - A grid that sees the glue needs thousands of cells through the thickness, and billions in a
+            volume. Too expensive.
+          - "Homogenisation replaces this mixture with a single material that lets the same heat through on
+            average. The whole question is: which average?"
+        image:
+          fichier: 22-toles.webp
+          credit: originale
+          alt: "Title: 40 sheets, 40 films of glue. On the left, strips of steel separated by thin purple lines of glue;
+            20 mm, 10 of 40 drawn. An arrow leads to a plain green block: one material. Text: same heat
+            through, far fewer cells."
+        enSavoirPlus: >-
+          With four cells in each film of glue, one cell measures 0.005 mm:
+
+
+          = 20 / 0.005
+
+          = 4,000 cells
+
+
+          In a 20 mm cube, with cells this fine everywhere, that would make 4,000³: 64 billion. We can do
+          better with elongated cells, but the problem remains.
+
+
+          ## A move we have made before
+
+
+          “From balances to local equations” replaced molecules with a continuum. Here we replace layers with
+          an average material. Again we need two well-separated scales: the detail must be small compared with
+          the part.
+
+
+          ## Chosen numbers
+
+
+          Steel: λ = 50 W/(m·K), close to Eurocode 3 at around 100 °C. Other lessons use 80, for a different
+          steel. Glue: 0.2, an assumed value.
+      - motCle: along or across
+        phrases:
+          - "The conductivity λ says how well heat passes: 50 for steel, 0.2 for the glue, in W per metre and
+            per °C. The part is 96% steel."
+          - "Along the sheets, the heat avoids the glue. We take the ordinary average: 48. Across them, it
+            must get through every film. The resistances add up, and only 4.6 is left."
+          - With 4% of glue, the part conducts ten times less well across the sheets.
+        formule: "along: 0.96 · 50 + 0.04 · 0.2 = 48; across: 1 / (0.96 / 50 + 0.04 / 0.2) = 4.6"
+        formuleTex: \begin{gathered} 0.96 \cdot 50 + 0.04 \cdot 0.2 \approx 48 \\ \dfrac{1}{\frac{0.96}{50} +
+          \frac{0.04}{0.2}} \approx 4.6 \end{gathered}
+        image:
+          fichier: 23-deux-moyennes.webp
+          credit: originale
+          alt: "Title: along the sheets or across them. Two stacks of steel and glue. On the left, an arrow follows the
+            sheets: 48, along. On the right, an arrow crosses them: 4.6, across. Unit: W per metre and per
+            °C."
+        enSavoirPlus: >-
+          These are the parallel and series resistances of “Heat, heat transfer and diffusion”. One metre of
+          the part, across the sheets, contains 0.96 m of steel and 0.04 m of glue:
+
+
+          = 0.96 / 50 = 0.0192
+
+          0.04 / 0.2 = 0.2
+
+
+          The glue carries more than 90% of the resistance.
+
+
+          Here λ is a conductivity. In the limit 2/|λ| of an Euler step, the same letter is an eigenvalue.
+
+
+          ## A material with two faces
+
+
+          The average material does not have the same properties in every direction: we call it anisotropic.
+          Its conductivity then has one number per direction.
+
+
+          ## Bounds for any mixture
+
+
+          The MIT lecture listed in the sources shows that, whatever the shape of the mixture, the average
+          conductivity stays between these two values. They are called Wiener bounds. When the two materials
+          are similar, the bounds are close. Here they are too far apart to be enough.
+      - motCle: checking the average
+        phrases:
+          - Heat the sheets throughout, with one million watts per m³, and keep the two outer faces at the
+            same temperature. How much hotter is the middle?
+          - "The layer-by-layer calculation gives 11.0 °C. So does the average material, with 4.56. With 48,
+            we would have said 1.0 °C: ten times too little."
+          - Always run this test on a small piece that you can calculate in detail.
+        image:
+          fichier: 24-verifier.webp
+          credit: originale
+          alt: "Title: 10 sheets against the mean. Temperature above the faces against depth, from 0 to 20 mm. In red,
+            sheet by sheet: a staircase rising to 11 °C in the middle. In dashed green, the series mean: a
+            smooth curve with the same top. In grey, the wrong mean: an almost flat curve, near 1 °C."
+        enSavoirPlus: >-
+          For a plain material of thickness L, heated by p watts per m³, the middle is hotter than the faces
+          by:
+
+
+          = p · L² / (8 · λ)
+
+          = 10⁶ × 0.02² / (8 × 4.56)
+
+          ≈ 11.0 °C
+
+
+          ## The reference
+
+
+          Layer by layer, the exact solution is written piece by piece: the heat passing is the same on both
+          sides of each boundary, and so is the temperature. The picture shows 10 sheets, so that we can see
+          the steps. The layers are symmetric there: half a sheet, glue, half a sheet.
+
+
+          ## The steps
+
+
+          The temperature jumps in the glue and varies little in the steel. The average curve runs through the
+          middle of the steps: it gives the right trend, not the temperature of each film.
+      - motCle: calculating one cell
+        phrases:
+          - What if the detail is not made of layers? Take a plate with square holes in regular rows. The
+            holes take up a quarter of the area.
+          - "The same pattern repeats: one cell is enough. Impose a temperature difference between its two
+            sides, calculate the heat that passes, and you have the average conductivity."
+          - The cell keeps 58% of the conductivity of the metal, not 75%. Around the holes, the heat has to
+            take a detour.
+        image:
+          fichier: 25-cellule.webp
+          credit: originale
+          alt: "Title: calculate one cell, use it everywhere. On the left, a plate with sixteen square holes, 25% holes.
+            An arrow leads to a single cell, with its hole full of air. Texts: keeps 58%, not 75%; steel 50,
+            so about 29 W per metre and per °C."
+        enSavoirPlus: >-
+          We assume that nothing passes through the air in the holes, and that the heat crosses the cell from
+          one side to the other. The other two sides connect to the neighbouring cell.
+
+
+          ## Our calculation
+
+
+          With square cells and one balance per cell:
+
+
+          - 16 cells per side: 56.9%
+
+          - 32 cells: 57.4%
+
+          - 64 cells: 57.6%
+
+
+          The result moves less and less: about 58%. For steel:
+
+
+          = 0.58 × 50 ≈ 29
+
+
+          ## Two scales that talk to each other
+
+
+          If the conductivity changes with temperature, the cell gives one result for each temperature. The
+          large part gives its temperature to the cell, and the cell returns its conductivity. This is a loop
+          again: the remedies from the earlier chapters are useful once more.
+      - motCle: what the average hides
+        phrases:
+          - The average is only good if the detail is small. For our sheets, the worst gap with the detailed
+            calculation is 3.5 °C with 5 layers, and 0.5 °C with 40.
+          - "Twice as many layers: roughly half the gap. With three or four layers, draw them all."
+          - Even with 40 layers, the average does not show the temperature jump in each film. If you fear that
+            the glue will not hold, go back to the detail in that place.
+        image:
+          fichier: 26-limites.webp
+          credit: originale
+          alt: "Title: twice as many sheets, half the gap. Worst gap in °C against the number of sheets in 20 mm,
+            logarithmic scales. Five blue points almost in a line, going down: 3.5 °C for 5 sheets, 0.5 °C for
+            40."
+        enSavoirPlus: >-
+          The total thickness stays 20 mm, and the share of glue 4%. The worst gap, compared with the 11.0 °C
+          in the middle:
+
+
+          - 5 layers: 3.46 °C
+
+          - 10 layers: 1.82 °C
+
+          - 20 layers: 0.93 °C
+
+          - 40 layers: 0.47 °C
+
+          - 80 layers: 0.24 °C
+
+
+          It is found near the faces, where most heat passes: the first step is the highest.
+
+
+          ## The jump in one film
+
+
+          With 40 layers, the film near a face lets almost 10,000 W/m² through:
+
+
+          = 10,000 × 0.00002 / 0.2
+
+          ≈ 1 °C
+
+
+          ## Other cases to avoid
+
+
+          - a very short shock: the heat has no time to cross one layer
+
+          - an edge or a corner: the pattern stops there
+
+          - an irregular pattern: a single cell no longer represents it
+      - motCle: a forgotten arrow
+        phrases:
+          - "Back to our part. The loop had one more arrow: heat also changes the viscosity of the water. At
+            69 °C, water is 2.5 times less viscous than at 20 °C. So the same slot lets 2.5 times as much
+            through."
+          - With this arrow, our calculation gives 55 °C, not 69. The gain goes from 1.12 to 1.45.
+          - "The method holds: going half way, the calculation converges in six turns. It was the answer that
+            was wrong, and no balance said so."
+        image:
+          fichier: 27-viscosite.webp
+          credit: originale
+          alt: "Title: heat changes the water too. The three boxes of the loop: heat, solid, water. One extra orange
+            arrow goes straight from heat to water: viscosity. Texts: 69 °C becomes 55 °C; gain 1.12 becomes
+            1.45."
+        enSavoirPlus: >-
+          The viscosity comes from a formula published by IAPWS, the international association that sets the
+          properties of water:
+
+
+          - at 20 °C: 1.00 mPa·s
+
+          - at 69.4 °C: 0.41 mPa·s
+
+
+          At fixed pressure, the flow rate of a calm flow varies as the inverse of the viscosity. We keep the
+          assumption that the water reaches the slot at the temperature T:
+
+
+          = G · (viscosity at 20 °C)
+
+          / (viscosity at T)
+
+
+          ## What the calculation gives
+
+
+          - slot and viscosity: 55 °C, slot of 0.284 mm
+
+          - viscosity alone: 86 °C, fixed slot
+
+          - gain 1: reached near 98 W, not 211
+
+
+          Both feedbacks have the same sign: they calm the rise. At the same temperature, their gains add up.
+
+
+          ## What to remember
+
+
+          The heat balance was right, the calculation had converged. Only the list of arrows was incomplete. A
+          measurement on a real part would have shown it.
+      - motCle: where to start
+        phrases:
+          - "With the arrows: draw the loop, find the sign of the feedback, estimate the gain. Well below 1:
+            take turns. Otherwise: go part of the way, or use one block."
+          - "Here only one equilibrium exists: once the turns settle, the order changes nothing. With several,
+            the start would choose. Opening slot, a single temperature, fixed viscosity: 69 °C."
+          - "With α and the exchange each wrong by 10%: 65 to 75 °C. This margin does not cover a forgotten
+            arrow: viscosity leads to 55 °C."
+        image:
+          fichier: 28-reponse.webp
+          credit: originale
+          alt: "Title: start with the arrows. Four rows. 1: draw the loop. 2: gain = 3 × 0.119 / 0.319 = 1.12. 3: too
+            strong: half way, or a block. 4: check: 300 W in, 300 W out. At the bottom, in green: 69 °C at
+            fixed viscosity."
+        enSavoirPlus: >-
+          With ω = 0.5, starting from 20, 40 or 80 °C leads to the same equilibrium. The order changes the
+          path, not the goal.
+
+
+          With the closing slot and 10 W, two equilibria exist. One block starting from 20 °C finds 29.6 °C;
+          starting from 60 °C, with the matching slot, it finds 55.7 °C. The second is unstable: a real part
+          does not stay there.
+
+
+          ## A short list
+
+
+          - sign: does the feedback calm the rise or feed it?
+
+          - gain: does one turn enlarge the error?
+
+          - balance: does what leaves one side enter the other?
+
+          - step: does the answer move if we halve it?
+
+          - stopping: how far is there still to go?
+
+
+          ## What would overturn the answer
+
+
+          A valve fitted the other way round, turbulent or boiling water, a part hotter on one side. A real
+          part needs a measurement, as “Verifying and validating a simulation” requires.
+    questions:
+      - question: A layered mixture is half λ = 1 and half λ = 4. What is the average along the layers, then across
+          them?
+        reponse: "Along: 0.5 × 1 + 0.5 × 4 = 2.5. Across: 1 / (0.5/1 + 0.5/4) = 1 / 0.625 = 1.6."
+      - question: "A wall has three layers: brick, wool, plaster. Should you homogenise it to find the temperature
+          inside the wool?"
+        reponse: "No. Three thick layers are not fine detail, and what we want is precisely a local value. Draw the
+          three layers: it is cheap."
+      - question: A wing vibrates in the air. You estimate that one turn between air and wing multiplies the error by
+          0.02. What do you do?
+        reponse: One turn per step should be enough. I check what passes through the interface, then compare with two
+          turns and with a step half as long.

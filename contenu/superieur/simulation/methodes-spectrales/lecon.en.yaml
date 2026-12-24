@@ -1,0 +1,1150 @@
+# Leçon en brouillon (vague 7, leçon E11, spécialisation).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Frontière : FFT et repliement sont dans « Échantillonnage, TFD et FFT », les chocs dans « Volumes finis, lois de conservation et chocs ».
+# Inventés, et dits comme tels : l’anneau d’eau et son encre, la tige chaude, la vague de l’anneau, la bouffée à bords nets.
+# Lettres : x place sur l’anneau, L longueur, N nombre de points, m numéro d’un point, k nombre de tours, U[k] TFD, Cₖ dose,
+# u quantité cherchée (encre, écart de température ou vitesse, dit sur chaque carte), v courant, α diffusivité, ν viscosité,
+# n nombre d’intervalles de Tchebychev, D matrice de dérivation, K premier k effacé, p rang de la dérivée qui saute.
+# Conflits signalés dans les volets : x (signal en F1 et F2), N (points par longueur d’onde en E3), D (durée en F1 et F2).
+# Nombres : programmes de code/ et scripts/simulation/methodes-spectrales.py, qui les écrit dans les références.
+titre: Spectral methods
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 95
+langue: en
+statut: brouillon
+resume: Write the solution of an equation as a sum of sinusoids, and differentiating becomes a multiplication.
+  Learn to do it with the FFT, to handle boundaries with Chebyshev points, to keep aliasing out of products,
+  and to see when the method loses its advantage.
+sources:
+  - libelle: "Johnson · Notes on FFT-based differentiation, MIT: order of the frequencies, mode N/2, second
+      derivative"
+    url: https://math.mit.edu/~stevenj/fft-deriv.pdf
+  - libelle: "Trefethen · Finite Difference and Spectral Methods, chapter 7: Fourier methods, stability limits"
+    url: https://people.maths.ox.ac.uk/trefethen/7all.pdf
+  - libelle: "Trefethen · Finite Difference and Spectral Methods, chapter 8: Chebyshev points and matrices,
+      boundary conditions, complicated geometries"
+    url: https://people.maths.ox.ac.uk/trefethen/8all.pdf
+  - libelle: "Boyd · Chebyshev and Fourier Spectral Methods: smoothness and doses, two-thirds rule, rounding
+      plateau, shocks, split domains"
+    url: https://depts.washington.edu/ph506/Boyd.pdf
+  - libelle: "Driscoll and Braun · Fundamentals of Numerical Computation, section 10.3: differentiation matrices"
+    url: https://tobydriscoll.net/fnc-julia/bvp/diffmats.html
+  - libelle: "Kassam and Trefethen · Fourth-order time-stepping for stiff PDEs: exact or implicit linear part"
+    url: https://people.maths.ox.ac.uk/trefethen/publication/PDF/2005_111.pdf
+  - libelle: "Fornberg and Flyer · The Gibbs phenomenon for radial basis functions: overshoots of 8.95% and 14.11%"
+    url: https://www.colorado.edu/amath/sites/default/files/attached-files/ffgibbs.pdf
+  - libelle: "Pekurovsky · P3DFFT: exchanges between all machines in a three-dimensional FFT"
+    url: https://arxiv.org/pdf/1905.02803
+  - libelle: "Dedalus · Tutorial 1: bases, extra points for products"
+    url: https://dedalus-project.readthedocs.io/en/latest/notebooks/dedalus_tutorial_1.html
+introduction: >-
+  How do you gain ten digits by merely doubling the points? With centred differences, doubling the points
+  divides the error by about four. Ten more digits would take a hundred thousand times more points.
+
+
+  A spectral method goes about it differently. It writes the whole solution as a sum of sinusoids, then
+  differentiates each one exactly. When the solution is smooth, the error collapses. When it is not, the
+  advantage disappears. We will measure this on a slope, the basic operation in these equations.
+
+
+  You need the DFT and aliasing from “Sampling, the DFT and the FFT”, along with “Finite differences for
+  diffusion”. Chebyshev points come from “Interpolation and approximation”. The four programs use Python and
+  NumPy. You can skip them.
+
+
+  By the end, you will be able to solve a smooth equation with very few points, and recognise the cases where
+  another method is a better choice. The ring of water, the rod and the wave in this lesson are made up.
+chapitres:
+  - titre: A solution made of sinusoids
+    introduction: "A drop of ink in a ring of water: can we describe it without cutting it into small pieces?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the ring of water
+        phrases:
+          - A narrow channel forms a ring, L = 1 m around. The water in it turns at v = 3 cm/s. We put in a
+            drop of ink, about 18 cm wide at half its height.
+          - The position x is measured along the ring, in metres. The ink concentration u is measured in grams
+            per litre. It is 1 g/L at the peak.
+          - "The ink moves with the water and spreads. Where will it be in 50 s? A ring has no end: after 1 m,
+            you are back at the start. This lesson builds on that return."
+        image:
+          fichier: 01-anneau.webp
+          credit: originale
+          alt: "Title: ink in a ring of water. A ring seen from above, with a green patch at the bottom, darkest in its
+            middle. An arrow follows the ring clockwise: 3 cm/s. In the centre: once around: 1 m. Label: ink
+            drop."
+        enSavoirPlus: >-
+          The equation joins those of two lessons, transport and diffusion:
+
+
+          = ∂u/∂t + v · ∂u/∂x
+
+          = α · ∂²u/∂x²
+
+
+          - α: the diffusivity, 10⁻⁴ m²/s here; it is far larger than that of ink in still water, because it
+          stands in for the stirring by the current
+
+          - u: the ink concentration, in g/L
+
+
+          The drop follows a bell curve, with a standard deviation of 7.5 cm, centred at 47 cm. We add the
+          bells of the neighbouring turns, so that the join is perfect. All these values are made up.
+
+
+          ## A letter to watch
+
+
+          In the lessons on Fourier and the FFT, x is the signal and t is time. Here x is a position, and u
+          plays the part of the signal.
+      - motCle: the modes of the ring
+        phrases:
+          - "Which sinusoids fit on the ring? Those that join up after one lap. So they make a whole number k
+            of turns: 0, 1, 2, 3…"
+          - We call them the modes of the ring. Mode k has frequency f = k/L, in turns per metre. This is
+            Fourier’s frequency, with metres in place of seconds.
+          - "With 1.25 turns, the curve does not close up: at the same place, it would have two values."
+        formule: f = k / L
+        formuleTex: f = \frac{k}{L}
+        image:
+          fichier: 02-modes.webp
+          credit: originale
+          alt: "Title: only whole turns close up. Three blue sinusoids, of 1 turn, 2 turns and 3 turns, start and end at
+            the same height. A red curve of 1.25 turns ends higher than it started. Text: start and end: the
+            same place."
+        enSavoirPlus: >-
+          Take care with the word “turn”. Here, a turn is one full oscillation of the curve. Mode 3 goes up
+          and down three times while you go round the ring just once.
+
+
+          ## What about the wall in “Understanding a partial differential equation”?
+
+
+          Its modes were arches, zero at both faces, because the boundaries were held. A ring has no boundary.
+          Its modes are full sinusoids, with sines and cosines.
+
+
+          ## The phase
+
+
+          For each k, the sinusoid can slide along the ring. One complex number sets both its height and this
+          shift. This is why we write the modes with e^(i2πkx/L).
+
+
+          ## Another k in books
+
+
+          In many books, k stands for 2π × number of turns / L, in radians per metre. Here, k is the number of
+          turns.
+      - motCle: spectral method
+        phrases:
+          - "A spectral method looks for the solution as a sum of modes. The unknowns are their doses Cₖ. A
+            dose is a complex number: it gives the height and the shift of mode k."
+          - Take N evenly spaced points on the ring. The FFT turns the N values into N doses, and the inverse
+            FFT brings them back.
+          - "The big difference: each mode covers the whole ring. A finite difference only looks at a few
+            neighbours."
+        formule: u(x) ≈ sum of Cₖ · e^(i2πkx/L)
+        formuleTex: u(x) \approx \sum_k C_k \, e^{i 2\pi k x / L}
+        image:
+          fichier: 03-methode.webp
+          credit: originale
+          alt: "Title: 16 points or 16 doses. Left, ink at the points, against position: 16 green dots on a bell. Right,
+            dose of each mode, k, from −8 to 7: blue bars, tall in the centre. Between them, an arrow FFT and
+            a return arrow, inverse FFT."
+        enSavoirPlus: >-
+          “Dose” is the word used in “Fourier and convolution”. Books say Fourier coefficient. With the DFT of
+          “Sampling, the DFT and the FFT”, we have:
+
+
+          = Cₖ = U[k] / N
+
+
+          U is the DFT of the values of u at the points x = m · L/N, where m runs from 0 to N − 1.
+
+
+          ## Why negative k?
+
+
+          A real sinusoid is written with two exponentials turning in opposite directions, k and −k. For a
+          real function, their doses have the same size, shown in the picture. In “Fourier and convolution”,
+          Cₙ was the whole amplitude of the sinusoid. Here, it is shared between k and −k: each dose has half.
+
+
+          ## A clash of letters
+
+
+          In “Transport and propagation”, N counted the points per wavelength. Here, N counts the points of
+          the whole ring.
+      - motCle: doses that collapse
+        phrases:
+          - Look at the doses of the drop. The first is 0.19 g/L. That of mode 8 is only 0.00015, and that of
+            mode 10 is fifty times smaller still.
+          - "With 16 points, we keep the modes up to about 7. With 32 points, up to 15: the missing ones are
+            then tiny."
+          - "Everything hinges on this. If the doses fall fast, a few modes are enough. This fall comes from
+            the shape of the drop: very smooth, and properly joined after one lap."
+        image:
+          fichier: 04-doses.webp
+          credit: originale
+          alt: "Title: the doses fall very fast. Bars for k from 0 to 10 whole turns around the ring. The dose axis, in
+            g/L, runs from 1 to 10⁻⁶ in powers of ten. The bars go down from 0.19 to 3 millionths. Those from
+            0 to 7 are blue, the next ones grey."
+        enSavoirPlus: >-
+          The height of each bar is read on a scale of powers of ten. On an ordinary scale, you would see only
+          the first five or six.
+
+
+          ## A formula for the bell
+
+
+          For a bell with standard deviation s, the size of the doses also follows a bell:
+
+
+          = |Cₖ| = C₀ · e^(−2π²k²s²/L²)
+
+
+          The square of k is in the exponent. When k doubles, the exponent is multiplied by four. Few
+          functions do as well.
+
+
+          ## What becomes of the missing modes
+
+
+          They are not merely forgotten. At the N points, each one looks like a mode we kept and adds to it:
+          this is aliasing. So the error is as large as the missing doses.
+    questions:
+      - question: The ring is now 2 m around. What is the frequency of mode 3?
+        reponse: f = k/L = 3/2 = 1.5 turns per metre. The mode still makes 3 turns over the whole ring.
+      - question: Why does mode k = 0 belong in the sum?
+        reponse: "It makes zero turns: it is a constant. Its dose is the mean concentration around the ring."
+      - question: Will the doses of a drop half as wide fall faster or more slowly?
+        reponse: "More slowly. In the exponent, s is halved: it takes twice the k for the same fall. A narrow shape
+          needs more modes."
+  - titre: Differentiating is multiplying
+    introduction: A derivative is a limit, hard to approach with points. With sinusoids, it becomes a simple
+      multiplication. What do we gain?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the slope of a mode
+        phrases:
+          - The slope of a sinusoid is a sinusoid with just as many turns. Its height changes and it moves
+            ahead by a quarter turn.
+          - "For e^(i2πkx/L), both effects fit in a single factor: i2πk/L. The number i gives the quarter
+            turn, and 2πk/L gives the height."
+          - "So differentiating the whole sum means multiplying each dose Cₖ by its factor. There is no
+            approximation here: all the error comes from the missing modes."
+        formule: Cₖ becomes (i2πk/L) · Cₖ
+        formuleTex: C_k \;\longrightarrow\; \frac{i 2\pi k}{L} \, C_k
+        image:
+          fichier: 05-deriver.webp
+          credit: originale
+          alt: "Title: the slope of a mode is a mode. Above, a green curve, the mode: 3 turns, height 1. Below, a taller
+            blue curve, its slope: still 3 turns. Dashed lines show the shift. Text: 2πk times as high, a
+            quarter turn ahead."
+        enSavoirPlus: >-
+          In the drawing, the ring is 1 m around and k = 3. The slope of the mode reaches 2π × 3 ≈ 18.8 per
+          metre. The blue curve is drawn to another scale so that it fits in the picture.
+
+
+          ## With cosines
+
+
+          = (cos(2πkx/L))′
+
+          = −(2πk/L) · sin(2πkx/L)
+
+
+          This sine with its sign changed is a cosine a quarter turn ahead.
+
+
+          ## What about the second derivative?
+
+
+          We multiply twice: (i2πk/L)² = −(2πk/L)². The factor is real and negative. So diffusion lowers each
+          mode without moving it.
+
+
+          Large k are multiplied by large numbers. So the slope is harder to calculate than the function: it
+          magnifies precisely the modes we know least well.
+      - motCle: the order of the frequencies
+        phrases:
+          - The FFT stores its N doses in boxes, from 0 to N − 1. The box is not always the number of turns!
+          - "For 8 points, boxes 0 to 3 are indeed k = 0 to 3. Then come the turns the other way: box 7 is k =
+            −1, box 5 is k = −3."
+          - If you multiply box 7 by 7 instead of −1, the slope is completely wrong. In Python,
+            np.fft.fftfreq(N, 1/N) gives the k values in the right order.
+        image:
+          fichier: 06-ordre.webp
+          credit: originale
+          alt: "Title: the FFT puts negative k last. First row, box number: 0 to 7. Second row, its k, for 8 points: 0,
+            1, 2, 3, then −4, −3, −2, −1. The first turn one way, the last the other way. Text: box 7 is k =
+            −1, not k = 7."
+        enSavoirPlus: >-
+          At the points, modes 7 and −1 have exactly the same values when N = 8. So why choose −1?
+
+
+          Between the points, they differ. Mode 7 makes seven turns and mode −1 only one. Among all the curves
+          through the points, we want the one that wiggles least. So we take the k closest to zero. This is
+          the rule “box above N/2: subtract N” from “Sampling, the DFT and the FFT”.
+
+
+          ## Spotting the mistake
+
+
+          The value of u does not show it: without a derivative, everything works. The slope, though, comes
+          out complex. If you throw away its imaginary part without looking, the mistake goes unnoticed. Test
+          your derivative on a known function.
+      - motCle: the highest frequency
+        phrases:
+          - "When N is even, one box stands apart: k = −N/2. At the points, this mode is 1, −1, 1, −1… Does it
+            make N/2 turns one way or the other? The values do not say."
+          - The fair choice is half each way. That gives a cosine, flat at every one of the points.
+          - So for a first derivative, we set this dose to zero. Otherwise, each point would receive an
+            imaginary slope, born of an arbitrary choice.
+        image:
+          fichier: 07-haute.webp
+          credit: originale
+          alt: "Title: N/2 turns: flat at every point. A blue cosine with 8 points, 4 turns. The black dots all sit at
+            the top or bottom of the waves, and a short horizontal red line marks the slope. Texts: slope at
+            the points: 0; so this dose is set to 0."
+        enSavoirPlus: >-
+          What about the sine with N/2 turns? It is zero at every point. The grid does not see it at all: its
+          dose is lost before we even start.
+
+
+          ## For the second derivative, we keep the box
+
+
+          Both directions give the same factor, −(2π(N/2)/L)², since it is squared. The ambiguity is gone, and
+          so is the reason to erase.
+
+
+          Hence a surprise: differentiating twice, with the zeroing, does not give the second derivative. The
+          first way loses mode N/2, the second keeps it.
+
+
+          ## Does it matter?
+
+
+          If the doses are already tiny at N/2, the difference is invisible. If it shows, that is above all a
+          sign that points are missing. With N odd, this box does not exist.
+      - motCle: spectral collocation
+        phrases:
+          - In practice, we go back and forth. We keep u at the N points. For a slope, we go to the doses,
+            multiply, then come back. Products are done directly at the points.
+          - Asking the equation to hold at the chosen points is called spectral collocation.
+          - "The program 08-deriver.py does this for the drop. It prints three slope errors: centred
+            differences, sinusoids, then sinusoids with the k values in the wrong order."
+        code: code/08-deriver.py
+        image:
+          fichier: 08-collocation.webp
+          credit: originale
+          alt: "Title: the slope, in three moves. A green box, u at N points, leads by FFT to a blue box, N doses. A
+            purple arrow, × i2πk/L, leads to new doses. An inverse FFT leads to the slope at N points. Texts:
+            products: at the points; slopes: on the doses."
+        enSavoirPlus: >-
+          Each error is the largest at the N points, divided by 8.087, the steepest slope of the drop. The
+          names in the program are French.
+
+
+          - goutte: “drop”; returns the value and the exact slope; it adds three bells, those of the
+          neighbouring turns
+
+          - f: the k values in the right order; box N/2 is set to zero
+
+          - faux: “wrong”; the box numbers, mistaken for the k values
+
+          - trois: “three”; the three calculated slopes
+
+          - e: the three errors
+
+
+          With the k values in the wrong order, the error is over 4 times the steepest slope, and it grows
+          with N. With the right order, it falls to 4 × 10⁻¹³ for 32 points.
+
+
+          ## Another family
+
+
+          We can also keep the doses as unknowns and project the equation onto each mode, just as finite
+          elements weigh theirs. This is the Galerkin method.
+      - motCle: "your turn: three shapes"
+        phrases:
+          - Here are two more shapes to put on the ring. The cut bump looks very much like the drop, but it is
+            exactly zero outside a 49 cm stretch. The triangle has a sharp peak.
+          - The simulator calculates their slope with sinusoids and with centred differences. It gives the
+            largest error at the points.
+          - First predict what happens to the error of the cut bump when the points double. Try it, then
+            change the shape.
+        simulation: forme-et-erreur-de-pente
+        image:
+          fichier: 09-formes.webp
+          credit: originale
+          alt: "Title: two shapes that look alike. Two bells almost on top of each other, against position on the ring:
+            the cut bump, solid, and the drop, dashed. Text: which slope is easier to compute?"
+        enSavoirPlus: >-
+          Between the drop and the cut bump, the gap is never more than 0.031 g/L. The eye can hardly tell
+          them apart.
+
+
+          ## The formulas
+
+
+          - drop: a bell with a standard deviation of 7.5 cm
+
+          - cut bump: cos⁴(πd/w) if d is less than w/2, otherwise zero; d is the distance to the peak and w =
+          49 cm
+
+          - triangle: goes down in a straight line from 1 to 0 over 18 cm, on each side
+
+
+          ## Reading the error graph
+
+
+          Both axes go in powers of ten, as in “Error, order and convergence”. A straight line there reveals
+          an order. Below 10⁻¹³, the error depends on the rounding of your machine: the simulator then writes
+          only a bound, and the curve rests at that height.
+      - motCle: spectral accuracy
+        phrases:
+          - "For the slope of the drop, go from 16 to 32 points. Centred differences: the error goes from 18%
+            to 6.3% of the steepest slope. Order 4: from 8.3% to 0.77%. Sinusoids: from 0.26% to 4 × 10⁻¹³!"
+          - When the error falls faster than any power of 1/N, we speak of spectral accuracy.
+          - "Two conditions: a periodic function, and a smooth one, meaning you can differentiate it as often
+            as you like without a jump. The drop is a very favourable case. Beyond 32 points, machine rounding
+            stops the fall."
+        image:
+          fichier: 10-precision.webp
+          credit: originale
+          alt: "Title: error in the slope of the drop. Horizontal axis, number of points N: 16, 32, 64. The error runs
+            from 1 to below 10⁻¹² in powers of ten. Two red curves, order 2 and order 4, go down gently. The
+            blue curve of the sinusoids plunges between 16 and 32 points."
+        enSavoirPlus: >-
+          The gain depends on the shape. Here is the slope error for wider or narrower drops:
+
+
+          - standard deviation 6 cm: 0.03 with 16 points, 10⁻⁸ with 32
+
+          - standard deviation 7.5 cm: 0.003 then 4 × 10⁻¹³
+
+          - standard deviation 10 cm: 10⁻⁵, then less than 10⁻¹²
+
+
+          Where the peak falls between two points matters too: at 7.5 cm and 32 points, the error can reach 2
+          × 10⁻¹².
+
+
+          ## An ordinary function
+
+
+          A bell is a very favourable case. Take a more ordinary smooth function, 1 / (1.25 − cos(2πx/L)). For
+          8, 16, 32 and 64 points, the error is 0.2, 0.03, 2 × 10⁻⁴ and 7 × 10⁻⁹. Each doubling roughly
+          doubles the number of correct digits.
+
+
+          ## The floor
+
+
+          A machine number keeps about 16 digits. The derivative magnifies this rounding, and more so as N
+          grows. Adding points no longer helps.
+      - motCle: one single jump in time
+        phrases:
+          - "Where is the ink after 50 s? In our equation, each mode lives alone: the current turns it,
+            diffusion, with α = 10⁻⁴ m²/s, lowers it. So we know its dose at any time t, without small steps."
+          - The program 11-encre.py makes a single 50 s jump. The peak arrives at 97 cm, at 0.6 g/L. With 16
+            points, the error is 10⁻⁸ g/L. With 32, less than 10⁻¹².
+          - "There is no time error here: it all comes from space. Condition: v and α constant, with no
+            product of unknowns."
+        formule: Cₖ(t) = Cₖ(0) · e^((−i2πf·v − α(2πf)²)·t)
+        formuleTex: C_k(t) = C_k(0) \, e^{\left(-i 2\pi f v - \alpha (2\pi f)^2\right) t}
+        code: code/11-encre.py
+        image:
+          fichier: 11-exact.webp
+          credit: originale
+          alt: "Title: one jump of 50 s, no small steps. Against position on the ring, a dashed grey bell, start: 1 g/L,
+            near the middle. A lower and wider green bell, 50 s: 0.6 g/L, on the right; it comes back in on
+            the left. Text: each dose turns and shrinks."
+        enSavoirPlus: >-
+          The equation of one mode is an ordinary equation, u′ = z · u, whose solution is an exponential.
+
+
+          The current carries the ink 3 × 50 = 150 cm, one and a half laps. So the drop that started at 47 cm
+          arrives at 97 cm. Its standard deviation goes from 7.5 to 12.5 cm, and its peak from 1 to 0.6 g/L.
+
+
+          - encre: “ink”; the exact solution; it adds the bells of the neighbouring turns
+
+          - a: the diffusivity α
+
+          - w: 2πf, since L = 1 m
+
+          - U: the DFT, multiplied just once
+
+
+          ## Why better than the slope?
+
+
+          With 16 points, the slope had an error of 0.26%. Here we do not differentiate the starting drop, and
+          diffusion soon wipes out the high modes, which carried the error.
+      - motCle: the limited time step
+        phrases:
+          - When the equation has other terms, we must move forward in small steps. The fastest mode then sets
+            the longest stable step, even if its dose is tiny.
+          - "For Runge-Kutta 4 on our ring, with 64 points: 0.48 s for transport alone, 0.69 s for diffusion
+            alone. With 128 points: 0.24 s and 0.17 s."
+          - "Transport limits the step like 1/N, diffusion like 1/N². The remedy: treat diffusion exactly, as
+            for the ink, or implicitly."
+        image:
+          fichier: 12-pas.webp
+          credit: originale
+          alt: "Title: longest step of RK4, in seconds. Horizontal axis, number of points N, from 10 to 1000. Vertical
+            axis, 10, 1 and 0.1 s. A blue line, transport: 1/N. A red line twice as steep, diffusion: 1/N².
+            They cross near 100 points."
+        enSavoirPlus: >-
+          For transport, box N/2 is zero. So the fastest mode is N/2 − 1, which turns at the rate 2π(N/2 − 1)
+          · v/L. For diffusion, it is N/2, at the rate α(πN/L)². RK4 accepts a product step × rate of about
+          2.83 for a rotation, and 2.79 for a decay. This last value comes from “Stiff systems and implicit
+          methods”.
+
+
+          Order 2 finite differences have the same 1/N² limit for diffusion, but 2.5 times wider: 1.7 s with
+          64 points.
+
+
+          ## Why implicit is easy here
+
+
+          Each mode has its own equation. One implicit Euler step divides the dose by 1 + step × rate.
+
+
+          The exact version is called the integrating factor. Kassam and Trefethen compare these remedies and
+          others. In their tests, a related family, called exponential, does best.
+    questions:
+      - question: On a 1 m ring, by what do you multiply box 14 of a 16-point FFT to differentiate once?
+        reponse: Box 14 is k = 14 − 16 = −2. The factor is i2π × (−2) = −4πi, about −12.6 i per metre.
+      - question: Your calculated slope has a large imaginary part, though u is real. What do you check?
+        reponse: The order of the k values, then box N/2. If k and −k get opposite factors and N/2 is zero, only
+          rounding is left.
+      - question: You go from 64 to 256 points with an explicit step. By how much does the longest step allowed by
+          diffusion shrink?
+        reponse: "It is divided by 4² = 16: from 0.69 s to 0.04 s. Treating diffusion exactly removes this limit."
+  - titre: Boundaries, hence Chebyshev
+    introduction: "A rod is not a ring: it has two ends, held at two temperatures. What becomes of our method?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the missed join
+        phrases:
+          - "A 20 cm metal rod warms the air around it. Here, u is how much hotter it is than the air: 60 °C
+            at one end, 20 °C at the other. In between, u changes smoothly: it goes down, then levels off near
+            20 °C."
+          - What does the FFT see? A rod that repeats without end. At each join, it sees a jump of 40 °C.
+          - "With 16 points, the slope error is over four times the steepest true slope. The function is
+            smooth, but not periodic: spectral accuracy is lost."
+        image:
+          fichier: 13-raccord.webp
+          credit: originale
+          alt: "Title: repeated, the rod makes a jump. Vertical axis, °C above the air: 60 and 20. In the middle, in
+            green, the rod, 20 cm: a curve going down from 60, then levelling off near 20. On the left and
+            right, the same one, dashed. Two vertical red lines at the joins: 40 °C jump. Text: the FFT sees
+            all three."
+        enSavoirPlus: >-
+          The rod loses its heat through its sides. In steady state, its equation is:
+
+
+          = u″ = 100 · u
+
+
+          with x in metres. The number 100, in m⁻², gathers the exchange with the air, the size of the rod and
+          its conductivity. It is made up, like the two temperatures. The exact solution is written with
+          exponentials, which lets us measure the errors.
+
+
+          The steepest true slope is 567 °C per metre, at the hot end. The FFT error there reaches 2,519 °C
+          per metre.
+
+
+          ## What if both ends were equal?
+
+
+          The value would no longer jump, but the slope still would: a corner would remain. The worst slope
+          error would still not fall with more points.
+      - motCle: points crowded at the ends
+        phrases:
+          - "Without periodicity, we replace the sinusoids by a single polynomial through all the points. But
+            with evenly spaced points, it can swing wildly near the ends: this is the Runge phenomenon."
+          - Chebyshev points avoid this trap. Cut a semicircle into n equal arcs, then drop each point down
+            onto the rod, of length L = 20 cm. The point number j runs from 0 to n.
+          - With n = 8, the 9 points are 0.8 cm apart at the ends and 3.8 cm apart in the middle.
+        formule: xⱼ = (L/2) · (1 − cos(πj/n))
+        formuleTex: x_j = \frac{L}{2}\left(1 - \cos\frac{\pi j}{n}\right)
+        image:
+          fichier: 14-points.webp
+          credit: originale
+          alt: "Title: Chebyshev points crowd the ends. A semicircle carries 9 grey points separated by equal arcs.
+            Dashed lines drop them onto a rod from 0 to 20 cm, giving 9 blue points. Text: gaps: 0.8 cm at the
+            ends, 3.8 cm inside."
+        enSavoirPlus: >-
+          On the ring cards, L was 1 m. These are the points of “Interpolation and approximation”.
+
+
+          ## Why still call it a spectral method?
+
+
+          Follow the semicircle with an angle θ. The position on the rod depends on cos θ, and a polynomial in
+          cos θ is a sum of cosines: cos θ, cos 2θ, cos 3θ… On the full circle, this sum is periodic and has
+          no missed join.
+
+
+          So the cosines are back, seen from the side. So is spectral accuracy, if the function is smooth
+          right up to and including both ends. Periodicity is no longer required.
+      - motCle: the differentiation matrix
+        phrases:
+          - "The slope of the polynomial, at each point, is a weighted sum of all the values. We store these
+            weights in a matrix D: multiplying it by the values gives the slopes."
+          - "Try it with three points, −1, 0 and 1, and the values of x²: 1, 0 and 1. First row: −3/2 + 0 −
+            1/2 = −2. That is indeed the slope of x² at −1."
+          - For a polynomial of degree n at most, the result is exact, apart from rounding.
+        image:
+          fichier: 15-matrice.webp
+          credit: originale
+          alt: "Title: three values in, three slopes out. Left, a parabola with three points and their red tangents.
+            Values: 1, 0, 1. Slopes: −2, 0, 2. Right, matrix D, points −1, 0 and 1: rows −3/2, 2, −1/2; −1/2,
+            0, 1/2; 1/2, −2, 3/2."
+        enSavoirPlus: >-
+          In the lessons on Fourier and the FFT, D was a duration. Here, D is a matrix.
+
+
+          ## Where do the weights come from?
+
+
+          Each value carries a Lagrange polynomial, which is 1 at its own point and 0 at the others. The entry
+          in row i and column j is the slope of polynomial j at point i.
+
+
+          ## Two quick checks
+
+
+          - constant: each row adds up to zero, because the slope of a constant is zero
+
+          - straight line: D applied to the positions x gives 1 everywhere
+
+
+          ## The price
+
+
+          D is full: n + 1 weights per row, against 2 for a centred difference. So we keep n small. For the
+          second derivative, we apply D twice: this is the matrix D².
+      - motCle: the boundary conditions
+        phrases:
+          - The equation of the rod is u″ = 100 u, with x in metres. We write it at each interior point, using
+            the matrix D applied twice.
+          - "At both ends, we replace the row by the condition: u = 60 on the left, u = 20 on the right. That
+            leaves a linear system to solve."
+          - The program 16-ailette.py finds the temperature to within 0.009 °C with n = 4, and to within about
+            10⁻⁷ °C with n = 8. Order 2 finite differences, with 8 gaps, are off by 0.05 °C.
+        code: code/16-ailette.py
+        image:
+          fichier: 16-bords.webp
+          credit: originale
+          alt: "Title: two rows give way to the ends. A matrix with 6 rows and 6 columns, an equals sign, then a column.
+            The first and last rows are pale, with a single red entry. Texts: u = 60 at the left; u″ − 100 u =
+            0 at 4 points; u = 20 at the right; every blue row uses all the points."
+        enSavoirPlus: >-
+          The errors are the largest at the calculation points. The equation and the temperatures are made up,
+          and the exact solution is known. “Ailette” means fin.
+
+
+          - tchebychev: returns the points x and the matrix D
+
+          - c: the signs and factors in the formula for the weights; the ends count double
+
+          - D.sum(axis=1): the sum of each row, subtracted from the diagonal so that it becomes zero
+
+          - A: D² − 100 times the identity, then the two rows for the ends
+
+          - vrai: “true”; the exact solution, before it is divided by sinh 2
+
+
+          ## An imposed slope?
+
+
+          If one end is insulated, we replace its row by that of D, with 0 on the right. The condition u′ = 0
+          is written this way without a ghost point.
+      - motCle: amplified rounding
+        phrases:
+          - Should we take many points? Apply D² to the exact solution of the rod and compare with u″. The
+            error plunges until about n = 16. Then it climbs back!
+          - The points at the ends are very close together. The weights of D² grow like n⁴, and the rounding
+            of each value is multiplied by these weights.
+          - "In this test, the solved temperature suffers less: it stays within 10⁻⁶ °C of the true one, even
+            with n = 512. Keep n modest all the same."
+        image:
+          fichier: 17-arrondi.webp
+          credit: originale
+          alt: "Title: error in u″: down, then up again. Horizontal axis, number of gaps n, from 10 to 1000. Vertical
+            axis, the error, from 1 to below 10⁻¹². On the left, blue points plunge until n = 12: method
+            error. On the right, a grey band climbs until n = 512: rounding: varies by machine."
+        enSavoirPlus: >-
+          The error is given as a share of the largest value of u″, 6,000 °C/m². It goes below 10⁻¹⁰ for n =
+          16 and above 10⁻⁸ for n = 512. The grey band is drawn by hand around our tests: in this part, each
+          machine gives other points.
+
+
+          On a length of 2, the first weight of D² is (n⁴ − 1)/15: 17 for n = 4, 273 for n = 8, 4,369 for n =
+          16.
+
+
+          ## Time suffers too
+
+
+          For explicit diffusion, the fastest mode decays at a rate that grows like n⁴, instead of N² on the
+          ring. The step becomes tiny. So we take an implicit step, or cut the rod into several pieces, with
+          few points in each.
+    questions:
+      - question: With the matrix D for the points −1, 0 and 1, calculate the slopes for the values 2, 3 and 4.
+        reponse: "First row: −3 + 6 − 2 = 1. Second: −1 + 0 + 2 = 1. Third: 1 − 6 + 6 = 1. The values follow the line
+          3 + x, whose slope is 1."
+      - question: The function sin(πx/L) on a rod of length L is 0 at both ends. Will the FFT give its slope with
+          spectral accuracy?
+        reponse: "No. Repeated, it forms a row of arches: the slope jumps at each join. Chebyshev points are suitable,
+          because it is smooth along the rod."
+      - question: Why not simply take n = 512, “to be safe”?
+        reponse: The matrix is full, hence costly, and its weights, which grow like n⁴, amplify rounding. For our rod,
+          n = 16 already gives a better second derivative.
+  - titre: Aliasing in products
+    introduction: So far, each mode lived alone. What happens when the equation multiplies the unknown by itself?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: a product creates frequencies
+        phrases:
+          - "Multiply two sinusoids, with 5 and 6 turns. The product contains two new modes: the difference, 1
+            turn, and the sum, 11 turns."
+          - "On 16 points, there is only room for k from −8 to 7. Mode 11 does not vanish: at the points, it
+            looks like mode 11 − 16 = −5. So it adds to a dose that has nothing to do with it."
+          - This is aliasing, created this time by the calculation itself. The two sinusoids themselves were
+            well represented.
+        image:
+          fichier: 18-produit.webp
+          credit: originale
+          alt: "Title: on 16 points, 11 turns look like −5. An axis of k with a pale zone: room for k from −8 to 7. A
+            green stem at 1, inside the zone. A red stem at 11, outside the zone, from which a dotted arrow
+            goes to a red stem at −5. Text: 5 turns × 6 turns gives 1 turn and 11 turns."
+        enSavoirPlus: >-
+          With sines, and a = 2πx/L:
+
+
+          = sin(5a) · sin(6a)
+
+          = (cos(a) − cos(11a)) / 2
+
+
+          Each cosine is shared between k and −k. So the exact doses are 1/4 at 1 and −1, and −1/4 at 11 and
+          −11.
+
+
+          On 16 points, the FFT does find 1/4 at 1 and −1. But it puts the −1/4 at −5 and 5. The drawing shows
+          only one sign of k and ignores the sign of the doses.
+
+
+          ## And with 32 points?
+
+
+          There is room up to 15: mode 11 is in its place, with no aliasing. We would only need to take plenty
+          of points every time. But in an equation, the product is redone at every step, and new modes keep
+          appearing.
+      - motCle: dealiasing
+        phrases:
+          - "To keep these intruders out, we sacrifice some modes. Keep those with |k| below N/3, and set the
+            others to zero: this is the two-thirds rule."
+          - The product of two kept modes stays below 2N/3. If it folds back, it lands in the zone of erased
+            modes. The same mask, applied to the product, removes it.
+          - "So the kept modes are free of aliasing. Condition: a product of two factors. With three factors,
+            more must be erased."
+        image:
+          fichier: 19-deux-tiers.webp
+          credit: originale
+          alt: "Title: keep two thirds of the modes. A band from −N/2 to N/2. The centre, from −N/3 to N/3, is green:
+            kept. Both ends are red, with a 0. Texts: products fold back only into the red; the same mask then
+            clears it."
+        enSavoirPlus: >-
+          Call the limit K: we keep |k| < K. The product of two modes has a k below 2K. Folded back, it
+          becomes k − N, below 2K − N. We want this number to fall under −K:
+
+
+          = 2K − N ≤ −K
+
+          so K ≤ N / 3
+
+
+          With three factors, the same calculation gives 3K − N ≤ −K, so K ≤ N/4.
+
+
+          ## The same idea the other way round
+
+
+          Some software keeps its N modes, but calculates products on 3N/2 points, then comes back to N. The
+          Dedalus tutorial recommends this factor 3/2 for a product of two factors.
+
+
+          ## The mask creates nothing
+
+
+          It removes aliasing, not the lack of modes. Whatever lies beyond the limit is lost.
+      - motCle: the steepening wave
+        phrases:
+          - Here is a complete equation, with a product. Here, u is a speed along the ring, in m/s. Each slice
+            moves at its own speed, and a viscosity ν, in m²/s, smooths the whole. This is Burgers’ equation.
+          - "At the start, u follows a sinusoid of 10 cm/s. The fast slices catch up with the slow ones: a
+            steep front forms in the middle."
+          - Its exact solution is known. So we can measure each error, then separate the time error from the
+            space error.
+        formule: ∂u/∂t + ∂(u²/2)/∂x = ν · ∂²u/∂x²
+        formuleTex: \frac{\partial u}{\partial t} + \frac{\partial}{\partial x}\left(\frac{u^2}{2}\right) = \nu \,
+          \frac{\partial^2 u}{\partial x^2}
+        image:
+          fichier: 20-vague.webp
+          credit: originale
+          alt: "Title: each slice moves at its own speed. Vertical axis, speed (cm/s), from −10 to 10. Dashed: the
+            start, a sinusoid. In purple, 1.5 s, in between. In blue, 3 s: a steep front in the middle. Text:
+            fast water catches up with slow water."
+        enSavoirPlus: >-
+          The term u²/2 is a flux, as in “Finite volumes, conservation laws and shocks”. Without viscosity,
+          the front would become a shock. With it, the front keeps some thickness.
+
+
+          The drawing uses ν = 10⁻³ m²/s. This equation is a simplified model, not a faithful description of
+          the water in a channel.
+
+
+          ## The exact solution
+
+
+          The change of unknown of Cole and Hopf turns the equation into ordinary diffusion. At point x and
+          time t, u is a mean of the starting speeds. The weight of each position y is, up to a common factor:
+
+
+          = e^(−G / (2ν))
+
+          G = S(y) + (x − y)² / (2t)
+
+
+          S(y) is the integral of the starting speed, from 0 to y. We calculate this mean with 500 positions
+          per lap.
+      - motCle: with or without the mask
+        phrases:
+          - Lower the viscosity to ν = 10⁻⁴ m²/s, with 64 points. The front becomes thinner than one gap. The
+            program 21-burgers.py compares both calculations, up to 10 s.
+          - Without the mask, the speeds blow up at 3 s. With the two-thirds rule, the run holds, with a 15%
+            error, as a share of the initial 10 cm/s.
+          - "Here, the middle of the front falls on a point. Shift the wave by half a gap: without the mask,
+            the run holds too, with a 6% error, against 13% with it! So the blow-up depends on where the wave
+            sits. The mask protects against aliasing, without always making the result more accurate."
+        code: code/21-burgers.py
+        image:
+          fichier: 21-masque.webp
+          credit: originale
+          alt: "Title: 64 points, a front too thin. Dashed: exact, 10 s: a sawtooth with a steep front in the middle. In
+            blue, with the mask: it holds, but ripples around it. In red: without the mask, the run blows up
+            at 3 s."
+        enSavoirPlus: |-
+          - ik: the factors i2πk, with box N/2 set to zero
+          - E: the exact decay due to viscosity, over half a step
+          - masque: “mask”; first keep everything, then |k| < N/3
+          - f: dt times the flux term, calculated at the points
+          - a, b, c, d: the four slopes of Runge-Kutta 4, already multiplied by dt
+
+          The program prints the stopping time, then “explose” (blows up) or “tient” (holds).
+
+          A step four times shorter changes nothing: the blow-up also comes at 3.0 s.
+
+          ## Other settings
+
+          - half a gap: to shift the wave, subtract 0.5 from np.arange(N) in its starting line
+          - term written u · ∂u/∂x: the blow-up comes later, near 6 s
+          - 256 points: 0.2% error without the mask, 0.6% with it
+
+          For Boyd too, the mask can save a borderline run, but not one where many modes are missing.
+      - motCle: separating the two errors
+        phrases:
+          - Go back to ν = 10⁻³ m²/s, at 3 s, without the mask. We halve the time step three times in a row,
+            and compare with the exact solution.
+          - "With 32 points, the error stays at 3.3% of the initial 10 cm/s. With 64, it stays near 0.1%. Time
+            has nothing to do with it: this is the space error."
+          - "With 128 points, it falls with the step, from 1.3 × 10⁻⁴ to 1.2 × 10⁻⁶: this is the time error.
+            Then it levels off near 9 × 10⁻⁷. So change one setting at a time!"
+        image:
+          fichier: 22-erreurs.webp
+          credit: originale
+          alt: "Title: two errors, two settings. Horizontal axis, time step (s), from 0.01 to 0.1; vertical axis, the
+            error, from 10⁻¹ to 10⁻⁷. 32 points: a flat line at the top. 64 points: a flat line lower down.
+            128 points: a line that goes down with the step, then flattens. Text: the flat parts come from
+            space."
+        enSavoirPlus: >-
+          The steps are 0.1, 0.05, 0.025 and 0.0125 s. With 256 points, the error keeps falling: 1.3 × 10⁻⁴,
+          1.3 × 10⁻⁵, 1.1 × 10⁻⁶ then 7.5 × 10⁻⁸. At the last step, it is divided by about 15. Order 4
+          promises 16.
+
+
+          So the plateau with 128 points did come from space.
+
+
+          ## The price of the mask
+
+
+          Here, the front is thick enough and the mask is not needed. It even costs a third of the modes. With
+          the shortest step:
+
+
+          - 32 points: 3.3% without the mask, 5.1% with it
+
+          - 64 points: 0.1% without, 0.6% with
+
+          - 128 points: 9 × 10⁻⁷ without, 8 × 10⁻⁵ with
+
+
+          When the doses are tiny well before N/3, the difference fades away.
+    questions:
+      - question: On 32 points, you multiply a mode of 12 turns by a mode of 9 turns. Where does the sum end up?
+        reponse: "12 + 9 = 21, beyond 16. At the points, this is 21 − 32 = −11. With the two-thirds rule, we keep only
+          |k| ≤ 10: mode 12 would already have been erased."
+      - question: Your run with the mask no longer blows up. Can you trust it?
+        reponse: Not for that reason. Check whether the doses are tiny before N/3, then double N. Our run with the
+          mask held, with a 15% error.
+      - question: You halve the time step and the error does not move. What do you do?
+        reponse: It probably comes from space. I increase N, with the time step fixed, and see whether it falls.
+  - titre: When the solution is not smooth
+    introduction: The cut bump looked like the drop, and yet it lost almost all the advantage. Why? And how can
+      you see it coming?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: smoothness and doses
+        phrases:
+          - Differentiate a function again and again until a jump appears. For the triangle, it is the first
+            derivative. For the cut bump, the fourth, at its two feet. For the drop, none.
+          - If derivative number p is the first to jump, the doses fall like 1/k^(p+1). And the worst slope
+            error falls like 1/N^(p−1).
+          - "Cut bump, p = 4: the error is divided by 8 on average at each doubling; here by 7, then 9.3, then
+            8. Triangle, p = 1: the worst error does not fall. The free fall is gone!"
+        image:
+          fichier: 23-regularite.webp
+          credit: originale
+          alt: "Title: the rougher, the slower the fall. Horizontal axis, k, whole turns around the ring, from 1 to 100.
+            Vertical axis, the doses, from 1 to 10⁻¹⁰. The triangle, in red, falls slowly. The cut bump, in
+            purple, falls faster. The drop, in green, plunges below 10⁻¹⁰ near k = 14."
+        enSavoirPlus: >-
+          The slope errors of the cut bump, as a share of the steepest slope:
+
+
+          - 16 points: 0.48%
+
+          - 32 points: 0.069%
+
+          - 64 points: 7.4 × 10⁻⁵
+
+          - 128 points: 9.2 × 10⁻⁶
+
+
+          Where the feet fall between the points changes the ratio. For the triangle, the error is 40, 94, 88
+          then 78%: it depends on where the peak falls, without tending to zero.
+
+
+          ## Where does p − 1 come from?
+
+
+          The missing doses go like 1/k^(p+1). The derivative multiplies them by k: that leaves 1/k^p. We add
+          them up beyond N/2, which loses one more power.
+
+
+          ## In practice
+
+
+          Plot the doses of your solution. On axes in powers of ten, a straight line gives away a lack of
+          smoothness. A curve that plunges is a good sign.
+      - motCle: the front and its ripples
+        phrases:
+          - "Take a puff of ink with sharp edges, carried by the current without spreading. With 64 points,
+            after a trip of 24 and a half gaps, the sinusoids give a maximum of 1.13 g/L instead of 1, and a
+            minimum of −0.14: an impossible concentration."
+          - This is the Gibbs phenomenon. A truncated Fourier series overshoots by 8.95% of the jump, even
+            with a very large number of modes. With more modes, the ripples crowd together, but the overshoot
+            stays.
+          - Limited finite volumes round off the edges, but stay between 0 and 1.
+        image:
+          fichier: 24-gibbs.webp
+          credit: originale
+          alt: "Title: a sharp puff, carried along. Dashed: exact; 64 values each: a rectangle. In blue, sinusoids: max
+            1.13, min −0.14, with ripples. In red, finite volumes: rounded, no ripples. Text: the ripples run
+            all round the ring."
+        enSavoirPlus: >-
+          Why 1.13 and not 1.09? The 8.95% is for a truncated series. Here, the curve goes through points. For
+          a jump, it overshoots by about 14%, between the points.
+
+
+          ## Where does the jump fall?
+
+
+          Each value is the mean over one gap. At the start, the front edge falls on the boundary between two
+          gaps; after 24.5, it falls in the middle of one, and the ripples show. After exactly 24 gaps, the
+          values overshoot by only 0.01: the ripples are there, but between the points.
+
+
+          ## Who wins?
+
+
+          - mean gap: 0.022 g/L for the sinusoids, 0.051 for the finite volumes
+
+          - more than 10 cm from an edge: 0.02 against 0.01
+
+          - same place, 256 points: 0.006 against 3 × 10⁻⁶
+
+
+          The sinusoids are better on average! But a single sharp edge spoils the whole ring. The finite
+          volumes are limited by minmod, with a Courant number of 0.5.
+      - motCle: counting the work
+        phrases:
+          - Fewer points, but more work per point? Let us count the operations, additions and multiplications,
+            for one slope of the drop. The error is measured as a share of the steepest slope.
+          - "For a 1% error: 160 with order 4, 336 with a real FFT, since u is real. Finite differences win."
+          - "For 10⁻⁶: 1,590 against 832. For 10⁻⁸: 5,010 against 832, and 1,002 points against 32. The FFT
+            wins when the function is smooth and we want many digits. Where the balance tips changes with the
+            function and the program."
+        image:
+          fichier: 25-travail.webp
+          credit: originale
+          alt: "Title: operations for one slope, drop. Horizontal axis, error allowed, from 10⁻² to 10⁻⁸. Vertical axis,
+            the operations, from 10² to 10⁶. Order 2 climbs fast, order 4 more gently. Sinusoids stay almost
+            flat and pass below order 4 between 10⁻⁴ and 10⁻⁶."
+        enSavoirPlus: >-
+          The count, on real numbers:
+
+
+          - order 2: 2 operations per point
+
+          - order 4: 5 operations per point
+
+          - real FFT: 2.5N · log₂N, there and back; plus N for the factors
+
+
+          For each error, we take the smallest even number of points that will do. For the FFT, only powers of
+          two.
+
+
+          ## What this count leaves out
+
+
+          It does not say how long the calculation takes. And our programs use a complex FFT, simpler to read:
+          it costs double, 1,664, about as much as order 4 at 10⁻⁶.
+
+
+          With the ordinary function from the “spectral accuracy” panel, we find 2,160 against 1,984 at 10⁻⁶,
+          almost level.
+
+
+          ## In three dimensions
+
+
+          The number of points is cubed. Thirty times fewer points per side means 27,000 times less memory.
+          This is often where the gain matters most.
+      - motCle: choose or avoid
+        phrases:
+          - Choose a spectral method if the solution is smooth, the domain simple (ring, box, rod) and the
+            accuracy you want high.
+          - Avoid it, in this form, for a complicated part, because a single set of modes does not fit it.
+            Avoid it for a shock too, because of the ripples.
+          - On many machines, beware of the exchanges. With 32 points, changing one value changes the slope at
+            30 points, against 2 for centred differences. So each FFT sends data around between all the
+            machines.
+        image:
+          fichier: 26-choisir.webp
+          credit: originale
+          alt: "Title: one point feels all the others. Above, sinusoids: weight of each point: alternating blue bars,
+            tall near the centre, still visible everywhere. Below, centred differences: two neighbours: only
+            two red bars. Text: black: the point whose slope we want."
+        enSavoirPlus: >-
+          Where does this advice come from?
+
+
+          - geometry: Trefethen and Boyd suggest cutting the part into simple pieces, with a polynomial in
+          each; these are spectral elements, cousins of finite elements
+
+          - shocks: our test with the front; Boyd advises starting with a low-order method
+
+          - exchanges: for Pekurovsky, the network bandwidth between machines is the main brake on large
+          three-dimensional FFTs
+
+
+          A disc or a ball is not ruled out: there are modes made for them.
+
+
+          ## A common mistake
+
+
+          “Spectral” does not mean “exact”. A spectral calculation with too few modes is as wrong as any
+          other. Double N and compare, as always.
+      - motCle: the answer
+        phrases:
+          - "How do you gain ten digits by doubling the points? With modes whose doses collapse. Our example
+            is hand-picked: a drop with a standard deviation of 7.5 cm gains almost ten digits on its slope,
+            from 16 to 32 points."
+          - "With 6 cm, it gains 6.4. An ordinary smooth function gains 2.1. The rule: compare the width of
+            the shape with the gap between two points. For a bell, the number of correct digits roughly
+            follows the square of this ratio."
+          - "Conditions: a periodic and smooth solution, enough points already, an error above rounding. The
+            cut bump gains barely one digit."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Title: digits gained, from 16 to 32 points. Four bars. 7.5 cm drop: 9.8. 6 cm drop: 6.4. Ordinary
+            smooth: 2.1. Cut bump: 0.8."
+        enSavoirPlus: >-
+          Gaining one digit means dividing the error by ten. For a bell with standard deviation s, and a gap h
+          between points, we find about:
+
+
+          = 2.1 · (s / h)² correct digits
+
+
+          The ordinary function is the one in the “spectral accuracy” panel. Our drop goes from s/h = 1.2 to
+          2.4: the rule gives 3 then 12 digits, and the measurement 2.6 then 12.4.
+
+
+          ## Your checklist before choosing
+
+
+          - periodic: if not, take Chebyshev points
+
+          - smooth: look for a front, a corner or a hidden join
+
+          - enough points: the doses must be tiny before N/2
+
+          - product: think of the two-thirds rule
+
+          - time step: if diffusion limits it, treat diffusion exactly or implicitly
+
+
+          ## For an ordinary smooth function
+
+
+          Expect instead that the number of correct digits doubles. The well-resolved Burgers wave gains three
+          from 64 to 128 points.
+    questions:
+      - question: The function |sin(πx/L)| on the ring has a corner. What is p, and how do its doses fall?
+        reponse: "The first derivative jumps: p = 1. The doses fall like 1/k², and the worst slope error does not
+          fall."
+      - question: A colleague doubles the number of modes to get rid of the overshoot near a jump. What do you tell
+          them?
+        reponse: The overshoot of the series stays near 9% of the jump. It tightens around the jump without getting
+          lower. Another method is needed, or a filter.
+      - question: You want a 1% error on a solution with a shock, in a part with a hole in it. A spectral method?
+        reponse: "No: it is not smooth, not simple, and does not need high accuracy. I take limited finite volumes on
+          a mesh that follows the part."

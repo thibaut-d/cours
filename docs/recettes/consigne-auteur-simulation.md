@@ -223,6 +223,9 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
   Une condition comme « x ≥ 0 » donnée à un seul camp peut changer le gagnant.
 - Une méthode réglée sur des exemples s’essaie sur des cas qui n’ont pas leurs particularités (sens, taille, contraste).
 - L’état d’une question ouverte se vérifie à la source le jour de l’écriture, et la phrase porte sa date.
+- Un remède ou un contrôle conseillé s’essaie sur la panne même : il doit la voir ou la réparer, avec un taux.
+- Un gain spectaculaire se donne avec un cas ordinaire à côté, et la règle qui sépare les deux.
+- La marge annoncée dit ce qu’elle ne couvre pas : les effets physiques laissés de côté, chiffrés si possible.
 - Un duel compte aussi « ne rien faire » et la méthode classique que le lecteur connaît déjà.
 - Un maillage ou une grille taillés pour la solution flattent la méthode : essayer aussi un découpage quelconque.
 - Après chaque changement de schéma, relancer `svg-en-webp` : la page montre l’image, pas le SVG.

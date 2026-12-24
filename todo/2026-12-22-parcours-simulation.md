@@ -9,7 +9,8 @@ Pilote validé par l’auteur le même jour. 23 décembre 2026 : vague 1 écrite
 par l’auteur le même jour. Vague 2 écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 3
 écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 4
 écrite et relue (13 leçons en brouillon), à lire par l’auteur : le tronc commun est complet, 59 leçons. Vague 5
-écrite et relue (12 leçons en brouillon), à lire par l’auteur. Vague 6 en cours, 13 leçons sur 14 en brouillon. Vague 7 en cours, 5 leçons sur 14 en brouillon. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
+écrite et relue (12 leçons en brouillon), à lire par l’auteur. Vague 6
+écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 7 en cours, 8 leçons sur 14 en brouillon. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
 
 - [Une première simulation, de bout en bout](../contenu/superieur/simulation/premiere-simulation/lecon.yaml) (D1)
 - [Différences finies pour la diffusion](../contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml) (E2)
@@ -24,6 +25,7 @@ E3 61 (E2 est à 60). Vague 4 prévue : T1 à T4 44 à 47, K1 48, R1 49, V1 50, 
 Vague 5 prévue : S5 53, F3 54, F4 55, P8 56, A2 57, Q3 58, Q4 65, K2 67, V3 68, V4 69, V5 70, J8 71.
 Vague 6 prévue : S4 72, F5 73, A7 74, K3 75, X1 76, K4 77, K5 78, K6 79, R2 80, R3 81, R4 82, R5 83, J6 84, J7 85.
 Vague 7 prévue : P7 86, L5 87, E4 88, E5 89, E6 90, E7 91, E8 92, E9 93, E10 94, E11 95, H2 96, H3 97, J4 98, J11 99.
+Vague 8 prévue : S6 100, T5 101, T6 102, T7 103, A5 104, A6 105, J9 106, J10 107.
 
 ## Documents
 
@@ -72,12 +74,14 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 6, lot 2 : X1, K4, K5
 - [x] Vague 6, lot 3 : R2, R3, R4, J6
 - [x] Vague 6, lot 4 : K6, R5
-- [ ] Vague 6, lot 5 : J7
+- [x] Vague 6, lot 5 : J7
 - [x] Vague 7, lot 1 : E4, E5
 - [x] Vague 7, lot 2 : P7, E6, E7
-- [ ] Vague 7, suite : L5, E8, E9, E10, E11, J11
+- [x] Vague 7, lot 3 : L5, E9, E11
+- [ ] Vague 7, suite : E8, E10, J11
 - [ ] Vague 7, fin : H2, puis H3, puis J4 (H2 attend un compilateur C++ sur le poste, question posée à l’auteur)
-- [ ] Vagues 8 à 10 : suite des spécialisations
+- [ ] Vague 8 : S6, T5, A6 en cours d’écriture, puis T6, T7, A5, J9, J10
+- [ ] Vagues 9 et 10 : suite des spécialisations
 
 ## Décisions
 

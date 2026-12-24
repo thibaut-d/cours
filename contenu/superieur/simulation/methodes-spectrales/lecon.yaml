@@ -1,0 +1,1179 @@
+# Leçon en brouillon (vague 7, leçon E11, spécialisation).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Frontière : FFT et repliement sont dans « Échantillonnage, TFD et FFT », les chocs dans « Volumes finis, lois de conservation et chocs ».
+# Inventés, et dits comme tels : l’anneau d’eau et son encre, la tige chaude, la vague de l’anneau, la bouffée à bords nets.
+# Lettres : x place sur l’anneau, L longueur, N nombre de points, m numéro d’un point, k nombre de tours, U[k] TFD, Cₖ dose,
+# u quantité cherchée (encre, écart de température ou vitesse, dit sur chaque carte), v courant, α diffusivité, ν viscosité,
+# n nombre d’intervalles de Tchebychev, D matrice de dérivation, K premier k effacé, p rang de la dérivée qui saute.
+# Conflits signalés dans les volets : x (signal en F1 et F2), N (points par longueur d’onde en E3), D (durée en F1 et F2).
+# Nombres : programmes de code/ et scripts/simulation/methodes-spectrales.py, qui les écrit dans les références.
+titre: Méthodes spectrales
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 95
+langue: fr
+statut: brouillon
+resume: Écris la solution d’une équation comme une somme de sinusoïdes, et dériver devient une multiplication.
+  Apprends à le faire avec la FFT, à traiter des bords avec les points de Tchebychev, à écarter le repliement
+  des produits, et à voir quand la méthode perd son avantage.
+sources:
+  - libelle: "Johnson · Notes on FFT-based differentiation, MIT : ordre des fréquences, mode N/2, dérivée seconde"
+    url: https://math.mit.edu/~stevenj/fft-deriv.pdf
+  - libelle: "Trefethen · Finite Difference and Spectral Methods, chapitre 7 : méthodes de Fourier, limites de
+      stabilité"
+    url: https://people.maths.ox.ac.uk/trefethen/7all.pdf
+  - libelle: "Trefethen · Finite Difference and Spectral Methods, chapitre 8 : points et matrices de Tchebychev,
+      conditions aux bords, géométries compliquées"
+    url: https://people.maths.ox.ac.uk/trefethen/8all.pdf
+  - libelle: "Boyd · Chebyshev and Fourier Spectral Methods : régularité et doses, règle des deux tiers, plancher
+      d’arrondi, chocs, domaines découpés"
+    url: https://depts.washington.edu/ph506/Boyd.pdf
+  - libelle: "Driscoll et Braun · Fundamentals of Numerical Computation, section 10.3 : matrices de dérivation"
+    url: https://tobydriscoll.net/fnc-julia/bvp/diffmats.html
+  - libelle: "Kassam et Trefethen · Fourth-order time-stepping for stiff PDEs : partie linéaire exacte ou implicite"
+    url: https://people.maths.ox.ac.uk/trefethen/publication/PDF/2005_111.pdf
+  - libelle: "Fornberg et Flyer · The Gibbs phenomenon for radial basis functions : dépassements de 8,95 % et 14,11 %"
+    url: https://www.colorado.edu/amath/sites/default/files/attached-files/ffgibbs.pdf
+  - libelle: "Pekurovsky · P3DFFT : échanges entre toutes les machines dans une FFT à trois dimensions"
+    url: https://arxiv.org/pdf/1905.02803
+  - libelle: "Dedalus · Tutorial 1 : bases, points en plus pour les produits"
+    url: https://dedalus-project.readthedocs.io/en/latest/notebooks/dedalus_tutorial_1.html
+introduction: >-
+  Comment gagner dix chiffres en doublant seulement les points ? Avec des différences centrées, doubler les
+  points divise l’erreur par quatre environ. Dix chiffres de plus demanderaient cent mille fois plus de
+  points.
+
+
+  Une méthode spectrale s’y prend autrement. Elle écrit toute la solution comme une somme de sinusoïdes, puis
+  dérive chacune exactement. Quand la solution est douce, l’erreur s’effondre. Quand elle ne l’est pas,
+  l’avantage disparaît. Nous le mesurerons sur une pente, l’opération de base de ces équations.
+
+
+  Il te faut la TFD et le repliement de « Échantillonnage, TFD et FFT », ainsi que « Différences finies pour
+  la diffusion ». Les points de Tchebychev viennent de « Interpoler et approcher ». Les quatre programmes
+  utilisent Python et NumPy. Tu peux les sauter.
+
+
+  À la fin, tu sauras résoudre une équation douce avec très peu de points, et reconnaître les cas où il vaut
+  mieux choisir une autre méthode. L’anneau d’eau, la tige et la vague de cette leçon sont inventés.
+chapitres:
+  - titre: Une solution faite de sinusoïdes
+    introduction: "Une goutte d’encre dans un anneau d’eau : peut-on la décrire sans la découper en petits morceaux ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: l’anneau d’eau
+        phrases:
+          - Un canal étroit forme un anneau de L = 1 m de tour. L’eau y tourne à v = 3 cm/s. On y dépose une
+            goutte d’encre, large de 18 cm environ à mi-hauteur.
+          - La place x se mesure le long de l’anneau, en mètres. La concentration d’encre u se mesure en
+            grammes par litre. Elle vaut 1 g/L au sommet.
+          - "L’encre avance avec l’eau et s’étale. Où sera-t-elle dans 50 s ? Un anneau n’a pas de bout :
+            après 1 m, on revient au départ. Cette leçon s’appuie sur ce retour."
+        image:
+          fichier: 01-anneau.webp
+          credit: originale
+          alt: "Titre : de l’encre dans un anneau d’eau. Un anneau vu de dessus, avec une tache verte en bas, plus
+            foncée en son milieu. Une flèche suit l’anneau dans le sens des aiguilles d’une montre : 3 cm/s.
+            Au centre : un tour, 1 m. Étiquette : goutte d’encre."
+        enSavoirPlus: >-
+          L’équation est celle de deux leçons réunies, le transport et la diffusion :
+
+
+          = ∂u/∂t + v · ∂u/∂x
+
+          = α · ∂²u/∂x²
+
+
+          - α: la diffusivité, ici 10⁻⁴ m²/s ; elle est bien plus grande que celle de l’encre dans l’eau
+          calme, car elle remplace le brassage du courant
+
+          - u: la concentration d’encre, en g/L
+
+
+          La goutte suit une courbe en cloche, d’écart type 7,5 cm, centrée à 47 cm. On additionne les cloches
+          des tours voisins, pour que le raccord soit parfait. Toutes ces valeurs sont inventées.
+
+
+          ## Une lettre à surveiller
+
+
+          Dans les leçons sur Fourier et sur la FFT, x désigne le signal et t le temps. Ici x est une place,
+          et u joue le rôle du signal.
+      - motCle: les modes de l’anneau
+        phrases:
+          - "Quelles sinusoïdes tiennent sur l’anneau ? Celles qui se raccordent après un tour. Elles font
+            donc un nombre entier k de tours : 0, 1, 2, 3…"
+          - On les appelle les modes de l’anneau. Le mode k a pour fréquence f = k/L, en tours par mètre.
+            C’est la fréquence de Fourier, avec des mètres à la place des secondes.
+          - "Avec 1,25 tour, la courbe ne se referme pas : au même endroit, elle aurait deux valeurs."
+        formule: f = k / L
+        formuleTex: f = \frac{k}{L}
+        image:
+          fichier: 02-modes.webp
+          credit: originale
+          alt: "Titre : seuls les tours entiers se referment. Trois sinusoïdes bleues, de 1, 2 et 3 tours, commencent et
+            finissent à la même hauteur. Une courbe rouge de 1,25 tour finit plus haut qu’elle n’a commencé.
+            Texte : départ et arrivée, le même endroit."
+        enSavoirPlus: >-
+          Attention au mot « tour ». Ici, un tour est une oscillation complète de la courbe. Le mode 3 monte
+          et descend trois fois pendant que tu parcours l’anneau une seule fois.
+
+
+          ## Et le mur de « Comprendre une équation aux dérivées partielles » ?
+
+
+          Ses modes étaient des arches nulles aux deux faces, car les bords étaient tenus. Un anneau n’a pas
+          de bord. Ses modes sont des sinusoïdes entières, avec des sinus et des cosinus.
+
+
+          ## La phase
+
+
+          Pour chaque k, on peut faire glisser la sinusoïde le long de l’anneau. Un nombre complexe règle à la
+          fois sa hauteur et ce décalage. C’est pourquoi on écrit les modes avec e^(i2πkx/L).
+
+
+          ## Un autre k dans les livres
+
+
+          Dans beaucoup de livres, k désigne 2π × nombre de tours / L, en radians par mètre. Ici, k est le
+          nombre de tours.
+      - motCle: méthode spectrale (spectral method)
+        phrases:
+          - "Une méthode spectrale cherche la solution comme une somme de modes. Les inconnues sont leurs
+            doses Cₖ. Une dose est un nombre complexe : elle donne la hauteur et le décalage du mode k."
+          - Prends N points réguliers sur l’anneau. La FFT transforme les N valeurs en N doses, et la FFT
+            inverse les ramène.
+          - "La grande différence : chaque mode couvre tout l’anneau. Une différence finie, elle, ne regarde
+            que quelques voisins."
+        formule: u(x) ≈ somme des Cₖ · e^(i2πkx/L)
+        formuleTex: u(x) \approx \sum_k C_k \, e^{i 2\pi k x / L}
+        image:
+          fichier: 03-methode.webp
+          credit: originale
+          alt: "Titre : 16 points ou 16 doses. À gauche, l’encre aux points, selon la place : 16 points verts sur une
+            cloche. À droite, la dose de chaque mode, k de −8 à 7 : des barres bleues, hautes au centre. Entre
+            les deux, une flèche FFT et une flèche de retour, FFT inverse."
+        enSavoirPlus: >-
+          « Dose » est le mot de « Fourier et la convolution ». Les livres disent coefficient de Fourier. Avec
+          la TFD de « Échantillonnage, TFD et FFT », on a :
+
+
+          = Cₖ = U[k] / N
+
+
+          U est la TFD des valeurs u aux points x = m · L/N, où m va de 0 à N − 1.
+
+
+          ## Pourquoi des k négatifs ?
+
+
+          Une sinusoïde réelle s’écrit avec deux exponentielles qui tournent en sens contraires, k et −k. Pour
+          une fonction réelle, leurs doses ont la même taille, que montre l’image. Dans « Fourier et la
+          convolution », Cₙ était l’amplitude entière de la sinusoïde. Ici, elle se partage entre k et −k :
+          chaque dose en a la moitié.
+
+
+          ## Un conflit de lettre
+
+
+          Dans « Transporter et propager », N comptait les points par longueur d’onde. Ici, N compte les
+          points de tout l’anneau.
+      - motCle: des doses qui s’effondrent
+        phrases:
+          - Regarde les doses de la goutte. La première vaut 0,19 g/L. Celle du mode 8 n’est plus que 0,00015,
+            et celle du mode 10 est encore cinquante fois plus petite.
+          - "Avec 16 points, on garde les modes jusqu’à 7 environ. Avec 32 points, jusqu’à 15 : ceux qui
+            manquent sont alors minuscules."
+          - "Tout se joue là. Si les doses tombent vite, peu de modes suffisent. Cette chute vient de la forme
+            de la goutte : très douce, et bien raccordée après un tour."
+        image:
+          fichier: 04-doses.webp
+          credit: originale
+          alt: "Titre : les doses tombent très vite. Des barres pour k de 0 à 10 tours entiers sur l’anneau. L’axe des
+            doses, en g/L, va de 1 à 10⁻⁶ par puissances de dix. Les barres descendent de 0,19 à 3
+            millionièmes. Celles de 0 à 7 sont bleues, les suivantes grises."
+        enSavoirPlus: >-
+          La hauteur de chaque barre se lit sur une échelle de puissances de dix. Sur une échelle ordinaire,
+          on ne verrait que les cinq ou six premières.
+
+
+          ## Une formule pour la cloche
+
+
+          Pour une cloche d’écart type s, la taille des doses suit elle aussi une cloche :
+
+
+          = |Cₖ| = C₀ · e^(−2π²k²s²/L²)
+
+
+          Le carré de k est dans l’exposant. Quand k double, l’exposant est multiplié par quatre. Peu de
+          fonctions font aussi bien.
+
+
+          ## Ce que deviennent les modes absents
+
+
+          Ils ne sont pas seulement oubliés. Aux N points, chacun ressemble à un mode gardé et s’ajoute à lui
+          : c’est le repliement. L’erreur a donc la taille des doses qui manquent.
+    questions:
+      - question: L’anneau mesure maintenant 2 m. Quelle est la fréquence du mode 3 ?
+        reponse: f = k/L = 3/2 = 1,5 tour par mètre. Le mode fait toujours 3 tours sur l’anneau entier.
+      - question: Pourquoi le mode k = 0 a-t-il sa place dans la somme ?
+        reponse: "Il fait zéro tour : c’est une constante. Sa dose est la concentration moyenne sur l’anneau."
+      - question: Une goutte deux fois plus étroite aura-t-elle des doses qui tombent plus vite ou moins vite ?
+        reponse: "Moins vite. Dans l’exposant, s est divisé par 2 : il faut un k double pour la même chute. Une forme
+          étroite demande plus de modes."
+  - titre: Dériver, c’est multiplier
+    introduction: Une dérivée est une limite, difficile à approcher avec des points. Avec des sinusoïdes, elle
+      devient une simple multiplication. Que gagne-t-on ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: la pente d’un mode
+        phrases:
+          - La pente d’une sinusoïde est une sinusoïde qui fait autant de tours. Elle change de hauteur et
+            avance d’un quart de tour.
+          - "Pour e^(i2πkx/L), ces deux effets tiennent dans un seul facteur : i2πk/L. Le nombre i donne le
+            quart de tour, et 2πk/L donne la hauteur."
+          - "Dériver toute la somme revient donc à multiplier chaque dose Cₖ par son facteur. Il n’y a aucune
+            approximation ici : toute l’erreur vient des modes qui manquent."
+        formule: Cₖ devient (i2πk/L) · Cₖ
+        formuleTex: C_k \;\longrightarrow\; \frac{i 2\pi k}{L} \, C_k
+        image:
+          fichier: 05-deriver.webp
+          credit: originale
+          alt: "Titre : la pente d’un mode est un mode. En haut, une courbe verte, le mode : 3 tours, hauteur 1. En bas,
+            une courbe bleue plus haute, sa pente : toujours 3 tours. Des pointillés montrent le décalage.
+            Texte : 2πk fois plus haute, en avance d’un quart de tour."
+        enSavoirPlus: >-
+          Sur le dessin, l’anneau mesure 1 m et k = 3. La pente du mode atteint 2π × 3 ≈ 18,8 par mètre. La
+          courbe bleue est dessinée à une autre échelle pour tenir dans l’image.
+
+
+          ## Avec des cosinus
+
+
+          = (cos(2πkx/L))′
+
+          = −(2πk/L) · sin(2πkx/L)
+
+
+          Ce sinus changé de signe est un cosinus en avance d’un quart de tour.
+
+
+          ## Et la dérivée seconde ?
+
+
+          On multiplie deux fois : (i2πk/L)² = −(2πk/L)². Le facteur est réel et négatif. Une diffusion fait
+          donc baisser chaque mode sans le déplacer.
+
+
+          Les grands k sont multipliés par de grands nombres. La pente est donc plus difficile à calculer que
+          la fonction : elle grossit justement les modes les moins bien connus.
+      - motCle: l’ordre des fréquences
+        phrases:
+          - La FFT range ses N doses dans des cases, de 0 à N − 1. La case n’est pas toujours le nombre de
+            tours !
+          - "Pour 8 points, les cases 0 à 3 sont bien k = 0 à 3. Ensuite viennent les tours en sens contraire
+            : la case 7 est k = −1, la case 5 est k = −3."
+          - Si tu multiplies la case 7 par 7 au lieu de −1, la pente est complètement fausse. En Python,
+            np.fft.fftfreq(N, 1/N) donne les k dans le bon ordre.
+        image:
+          fichier: 06-ordre.webp
+          credit: originale
+          alt: "Titre : la FFT met les k négatifs à la fin. Première rangée, numéro de case : 0 à 7. Deuxième rangée,
+            son k, pour 8 points : 0, 1, 2, 3, puis −4, −3, −2, −1. Les premiers tournent dans un sens, les
+            derniers dans l’autre. Texte : la case 7 est k = −1, pas k = 7."
+        enSavoirPlus: >-
+          Aux points, les modes 7 et −1 ont exactement les mêmes valeurs, quand N = 8. Alors, pourquoi choisir
+          −1 ?
+
+
+          Entre les points, ils diffèrent. Le mode 7 fait sept tours et le mode −1 un seul. Parmi toutes les
+          courbes qui passent par les points, on veut celle qui ondule le moins. On prend donc le k le plus
+          proche de zéro. C’est la règle « case de plus de N/2 : enlève N » de « Échantillonnage, TFD et FFT
+          ».
+
+
+          ## Reconnaître la faute
+
+
+          La valeur de u ne la montre pas : sans dérivée, tout marche. La pente, elle, sort complexe. Si tu
+          jettes sa partie imaginaire sans la regarder, la faute passe inaperçue. Teste ta dérivée sur une
+          fonction connue.
+      - motCle: la fréquence la plus haute
+        phrases:
+          - "Quand N est pair, une case reste à part : k = −N/2. Aux points, ce mode vaut 1, −1, 1, −1…
+            Fait-il N/2 tours dans un sens ou dans l’autre ? Les valeurs ne le disent pas."
+          - Le choix équitable est la moitié dans chaque sens. Cela donne un cosinus, plat à chacun des points.
+          - Pour une dérivée première, on met donc cette dose à zéro. Sinon, chaque point recevrait une pente
+            imaginaire, venue d’un choix arbitraire.
+        image:
+          fichier: 07-haute.webp
+          credit: originale
+          alt: "Titre : N/2 tours, plat à chaque point. Un cosinus bleu avec 8 points, 4 tours. Les points noirs sont
+            tous en haut ou en bas des vagues, et un petit trait rouge horizontal marque la pente. Textes :
+            pente aux points : 0 ; cette dose est donc mise à 0."
+        enSavoirPlus: >-
+          Et le sinus de N/2 tours ? Il vaut zéro à tous les points. La grille ne le voit pas du tout : sa
+          dose est perdue avant même de commencer.
+
+
+          ## Pour la dérivée seconde, on garde la case
+
+
+          Les deux sens donnent le même facteur, −(2π(N/2)/L)², puisqu’il est au carré. Il n’y a plus
+          d’ambiguïté, donc plus de raison d’effacer.
+
+
+          D’où une surprise : dériver deux fois, avec la mise à zéro, ne donne pas la dérivée seconde. La
+          première façon perd le mode N/2, la seconde le garde.
+
+
+          ## Est-ce grave ?
+
+
+          Si les doses sont déjà minuscules à N/2, la différence est invisible. Si elle se voit, c’est surtout
+          le signe qu’il manque des points. Avec N impair, cette case n’existe pas.
+      - motCle: collocation spectrale (spectral collocation)
+        phrases:
+          - En pratique, on va et vient. On garde u aux N points. Pour une pente, on passe aux doses, on
+            multiplie, puis on revient. Les produits, eux, se font directement aux points.
+          - Demander à l’équation d’être vraie aux points choisis s’appelle la collocation spectrale.
+          - "Le programme 08-deriver.py le fait pour la goutte. Il affiche trois erreurs de pente :
+            différences centrées, sinusoïdes, puis sinusoïdes avec les k mal rangés."
+        code: code/08-deriver.py
+        image:
+          fichier: 08-collocation.webp
+          credit: originale
+          alt: "Titre : la pente, en trois gestes. Une boîte verte, u en N points, mène par FFT à une boîte bleue, N
+            doses. Une flèche violette, × i2πk/L, mène aux nouvelles doses. Une FFT inverse mène à la pente en
+            N points. Textes : produits, aux points ; pentes, sur les doses."
+        enSavoirPlus: >-
+          Chaque erreur est la plus grande aux N points, divisée par 8,087, la plus grande pente de la goutte.
+
+
+          - goutte: rend la valeur et la pente exacte ; elle additionne trois cloches, celles des tours
+          voisins
+
+          - f: les k dans le bon ordre ; la case N/2 est mise à zéro
+
+          - faux: les numéros de case, pris à tort pour les k
+
+          - trois: les trois pentes calculées
+
+          - e: les trois erreurs
+
+
+          Avec les k mal rangés, l’erreur dépasse 4 fois la plus grande pente, et elle grandit avec N. Avec le
+          bon ordre, elle tombe à 4 × 10⁻¹³ pour 32 points.
+
+
+          ## Une autre famille
+
+
+          On peut aussi garder les doses comme inconnues et projeter l’équation sur chaque mode, comme les
+          éléments finis pèsent la leur. C’est la méthode de Galerkin.
+      - motCle: "à toi : trois formes"
+        phrases:
+          - Voici deux autres formes à poser sur l’anneau. La bosse coupée ressemble beaucoup à la goutte,
+            mais elle vaut exactement zéro hors d’une zone de 49 cm. Le triangle a un sommet pointu.
+          - Le simulateur calcule leur pente par sinusoïdes et par différences centrées. Il donne la plus
+            grande erreur aux points.
+          - Prédis d’abord ce que devient l’erreur de la bosse coupée quand les points doublent. Essaie, puis
+            change de forme.
+        simulation: forme-et-erreur-de-pente
+        image:
+          fichier: 09-formes.webp
+          credit: originale
+          alt: "Titre : deux formes qui se ressemblent. Deux cloches presque confondues, selon la place sur l’anneau :
+            la bosse coupée, en trait plein, et la goutte, en pointillés. Texte : quelle pente est la plus
+            facile à calculer ?"
+        enSavoirPlus: >-
+          Entre la goutte et la bosse coupée, l’écart ne dépasse pas 0,031 g/L. L’œil les confond presque.
+
+
+          ## Les formules
+
+
+          - goutte: une cloche d’écart type 7,5 cm
+
+          - bosse coupée: cos⁴(πd/w) si d est plus petit que w/2, sinon zéro ; d est la distance au sommet et
+          w = 49 cm
+
+          - triangle: descend en ligne droite de 1 à 0 en 18 cm, de chaque côté
+
+
+          ## Lire le graphique d’erreur
+
+
+          Les deux axes avancent par puissances de dix, comme dans « Erreur, ordre et convergence ». Une
+          droite y révèle un ordre. Sous 10⁻¹³, l’erreur dépend des arrondis de ta machine : le simulateur
+          n’écrit alors qu’une borne, et la courbe reste posée à cette hauteur.
+      - motCle: précision spectrale (spectral accuracy)
+        phrases:
+          - "Pour la pente de la goutte, passe de 16 à 32 points. Différences centrées : l’erreur va de 18 % à
+            6,3 % de la plus grande pente. Ordre 4 : de 8,3 % à 0,77 %. Sinusoïdes : de 0,26 % à 4 × 10⁻¹³ !"
+          - Quand l’erreur tombe plus vite que toute puissance de 1/N, on parle de précision spectrale.
+          - "Deux conditions : une fonction périodique, et lisse, c’est-à-dire dérivable autant qu’on veut,
+            sans saut. La goutte est un cas très favorable. Au-delà de 32 points, l’arrondi de la machine
+            arrête la chute."
+        image:
+          fichier: 10-precision.webp
+          credit: originale
+          alt: "Titre : erreur sur la pente de la goutte. En abscisse, le nombre de points N : 16, 32, 64. L’erreur va
+            de 1 à moins de 10⁻¹² par puissances de dix. Deux courbes rouges, ordre 2 et ordre 4, descendent
+            doucement. La courbe bleue des sinusoïdes plonge entre 16 et 32 points."
+        enSavoirPlus: >-
+          Le gain dépend de la forme. Voici l’erreur de pente pour des gouttes plus ou moins larges :
+
+
+          - écart type 6 cm: 0,03 avec 16 points, 10⁻⁸ avec 32
+
+          - écart type 7,5 cm: 0,003 puis 4 × 10⁻¹³
+
+          - écart type 10 cm: 10⁻⁵, puis moins de 10⁻¹²
+
+
+          La place du sommet entre deux points compte aussi : à 7,5 cm et 32 points, l’erreur va jusqu’à 2 ×
+          10⁻¹².
+
+
+          ## Une fonction ordinaire
+
+
+          Une cloche est un cas très favorable. Prends une fonction douce plus ordinaire, 1 / (1,25 −
+          cos(2πx/L)). Pour 8, 16, 32 et 64 points, l’erreur vaut 0,2 ; 0,03 ; 2 × 10⁻⁴ ; 7 × 10⁻⁹. Chaque
+          doublement double à peu près le nombre de chiffres justes.
+
+
+          ## Le plancher
+
+
+          Un nombre de la machine garde environ 16 chiffres. La dérivée grossit cet arrondi, et davantage
+          quand N augmente. Ajouter des points ne sert plus à rien.
+      - motCle: un seul saut dans le temps
+        phrases:
+          - "Où est l’encre après 50 s ? Dans notre équation, chaque mode vit seul : le courant le fait
+            tourner, la diffusion, α = 10⁻⁴ m²/s, le fait baisser. On connaît donc sa dose à tout instant t,
+            sans petits pas."
+          - Le programme 11-encre.py fait un seul saut de 50 s. Le sommet arrive à 97 cm, à 0,6 g/L. Avec 16
+            points, l’erreur est de 10⁻⁸ g/L. Avec 32, moins de 10⁻¹².
+          - "Aucune erreur de temps ici : tout vient de l’espace. Condition : v et α constants, sans produit
+            d’inconnues."
+        formule: Cₖ(t) = Cₖ(0) · e^((−i2πf·v − α(2πf)²)·t)
+        formuleTex: C_k(t) = C_k(0) \, e^{\left(-i 2\pi f v - \alpha (2\pi f)^2\right) t}
+        code: code/11-encre.py
+        image:
+          fichier: 11-exact.webp
+          credit: originale
+          alt: "Titre : un saut de 50 s, sans petits pas. Selon la place sur l’anneau, une cloche grise en pointillés,
+            départ : 1 g/L, vers le milieu. Une cloche verte plus basse et plus large, 50 s : 0,6 g/L, à
+            droite ; elle ressort à gauche. Texte : chaque dose tourne et rétrécit."
+        enSavoirPlus: >-
+          L’équation d’un mode est une équation ordinaire, u′ = z · u, dont la solution est une exponentielle.
+
+
+          Le courant déplace l’encre de 3 × 50 = 150 cm, soit un tour et demi. La goutte partie de 47 cm
+          arrive donc à 97 cm. Son écart type passe de 7,5 à 12,5 cm, et son sommet de 1 à 0,6 g/L.
+
+
+          - encre: la solution exacte ; elle additionne les cloches des tours voisins
+
+          - a: la diffusivité α
+
+          - w: 2πf, puisque L = 1 m
+
+          - U: la TFD, multipliée une seule fois
+
+
+          ## Pourquoi mieux que la pente ?
+
+
+          Avec 16 points, la pente avait une erreur de 0,26 %. Ici on ne dérive pas la goutte de départ, et la
+          diffusion efface vite les modes élevés, qui portaient l’erreur.
+      - motCle: le pas de temps limité
+        phrases:
+          - Quand l’équation contient d’autres termes, il faut avancer par petits pas. Le mode le plus rapide
+            fixe alors le plus long pas stable, même si sa dose est minuscule.
+          - "Pour Runge-Kutta 4 sur notre anneau, avec 64 points : 0,48 s pour le transport seul, 0,69 s pour
+            la diffusion seule. Avec 128 points : 0,24 s et 0,17 s."
+          - "Le transport limite le pas en 1/N, la diffusion en 1/N². Remède : traiter la diffusion
+            exactement, comme pour l’encre, ou de façon implicite."
+        image:
+          fichier: 12-pas.webp
+          credit: originale
+          alt: "Titre : plus long pas de RK4, en secondes. En abscisse, le nombre de points N, de 10 à 1000. En
+            ordonnée, 10, 1 et 0,1 s. Une droite bleue, transport : 1/N. Une droite rouge deux fois plus
+            raide, diffusion : 1/N². Elles se croisent vers 100 points."
+        enSavoirPlus: >-
+          Pour le transport, la case N/2 est à zéro. Le mode le plus rapide est donc N/2 − 1, qui tourne au
+          rythme 2π(N/2 − 1) · v/L. Pour la diffusion, c’est N/2, au rythme α(πN/L)². RK4 accepte un produit
+          pas × rythme d’environ 2,83 pour une rotation, et de 2,79 pour une baisse. Cette dernière valeur
+          vient de « Systèmes raides et méthodes implicites ».
+
+
+          Les différences finies d’ordre 2 ont la même limite en 1/N² pour la diffusion, mais 2,5 fois plus
+          large : 1,7 s avec 64 points.
+
+
+          ## Pourquoi l’implicite est facile ici
+
+
+          Chaque mode a sa propre équation. Un pas d’Euler implicite divise la dose par 1 + pas × rythme.
+
+
+          La version exacte s’appelle le facteur intégrant. Kassam et Trefethen comparent ces remèdes et
+          d’autres. Dans leurs essais, une famille voisine, dite exponentielle, fait le mieux.
+    questions:
+      - question: Sur un anneau de 1 m, par quoi multiplies-tu la case 14 d’une FFT de 16 points pour dériver une fois
+          ?
+        reponse: La case 14 est k = 14 − 16 = −2. Le facteur est i2π × (−2) = −4πi, soit environ −12,6 i par mètre.
+      - question: Ta pente calculée a une grande partie imaginaire, alors que u est réelle. Que vérifies-tu ?
+        reponse: L’ordre des k, puis la case N/2. Si k et −k reçoivent des facteurs opposés et si N/2 est à zéro, il
+          ne reste que l’arrondi.
+      - question: Tu passes de 64 à 256 points avec un pas explicite. De combien baisse le plus long pas permis par la
+          diffusion ?
+        reponse: "Il est divisé par 4² = 16 : de 0,69 s à 0,04 s. Traiter la diffusion exactement enlève cette
+          limite."
+  - titre: Des bords, donc Tchebychev
+    introduction: "Une tige n’est pas un anneau : elle a deux bouts, tenus à deux températures. Que devient notre
+      méthode ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: le raccord manqué
+        phrases:
+          - "Une tige de métal de 20 cm chauffe l’air autour d’elle. Ici, u est son écart de température avec
+            l’air : 60 °C à un bout, 20 °C à l’autre. Entre les deux, u varie en douceur : il baisse, puis se
+            tasse près de 20 °C."
+          - Que voit la FFT ? Une tige qui recommence sans fin. À chaque raccord, elle voit un saut de 40 °C.
+          - "Avec 16 points, l’erreur de pente dépasse quatre fois la plus grande vraie pente. La fonction est
+            douce, mais pas périodique : la précision spectrale est perdue."
+        image:
+          fichier: 13-raccord.webp
+          credit: originale
+          alt: "Titre : répétée, la tige fait un saut. En ordonnée, les °C au-dessus de l’air : 60 et 20. Au milieu, en
+            vert, la tige, 20 cm : une courbe qui descend de 60, puis se tasse près de 20. À gauche et à
+            droite, la même en pointillés. Deux traits rouges verticaux aux raccords : saut de 40 °C. Texte :
+            la FFT voit les trois."
+        enSavoirPlus: >-
+          La tige perd sa chaleur par les côtés. En régime établi, son équation est :
+
+
+          = u″ = 100 · u
+
+
+          avec x en mètres. Le nombre 100, en m⁻², réunit l’échange avec l’air, la taille de la tige et sa
+          conductivité. Il est inventé, comme les deux températures. La solution exacte s’écrit avec des
+          exponentielles, ce qui permet de mesurer les erreurs.
+
+
+          La plus grande vraie pente est de 567 °C par mètre, au bout chaud. L’erreur de la FFT y atteint 2
+          519 °C par mètre.
+
+
+          ## Et si les deux bouts étaient égaux ?
+
+
+          La valeur ne sauterait plus, mais la pente sauterait encore : il resterait un coin. La pire erreur
+          de pente ne baisserait toujours pas avec plus de points.
+      - motCle: des points serrés aux bouts
+        phrases:
+          - "Sans périodicité, on remplace les sinusoïdes par un seul polynôme, qui passe par tous les points.
+            Mais avec des points réguliers, il peut osciller très fort près des bouts : c’est le phénomène de
+            Runge."
+          - Les points de Tchebychev évitent ce piège. Coupe un demi-cercle en n arcs égaux, puis descends
+            chaque point sur la tige, de longueur L = 20 cm. Le numéro j du point va de 0 à n.
+          - Avec n = 8, les 9 points sont espacés de 0,8 cm aux bouts et de 3,8 cm au milieu.
+        formule: xⱼ = (L/2) · (1 − cos(πj/n))
+        formuleTex: x_j = \frac{L}{2}\left(1 - \cos\frac{\pi j}{n}\right)
+        image:
+          fichier: 14-points.webp
+          credit: originale
+          alt: "Titre : les points de Tchebychev se serrent aux bouts. Un demi-cercle porte 9 points gris séparés par
+            des arcs égaux. Des pointillés les descendent sur une tige de 0 à 20 cm, où ils donnent 9 points
+            bleus. Texte : écarts de 0,8 cm aux bouts, 3,8 cm au milieu."
+        enSavoirPlus: >-
+          Dans les cartes sur l’anneau, L valait 1 m. Ce sont les points de « Interpoler et approcher ».
+
+
+          ## Pourquoi parler encore de méthode spectrale ?
+
+
+          Suis le demi-cercle avec un angle θ. La place sur la tige dépend de cos θ, et un polynôme en cos θ
+          est une somme de cosinus : cos θ, cos 2θ, cos 3θ… Sur le cercle complet, cette somme est périodique
+          et sans raccord manqué.
+
+
+          Les cosinus reviennent donc, vus de côté. La précision spectrale aussi, si la fonction est douce
+          jusqu’aux deux bouts compris. La périodicité n’est plus demandée.
+      - motCle: la matrice de dérivation
+        phrases:
+          - "La pente du polynôme, en chaque point, est une somme pondérée de toutes les valeurs. On range ces
+            poids dans une matrice D : la multiplier par les valeurs donne les pentes."
+          - "Essaie avec trois points, −1, 0 et 1, et les valeurs de x² : 1, 0 et 1. Première ligne : −3/2 + 0
+            − 1/2 = −2. C’est bien la pente de x² en −1."
+          - Pour un polynôme de degré n au plus, le résultat est exact, aux arrondis près.
+        image:
+          fichier: 15-matrice.webp
+          credit: originale
+          alt: "Titre : trois valeurs entrent, trois pentes sortent. À gauche, une parabole avec trois points et leurs
+            tangentes rouges. Valeurs : 1, 0, 1. Pentes : −2, 0, 2. À droite, la matrice D, points −1, 0 et 1
+            : lignes −3/2, 2, −1/2 ; −1/2, 0, 1/2 ; 1/2, −2, 3/2."
+        enSavoirPlus: >-
+          Dans les leçons sur Fourier et sur la FFT, D était une durée. Ici, D est une matrice.
+
+
+          ## D’où viennent les poids ?
+
+
+          Chaque valeur porte un polynôme de Lagrange, qui vaut 1 en son point et 0 aux autres. La case de la
+          ligne i et de la colonne j est la pente du polynôme j au point i.
+
+
+          ## Deux contrôles rapides
+
+
+          - constante: chaque ligne a une somme nulle, car la pente d’une constante est nulle
+
+          - droite: D appliquée aux places x donne 1 partout
+
+
+          ## Le prix
+
+
+          D est pleine : n + 1 poids par ligne, contre 2 pour une différence centrée. On garde donc n petit.
+          Pour la dérivée seconde, on applique D deux fois : c’est la matrice D².
+      - motCle: les conditions aux bords
+        phrases:
+          - L’équation de la tige est u″ = 100 u, avec x en mètres. On l’écrit à chaque point intérieur, grâce
+            à la matrice D appliquée deux fois.
+          - "Aux deux bouts, on remplace la ligne par la condition : u = 60 à gauche, u = 20 à droite. Il
+            reste un système linéaire à résoudre."
+          - Le programme 16-ailette.py trouve la température à 0,009 °C près avec n = 4, et à 10⁻⁷ °C près
+            environ avec n = 8. Des différences finies d’ordre 2, avec 8 intervalles, se trompent de 0,05 °C.
+        code: code/16-ailette.py
+        image:
+          fichier: 16-bords.webp
+          credit: originale
+          alt: "Titre : deux lignes laissent la place aux bouts. Une matrice de 6 lignes et 6 colonnes, un signe égal,
+            puis une colonne. La première et la dernière ligne sont claires, avec une seule case rouge. Textes
+            : u = 60 à gauche ; u″ − 100 u = 0 en 4 points ; u = 20 à droite ; chaque ligne bleue utilise tous
+            les points."
+        enSavoirPlus: >-
+          Les erreurs sont les plus grandes aux points de calcul. L’équation et les températures sont
+          inventées, et la solution exacte est connue.
+
+
+          - tchebychev: rend les points x et la matrice D
+
+          - c: les signes et les facteurs de la formule des poids ; les bouts comptent double
+
+          - D.sum(axis=1): la somme de chaque ligne, retirée de la diagonale pour qu’elle devienne nulle
+
+          - A: D² − 100 fois l’identité, puis les deux lignes des bouts
+
+          - vrai: la solution exacte, avant sa division par sinh 2
+
+
+          ## Une pente imposée ?
+
+
+          Si un bout est isolé, on y remplace la ligne par celle de D, avec 0 à droite. La condition u′ = 0
+          s’écrit ainsi sans point fantôme.
+      - motCle: l’arrondi amplifié
+        phrases:
+          - Faut-il prendre beaucoup de points ? Applique D² à la solution exacte de la tige et compare à u″.
+            L’erreur plonge jusque vers n = 16. Puis elle remonte !
+          - Les points des bouts sont très serrés. Les poids de D² grandissent comme n⁴, et l’arrondi de
+            chaque valeur est multiplié par ces poids.
+          - "Dans cet essai, la température résolue souffre moins : elle reste à moins de 10⁻⁶ °C de la vraie,
+            même avec n = 512. Garde quand même n modeste."
+        image:
+          fichier: 17-arrondi.webp
+          credit: originale
+          alt: "Titre : erreur sur u″, en baisse, puis de nouveau en hausse. En abscisse, le nombre d’intervalles n, de
+            10 à 1000. En ordonnée, l’erreur, de 1 à moins de 10⁻¹². À gauche, des points bleus plongent
+            jusqu’à n = 12 : erreur de méthode. À droite, une bande grise remonte jusqu’à n = 512 : arrondi,
+            qui dépend de la machine."
+        enSavoirPlus: >-
+          L’erreur est donnée en part de la plus grande valeur de u″, 6 000 °C/m². Elle passe sous 10⁻¹⁰ pour
+          n = 16 et dépasse 10⁻⁸ pour n = 512. La bande grise est dessinée à la main autour de nos essais :
+          dans cette partie, chaque machine donne d’autres points.
+
+
+          Sur une longueur de 2, le premier poids de D² vaut (n⁴ − 1)/15 : 17 pour n = 4, 273 pour n = 8, 4
+          369 pour n = 16.
+
+
+          ## Le temps en souffre aussi
+
+
+          Pour une diffusion explicite, le mode le plus rapide baisse à un rythme en n⁴, au lieu de N² sur
+          l’anneau. Le pas devient minuscule. On prend donc un pas implicite, ou l’on coupe la tige en
+          plusieurs morceaux, avec peu de points dans chacun.
+    questions:
+      - question: Avec la matrice D des points −1, 0 et 1, calcule les pentes pour les valeurs 2, 3 et 4.
+        reponse: "Première ligne : −3 + 6 − 2 = 1. Deuxième : −1 + 0 + 2 = 1. Troisième : 1 − 6 + 6 = 1. Les valeurs
+          suivent la droite 3 + x, de pente 1."
+      - question: La fonction sin(πx/L) sur une tige de longueur L vaut 0 aux deux bouts. La FFT donnera-t-elle sa
+          pente avec une précision spectrale ?
+        reponse: "Non. Répétée, elle forme une suite d’arches : la pente saute à chaque raccord. Les points de
+          Tchebychev conviennent, car elle est douce sur la tige."
+      - question: Pourquoi ne pas prendre d’office n = 512, « pour être sûr » ?
+        reponse: La matrice est pleine, donc coûteuse, et ses poids en n⁴ amplifient l’arrondi. Pour notre tige, n =
+          16 donne déjà une dérivée seconde meilleure.
+  - titre: Le repliement dans les produits
+    introduction: Jusqu’ici, chaque mode vivait seul. Que se passe-t-il quand l’équation multiplie l’inconnue par
+      elle-même ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: un produit crée des fréquences
+        phrases:
+          - "Multiplie deux sinusoïdes, de 5 et de 6 tours. Le produit contient deux nouveaux modes : la
+            différence, 1 tour, et la somme, 11 tours."
+          - "Sur 16 points, il n’y a de place que pour k de −8 à 7. Le mode 11 ne disparaît pas : aux points,
+            il ressemble au mode 11 − 16 = −5. Il s’ajoute donc à une dose qui ne le concerne pas."
+          - C’est le repliement, créé cette fois par le calcul lui-même. Les deux sinusoïdes, elles, étaient
+            bien représentées.
+        image:
+          fichier: 18-produit.webp
+          credit: originale
+          alt: "Titre : sur 16 points, 11 tours ressemblent à −5. Un axe des k avec une zone claire : place pour k de −8
+            à 7. Une tige verte en 1, dans la zone. Une tige rouge en 11, hors de la zone, d’où une flèche
+            pointillée va vers une tige rouge en −5. Texte : 5 tours × 6 tours donne 1 tour et 11 tours."
+        enSavoirPlus: >-
+          Avec des sinus, et a = 2πx/L :
+
+
+          = sin(5a) · sin(6a)
+
+          = (cos(a) − cos(11a)) / 2
+
+
+          Chaque cosinus se partage entre k et −k. Les doses exactes sont donc 1/4 en 1 et −1, et −1/4 en 11
+          et −11.
+
+
+          Sur 16 points, la FFT trouve bien 1/4 en 1 et −1. Mais elle range les −1/4 en −5 et 5. Le dessin ne
+          montre qu’un signe de k et ignore le signe des doses.
+
+
+          ## Et avec 32 points ?
+
+
+          Il y a de la place jusqu’à 15 : le mode 11 est à sa place, sans repliement. Il suffirait de toujours
+          prendre beaucoup de points. Mais dans une équation, le produit est refait à chaque pas, et de
+          nouveaux modes naissent sans cesse.
+      - motCle: désaliasage (dealiasing)
+        phrases:
+          - "Pour écarter ces intrus, on sacrifie des modes. Garde ceux dont |k| est plus petit que N/3, et
+            mets les autres à zéro : c’est la règle des deux tiers."
+          - Le produit de deux modes gardés reste sous 2N/3. S’il se replie, il tombe dans la zone des modes
+            effacés. Le même masque, appliqué au produit, l’enlève.
+          - "Les modes gardés sont donc exempts de repliement. Condition : un produit de deux facteurs. Pour
+            trois facteurs, il faut effacer davantage."
+        image:
+          fichier: 19-deux-tiers.webp
+          credit: originale
+          alt: "Titre : garde deux tiers des modes. Une bande de −N/2 à N/2. Le centre, de −N/3 à N/3, est vert :
+            gardés. Les deux bouts sont rouges, avec un 0. Textes : les produits ne se replient que dans le
+            rouge ; le même masque l’efface ensuite."
+        enSavoirPlus: >-
+          Appelle K la limite : on garde |k| < K. Le produit de deux modes a un k plus petit que 2K. Replié,
+          il devient k − N, plus petit que 2K − N. On veut que ce nombre tombe sous −K :
+
+
+          = 2K − N ≤ −K
+
+          donc K ≤ N / 3
+
+
+          Avec trois facteurs, le même calcul donne 3K − N ≤ −K, donc K ≤ N/4.
+
+
+          ## La même idée à l’envers
+
+
+          Certains logiciels gardent leurs N modes, mais calculent les produits sur 3N/2 points, puis
+          reviennent à N. Le tutoriel de Dedalus conseille ce facteur 3/2 pour un produit de deux facteurs.
+
+
+          ## Le masque ne crée rien
+
+
+          Il supprime le repliement, pas le manque de modes. Ce qui dépasse la limite est perdu.
+      - motCle: la vague qui se raidit
+        phrases:
+          - Voici une équation complète, avec un produit. Ici, u est une vitesse le long de l’anneau, en m/s.
+            Chaque tranche avance à sa propre vitesse, et une viscosité ν, en m²/s, lisse le tout. C’est
+            l’équation de Burgers.
+          - "Au départ, u suit une sinusoïde de 10 cm/s. Les tranches rapides rattrapent les lentes : un front
+            raide se forme au milieu."
+          - On connaît sa solution exacte. On pourra donc mesurer chaque erreur, puis séparer celle du temps
+            et celle de l’espace.
+        formule: ∂u/∂t + ∂(u²/2)/∂x = ν · ∂²u/∂x²
+        formuleTex: \frac{\partial u}{\partial t} + \frac{\partial}{\partial x}\left(\frac{u^2}{2}\right) = \nu \,
+          \frac{\partial^2 u}{\partial x^2}
+        image:
+          fichier: 20-vague.webp
+          credit: originale
+          alt: "Titre : chaque tranche avance à sa propre vitesse. En ordonnée, la vitesse en cm/s, de −10 à 10. En
+            pointillés, le départ : une sinusoïde. En violet, 1,5 s, entre les deux. En bleu, 3 s : un front
+            raide au milieu. Texte : l’eau rapide rattrape l’eau lente."
+        enSavoirPlus: >-
+          Le terme u²/2 est un flux, comme dans « Volumes finis, lois de conservation et chocs ». Sans
+          viscosité, le front deviendrait un choc. Avec elle, il garde une épaisseur.
+
+
+          Le dessin prend ν = 10⁻³ m²/s. Cette équation est un modèle simplifié, pas une description fidèle de
+          l’eau d’un canal.
+
+
+          ## La solution exacte
+
+
+          Le changement d’inconnue de Cole et Hopf transforme l’équation en une diffusion ordinaire. Au point
+          x et à l’instant t, u est une moyenne des vitesses de départ. Le poids de chaque place y est, à un
+          facteur commun près :
+
+
+          = e^(−G / (2ν))
+
+          G = S(y) + (x − y)² / (2t)
+
+
+          S(y) est l’intégrale de la vitesse de départ, de 0 à y. On calcule cette moyenne avec 500 places par
+          tour.
+      - motCle: avec ou sans masque
+        phrases:
+          - Baisse la viscosité à ν = 10⁻⁴ m²/s, avec 64 points. Le front devient plus mince qu’un intervalle.
+            Le programme 21-burgers.py compare les deux calculs, jusqu’à 10 s.
+          - Sans masque, les vitesses explosent à 3 s. Avec la règle des deux tiers, le calcul tient, avec 15
+            % d’erreur, en part des 10 cm/s de départ.
+          - "Ici, le milieu du front tombe sur un point. Décale la vague d’un demi-intervalle : sans masque,
+            le calcul tient aussi, avec 6 % d’erreur, contre 13 % avec ! L’explosion dépend donc de la place
+            de la vague. Le masque protège du repliement, sans toujours rendre le résultat plus juste."
+        code: code/21-burgers.py
+        image:
+          fichier: 21-masque.webp
+          credit: originale
+          alt: "Titre : 64 points, un front trop mince. En pointillés, la solution exacte à 10 s : une dent de scie avec
+            un front raide au milieu. En bleu, avec le masque : la courbe tient, mais ondule autour. En rouge
+            : sans le masque, le calcul explose à 3 s."
+        enSavoirPlus: >-
+          - ik: les facteurs i2πk, avec la case N/2 à zéro
+
+          - E: la baisse exacte due à la viscosité, sur un demi-pas
+
+          - masque: tout, puis |k| < N/3
+
+          - f: dt fois le terme de flux, calculé aux points
+
+          - a, b, c, d: les quatre pentes de Runge-Kutta 4, déjà multipliées par dt
+
+
+          Le programme affiche l’instant d’arrêt, puis « explose » ou « tient ».
+
+
+          Un pas quatre fois plus court ne change rien : l’explosion arrive aussi à 3,0 s.
+
+
+          ## D’autres réglages
+
+
+          - demi-intervalle: pour décaler la vague, retire 0,5 à np.arange(N) dans son départ
+
+          - terme écrit u · ∂u/∂x: l’explosion arrive plus tard, vers 6 s
+
+          - 256 points: 0,2 % d’erreur sans masque, 0,6 % avec
+
+
+          Pour Boyd aussi, le masque peut sauver un calcul à la limite, mais pas un calcul où il manque
+          beaucoup de modes.
+      - motCle: séparer les deux erreurs
+        phrases:
+          - Reviens à ν = 10⁻³ m²/s, à 3 s, sans masque. On divise le pas de temps par deux, trois fois de
+            suite, et on compare à la solution exacte.
+          - "Avec 32 points, l’erreur reste à 3,3 % des 10 cm/s de départ. Avec 64, elle reste vers 0,1 %. Le
+            temps n’y est pour rien : c’est l’erreur d’espace."
+          - "Avec 128 points, elle baisse avec le pas, de 1,3 × 10⁻⁴ à 1,2 × 10⁻⁶ : c’est l’erreur de temps.
+            Puis elle se tasse vers 9 × 10⁻⁷. Change donc un réglage à la fois !"
+        image:
+          fichier: 22-erreurs.webp
+          credit: originale
+          alt: "Titre : deux erreurs, deux réglages. En abscisse, le pas de temps, de 0,01 à 0,1 s ; en ordonnée,
+            l’erreur, de 10⁻¹ à 10⁻⁷. 32 points : une ligne plate en haut. 64 points : une ligne plate plus
+            bas. 128 points : une ligne qui descend avec le pas, puis s’aplatit. Texte : les parties plates
+            viennent de l’espace."
+        enSavoirPlus: >-
+          Les pas sont 0,1 ; 0,05 ; 0,025 et 0,0125 s. Avec 256 points, l’erreur continue à baisser : 1,3 ×
+          10⁻⁴ ; 1,3 × 10⁻⁵ ; 1,1 × 10⁻⁶ ; 7,5 × 10⁻⁸. Au dernier pas, elle est divisée par 15 environ.
+          L’ordre 4 en promet 16.
+
+
+          Le palier de 128 points venait donc bien de l’espace.
+
+
+          ## Le prix du masque
+
+
+          Ici, le front est assez épais et le masque n’est pas utile. Il coûte même un tiers des modes. Avec
+          le pas le plus court :
+
+
+          - 32 points: 3,3 % sans masque, 5,1 % avec
+
+          - 64 points: 0,1 % sans, 0,6 % avec
+
+          - 128 points: 9 × 10⁻⁷ sans, 8 × 10⁻⁵ avec
+
+
+          Quand les doses sont minuscules bien avant N/3, la différence s’efface.
+    questions:
+      - question: Sur 32 points, tu multiplies un mode de 12 tours par un mode de 9 tours. Où se retrouve la somme ?
+        reponse: "12 + 9 = 21, au-delà de 16. Aux points, c’est 21 − 32 = −11. Avec la règle des deux tiers, on ne
+          garde que |k| ≤ 10 : le mode 12 aurait déjà été effacé."
+      - question: Ton calcul avec masque n’explose plus. Peux-tu lui faire confiance ?
+        reponse: Pas pour cela. Regarde si les doses sont minuscules avant N/3, puis double N. Notre essai avec masque
+          tenait, avec 15 % d’erreur.
+      - question: Tu divises le pas de temps par deux et l’erreur ne bouge pas. Que fais-tu ?
+        reponse: Elle vient sans doute de l’espace. J’augmente N, à pas de temps fixe, et je regarde si elle baisse.
+  - titre: Quand la solution n’est pas lisse
+    introduction: La bosse coupée ressemblait à la goutte, et pourtant elle a perdu presque tout l’avantage.
+      Pourquoi ? Et comment le voir venir ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: régularité et doses
+        phrases:
+          - Dérive une fonction, encore et encore, jusqu’à ce qu’un saut apparaisse. Pour le triangle, c’est
+            la dérivée première. Pour la bosse coupée, la quatrième, à ses deux pieds. Pour la goutte, aucune.
+          - Si la dérivée numéro p est la première à sauter, les doses baissent comme 1/k^(p+1). Et la pire
+            erreur de pente baisse comme 1/N^(p−1).
+          - "Bosse coupée, p = 4 : l’erreur est divisée par 8 en moyenne à chaque doublement ; ici par 7, puis
+            9,3, puis 8. Triangle, p = 1 : la pire erreur ne baisse pas. On a perdu la chute libre !"
+        image:
+          fichier: 23-regularite.webp
+          credit: originale
+          alt: "Titre : plus c’est rugueux, plus la chute est lente. En abscisse, k, tours entiers sur l’anneau, de 1 à
+            100. En ordonnée, les doses, de 1 à 10⁻¹⁰. Le triangle, en rouge, baisse lentement. La bosse
+            coupée, en violet, baisse plus vite. La goutte, en vert, plonge sous 10⁻¹⁰ vers k = 14."
+        enSavoirPlus: >-
+          Les erreurs de pente de la bosse coupée, en part de la plus grande pente :
+
+
+          - 16 points: 0,48 %
+
+          - 32 points: 0,069 %
+
+          - 64 points: 7,4 × 10⁻⁵
+
+          - 128 points: 9,2 × 10⁻⁶
+
+
+          La place des pieds entre les points fait varier le rapport. Pour le triangle, l’erreur vaut 40, 94,
+          88 puis 78 % : elle dépend de la place du sommet, sans tendre vers zéro.
+
+
+          ## D’où vient p − 1 ?
+
+
+          Les doses manquantes sont en 1/k^(p+1). La dérivée les multiplie par k : il reste 1/k^p. On les
+          additionne au-delà de N/2, ce qui fait perdre encore une puissance.
+
+
+          ## En pratique
+
+
+          Trace les doses de ta solution. Sur des axes en puissances de dix, une droite trahit un défaut de
+          régularité. Une courbe qui plonge est bon signe.
+      - motCle: le front et ses rides
+        phrases:
+          - "Prends une bouffée d’encre à bords nets, portée par le courant sans s’étaler. Avec 64 points,
+            après un trajet de 24 intervalles et demi, les sinusoïdes donnent un maximum de 1,13 g/L au lieu
+            de 1, et un minimum de −0,14 : une concentration impossible."
+          - C’est le phénomène de Gibbs. Une série de Fourier coupée dépasse de 8,95 % du saut, même avec un
+            très grand nombre de modes. Avec plus de modes, les rides se resserrent, mais le dépassement
+            reste.
+          - Les volumes finis limités arrondissent les bords, mais restent entre 0 et 1.
+        image:
+          fichier: 24-gibbs.webp
+          credit: originale
+          alt: "Titre : une bouffée à bords nets, emportée. En pointillés, la solution exacte, 64 valeurs chacun : un
+            rectangle. En bleu, les sinusoïdes : maximum 1,13, minimum −0,14, avec des rides. En rouge, les
+            volumes finis : arrondis, sans rides. Texte : les rides font tout le tour de l’anneau."
+        enSavoirPlus: >-
+          Pourquoi 1,13 et pas 1,09 ? Les 8,95 % concernent une série coupée. Ici, la courbe passe par des
+          points. Pour un saut, elle dépasse d’environ 14 %, entre les points.
+
+
+          ## Où tombe le saut ?
+
+
+          Chaque valeur est la moyenne d’un intervalle. Au départ, le bord avant tombe à la limite entre deux
+          intervalles ; après 24,5, il tombe au milieu d’un intervalle, et les rides se voient. Après 24
+          intervalles juste, les valeurs ne dépassent plus que de 0,01 : les rides sont là, mais entre les
+          points.
+
+
+          ## Qui gagne ?
+
+
+          - écart moyen: 0,022 g/L pour les sinusoïdes, 0,051 pour les volumes finis
+
+          - à plus de 10 cm d’un bord: 0,02 contre 0,01
+
+          - même endroit, 256 points: 0,006 contre 3 × 10⁻⁶
+
+
+          Les sinusoïdes sont meilleures en moyenne ! Mais un seul bord net salit tout l’anneau. Les volumes
+          finis sont limités par minmod, avec un nombre de Courant de 0,5.
+      - motCle: compter le travail
+        phrases:
+          - Moins de points, mais plus de travail par point ? Comptons les opérations, additions et
+            multiplications, pour une pente de la goutte. L’erreur se mesure en part de la plus grande pente.
+          - "Pour 1 % d’erreur : 160 avec l’ordre 4, 336 avec une FFT réelle, puisque u est réelle. Les
+            différences finies gagnent."
+          - "Pour 10⁻⁶ : 1 590 contre 832. Pour 10⁻⁸ : 5 010 contre 832, et 1 002 points contre 32. La FFT
+            gagne quand la fonction est douce et qu’on veut beaucoup de chiffres. Le point de bascule change
+            avec la fonction et le programme."
+        image:
+          fichier: 25-travail.webp
+          credit: originale
+          alt: "Titre : opérations pour une pente, goutte. En abscisse, l’erreur permise, de 10⁻² à 10⁻⁸. En ordonnée,
+            les opérations, de 10² à 10⁶. L’ordre 2 monte vite, l’ordre 4 plus doucement. Les sinusoïdes
+            restent presque plates et passent sous l’ordre 4 entre 10⁻⁴ et 10⁻⁶."
+        enSavoirPlus: >-
+          Le compte, sur des nombres réels :
+
+
+          - ordre 2: 2 opérations par point
+
+          - ordre 4: 5 opérations par point
+
+          - FFT réelle: 2,5N · log₂N, à l’aller et au retour ; plus N pour les facteurs
+
+
+          Pour chaque erreur, on prend le plus petit nombre pair de points qui convient. Pour la FFT,
+          seulement des puissances de deux.
+
+
+          ## Ce que ce compte oublie
+
+
+          Il ne dit pas combien de temps dure le calcul. Et nos programmes utilisent une FFT complexe, plus
+          simple à lire : elle coûte le double, 1 664, soit autant que l’ordre 4 à 10⁻⁶.
+
+
+          Avec la fonction ordinaire du volet « précision spectrale », on trouve 2 160 contre 1 984 à 10⁻⁶,
+          presque égalité.
+
+
+          ## En trois dimensions
+
+
+          Le nombre de points est élevé au cube. Trente fois moins de points par côté, c’est 27 000 fois moins
+          de mémoire. C’est souvent là que le gain compte le plus.
+      - motCle: choisir ou éviter
+        phrases:
+          - Choisis une méthode spectrale si la solution est douce, le domaine simple (anneau, boîte, tige) et
+            la précision voulue élevée.
+          - Évite-la, sous cette forme, pour une pièce compliquée, car un seul jeu de modes ne l’épouse pas.
+            Évite-la aussi pour un choc, à cause des rides.
+          - Sur beaucoup de machines, attention aux échanges. Avec 32 points, changer une valeur change la
+            pente en 30 points, contre 2 pour les différences centrées. Chaque FFT fait donc circuler les
+            données entre toutes les machines.
+        image:
+          fichier: 26-choisir.webp
+          credit: originale
+          alt: "Titre : un point ressent tous les autres. En haut, sinusoïdes, le poids de chaque point : des barres
+            bleues alternées, hautes près du centre, encore visibles partout. En bas, différences centrées,
+            deux voisins : deux barres rouges seulement. Texte : en noir, le point dont on veut la pente."
+        enSavoirPlus: >-
+          D’où viennent ces conseils ?
+
+
+          - géométrie: Trefethen et Boyd proposent de couper la pièce en morceaux simples, avec un polynôme
+          dans chacun ; ce sont les éléments spectraux, cousins des éléments finis
+
+          - chocs: notre essai du front ; Boyd conseille de commencer par une méthode d’ordre bas
+
+          - échanges: pour Pekurovsky, le débit du réseau entre machines est le principal frein des grandes
+          FFT à trois dimensions
+
+
+          Un disque ou une boule ne sont pas exclus : il existe des modes faits pour eux.
+
+
+          ## Une erreur fréquente
+
+
+          « Spectral » ne veut pas dire « exact ». Un calcul spectral avec trop peu de modes est aussi faux
+          qu’un autre. Double N et compare, comme toujours.
+      - motCle: la réponse
+        phrases:
+          - "Comment gagner dix chiffres en doublant les points ? Avec des modes dont les doses s’effondrent.
+            Notre exemple est choisi : une goutte d’écart type 7,5 cm gagne presque dix chiffres sur sa pente,
+            de 16 à 32 points."
+          - "Avec 6 cm, elle en gagne 6,4. Une fonction lisse ordinaire en gagne 2,1. La règle : compare la
+            largeur de la forme à l’écart entre deux points. Pour une cloche, les chiffres justes suivent à
+            peu près le carré de ce rapport."
+          - "Conditions : une solution périodique et lisse, déjà assez de points, une erreur au-dessus de
+            l’arrondi. La bosse coupée, elle, gagne à peine un chiffre."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Titre : chiffres gagnés, de 16 à 32 points. Quatre barres. Goutte de 7,5 cm : 9,8. Goutte de 6 cm : 6,4.
+            Lisse ordinaire : 2,1. Bosse coupée : 0,8."
+        enSavoirPlus: >-
+          Gagner un chiffre, c’est diviser l’erreur par dix. Pour une cloche d’écart type s, avec un écart h
+          entre points, on trouve environ :
+
+
+          = 2,1 · (s / h)² chiffres justes
+
+
+          La fonction ordinaire est celle du volet « précision spectrale ». Notre goutte passe de s/h = 1,2 à
+          2,4 : la règle donne 3 puis 12 chiffres, et la mesure 2,6 puis 12,4.
+
+
+          ## Ta liste avant de choisir
+
+
+          - périodique: sinon, prends les points de Tchebychev
+
+          - douce: cherche un front, un coin ou un raccord caché
+
+          - assez de points: les doses doivent être minuscules avant N/2
+
+          - produit: pense à la règle des deux tiers
+
+          - pas de temps: si la diffusion le limite, traite-la exactement ou de façon implicite
+
+
+          ## Pour une fonction douce ordinaire
+
+
+          Compte plutôt sur un nombre de chiffres justes qui double. La vague de Burgers, bien résolue, en
+          gagne trois de 64 à 128 points.
+    questions:
+      - question: La fonction |sin(πx/L)| sur l’anneau a un coin. Quel est p, et comment baissent ses doses ?
+        reponse: "La dérivée première saute : p = 1. Les doses baissent comme 1/k², et la pire erreur de pente ne
+          baisse pas."
+      - question: Un collègue double le nombre de modes pour faire disparaître le dépassement près d’un saut. Que lui
+          dis-tu ?
+        reponse: Le dépassement de la série reste vers 9 % du saut. Il se resserre autour du saut, sans baisser. Il
+          faut une autre méthode, ou un filtre.
+      - question: Tu veux 1 % d’erreur sur une solution avec un choc, dans une pièce percée d’un trou. Méthode
+          spectrale ?
+        reponse: "Non : ni douce, ni simple, ni très précise. Je prends des volumes finis limités sur un maillage qui
+          suit la pièce."

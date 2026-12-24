@@ -2,7 +2,7 @@
 
 [Conception](../specs/2026-12-22-simulation/README.md) · [Suivi](../../../todo/2026-12-22-parcours-simulation.md).
 Architecture validée par l’auteur le 22 décembre 2026. Pilote validé le même jour, vague 1 le 23 décembre.
-Vagues 2 et 3 faites. Suite en autonomie à la demande de l’auteur, sans validation entre les vagues ; vagues 4 et 5 faites, vagues 6 et 7 en cours.
+Vagues 2 et 3 faites. Suite en autonomie à la demande de l’auteur, sans validation entre les vagues ; vagues 4 à 6 faites, vagues 7 et 8 en cours.
 
 ## Vagues
 
@@ -256,6 +256,8 @@ ce que le modèle suppose (V4), des réglages choisis en connaissant la vérité
 | 3 | J6, projet de localisation d’un robot | 27 | 6 | 1 | 15 |
 | 4 | K6, assimilation de données | 27 | 4 | 1 | 13 |
 | 4 | R5, reconstruction 3D et imagerie computationnelle | 27 | 4 | 1 | 16 |
+| 5 | J7, projet de tomographie | 28 | 9 | 1 | 17 |
+| | **Total** | **377** | **62** | **14** | **227** |
 
 Lot 1 : une médiane chaotique qui pouvait s’afficher 21 ou 22 selon la machine (S4), une durée typique présentée comme une garantie (S4),
 une marge de ± 1,3 ms trop étroite, tirée de 200 essais seulement (F5), une méthode simple meilleure, citée seulement dans un volet (F5),
@@ -275,6 +277,9 @@ Lot 4 : une méthode simple et peu coûteuse, absente du duel, qui fait aussi bi
 conçue par le calcul qui avait surtout appris le sens des barres de ses exemples (R5), une erreur attribuée à la méthode alors que le
 calcul s’arrêtait trop tôt (R5).
 
+Lot 5 : un remède conseillé qui échoue quand on l’essaie, un contrôle quotidien qui ne voit la panne qu’un jour sur quatre, un choix
+final dont la raison n’était pas dite alors qu’une autre méthode fait aussi bien (J7).
+
 ### Mesures de la vague 7
 
 | Lot | Leçon | Cartes | Programmes | Simulateurs | Points relevés |
@@ -284,12 +289,19 @@ calcul s’arrêtait trop tôt (R5).
 | 2 | P7, électromagnétisme | 28 | 4 | 1 | 16 |
 | 2 | E6, mécanique des solides | 30 | 4 | 1 | 15 |
 | 2 | E7, mécanique des fluides | 29 | 3 | 1 | 16 |
+| 3 | L5, calculer des valeurs propres | 27 | 4 | 1 | 15 |
+| 3 | E9, coupler plusieurs physiques | 28 | 4 | 1 | 19 |
+| 3 | E11, méthodes spectrales | 27 | 4 | 1 | 14 |
 
 Lot 1 : un schéma où une bosse de voitures semblait grossir (E4), une comparaison flattée par un maillage taillé pour la solution (E5).
 
 Lot 2 : deux champs présentés comme cause l’un de l’autre (P7), un essai qui ratait une faute parce qu’il était mal choisi (E6), une
 marge qui ne couvrait que l’erreur de maillage (E6), une réponse finale qui confondait deux seuils (E7), l’énoncé d’un problème célèbre
 cité de mémoire et dépassé (E7).
+
+Lot 3 : une méthode conseillée qui peut oublier une valeur double sans prévenir (L5), un effet physique oublié qui déplace la réponse de
+69 à 55 °C, bien au-delà de la marge annoncée (E9), un gain de dix chiffres tiré d’un exemple choisi, contre deux d’habitude (E11), une
+explosion attribuée au repliement seul alors qu’elle dépend de la place de la vague entre les points (E11).
 
 ## Circuit d’une leçon
 
