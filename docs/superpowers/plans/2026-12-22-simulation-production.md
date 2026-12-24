@@ -254,6 +254,8 @@ ce que le modèle suppose (V4), des réglages choisis en connaissant la vérité
 | 3 | R3, déconvolution et restauration | 25 | 4 | 1 | 21 |
 | 3 | R4, tomographie | 27 | 4 | 1 | 17 |
 | 3 | J6, projet de localisation d’un robot | 27 | 6 | 1 | 15 |
+| 4 | K6, assimilation de données | 27 | 4 | 1 | 13 |
+| 4 | R5, reconstruction 3D et imagerie computationnelle | 27 | 4 | 1 | 16 |
 
 Lot 1 : une médiane chaotique qui pouvait s’afficher 21 ou 22 selon la machine (S4), une durée typique présentée comme une garantie (S4),
 une marge de ± 1,3 ms trop étroite, tirée de 200 essais seulement (F5), une méthode simple meilleure, citée seulement dans un volet (F5),
@@ -269,14 +271,25 @@ annoncé là où un demi-tour ne dessine qu’un demi-anneau (R4), un essai du d
 les deux sens quand le flou est mal connu (R3), une promesse « jamais au-delà » contredite par la seule positivité (R3), le grand
 filtre classique absent du duel (J6).
 
+Lot 4 : une méthode simple et peu coûteuse, absente du duel, qui fait aussi bien que les grandes sur un petit modèle (K6), une plaque
+conçue par le calcul qui avait surtout appris le sens des barres de ses exemples (R5), une erreur attribuée à la méthode alors que le
+calcul s’arrêtait trop tôt (R5).
+
 ### Mesures de la vague 7
 
 | Lot | Leçon | Cartes | Programmes | Simulateurs | Points relevés |
 | --- | --- | --- | --- | --- | --- |
 | 1 | E4, volumes finis, lois de conservation et chocs | 27 | 4 | 1 | 15 |
 | 1 | E5, éléments finis | 30 | 4 | 1 | 18 |
+| 2 | P7, électromagnétisme | 28 | 4 | 1 | 16 |
+| 2 | E6, mécanique des solides | 30 | 4 | 1 | 15 |
+| 2 | E7, mécanique des fluides | 29 | 3 | 1 | 16 |
 
 Lot 1 : un schéma où une bosse de voitures semblait grossir (E4), une comparaison flattée par un maillage taillé pour la solution (E5).
+
+Lot 2 : deux champs présentés comme cause l’un de l’autre (P7), un essai qui ratait une faute parce qu’il était mal choisi (E6), une
+marge qui ne couvrait que l’erreur de maillage (E6), une réponse finale qui confondait deux seuils (E7), l’énoncé d’un problème célèbre
+cité de mémoire et dépassé (E7).
 
 ## Circuit d’une leçon
 

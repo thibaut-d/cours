@@ -9,7 +9,7 @@ Pilote validé par l’auteur le même jour. 23 décembre 2026 : vague 1 écrite
 par l’auteur le même jour. Vague 2 écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 3
 écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 4
 écrite et relue (13 leçons en brouillon), à lire par l’auteur : le tronc commun est complet, 59 leçons. Vague 5
-écrite et relue (12 leçons en brouillon), à lire par l’auteur. Vague 6 en cours, 11 leçons sur 14 en brouillon. Vague 7 commencée, 2 leçons sur 14 en brouillon. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
+écrite et relue (12 leçons en brouillon), à lire par l’auteur. Vague 6 en cours, 13 leçons sur 14 en brouillon. Vague 7 en cours, 5 leçons sur 14 en brouillon. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
 
 - [Une première simulation, de bout en bout](../contenu/superieur/simulation/premiere-simulation/lecon.yaml) (D1)
 - [Différences finies pour la diffusion](../contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml) (E2)
@@ -71,9 +71,12 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 6, lot 1 : S4, F5, A7, K3
 - [x] Vague 6, lot 2 : X1, K4, K5
 - [x] Vague 6, lot 3 : R2, R3, R4, J6
-- [ ] Vague 6, lot 4 : K6, R5, J7
+- [x] Vague 6, lot 4 : K6, R5
+- [ ] Vague 6, lot 5 : J7
 - [x] Vague 7, lot 1 : E4, E5
-- [ ] Vague 7, suite : P7, L5, E6, E7, E8, E9, E10, E11, H2, H3, J4, J11
+- [x] Vague 7, lot 2 : P7, E6, E7
+- [ ] Vague 7, suite : L5, E8, E9, E10, E11, J11
+- [ ] Vague 7, fin : H2, puis H3, puis J4 (H2 attend un compilateur C++ sur le poste, question posée à l’auteur)
 - [ ] Vagues 8 à 10 : suite des spécialisations
 
 ## Décisions

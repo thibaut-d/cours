@@ -406,7 +406,7 @@ Chapitres et objectifs :
 
 1. **Champ électrique** : Dessiner le champ de quelques charges
 2. **Champ magnétique** : Dessiner le champ d’un courant et la force sur une charge
-3. **Un champ qui varie en crée un autre** : Prévoir le sens d’un courant induit
+3. **Un champ varie, l’autre tourne autour** : Prévoir le sens d’un courant induit
 4. **Les équations de Maxwell** : Lire chaque équation comme un flux ou une circulation
 5. **La lumière est une onde** : Tirer la célérité des équations dans le vide
 
