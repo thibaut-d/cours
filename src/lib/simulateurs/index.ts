@@ -99,6 +99,14 @@ import cppPourLeCalcul from './lecons/cpp-pour-le-calcul';
 import codeCompileEtSimd from './lecons/code-compile-et-simd';
 import projetEcoulement from './lecons/projet-ecoulement';
 import projetAstronomie from './lecons/projet-astronomie';
+import commanderUnSysteme from './lecons/commander-un-systeme';
+import programmesLineairesEtQuadratiques from './lecons/programmes-lineaires-et-quadratiques';
+import optimisationDiscreteEtGlobale from './lecons/optimisation-discrete-et-globale';
+import commandeOptimaleEtPredictive from './lecons/commande-optimale-et-predictive';
+import equationsDifferentiellesStochastiques from './lecons/equations-differentielles-stochastiques';
+import evenementsDiscretsEtFiles from './lecons/evenements-discrets-et-files';
+import projetSystemeEnergetique from './lecons/projet-systeme-energetique';
+import projetTraficEtFiles from './lecons/projet-trafic-et-files';
 import type { Definition, Valeurs } from './types';
 
 export const parLecon: Record<string, Record<string, Definition>> = {
@@ -201,6 +209,14 @@ export const parLecon: Record<string, Record<string, Definition>> = {
   'code-compile-et-simd': codeCompileEtSimd,
   'projet-ecoulement': projetEcoulement,
   'projet-astronomie': projetAstronomie,
+  'commander-un-systeme': commanderUnSysteme,
+  'programmes-lineaires-et-quadratiques': programmesLineairesEtQuadratiques,
+  'optimisation-discrete-et-globale': optimisationDiscreteEtGlobale,
+  'commande-optimale-et-predictive': commandeOptimaleEtPredictive,
+  'equations-differentielles-stochastiques': equationsDifferentiellesStochastiques,
+  'evenements-discrets-et-files': evenementsDiscretsEtFiles,
+  'projet-systeme-energetique': projetSystemeEnergetique,
+  'projet-trafic-et-files': projetTraficEtFiles,
 };
 export const definitions: Record<string, Definition> = Object.assign({}, ...Object.values(parLecon));
 export const simulateurs = Object.keys(definitions);
