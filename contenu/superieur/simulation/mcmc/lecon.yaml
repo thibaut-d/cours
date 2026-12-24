@@ -1,0 +1,1257 @@
+# Leçon en brouillon (vague 5, leçon K2).
+# Public : supérieur, spécialisation. Frontière : processus gaussiens et calibration avec défaut de modèle sont dans d’autres leçons.
+# Cas « une pièce » : les six relevés de « Estimer, de la vraisemblance à Bayes », σ = 0,2 °C, a priori plat de 2 à 40 h ; puis dehors
+# inconnu, a priori 5 °C, écart type 1 °C. Cas « immeuble » : huit pièces, 48 relevés fabriqués (dehors 4 °C, graine 2026), dix paramètres.
+# Cas « deux bosses » : cinq positions fabriquées d’une masse, toutes les 0,4 s (1,6 Hz, bruit 2 cm, graine 2026).
+# Lettres : π loi à explorer, f = a priori × vraisemblance, Z total inconnu, q densité de proposition, V énergie de position, p quantité de
+# mouvement, h pas de Verlet, m nombre de paramètres (d est la température dehors), ρₖ autocorrélation, n_e taille efficace, B et W variances de R̂. « Saut » : Metropolis ; « pas » : Verlet.
+# Nombres : scripts/simulation/mcmc.py, code/ et le simulateur.
+titre: Explorer une loi avec MCMC
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 67
+langue: fr
+statut: brouillon
+resume: "Une loi à dix paramètres est trop grande pour une grille. Apprends à la visiter par une marche au
+  hasard bien réglée : Metropolis, Gibbs, HMC. Puis apprends à refuser une chaîne qui n’a pas convergé."
+sources:
+  - libelle: "Geyer · Introduction to Markov Chain Monte Carlo (PDF) : réversibilité, Metropolis-Hastings, Gibbs,
+      rodage, chaînes qui semblent converger, limites des départs multiples"
+    url: https://www.mcmchandbook.net/HandbookChapter1.pdf
+  - libelle: "Rosenthal, chapitre « Optimal Proposal Distributions and Adaptive MCMC » (PDF) : taux de 0,234 et
+      0,44, leurs hypothèses, zone de 0,1 à 0,6, sauts selon la covariance"
+    url: https://probability.ca/jeff/ftpdir/galinart.pdf
+  - libelle: "Neal · MCMC using Hamiltonian dynamics : Verlet, volume gardé, retour en arrière, coût selon la
+      dimension, taux de 65 %, bosses isolées"
+    url: https://arxiv.org/abs/1206.1901
+  - libelle: "Hoffman et Gelman · The No-U-Turn Sampler : choisir la longueur du trajet en s’arrêtant au demi-tour"
+    url: https://arxiv.org/abs/1111.4246
+  - libelle: "Vehtari et collègues · Rank-normalization, folding, and localization : R̂ sous 1,01, quatre chaînes,
+      taille efficace au-dessus de 400"
+    url: https://arxiv.org/abs/1903.08008
+  - libelle: "Stan · manuel de référence, analyse des chaînes : R̂ en deux moitiés, taille efficace, règle d’arrêt
+      de Geyer"
+    url: https://mc-stan.org/docs/reference-manual/analysis.html
+  - libelle: "Stan · manuel de référence, MCMC : HMC, NUTS, taux visé de 0,8, divergences"
+    url: https://mc-stan.org/docs/reference-manual/mcmc.html
+  - libelle: "Stan · guide, efficacité : l’entonnoir de Neal et son changement d’écriture"
+    url: https://mc-stan.org/docs/stan-users-guide/efficiency-tuning.html
+introduction: >-
+  Un immeuble refroidit une nuit d’hiver. Huit pièces, chacune avec sa constante de temps ; un même air
+  dehors, un même thermomètre. Des relevés, et dix nombres inconnus. La loi a dix paramètres. Comment la
+  parcourir ?
+
+
+  « Estimer, de la vraisemblance à Bayes » calculait une telle loi sur une grille, pour un seul paramètre.
+  Avec dix, la grille n’est plus possible. On envoie donc un marcheur, qui avance au hasard mais selon une
+  règle précise. Toute la question est de choisir la règle, puis de savoir quand se méfier du marcheur.
+
+
+  Il te faut la loi a posteriori de cette leçon, la loi stationnaire de « Marches aléatoires et chaînes de
+  Markov » et l’erreur type de « Tirer au hasard, la méthode de Monte-Carlo ». Le chapitre 4 reprend le
+  hamiltonien et la méthode de Verlet de « Conserver l’énergie pendant un million de pas ». Les quatre
+  programmes, en Python avec NumPy, sont facultatifs.
+
+
+  À la fin, tu sauras lancer un échantillonneur, c’est-à-dire un programme qui tire dans une loi, le vérifier
+  sur un cas connu, et refuser une chaîne qui n’a pas convergé. Les relevés sont inventés ou fabriqués par un
+  programme.
+chapitres:
+  - titre: Pourquoi une grille échoue
+    introduction: Pour une seule constante de temps, une grille de 3 800 points suffisait. Prenons maintenant un
+      immeuble entier. Que devient la grille ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: dix paramètres
+        phrases:
+          - "Huit pièces refroidissent la même nuit, chauffage coupé, à partir de 20 °C. On a six relevés par
+            pièce, de 2 à 12 h : 48 en tout, fabriqués par un programme avec l’équation du modèle."
+          - "On cherche dix nombres : les huit constantes de temps, la température dehors, et l’écart type σ
+            du bruit. Range-les dans une liste x."
+          - "La loi a posteriori de x sera notée π(x). C’est un produit connu, f(x) = a priori ×
+            vraisemblance, divisé par un total Z. Ce total est une somme sur tous les x possibles : on ne le
+            connaît pas."
+        formule: π(x) = f(x)/Z, avec f(x) = a priori × vraisemblance
+        formuleTex: \begin{gathered} \pi(x) = \frac{f(x)}{Z} \\ f(x) = \text{a priori} \times \text{vraisemblance}
+          \end{gathered}
+        image:
+          fichier: 01-dix-parametres.webp
+          credit: originale
+          alt: "Titre : une nuit, dix inconnues. Un immeuble de huit pièces, chacune avec sa constante de temps, de τ1 à
+            τ8. À droite, un cadre : la température dehors, partagée par toutes. Un autre : le bruit σ,
+            partagé aussi. En bas : 8 + 1 + 1 = 10."
+        enSavoirPlus: >-
+          ## Le modèle
+
+          C’est celui de « Estimer, de la vraisemblance à Bayes », pièce par pièce :
+
+
+          = T = d + (20 − d)·e^(−t/τ)
+
+
+          où d est la température dehors, en °C. Le bruit est normal, d’écart type σ, le même partout.
+
+
+          ## Les a priori
+
+          - constantes de temps: plates, de 2 à 40 h
+
+          - dehors: une cloche, 5 °C, écart type 1 °C, comme une prévision météo
+
+          - bruit: plat en ln σ, entre des bornes très larges
+
+
+          ## Deux avertissements
+
+          Ces relevés sont fabriqués avec l’équation du modèle. Ils permettent de tester la méthode, pas de
+          prouver que le modèle décrit un vrai immeuble.
+
+
+          La lettre π n’est pas ici 3,14. C’est le nom de la loi à explorer, comme la loi stationnaire de «
+          Marches aléatoires et chaînes de Markov ». La raison viendra vite.
+      - motCle: le coût d’une grille
+        phrases:
+          - Une grille calcule f en chaque point. Avec 100 valeurs par paramètre, un paramètre demande 100
+            calculs, deux en demandent 100 × 100.
+          - Dix paramètres en demandent 100¹⁰, soit 10²⁰. À un million de calculs par seconde, il faudrait
+            trois millions d’années.
+          - "C’est la malédiction de la dimension : chaque paramètre de plus multiplie le coût par cent."
+        formule: calculs = 100ᵐ, où m est le nombre de paramètres
+        formuleTex: \text{calculs} = 100^{\,m}
+        image:
+          fichier: 02-cout-grille.webp
+          credit: originale
+          alt: "Titre : 100 valeurs par paramètre. Un tableau : 1 paramètre, 100 calculs ; 2 paramètres, 10 000 ; 5
+            paramètres, 10 puissance 10, 3 heures ; 10 paramètres, 10 puissance 20, 3 millions d’années. En
+            bas : à un million de calculs par seconde."
+        enSavoirPlus: >-
+          ## Le calcul
+
+          Une année compte environ 3,2 · 10⁷ secondes :
+
+
+          = 10²⁰ / 10⁶ = 10¹⁴ s
+
+          10¹⁴ / (3,2 · 10⁷) ≈ 3 · 10⁶
+
+
+          ## Dix valeurs par paramètre, alors ?
+
+          Cela fait 10¹⁰ calculs, moins de trois heures. Mais les points deviennent si écartés qu’ils peuvent
+          manquer la bosse.
+
+
+          ## Presque tout le travail est perdu
+
+          Prends dix cloches indépendantes, et une boîte qui va de −5 à +5 écarts types. Sur un axe, 40 % de
+          la boîte est à moins de deux écarts types du centre. Sur dix axes à la fois :
+
+
+          = 0,4¹⁰ ≈ 0,0001
+
+
+          Un point sur dix mille tombe dans la zone utile. Tirer des points à égalité dans la boîte ne vaut
+          donc pas mieux.
+      - motCle: visiter au lieu de quadriller
+        phrases:
+          - "A-t-on besoin de toutes les hauteurs ? Non. On veut des moyennes et des intervalles. Pour cela,
+            il suffit de points tirés selon π : beaucoup là où elle est haute, peu ailleurs."
+          - "L’idée : une marche au hasard, d’un état x au suivant, qui passe dans chaque région une part de
+            son temps égale à la probabilité de cette région."
+          - "C’est une chaîne de Markov dont la loi stationnaire est π. La méthode s’appelle MCMC :
+            Monte-Carlo par chaînes de Markov (Markov chain Monte Carlo)."
+        formule: moyenne ≈ (x₁ + x₂ + … + xₙ)/n, sur n états visités
+        formuleTex: \text{moyenne} \approx \frac{x_1 + x_2 + \dots + x_n}{n}
+        image:
+          fichier: 03-visiter.webp
+          credit: originale
+          alt: "Titre : quadriller, ou visiter ? Deux fois la même zone violette, mince et penchée. À gauche, un point
+            partout : la plupart des points de la grille tombent hors de la zone. À droite, une marche :
+            presque tous les états visités sont dedans. En bas : en violet, là où la loi est haute."
+        enSavoirPlus: >-
+          ## Le problème à l’envers
+
+          Dans « Marches aléatoires et chaînes de Markov », on connaissait les règles du temps, la matrice M,
+          et on cherchait la loi stationnaire π. Ici, on connaît π, à un facteur près, et on cherche des
+          règles qui y mènent.
+
+
+          ## Pourquoi la part du temps suffit
+
+          Si la chaîne peut aller partout, la part du temps passée dans une région tend vers sa probabilité.
+          La leçon sur les chaînes l’admettait pour un nombre fini d’états. Nous l’admettons ici pour des
+          états continus.
+
+
+          Un intervalle à 95 % se lit alors dans les états visités : trie-les, puis coupe 2,5 % de chaque
+          côté.
+
+
+          ## Ce que cela change
+
+          Le coût ne suit plus le volume de la boîte. Il dépend du temps que met la marche pour faire le tour
+          de la zone utile.
+    questions:
+      - question: Cinq paramètres, 50 valeurs chacun, 1 000 calculs par seconde. Combien de temps prend la grille ?
+        reponse: "50⁵ = 312,5 millions de calculs, donc 312 500 secondes : environ 3,6 jours. C’est long, mais
+          possible. Avec un sixième paramètre, il faudrait 50 fois plus, soit six mois."
+      - question: « On ne connaît pas Z, donc on ne sait rien de π. » Que réponds-tu ?
+        reponse: "On sait comparer deux états : π(x′)/π(x) = f(x′)/f(x), car Z se simplifie. Toute la suite repose sur
+          ce rapport."
+  - titre: Proposer et accepter
+    introduction: "Il nous faut une règle de marche qui passe plus souvent là où f est haute. Commençons avec un
+      seul paramètre, dont la grille donne déjà la réponse : on saura si la règle marche."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: l’algorithme de Metropolis
+        phrases:
+          - "Reviens à une seule pièce, avec 5 °C dehors et ses six relevés. Tu es à l’état x, par exemple τ =
+            10 h. Propose un état x′ au hasard, tout près, avec les mêmes chances à l’aller et au retour :
+            c’est un essai."
+          - "Compare les hauteurs. Si f monte, va en x′. Si f baisse, vas-y seulement avec une probabilité
+            égale au rapport. Vers 10,4 h, le rapport vaut 0,60 : on accepte 60 fois sur 100. Sinon, on refuse
+            et on reste."
+          - "Le total Z, inconnu, est dans les deux hauteurs. Il disparaît du rapport : f suffit."
+        formule: chance d’accepter = min(1 ; f(x′)/f(x))
+        formuleTex: \text{chance} = \min\left(1\,;\ \frac{f(x')}{f(x)}\right)
+        image:
+          fichier: 04-metropolis.webp
+          credit: originale
+          alt: "Titre : monter toujours, descendre parfois. La courbe de f selon τ, en bosse. Un point à 10 h. Une
+            flèche vers 10,1 h, plus haut : toujours oui. Une flèche vers 10,4 h, plus bas : oui 60 fois sur
+            100."
+        enSavoirPlus: >-
+          ## Accepter 60 fois sur 100
+
+          Tire un nombre U entre 0 et 1. Si U est plus petit que 0,60, accepte.
+
+
+          ## D’où sort l’essai ?
+
+          Ici, du saut le plus simple : x′ = x + un tirage normal centré sur 0. Son écart type est la taille
+          habituelle du saut. Il faut que l’aller de x vers x′ et le retour soient proposés avec les mêmes
+          chances. La carte « proposition dissymétrique » traite l’autre cas.
+
+
+          ## Pourquoi parfois descendre ?
+
+          Si on refusait toute descente, on monterait au sommet et on y resterait. Ce serait une recherche du
+          maximum. Pour visiter la loi entière, il faut aussi passer dans ses pentes, mais moins souvent.
+
+
+          L’algorithme date de 1953. Il porte le nom de Metropolis, premier de ses cinq auteurs.
+      - motCle: l’équilibre détaillé
+        phrases:
+          - Pourquoi cette règle vise-t-elle π ? Prends trois états, avec π = 50 %, 25 %, 25 %. De chaque
+            état, propose l’un des deux autres, une chance sur deux chacun.
+          - "De A vers B, π baisse de moitié : on accepte une fois sur deux. Il passe donc 50 % × ½ × ½ = 12,5
+            % de chances. De B vers A, on accepte toujours : 25 % × ½ = 12,5 %."
+          - "L’aller égale le retour, pour chaque paire d’états. C’est l’équilibre détaillé. Aucun état ne
+            gagne ni ne perd : si la chaîne suit π, elle la garde. Pour y arriver depuis tout départ, elle
+            doit aussi pouvoir aller partout, sans rythme imposé."
+        formule: π(x) × P(x → x′) = π(x′) × P(x′ → x), où P est la chance de passer
+        formuleTex: \pi(x)\,P(x \to x') = \pi(x')\,P(x' \to x)
+        image:
+          fichier: 05-equilibre.webp
+          credit: originale
+          alt: "Titre : autant d’allers que de retours. Trois disques : A 50 %, B 25 %, C 25 %. Entre chaque paire, deux
+            flèches opposées portent la même valeur, 12,5 %. En bas : rien ne s’accumule, π ne change pas."
+        enSavoirPlus: >-
+          ## La preuve pour deux états
+
+          Suppose f(x′) ≤ f(x), et des propositions symétriques, de chance q. L’aller est accepté avec la
+          chance f(x′)/f(x), le retour toujours :
+
+
+          = π(x) · q · f(x′)/f(x)
+
+          π(x) · q · π(x′)/π(x) = π(x′) · q
+
+
+          C’est exactement le retour.
+
+
+          ## De la paire à M · π = π
+
+          Dans la matrice M, la colonne est l’état de départ :
+
+
+          - M: [½ ½ ½ ; ¼ 0 ½ ; ¼ ½ 0]
+
+
+          La probabilité d’un état demain est la somme de ce qui y entre. Par l’équilibre, elle égale la somme
+          de ce qui en sort, c’est-à-dire la colonne, qui vaut 1, fois sa probabilité d’aujourd’hui. Donc M ·
+          π = π.
+
+
+          ## Il faut plus pour y arriver
+
+          Aller partout, sans rythme imposé : avec des sauts normaux et des refus, c’est le cas ici. En
+          théorie seulement : traverser un creux profond peut prendre des siècles.
+      - motCle: un refus compte
+        phrases:
+          - L’essai est refusé ? Écris une nouvelle fois l’état où tu es. La chaîne contient alors A, A, A, B…
+            et ces répétitions portent l’information.
+          - Avec nos trois états, on reste en A une fois sur deux, et jamais en B ni en C. Si tu n’écris que
+            les changements, tu trouves un tiers partout, au lieu de 50 %, 25 % et 25 %.
+          - "Aucun message ne signale cette faute. Compte les états écrits : il en faut un par essai."
+        formule: "si refusé : xₙ₊₁ = xₙ"
+        formuleTex: "\\text{si refusé} : x_{n+1} = x_n"
+        image:
+          fichier: 06-refus.webp
+          credit: originale
+          alt: "Titre : garde les répétitions. Deux groupes de trois barres, A, B, C. À gauche, refus comptés : 50 %, 25
+            %, 25 %, juste. À droite, refus oubliés : 33 % partout, faux."
+        enSavoirPlus: >-
+          ## D’où vient le tiers ?
+
+          Sur 100 essais, la chaîne passe en moyenne 50 fois en A, 25 en B, 25 en C. Elle quitte A une fois
+          sur deux, donc 25 fois. Elle quitte B et C à chaque fois, donc 25 fois chacun. En ne gardant que les
+          changements, les trois états arrivent à égalité.
+
+
+          ## Ce n’est pas la méthode du rejet
+
+          Dans « Tirer au hasard, la méthode de Monte-Carlo », un point refusé était jeté, et on recommençait.
+          Ici, un refus veut dire « encore un tour au même endroit ». Un endroit haut est gardé longtemps,
+          parce que presque tous les essais descendent.
+
+
+          ## Le bon test
+
+          Lance ton programme sur une petite loi connue, comme celle-ci. La faute saute aux yeux. Sur une loi
+          inconnue, tu verrais seulement une bosse un peu trop large.
+      - motCle: vérifier sur un cas connu
+        phrases:
+          - "Le programme part de 14 h, loin de la bosse, et fait 20 000 essais. Il compare des logarithmes :
+            ln U avec ln f(x′) − ln f(x). Avec f elle-même, l’ordinateur pourrait tomber à zéro."
+          - Il jette les 500 premiers états, encore marqués par le départ. Il trouve 10,1 h, écart type 0,27 h.
+          - La grille de « Estimer, de la vraisemblance à Bayes » donnait 10,12 h et 0,27 h, avec le même a
+            priori plat. L’accord ne prouve pas tout, mais un désaccord aurait révélé une faute.
+        formule: accepter si ln U < ln f(x′) − ln f(x)
+        formuleTex: \ln U < \ln f(x') - \ln f(x)
+        code: code/01-metropolis.py
+        image:
+          fichier: 07-programme.webp
+          credit: originale
+          alt: "Titre : la chaîne retrouve la grille. Des barres bleues, les états visités, suivent une courbe violette,
+            la loi de la grille. Axe : τ, de 9 à 11,5 h. Chaîne : 10,1 h ; grille : 10,12 h."
+        enSavoirPlus: >-
+          ## Lire le programme
+
+          - essai: l’état proposé, x′ ; le saut a un écart type de 0,6 h
+
+          - L: ln f, à une constante près
+
+          - oui: le nombre d’essais acceptés, 47 % ici
+
+
+          Hors de l’a priori, de 2 à 40 h, ln f vaut moins l’infini : l’essai est toujours refusé.
+
+
+          ## Trois fautes à essayer
+
+          - place « chaine.append » dans le « if »: les refus sont oubliés
+
+          - retire le signe moins de ln_f: la marche fuit vers un bord
+
+          - remplace 0.2 par 0.4: l’écart type double environ, sans aucune alerte
+
+
+          La troisième change la loi elle-même. La chaîne explore alors très bien une loi fausse. MCMC répond
+          à la question posée, pas à la bonne question.
+      - motCle: la taille du saut
+        phrases:
+          - "Il reste un réglage : la taille habituelle du saut, c’est-à-dire son écart type. Petite, elle
+            propose un état voisin. Grande, elle propose un état lointain."
+          - "Le simulateur fait 1 000 essais sur la même loi : celle de τ, pour une seule pièce. Les deux
+            traits encadrent 95 % de la loi, d’après la grille."
+          - Une bonne chaîne va et vient entre ces traits. Choisis une réponse avant d’essayer, puis regarde
+            les cinq tailles.
+        simulation: taille-du-saut
+        image:
+          fichier: 08-saut.webp
+          credit: originale
+          alt: "Titre : quelle taille de saut ? Trois flèches partent du même point, 10 h : une courte, une moyenne, une
+            longue. En bas : laquelle explore le mieux ? La réponse n’est pas montrée."
+        enSavoirPlus: >-
+          ## Lire le graphique
+
+          - trait sombre: l’état de la chaîne après chaque essai
+
+          - palier horizontal: une suite de refus, l’état se répète
+
+          - traits en tirets: 9,6 h et 10,7 h, d’après la grille
+
+
+          ## Lire le bilan
+
+          La dernière phrase compare la chaîne à des tirages indépendants. Elle répond à cette question :
+          combien de tirages indépendants donneraient une moyenne aussi précise ? Ce nombre est calculé à
+          part, pour une chaîne très longue, qui a oublié son départ. Le chapitre 5 dit comment on l’estime.
+
+
+          ## Un seul essai
+
+          Les chaînes sont tirées avec une graine fixe, 2026. Une autre graine donnerait d’autres chemins. La
+          moyenne affichée peut tomber juste par chance, même pour une mauvaise chaîne : regarde plutôt le
+          tracé.
+      - motCle: le taux d’acceptation
+        phrases:
+          - La part des essais acceptés aide à régler le saut. Trop haute, les sauts sont trop petits. Trop
+            basse, ils sont trop grands.
+          - "Deux repères circulent : environ 44 % avec un paramètre, 23 % avec beaucoup. Le premier vient
+            d’essais sur des lois normales. Le second est une limite, prouvée pour un nombre infini de
+            paramètres indépendants et de même loi, avec des sauts normaux."
+          - Ta loi n’est pas ce cas idéal. Sers-t’en pour débuter, sans viser le chiffre exact. Un bon taux ne
+            prouve pas que la chaîne a tout visité.
+        formule: taux = essais acceptés / essais
+        formuleTex: \text{taux} = \frac{\text{essais acceptés}}{\text{essais}}
+        image:
+          fichier: 09-taux.webp
+          credit: originale
+          alt: "Titre : des repères, pas des cibles. Une règle de 0 à 100 % d’essais acceptés. Une zone verte, «
+            convenable avec beaucoup de paramètres », va de 10 à 60 %. Deux marques : 23 %, beaucoup de
+            paramètres ; 44 %, un seul. À gauche : trop de refus. À droite : sauts trop petits. En bas : part
+            des essais acceptés, selon le nombre de paramètres."
+        enSavoirPlus: >-
+          ## Ce que dit la source
+
+          Dans ce cadre idéal, Rosenthal rapporte une limite de 0,234, et une efficacité qui reste bonne entre
+          10 et 60 % environ. Le résultat n’est prouvé que pour des cas très particuliers.
+
+
+          Avec un seul paramètre, cette zone est plus étroite : dans le simulateur, le saut de 3 h (environ 12
+          % acceptés) vaut trois fois moins que celui de 0,6 h (près de la moitié).
+
+
+          ## La taille qui va avec
+
+          Pour une loi normale à m paramètres, d’écarts types connus et sans lien entre eux, le même calcul
+          conseille :
+
+
+          = saut = 2,4 / √m écart type
+
+
+          Pour m = 1 et notre loi, cela donne 2,4 × 0,27 = 0,65 h. Le programme prenait 0,6 h.
+
+
+          ## Régler, puis figer
+
+          On change souvent le saut pendant les premiers essais. Fige-le ensuite, et ne garde que la suite.
+          Une règle qui change sans fin selon le passé n’est plus une chaîne de Markov, et la preuve de
+          l’équilibre ne tient plus telle quelle.
+      - motCle: proposition dissymétrique
+        phrases:
+          - "Une durée est positive. On peut donc proposer un saut en pourcentage : τ′ = τ × un facteur tiré
+            au hasard. Mais vers le haut, ces sauts sont plus longs : l’aller et le retour n’ont plus les
+            mêmes chances."
+          - "Metropolis-Hastings corrige : on multiplie le rapport par q(retour)/q(aller), où q est la densité
+            de proposition. Pour ce saut, la correction vaut τ′/τ."
+          - Avec les deux premiers relevés seulement, 10 % de la loi dépasse 15 h. Sans la correction, la
+            chaîne en trouve 7 %, et ne signale rien.
+        formule: chance = min(1 ; f(x′)/f(x) × q(x′ → x)/q(x → x′))
+        formuleTex: \min\left(1\,;\ \frac{f(x')}{f(x)}\cdot\frac{q(x' \to x)}{q(x \to x')}\right)
+        image:
+          fichier: 10-correction.webp
+          credit: originale
+          alt: "Titre : des sauts en pourcentage. Depuis 10 h, doubler mène à 20 h, diviser par deux mène à 5 h : le
+            saut vers le haut est plus long. Dessous, la part de la loi au-dessus de 15 h : grille 10 %, avec
+            correction 10 %, sans correction 7 %."
+        enSavoirPlus: >-
+          ## Pourquoi τ′/τ ?
+
+          Écris τ′ = τ · e^z, avec z normal, centré sur 0. Dans ln τ, le saut est symétrique. Mais une même
+          tranche de ln τ est plus large en heures quand τ est grand : sa largeur est proportionnelle à τ. La
+          densité par heure est donc divisée par l’état d’arrivée :
+
+
+          = q(τ → τ′) = s(z)/τ′
+
+          q(τ′ → τ) = s(z)/τ
+
+
+          où s est la densité, symétrique, de z. Le rapport du retour sur l’aller vaut τ′/τ.
+
+
+          ## La même preuve
+
+          Refais le calcul de la carte « équilibre détaillé », avec q(aller) et q(retour) au lieu de q. La
+          correction est exactement ce qu’il faut pour que les deux flux soient égaux.
+
+
+          ## Ce que la faute explore
+
+          Sans correction, la chaîne vise une loi proportionnelle à π(τ)/τ. La moyenne passe de 12,0 à 11,6 h
+          : une loi voisine, fausse, et crédible.
+    questions:
+      - question: Tu es en x, avec f(x) = 0,2. L’essai donne f(x′) = 0,05, avec un saut symétrique. Que fais-tu si U =
+          0,31 ? Et si U = 0,12 ?
+        reponse: Le rapport vaut 0,25. Avec 0,31, on refuse et on écrit x encore une fois. Avec 0,12, on accepte et on
+          écrit x′.
+      - question: Un programme accepte 97 % de ses essais. Est-ce bon signe ?
+        reponse: "Pas pour cette marche. Les sauts sont sans doute minuscules : f change à peine, donc presque tout
+          passe. La chaîne avance à tout petits pas. Essaie des sauts plus grands."
+      - question: Tu multiplies f par 1 000 partout. Que change la chaîne ?
+        reponse: "Rien : le facteur se simplifie dans chaque rapport. C’est pour cela que Z ne manque pas."
+  - titre: Un paramètre à la fois
+    introduction: Bouger dix paramètres d’un coup fait souvent refuser l’essai. Et si on en bougeait un seul, les
+      autres figés ? Parfois, on peut même se passer de refus. Voyons cela avec deux inconnues.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: la loi conditionnelle
+        phrases:
+          - "Garde la même pièce, mais avoue que tu ne connais pas la température dehors. La météo dit 5 °C,
+            avec un écart type de 1 °C. Il y a maintenant deux inconnues : τ et le dehors."
+          - La loi a la forme d’une crête penchée. S’il faisait plus froid dehors, une pièce plus lente
+            expliquerait presque aussi bien les relevés.
+          - Fige le dehors à une valeur, et regarde τ seul. Cette coupe, ramenée à une aire de 1, est la loi
+            conditionnelle de τ.
+        formule: π(τ | dehors) = π(τ, dehors) / aire de la coupe
+        formuleTex: \pi(\tau \mid \text{dehors}) = \frac{\pi(\tau,\ \text{dehors})}{\text{aire de la coupe}}
+        image:
+          fichier: 11-conditionnelle.webp
+          credit: originale
+          alt: "Titre : fige-en un, regarde l’autre. En largeur τ, en hauteur la température dehors. Une crête penchée,
+            du haut à gauche au bas à droite. Un trait horizontal la coupe à 6 °C ; en dessous, la coupe forme
+            une cloche étroite."
+        enSavoirPlus: >-
+          ## La réponse connue
+
+          Avec deux paramètres, une grille reste possible. Elle donne :
+
+
+          - τ: 10,1 h, écart type 0,86 h
+
+          - dehors: 5,0 °C, écart type 0,99 °C
+
+          - corrélation: −0,948
+
+
+          L’écart type de τ a triplé : il valait 0,27 h quand le dehors était connu. Les relevés n’apprennent
+          presque rien sur le dehors : la météo disait déjà 1 °C.
+
+
+          ## Coupe ou ombre ?
+
+          La coupe garde un seul dehors. L’ombre additionne toutes les coupes : c’est la loi de τ quand on ne
+          sait rien du dehors. Ici, la coupe a un écart type d’environ 0,27 h, l’ombre de 0,86 h.
+
+
+          Une corrélation aussi proche de −1 veut dire que les deux inconnues bougent presque ensemble, en
+          sens contraire. Voir « Du hasard aux données ».
+      - motCle: l’échantillonnage de Gibbs
+        phrases:
+          - "Tire le dehors dans sa loi conditionnelle, avec τ figé. Puis tire τ dans la sienne, avec ce
+            nouveau dehors. Recommence : c’est un tour de Gibbs."
+          - "Aucun refus : on ne propose pas un essai quelconque, on tire tout de suite selon la bonne coupe.
+            Chaque geste laisse π inchangée, donc le tour aussi."
+          - Le programme fait 20 000 tours. Il trouve 10,1 h (écart type 0,85) et 5,0 °C (0,97). La grille
+            disait 10,1 h (0,86) et 5,0 °C (0,99).
+        formule: dehors ← π(dehors | τ), puis τ ← π(τ | dehors)
+        formuleTex: \begin{gathered} \text{dehors} \leftarrow \pi(\text{dehors} \mid \tau) \\ \tau \leftarrow \pi(\tau
+          \mid \text{dehors}) \end{gathered}
+        code: code/02-gibbs.py
+        image:
+          fichier: 12-gibbs.webp
+          credit: originale
+          alt: "Titre : des pas à angle droit. La même crête penchée. La chaîne part de τ = 12 h et avance en escalier :
+            un segment vertical, le dehors change ; un segment horizontal, τ change. En haut : pas courts,
+            longue crête."
+        enSavoirPlus: >-
+          ## Lire le programme
+
+          - tirer_dehors: une cloche, dont on calcule le centre et la précision
+
+          - tirer_tau: une grille d’un seul axe, puis l’inversion de « Tirer au hasard, la méthode de
+          Monte-Carlo »
+
+
+          ## Un cas particulier de Metropolis-Hastings
+
+          Prends la loi conditionnelle comme proposition. Le terme correctif compense alors exactement le
+          rapport des hauteurs : la chance d’accepter vaut toujours 1.
+
+
+          ## Pourquoi le tour laisse π inchangée
+
+          Suppose que (τ ; dehors) suit π. Oublie le dehors, puis tire-le de nouveau selon sa coupe : le
+          couple suit encore π. Même chose pour τ. Après les deux gestes, la loi n’a pas bougé.
+
+
+          La méthode doit son nom au physicien Gibbs, mais elle date des années 1980.
+      - motCle: quand Gibbs est possible
+        phrases:
+          - "Gibbs demande une chose : savoir tirer dans chaque loi conditionnelle. Pose la question paramètre
+            par paramètre."
+          - "Le dehors entre dans la prévision par une droite, avec un bruit et un a priori normaux : sa coupe
+            est une cloche, facile. Pour l’écart type du bruit, avec notre a priori, une formule existe aussi.
+            Pour τ, aucune, mais une grille à un seul axe suffit."
+          - Et si une coupe résiste ? Remplace ce tirage par un essai de Metropolis sur ce paramètre seul. Le
+            mélange reste juste.
+        image:
+          fichier: 13-possible.webp
+          credit: originale
+          alt: "Titre : puis-je tirer dans sa coupe ? Trois lignes. Dehors : oui, une cloche. Bruit σ : oui, une
+            formule. Constante de temps τ : pas de formule, une grille à un axe. En bas : sinon, un essai de
+            Metropolis sur lui seul."
+        enSavoirPlus: >-
+          ## La coupe du dehors
+
+          Écris w = 1 − e^(−t/τ). La prévision devient une droite en d, la température dehors :
+
+
+          = T = 20·(1 − w) + w·d
+
+
+          Chaque relevé donne donc une cloche en d. On les réunit avec l’a priori, par la règle « les
+          précisions s’ajoutent » de « Estimer, de la vraisemblance à Bayes ».
+
+
+          ## La coupe du bruit
+
+          Avec n relevés, une somme des carrés S et un a priori plat en ln σ :
+
+
+          = 1/σ² = K / S
+
+
+          où K suit une loi du khi-deux à n degrés de liberté. C’est exact si l’a priori n’a pas de bornes ;
+          les nôtres sont si larges qu’elles ne comptent pas.
+
+
+          ## Dans l’immeuble
+
+          À dehors et bruit figés, les huit pièces ne se parlent plus. On tire les huit constantes de temps
+          une par une, chacune sur sa petite grille.
+      - motCle: des paramètres liés
+        phrases:
+          - "Gibbs n’avance que le long des axes. Si la loi est une crête penchée, chaque coupe est étroite :
+            les pas sont courts, et la chaîne rampe."
+          - "Pour deux paramètres de loi normale, de corrélation ρ, on sait combien de tours valent un tirage
+            indépendant. ρ = 0,5 : 1,7 tour. 0,9 : 9,5. 0,99 : près de 100."
+          - Notre pièce a ρ = −0,948. La formule prévoit environ 19 tours ; nous en mesurons environ 20. Zéro
+            refus ne veut donc pas dire rapide.
+        formule: tours pour un tirage indépendant = (1 + ρ²)/(1 − ρ²)
+        formuleTex: \text{tours} = \frac{1 + \rho^2}{1 - \rho^2}
+        image:
+          fichier: 14-lies.webp
+          credit: originale
+          alt: "Titre : plus c’est lié, plus c’est lent. Deux ovales penchés avec 12 tours de Gibbs chacun, calculés. À
+            gauche, ρ = 0,5, large : la chaîne avance à grands pas, 1,7 tour par tirage. À droite, ρ = 0,99,
+            très mince : elle reste dans un coin, 100 tours par tirage."
+        enSavoirPlus: >-
+          ## D’où vient la formule ?
+
+          Prends deux variables a et b, de variance 1. La coupe de b est une cloche centrée sur ρ·a, celle de
+          a une cloche centrée sur ρ·b. Après un tour, le nouveau a vaut ρ² fois l’ancien, plus du hasard
+          neuf.
+
+
+          Deux états séparés de k tours ont donc une corrélation ρ²ᵏ. Le nombre de tours cherché additionne
+          ces ressemblances, dans les deux sens du temps :
+
+
+          = 1 + 2(ρ² + ρ⁴ + ρ⁶ + …)
+
+          1 + 2ρ²/(1 − ρ²)
+
+
+          ce qui donne la formule de la carte. Le chapitre 5 explique cette somme.
+
+
+          ## Avec −0,948
+
+          = ρ² = 0,8987
+
+          1,8987 / 0,1013 = 18,7
+
+
+          Notre loi n’est pas tout à fait normale, donc la formule n’est ici qu’une approximation.
+      - motCle: sauter le long de la crête
+        phrases:
+          - "Un remède : revenir à Metropolis, et bouger les deux inconnues ensemble, dans le sens de la
+            crête. On lit ce sens dans la matrice de covariance d’une première chaîne."
+          - Dans nos essais sur la pièce, avec des sauts sans direction, il faut au mieux environ 30 essais
+            pour valoir un tirage indépendant. Avec des sauts orientés, environ 8.
+          - "Autre remède : tirer ensemble les paramètres liés, ou changer d’écriture pour les délier. Ces
+            idées supposent que la crête est à peu près droite."
+        formule: x′ = x + c · G · z, où G · Gᵀ est la covariance et z un tirage normal
+        formuleTex: x' = x + c\,G\,z, \quad G\,G^{\mathsf{T}} = \text{covariance}
+        image:
+          fichier: 15-orienter.webp
+          credit: originale
+          alt: "Titre : vise le long de la crête. Deux fois la même crête, avec un point au milieu et 60 essais
+            proposés, calculés. À gauche, nuage rond : beaucoup tombent hors de la crête, 30 essais par
+            tirage. À droite, nuage penché comme la crête : 8 essais par tirage."
+        enSavoirPlus: >-
+          ## Les symboles
+
+          - z: un nombre tiré au hasard par paramètre, normal, d’écart type 1
+
+          - G: la factorisation de Cholesky de la covariance
+
+          - c: la taille ; ici 1,7, soit 2,4/√2, le repère de la carte « taux d’acceptation »
+
+
+          ## Une fois le sens connu
+
+          En pratique, on fait une première chaîne, on calcule la covariance de ses états, on fixe G, puis on
+          repart pour de bon. Si la première chaîne n’a vu qu’un bout de la loi, G est faux. La chaîne reste
+          juste, mais lente.
+
+
+          ## Comment on a mesuré 30 et 8
+
+          Les deux sauts ont la même taille, 1,7 écart type. On lance 300 chaînes de même longueur, parties du
+          centre, et on jette le début. On regarde de combien leurs moyennes diffèrent de la grille, et on
+          compare avec ce que donneraient des tirages indépendants. Les nombres sont donnés à 10 ou 20 % près.
+    questions:
+      - question: Deux paramètres normaux ont une corrélation de 0,8. Combien de tours de Gibbs valent un tirage
+          indépendant ?
+        reponse: (1 + 0,64)/(1 − 0,64) = 1,64/0,36 ≈ 4,6 tours. C’est encore très supportable.
+      - question: « Gibbs ne refuse jamais, donc il explore toujours mieux que Metropolis. » Qu’en penses-tu ?
+        reponse: "C’est faux si les paramètres sont liés. Sur notre crête, il faut environ 20 tours de Gibbs par
+          tirage indépendant, contre 8 essais de Metropolis bien orientés. Et un tour coûte plus cher qu’un
+          essai : il contient deux tirages."
+      - question: Dans ton modèle, tu sais tirer neuf paramètres sur dix dans leur loi conditionnelle. Dois-tu
+          renoncer à Gibbs ?
+        reponse: Non. Fais un essai de Metropolis pour le dixième, les neuf autres figés. Chaque geste laisse π
+          inchangée, donc le tour complet aussi.
+  - titre: Suivre la pente, HMC
+    introduction: "Metropolis saute à l’aveugle. Pourtant, on sait souvent calculer la pente de ln f. Peut-on s’en
+      servir pour aller loin sans être refusé ? La mécanique donne la réponse : laisse rouler une bille."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: la loi devient un relief
+        phrases:
+          - "Prends l’opposé du logarithme : V(x) = −ln f(x). Là où f est haute, V est basse. La bosse devient
+            une vallée."
+          - "Traite V comme l’énergie de position d’une bille placée en x. La force vaut moins la pente de V :
+            elle pousse vers le fond, donc vers les x plausibles."
+          - "Z ne gêne toujours pas : il ajoute une constante à V, et une constante n’a pas de pente. Il faut
+            par contre savoir calculer cette pente."
+        formule: V(x) = −ln f(x) ; force = −∇V(x)
+        formuleTex: \begin{gathered} V(x) = -\ln f(x) \\ \text{force} = -\nabla V(x) \end{gathered}
+        image:
+          fichier: 16-energie.webp
+          credit: originale
+          alt: "Titre : retourne la bosse. En haut, f selon τ, une bosse. En bas, V = −ln f, une vallée au même endroit.
+            Une bille sur la pente droite ; une flèche, la force, pointe vers le fond."
+        enSavoirPlus: >-
+          ## Pour notre pièce
+
+          S est la somme des carrés des écarts aux relevés :
+
+
+          = V = S/(2σ²) + (d − 5)²/2
+
+
+          Pour une loi normale, V est une parabole : la bille est accrochée à un ressort. Plus la loi est
+          étroite, plus le ressort est raide.
+
+
+          ## Un gradient par paramètre
+
+          Avec dix paramètres, la force a dix nombres, un par paramètre. Pour nos pièces, une formule les
+          donne. Pour un modèle compliqué, « Différentiation automatique et méthode adjointe » montre comment
+          les obtenir sans formule à la main.
+
+
+          ## Une unité par paramètre
+
+          On mesure chaque paramètre avec sa propre unité, proche de son écart type : 0,86 h pour τ, 0,99 °C
+          pour le dehors. x, V et la force deviennent des nombres sans unité.
+      - motCle: Monte-Carlo hamiltonien (HMC)
+        phrases:
+          - "Donne à la bille un élan tiré au hasard : une quantité de mouvement p, un nombre normal par
+            paramètre. Laisse-la rouler un moment, sans frottement. Son point d’arrivée est l’essai."
+          - "L’énergie totale est H = V(x) + ½‖p‖², avec une masse de 1. En roulant, la bille échange hauteur
+            contre vitesse : elle peut aller loin, et H ne change pas."
+          - "On calcule le mouvement avec Verlet : demi-poussée, glissade, demi-poussée. Au tour suivant, on
+            tire un nouvel élan. C’est HMC (Hamiltonian Monte Carlo)."
+        formule: H(x, p) = V(x) + ½ · ‖p‖²
+        formuleTex: H(x, p) = V(x) + \tfrac12\,\lVert p \rVert^2
+        image:
+          fichier: 17-lancer.webp
+          credit: originale
+          alt: "Titre : un lancer, 12 pas de Verlet. En largeur τ, en hauteur la température dehors, et la crête
+            penchée. Une trajectoire bleue part de τ = 11,4 h et 3,5 °C, ondule le long de la crête et finit à
+            9,3 h et 6,3 °C. En bas : un seul essai va loin le long de la crête."
+        enSavoirPlus: >-
+          ## Un pas de Verlet
+
+          h est la taille du pas. La force en x remplace l’accélération, car la masse vaut 1 :
+
+
+          = p ← p + h/2 · force(x)
+
+          x ← x + h · p
+
+          p ← p + h/2 · force(x)
+
+
+          C’est la méthode de « Conserver l’énergie pendant un million de pas ».
+
+
+          ## Pourquoi un élan neuf à chaque tour ?
+
+          Sans cela, la bille resterait sur une même courbe d’énergie, et ne visiterait jamais les autres.
+          L’élan change H au hasard.
+
+
+          ## Une loi plus grande
+
+          On explore en fait x et p ensemble, avec une densité proportionnelle à e^(−H). Elle se sépare :
+
+
+          = e^(−H) = f(x) × e^(−‖p‖²/2)
+
+
+          La part en x est bien f. On oublie p à la fin.
+
+
+          Attention à la lettre : p est ici la quantité de mouvement, pas une densité.
+      - motCle: accepter ou refuser le lancer
+        phrases:
+          - "Verlet n’est pas exact : à l’arrivée, H a un peu changé. On finit donc comme Metropolis. Si H a
+            baissé, on accepte. S’il a monté de ΔH, on accepte avec une probabilité e^(−ΔH)."
+          - "Dans le lancer dessiné, H passe de 3,12 à 3,26 : on accepte 87 fois sur 100, bien que l’arrivée
+            soit loin."
+          - "Deux qualités de Verlet rendent cette règle juste. Il revient sur ses pas si on retourne l’élan :
+            l’aller et le retour ont les mêmes chances. Et il garde le volume : aucune correction à ajouter."
+        formule: chance d’accepter = min(1 ; e^(−ΔH)), ΔH = H(arrivée) − H(départ)
+        formuleTex: \begin{gathered} \text{chance} = \min\left(1\,;\ e^{-\Delta H}\right) \\ \Delta H =
+          H_{\text{arrivée}} - H_{\text{départ}} \end{gathered}
+        image:
+          fichier: 18-accepter.webp
+          credit: originale
+          alt: "Titre : l’énergie bouge à peine. H à chaque pas du lancer, de 0 à 12 : elle oscille entre 3,04 et 3,36.
+            Départ 3,12, arrivée 3,26. En bas : e^(−0,14) = 0,87, on accepte 87 fois sur 100."
+        enSavoirPlus: >-
+          ## Pourquoi le volume compte
+
+          Prends un petit nuage de départs (x ; p). Si le calcul le gonflait, il arriverait plus dilué qu’il
+          n’est parti. Il faudrait alors corriger le rapport par ce facteur, comme pour une proposition
+          dissymétrique.
+
+
+          Chaque geste de Verlet est un glissement : sa jacobienne a un déterminant de 1. Le facteur vaut donc
+          1. Avec Euler, il ne vaudrait pas 1, et la règle de la carte serait fausse.
+
+
+          ## Pourquoi le retour compte
+
+          Depuis l’arrivée, retourne l’élan, refais les mêmes pas : tu retombes sur le départ, élan retourné.
+          Un élan et son opposé ont la même chance d’être tirés. Le voyage retour est donc aussi probable que
+          l’aller, et l’équilibre détaillé tient.
+
+
+          ## Et si Verlet était exact ?
+
+          ΔH serait nul, et tout serait accepté. Les refus ne corrigent que l’erreur du calcul.
+      - motCle: HMC en une trentaine de lignes
+        phrases:
+          - Le programme fait 5 000 lancers de 12 pas, sur la pièce au dehors inconnu. Il trouve 10,1 h (écart
+            type 0,86) et 5,0 °C (1,00). C’est la réponse de la grille, à 0,01 près sur les écarts types.
+          - Il accepte 91 % des lancers, et chacun peut aller loin le long de la crête.
+          - Chaque lancer coûte 12 calculs de la force. Il faut donc comparer les méthodes à nombre de calculs
+            égal, pas à nombre d’essais égal.
+        code: code/03-hmc.py
+        image:
+          fichier: 19-hmc.webp
+          credit: originale
+          alt: "Titre : un tour de HMC. Quatre cases reliées : tire un élan p ; 12 pas de Verlet ; compare H ; accepte
+            ou refuse. Une flèche revient au début. En bas : 12 calculs de force par essai."
+        enSavoirPlus: >-
+          ## Lire le programme
+
+          - u: l’unité de chaque paramètre
+
+          - r: les écarts aux relevés, déjà divisés par σ²
+
+          - V, force: gardés pour le lancer suivant, sans recalcul
+
+          - H: l’énergie au départ, juste après le tirage de l’élan
+
+
+          ## Un bon test de la force
+
+          Une erreur de signe dans la force ne fausse pas la loi : la dernière étape refuse les mauvais
+          lancers. Mais presque tout est refusé. Compare donc la force avec une différence finie de V, en
+          quelques points, avant de lancer la chaîne.
+
+
+          ## Hors des bornes
+
+          Si τ sort de l’intervalle de 2 à 40 h, V vaut l’infini et le lancer est refusé. Cela reste juste.
+          Mais si la loi s’appuyait contre une borne, beaucoup de lancers seraient perdus. On écrit alors le
+          modèle avec ln τ, sans oublier le terme correctif.
+      - motCle: deux réglages et un prix
+        phrases:
+          - "HMC a deux réglages. Le pas h : trop long, H dérape et tout est refusé. Le nombre de pas : trop
+            peu, et le lancer n’est qu’un petit saut ; trop, et la bille revient sur ses pas. NUTS, la version
+            la plus répandue, choisit ce nombre en s’arrêtant au demi-tour."
+          - Sur nos dix paramètres, sans connaître la direction de la crête, un tirage indépendant coûte
+            environ 700 calculs avec Metropolis, et 45 avec HMC.
+          - "Donne à chacun la covariance d’une première chaîne : environ 40 calculs pour Metropolis, 4 pour
+            HMC. Mais notre loi ressemble à une cloche. Quand aucune direction fixe ne convient partout, la
+            covariance aide moins."
+        image:
+          fichier: 20-reglages.webp
+          credit: originale
+          alt: "Titre : prix d’un tirage indépendant, dix paramètres. Quatre barres. Metropolis, sans direction :
+            environ 700 calculs. HMC, sans direction : environ 45. Metropolis, orienté : environ 40. HMC,
+            orienté : environ 4. En bas : un calcul de force coûte plus qu’un calcul de f."
+        enSavoirPlus: >-
+          ## Comment on a compté
+
+          Avec 200 chaînes par méthode, le paramètre le plus lent, et de bons réglages : pour HMC, 10 pas de
+          0,25, puis 2 pas de 0,7 avec la covariance. Les nombres sont donnés à 20 % près. Un calcul de force
+          coûte plus cher qu’un calcul de f : l’avance de HMC est un peu flattée.
+
+
+          Les unités et la covariance viennent de calculs déjà faits sur cette loi. Dans un vrai problème, il
+          faut les apprendre pendant le rodage, et ce coût n’est pas compté ici.
+
+
+          ## Quand la dimension grandit
+
+          Pour m paramètres indépendants, Neal donne un temps de calcul qui croît comme m² pour Metropolis et
+          m^(5/4) pour HMC. Un calcul de f y prend lui-même un temps proportionnel à m. En nombre de calculs,
+          cela fait m et m^(1/4). Pour le taux d’acceptation, le même texte trouve un optimum théorique de 65
+          % ; le logiciel Stan vise 80 % par défaut.
+      - motCle: là où HMC échoue
+        phrases:
+          - "Deux vallées séparées par une montagne : la bille n’a presque jamais assez d’élan pour passer.
+            Elle visite une vallée, et ignore l’autre."
+          - "Une vallée en entonnoir : large en haut, étroite en bas. Un seul pas h ne convient pas aux deux.
+            Dans nos essais à dix paramètres, environ 80 % des lancers sont acceptés. Pourtant, la chaîne
+            n’entre presque jamais dans le bas du col, qui porte 10 % de la loi."
+          - Et si f n’a pas de pente, par exemple avec un paramètre entier, HMC ne s’applique pas à ce
+            paramètre.
+        image:
+          fichier: 21-echecs.webp
+          credit: originale
+          alt: "Titre : deux pièges pour la bille. À gauche, deux vallées ; la bille est dans celle de droite, une
+            montagne la sépare de l’autre. À droite, un entonnoir : les points visités remplissent le haut, et
+            s’arrêtent avant le bas, une zone orange marquée « 10 %, presque jamais vu »."
+        enSavoirPlus: >-
+          ## L’entonnoir, en chiffres
+
+          C’est l’exemple de Neal. Un paramètre v est normal, d’écart type 3. Les neuf autres sont normaux,
+          d’écart type e^(v/2). Quand v baisse, ils se resserrent très vite.
+
+
+          On connaît donc la réponse : v passe sous −3,84 dans 10 % des cas. Nos 80 chaînes (h = 0,3, 20 pas,
+          2 000 lancers gardés) y passent moins de 2 % de leur temps, et le plus souvent jamais.
+
+
+          ## Les alertes
+
+          Elles existent ici, si on les lit. Prises quatre par quatre, ces chaînes sont toutes refusées par
+          les diagnostics du chapitre 5. Les logiciels signalent aussi les lancers où H explose : Stan les
+          appelle des divergences.
+
+
+          ## Le remède
+
+          Changer d’écriture. Pose chacun des neuf paramètres égal à e^(v/2) × w, et explore v et w : dix
+          cloches indépendantes, sans entonnoir. Un pas plus court aide aussi, mais coûte cher.
+    questions:
+      - question: Un lancer part avec H = 5,2 et arrive avec H = 5,9. Quelle est la chance de l’accepter ? Et si H
+          arrivait à 4,8 ?
+        reponse: "e^(−0,7) ≈ 0,50 : une fois sur deux. À 4,8, H a baissé : on accepte toujours."
+      - question: Tu divises h par deux et tu doubles le nombre de pas. Que deviennent la longueur du lancer, son coût
+          et le taux d’acceptation ?
+        reponse: La durée du lancer ne change pas. Le coût double. H bouge moins, environ quatre fois moins si h était
+          déjà petit, donc le taux monte d’ordinaire.
+      - question: Ton programme oublie l’étape « accepter ou refuser ». Que risque-t-il ?
+        reponse: Il explore une loi un peu fausse, car Verlet ne garde pas H exactement. Avec un pas trop long, la
+          bille peut même s’enfuir.
+  - titre: Savoir si la chaîne a convergé
+    introduction: "Jusqu’ici, une grille nous donnait la réponse. Dans un vrai problème, elle n’est pas là : il ne
+      reste que la chaîne. Que peut-elle dire sur elle-même, et que ne dira-t-elle jamais ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: le rodage
+        phrases:
+          - "Au début, une chaîne raconte surtout son départ. On jette donc ses premiers états : c’est le
+            rodage (burn-in). On règle aussi les sauts ou le pas pendant ce temps, puis on les fige."
+          - "Pour l’immeuble, quatre chaînes HMC partent de points très différents, avec des dehors de 3,2 à
+            7,0 °C. Avec le pas h = 0,2, tout est refusé : loin de la vallée, la pente est trop forte."
+          - Un rodage de 200 lancers, d’abord à pas dix fois plus courts, les amène toutes au même endroit.
+            Regarde toujours ce tracé avant le moindre calcul.
+        image:
+          fichier: 22-rodage.webp
+          credit: originale
+          alt: "Titre : quatre départs, une seule région. La température dehors selon le numéro du lancer, de 0 à 300.
+            Quatre lignes partent entre 3 et 7 °C, puis se mêlent autour de 4,2 °C. Les 200 premiers lancers
+            sont sur fond gris : rodage, jeté. La suite : gardé."
+        enSavoirPlus: >-
+          ## Le détail du rodage
+
+          Les 100 premiers lancers prennent h = 0,02, les 100 suivants h = 0,1. Ensuite, h = 0,2 pour les 2
+          000 lancers gardés. Le nombre de pas reste 10.
+
+
+          ## Combien jeter ?
+
+          Aucune formule ne le dit. Le tracé aide : attends que les chaînes se mêlent, puis prends de la
+          marge. En jeter la moitié est une habitude prudente.
+
+
+          ## Le rodage n’est pas une garantie
+
+          Il efface un mauvais départ, rien de plus. Si la chaîne n’a pas trouvé une région, jeter le début
+          n’y change rien.
+
+
+          Geyer le rappelle : si tu sais partir d’un point plausible, comme le sommet de f, le rodage devient
+          presque inutile.
+
+
+          Geyer se méfie aussi des départs multiples : s’ils manquent tous une région, ils rassurent à tort.
+          Le chapitre préfère une très longue chaîne. Nous gardons quatre départs, comme Vehtari et ses
+          collègues, car un désaccord entre eux est une alerte utile. Leur accord ne prouve rien.
+      - motCle: l’autocorrélation de la chaîne
+        phrases:
+          - "Chaque état ressemble au précédent. Mesure cette ressemblance : ρₖ est la corrélation entre un
+            état et celui qui vient k essais plus tard. Dans notre premier programme, ρ₁ = 0,64, ρ₅ = 0,09,
+            puis presque 0."
+          - "Le temps d’autocorrélation additionne ces ressemblances : 1 + 2 × (ρ₁ + ρ₂ + …). Il compte les
+            essais qui valent un tirage indépendant. Ici, environ 4,4."
+          - "Divise le nombre d’essais par ce temps : c’est la taille efficace n_e. Nos 19 500 états en valent
+            environ 4 400."
+        formule: temps = 1 + 2 · (ρ₁ + ρ₂ + …) ; n_e = n / temps
+        formuleTex: \begin{gathered} \text{temps} = 1 + 2\,(\rho_1 + \rho_2 + \dots) \\ n_e = \frac{n}{\text{temps}}
+          \end{gathered}
+        image:
+          fichier: 23-autocorrelation.webp
+          credit: originale
+          alt: "Titre : combien de temps la chaîne se souvient-elle ? Des barres, la corrélation selon l’écart k, de 0 à
+            15 : 1, puis 0,64, 0,41, 0,25, et presque 0 après 10. En bas : temps 4,4 essais ; 19 500 états en
+            valent 4 400."
+        enSavoirPlus: >-
+          ## Le calcul
+
+          Les dix premières corrélations sont 0,64, 0,41, 0,25, 0,15, 0,09, 0,06, 0,04, 0,03, 0,02 et 0,01.
+          Leur somme vaut 1,70 :
+
+
+          = temps = 1 + 2 × 1,70 = 4,4
+
+          19 500 / 4,4 ≈ 4 400
+
+
+          La matrice de Metropolis, calculée sur une grille fine, donne 4,5.
+
+
+          ## Où arrêter la somme ?
+
+          Loin, les ρₖ mesurés ne sont plus que du bruit. Additionner ce bruit ferait n’importe quoi. Une
+          règle courante, due à Geyer, additionne par paires et s’arrête à la première paire négative.
+
+
+          ## Le même mot, un autre calcul
+
+          La taille efficace de « Réduire la variance » venait de poids inégaux. Ici, elle vient de la mémoire
+          de la chaîne. L’idée est la même : combien de tirages comptent vraiment ?
+
+
+          Garder un état sur dix ne crée aucune information. Cela économise seulement de la place.
+      - motCle: l’erreur de Monte-Carlo
+        phrases:
+          - La moyenne d’une chaîne a sa propre erreur, due au hasard des essais. Son erreur type est s/√n_e,
+            où s est l’écart type des états. Avec n à la place de n_e, tu serais trop optimiste.
+          - "Pour la pièce : 0,27/√4 400 ≈ 0,004 h. La formule des tirages indépendants aurait dit 0,002 h,
+            deux fois trop peu."
+          - Ne confonds pas deux incertitudes. L’écart type de 0,27 h dit ce que les relevés laissent ignorer.
+            Les 0,004 h disent ce que le calcul ajoute. Seule la seconde diminue avec plus d’essais.
+        formule: erreur type de la moyenne = s / √n_e
+        formuleTex: \text{erreur type} = \frac{s}{\sqrt{n_e}}
+        image:
+          fichier: 24-erreur.webp
+          credit: originale
+          alt: "Titre : deux incertitudes différentes. En haut, une large cloche bleue : la loi de τ, écart type 0,27 h,
+            vient des relevés, plus d’essais n’y changent rien. En bas, un trait très fin : la moyenne, erreur
+            type 0,004 h, vient du calcul, plus d’essais la réduisent."
+        enSavoirPlus: >-
+          ## Combien d’essais faut-il ?
+
+          Une erreur type dix fois plus petite que l’écart type suffit souvent. Il faut alors :
+
+
+          = n_e = 10² = 100
+
+
+          Les bords d’un intervalle à 95 % demandent davantage : ils ne reposent que sur les 2,5 % d’états
+          extrêmes.
+
+
+          ## Combien de chiffres écrire ?
+
+          Avec 0,004 h d’erreur type, « 10,12 h » est raisonnable, « 10,1235 h » non. Le programme affiche
+          10,1 h.
+
+
+          ## La condition
+
+          La formule suppose que la chaîne a visité toute la loi, et que n_e est bien estimé. Une chaîne
+          coincée affiche une petite erreur type, calculée avec ce qu’elle a vu. Elle ne sait pas ce qu’elle
+          n’a pas vu : c’est le sujet des cartes « R chapeau » et « la bosse manquée ».
+      - motCle: R̂, « R chapeau »
+        phrases:
+          - Lance plusieurs chaînes, quatre au moins, de départs dispersés. Coupe chacune en deux, pour voir
+            aussi celles qui dérivent. Si toutes explorent la même loi, leurs moyennes se ressemblent.
+          - "R̂ compare deux variances : B, celle des moyennes des demi-chaînes, et W, la variance moyenne à
+            l’intérieur. Sans désaccord, il est proche de 1."
+          - "La règle actuelle : refuse au-dessus de 1,01, ou si la taille efficace totale est sous 400. Si
+            les deux passent, tu n’as pas trouvé de raison de refuser. C’est tout."
+        formule: R̂ = √((n − 1)/n + B/W), n états par demi-chaîne
+        formuleTex: \hat{R} = \sqrt{\frac{n - 1}{n} + \frac{B}{W}}
+        image:
+          fichier: 25-r-chapeau.webp
+          credit: originale
+          alt: "Titre : les chaînes sont-elles d’accord ? À gauche, quatre chaînes mêlées, R̂ = 1,00 : aucune raison de
+            refuser. À droite, une chaîne reste loin des trois autres, R̂ = 15 : refuse."
+        enSavoirPlus: >-
+          ## D’où viennent 1,01 et 400 ?
+
+          De Vehtari et de ses collègues, en 2021. Ce sont des seuils d’expérience et de simulation, pas des
+          théorèmes. L’ancien seuil, 1,1, laissait passer des chaînes trop en désaccord.
+
+
+          ## À la main
+
+          W = 1, B = 0,04, et n = 1 000 :
+
+
+          = R̂ = √(0,999 + 0,04) ≈ 1,02
+
+
+          Des moyennes écartées de 0,2 écart type suffisent donc à dépasser 1,01.
+
+
+          ## Une version plus robuste
+
+          Ces auteurs remplacent les états par leurs rangs, ce qui résiste mieux aux lois à longue queue, et
+          regardent aussi la dispersion. Des logiciels comme Stan l’utilisent. Notre programme garde la
+          version simple.
+
+
+          Beaucoup de livres notent B la même variance multipliée par n : leur formule paraît différente, le
+          résultat est le même.
+      - motCle: la bosse manquée
+        phrases:
+          - "Une masse oscille au bout d’un ressort. On relève sa position toutes les 0,4 s, cinq fois, et on
+            cherche sa fréquence, entre 0 et 2,5 Hz (relevés fabriqués). À ce rythme, 0,92 et 1,58 Hz donnent
+            exactement les mêmes positions : la loi a deux bosses, 50 % chacune."
+          - "Quatre chaînes partent de 1,4 à 1,7 Hz. R̂ = 1,00, n_e = 1 900 : tout semble parfait. Aucune n’a
+            vu l’autre moitié de la loi."
+          - "Un départ à 0,9 Hz, et R̂ monte à 15. « Elle a convergé » ne se prouve pas : on refuse une
+            chaîne, on ne la certifie pas."
+        code: code/04-diagnostics.py
+        image:
+          fichier: 26-manquee.webp
+          credit: originale
+          alt: "Titre : tout semble bon, la moitié manque. La loi de la fréquence, de 0 à 2,5 Hz : deux bosses étroites,
+            à 0,92 et 1,58 Hz. Les quatre départs, de 1,4 à 1,7 Hz, entourent la bosse de droite, en vert.
+            Celle de gauche, en rouge : 50 %, jamais vue. En bas : R̂ = 1,00, taille efficace 1 900."
+        enSavoirPlus: >-
+          ## Pourquoi deux bosses ?
+
+          C’est le repliement de « Échantillonnage, TFD et FFT ». La masse part de 10 cm, sans frottement ; le
+          bruit a un écart type de 2 cm. Tous les 0,4 s, un cosinus de fréquence F et un autre de fréquence
+          2,5 − F coïncident :
+
+
+          = 0,92 + 1,58 = 2,50 Hz
+
+
+          Aucun nombre de relevés à ce rythme ne les départage.
+
+
+          ## Les départs semblaient dispersés
+
+          De 1,4 à 1,7 Hz, il y a quatorze fois l’écart type de la bosse. Mais on ne disperse que là où on
+          imagine. HMC la manque aussi, avec les mêmes départs.
+
+
+          ## Ce qui aide
+
+          - comprendre le modèle: chercher les symétries, les repliements
+
+          - partir de tout l’a priori: ici, de 0 à 2,5 Hz
+
+          - mesurer autrement: un relevé de plus à 1 s, de −8 cm, donne plus de 99 % à 1,58 Hz
+
+
+          Mélanger des chaînes coincées ne suffit pas : la part de chaque bosse viendrait des départs, pas de
+          la loi.
+      - motCle: la réponse, pour dix paramètres
+        phrases:
+          - "Comment parcourir une loi à dix paramètres ? On ne la quadrille pas : on la visite, par une
+            chaîne qui passe plus souvent là où elle est haute. Pour l’immeuble : quatre chaînes HMC, départs
+            dispersés, 200 lancers jetés et 2 000 gardés chacune."
+          - "Cela fait 88 000 calculs de force, au lieu de 10²⁰ points. R̂ ne dépasse pas 1,002 et n_e vaut au
+            moins 1 400 : aucune raison de refuser. Dehors : 4,16 °C, écart type 0,23 °C."
+          - "Les conditions : savoir calculer f et sa pente, une vallée sans mur ni entonnoir. Si une chaîne
+            partie d’ailleurs trouvait une autre bosse, tout serait à refaire. Et une loi bien explorée ne
+            prouve pas le modèle : ici, il a fabriqué les relevés."
+        formule: 4 chaînes × 2 200 lancers × 10 pas = 88 000 calculs
+        formuleTex: 4 \times 2\,200 \times 10 = 88\,000
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Titre : dix paramètres, 88 000 calculs. Un tableau à deux colonnes, chaînes et calcul séparé. Dehors :
+            4,16 et 4,16 °C. Pièce 1 : 5,86 et 5,85 h. Pièce 8 : 14,19 et 14,18 h. Bruit : 0,19 et 0,19 °C. En
+            bas : R̂ au plus 1,002, taille efficace au moins 1 400."
+        enSavoirPlus: >-
+          ## Comment on a vérifié
+
+          Notre immeuble a un secret : une fois le dehors et le bruit fixés, chaque pièce devient une loi à un
+          seul paramètre. On peut donc calculer la réponse sans aucun tirage, par une grille à deux axes et
+          huit petites grilles. Ce calcul séparé donne les mêmes moyennes, à moins de 0,1 écart type près. Un
+          vrai problème n’offre presque jamais ce raccourci.
+
+
+          ## Et la vérité ?
+
+          Les relevés ont été fabriqués avec 4,0 °C dehors et σ = 0,2 °C. L’intervalle à 95 % du dehors va de
+          3,7 à 4,6 °C : il contient 4,0.
+
+
+          ## Ce qu’il faut écrire
+
+          - la méthode: HMC, pas, nombre de pas, graine
+
+          - les chaînes: combien, d’où, combien jeté
+
+          - les diagnostics: R̂ le plus grand, n_e le plus petit
+
+          - le contrôle: un cas à réponse connue, passé par le même programme
+    questions:
+      - question: Une chaîne de 10 000 états a un temps d’autocorrélation de 50. L’écart type des états vaut 2 °C.
+          Quelle est l’erreur type de la moyenne ?
+        reponse: n_e = 10 000/50 = 200, donc 2/√200 ≈ 0,14 °C. En oubliant l’autocorrélation, on aurait écrit 0,02 °C,
+          sept fois trop peu.
+      - question: Tes quatre chaînes partent toutes du même point, et R̂ = 1,00. Es-tu rassuré ?
+        reponse: Peu. Si une autre région existe, elles l’ont peut-être toutes manquée de la même façon. Recommence
+          avec des départs dispersés dans tout l’a priori.
+      - question: R̂ vaut 1,08 et n_e vaut 60. Que fais-tu ?
+        reponse: "Je refuse ces chaînes. Je regarde les tracés : chaîne coincée, saut mal réglé, paramètres liés, deux
+          bosses ? Je corrige la cause, ou j’allonge les chaînes si elles se mêlent lentement, puis je
+          recommence les contrôles."
+      - question: "Un rapport dit : « les diagnostics sont bons, donc le modèle est juste ». Où est l’erreur ?"
+        reponse: Les diagnostics parlent de la chaîne, pas du modèle. Une chaîne peut explorer très bien la loi d’un
+          modèle faux. Il faut comparer le modèle à des mesures.

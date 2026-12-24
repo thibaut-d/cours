@@ -1,0 +1,1258 @@
+# Leçon en brouillon (vague 5, leçon K2).
+# Public : supérieur, spécialisation. Frontière : processus gaussiens et calibration avec défaut de modèle sont dans d’autres leçons.
+# Cas « une pièce » : les six relevés de « Estimer, de la vraisemblance à Bayes », σ = 0,2 °C, a priori plat de 2 à 40 h ; puis dehors
+# inconnu, a priori 5 °C, écart type 1 °C. Cas « immeuble » : huit pièces, 48 relevés fabriqués (dehors 4 °C, graine 2026), dix paramètres.
+# Cas « deux bosses » : cinq positions fabriquées d’une masse, toutes les 0,4 s (1,6 Hz, bruit 2 cm, graine 2026).
+# Lettres : π loi à explorer, f = a priori × vraisemblance, Z total inconnu, q densité de proposition, V énergie de position, p quantité de
+# mouvement, h pas de Verlet, m nombre de paramètres (d est la température dehors), ρₖ autocorrélation, n_e taille efficace, B et W variances de R̂. « Saut » : Metropolis ; « pas » : Verlet.
+# Nombres : scripts/simulation/mcmc.py, code/ et le simulateur.
+titre: Exploring a distribution with MCMC
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 67
+langue: en
+statut: brouillon
+resume: "A distribution with ten parameters is too large for a grid. Learn to visit it with a well-tuned
+  random walk: Metropolis, Gibbs, HMC. Then learn to refuse a chain that has not converged."
+sources:
+  - libelle: "Geyer · Introduction to Markov Chain Monte Carlo (PDF): reversibility, Metropolis–Hastings, Gibbs,
+      burn-in, chains that seem to converge, limits of multiple starts"
+    url: https://www.mcmchandbook.net/HandbookChapter1.pdf
+  - libelle: "Rosenthal, chapter “Optimal Proposal Distributions and Adaptive MCMC” (PDF): rates of 0.234 and
+      0.44, their assumptions, range from 0.1 to 0.6, jumps following the covariance"
+    url: https://probability.ca/jeff/ftpdir/galinart.pdf
+  - libelle: "Neal · MCMC using Hamiltonian dynamics: Verlet, volume preserved, reversibility, cost against
+      dimension, 65% rate, isolated modes"
+    url: https://arxiv.org/abs/1206.1901
+  - libelle: "Hoffman and Gelman · The No-U-Turn Sampler: choosing the length of the path by stopping at the U-turn"
+    url: https://arxiv.org/abs/1111.4246
+  - libelle: "Vehtari and colleagues · Rank-normalization, folding, and localization: R̂ under 1.01, four chains,
+      effective sample size above 400"
+    url: https://arxiv.org/abs/1903.08008
+  - libelle: "Stan · reference manual, analysis of chains: split R̂, effective sample size, Geyer’s stopping rule"
+    url: https://mc-stan.org/docs/reference-manual/analysis.html
+  - libelle: "Stan · reference manual, MCMC: HMC, NUTS, target rate of 0.8, divergences"
+    url: https://mc-stan.org/docs/reference-manual/mcmc.html
+  - libelle: "Stan · user’s guide, efficiency: Neal’s funnel and how to rewrite it"
+    url: https://mc-stan.org/docs/stan-users-guide/efficiency-tuning.html
+introduction: >-
+  A building cools down on a winter night. Eight rooms, each with its own time constant; the same air outside,
+  the same thermometer. Some readings, and ten unknown numbers. The distribution has ten parameters. How do we
+  explore it?
+
+
+  “Estimating, from likelihood to Bayes” computed such a distribution on a grid, for a single parameter. With
+  ten, the grid is no longer possible. So we send a walker, who moves at random but follows a precise rule.
+  The whole question is to choose the rule, then to know when to distrust the walker.
+
+
+  You need the posterior distribution from that lesson, the stationary distribution from “Random walks and
+  Markov chains” and the standard error from “Random sampling: the Monte Carlo method”. Chapter 4 uses the
+  Hamiltonian and the Verlet method from “Conserving energy over a million steps”. The four programs, in
+  Python with NumPy, are optional.
+
+
+  By the end, you will be able to run a sampler, that is, a program that draws from a distribution, check it
+  on a known case, and refuse a chain that has not converged. The readings are invented or made by a program.
+chapitres:
+  - titre: Why a grid fails
+    introduction: For a single time constant, a grid of 3,800 points was enough. Now take a whole building. What
+      happens to the grid?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: ten parameters
+        phrases:
+          - "Eight rooms cool down on the same night, heating off, starting from 20 °C. We have six readings
+            per room, from 2 to 12 h: 48 in all, made by a program with the model’s own equation."
+          - "We look for ten numbers: the eight time constants, the outside temperature, and the standard
+            deviation σ of the noise. Put them in a list x."
+          - "The posterior distribution of x will be written π(x). It is a known product, f(x) = prior ×
+            likelihood, divided by a total Z. This total is a sum over all possible x: we do not know it."
+        formule: π(x) = f(x)/Z, with f(x) = prior × likelihood
+        formuleTex: \begin{gathered} \pi(x) = \frac{f(x)}{Z} \\ f(x) = \text{prior} \times \text{likelihood}
+          \end{gathered}
+        image:
+          fichier: 01-dix-parametres.webp
+          credit: originale
+          alt: "Title: one night, ten unknowns. A building with eight rooms, each with its time constant, from τ1 to τ8.
+            On the right, a box: the outside temperature, shared by all. Another: the noise σ, shared too.
+            Below: 8 + 1 + 1 = 10."
+        enSavoirPlus: >-
+          ## The model
+
+          It is the one from “Estimating, from likelihood to Bayes”, room by room:
+
+
+          = T = d + (20 − d)·e^(−t/τ)
+
+
+          where d is the outside temperature, in °C. The noise is normal, with standard deviation σ, the same
+          everywhere.
+
+
+          ## The priors
+
+          - time constants: flat, from 2 to 40 h
+
+          - outside: a bell, 5 °C, standard deviation 1 °C, like a weather forecast
+
+          - noise: flat in ln σ, between very wide limits
+
+
+          ## Two warnings
+
+          These readings are made with the model’s own equation. They let us test the method, not prove that
+          the model describes a real building.
+
+
+          The letter π is not 3.14 here. It is the name of the distribution to explore, like the stationary
+          distribution in “Random walks and Markov chains”. The reason will come soon.
+      - motCle: the cost of a grid
+        phrases:
+          - A grid computes f at every point. With 100 values per parameter, one parameter needs 100
+            calculations, two need 100 × 100.
+          - Ten parameters need 100¹⁰, or 10²⁰. At a million calculations per second, it would take three
+            million years.
+          - "This is the curse of dimensionality: each extra parameter multiplies the cost by a hundred."
+        formule: calculations = 100ᵐ, where m is the number of parameters
+        formuleTex: \text{calculations} = 100^{\,m}
+        image:
+          fichier: 02-cout-grille.webp
+          credit: originale
+          alt: "Title: 100 values per parameter. A table: 1 parameter, 100 calculations; 2 parameters, 10,000; 5
+            parameters, 10 to the 10, 3 hours; 10 parameters, 10 to the 20, 3 million years. Below: at one
+            million calculations per second."
+        enSavoirPlus: >-
+          ## The calculation
+
+          A year has about 3.2 · 10⁷ seconds:
+
+
+          = 10²⁰ / 10⁶ = 10¹⁴ s
+
+          10¹⁴ / (3.2 · 10⁷) ≈ 3 · 10⁶
+
+
+          ## Ten values per parameter, then?
+
+          That makes 10¹⁰ calculations, less than three hours. But the points become so far apart that they
+          can miss the hump.
+
+
+          ## Almost all the work is wasted
+
+          Take ten independent bells, and a box running from −5 to +5 standard deviations. Along one axis, 40%
+          of the box is within two standard deviations of the centre. Along ten axes at once:
+
+
+          = 0.4¹⁰ ≈ 0.0001
+
+
+          One point in ten thousand falls in the useful region. So drawing points evenly in the box is no
+          better.
+      - motCle: visiting instead of gridding
+        phrases:
+          - "Do we need all the heights? No. We want means and intervals. For that, points drawn from π are
+            enough: many where it is high, few elsewhere."
+          - "The idea: a random walk, from one state x to the next, that spends in each region a share of its
+            time equal to the probability of that region."
+          - "It is a Markov chain whose stationary distribution is π. The method is called MCMC: Markov chain
+            Monte Carlo."
+        formule: mean ≈ (x₁ + x₂ + … + xₙ)/n, over n visited states
+        formuleTex: \text{mean} \approx \frac{x_1 + x_2 + \dots + x_n}{n}
+        image:
+          fichier: 03-visiter.webp
+          credit: originale
+          alt: "Title: grid it, or visit it? The same purple region twice, thin and slanted. On the left, a point
+            everywhere: most points of the grid fall outside the region. On the right, a walk: almost all the
+            visited states are inside. Below: purple, where the distribution is high."
+        enSavoirPlus: >-
+          ## The problem in reverse
+
+          In “Random walks and Markov chains”, we knew the rules of the weather, the matrix M, and looked for
+          the stationary distribution π. Here, we know π, up to a factor, and look for rules that lead to it.
+
+
+          ## Why the share of time is enough
+
+          If the chain can go everywhere, the share of time spent in a region tends to its probability. The
+          lesson on chains accepted this without proof for a finite number of states. Here we accept it for
+          continuous states.
+
+
+          A 95% interval can then be read from the visited states: sort them, then cut 2.5% off each side.
+
+
+          ## What this changes
+
+          The cost no longer follows the volume of the box. It depends on how long the walk takes to go round
+          the useful region.
+    questions:
+      - question: Five parameters, 50 values each, 1,000 calculations per second. How long does the grid take?
+        reponse: "50⁵ = 312.5 million calculations, so 312,500 seconds: about 3.6 days. Long, but possible. With a
+          sixth parameter, it would take 50 times more, or six months."
+      - question: “We do not know Z, so we know nothing about π.” What do you answer?
+        reponse: "We can compare two states: π(x′)/π(x) = f(x′)/f(x), because Z cancels. Everything that follows rests
+          on this ratio."
+  - titre: Propose and accept
+    introduction: "We need a walking rule that goes more often where f is high. Let us start with a single
+      parameter, for which the grid already gives the answer: we will know whether the rule works."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the Metropolis algorithm
+        phrases:
+          - "Go back to a single room, with 5 °C outside and its six readings. You are at state x, for example
+            τ = 10 h. Propose a state x′ at random, close by, with equal chances out and back: this is a try."
+          - "Compare the heights. If f goes up, move to x′. If f goes down, move only with a probability equal
+            to the ratio. Towards 10.4 h, the ratio is 0.60: we accept 60 times out of 100. Otherwise, we
+            refuse and stay."
+          - "The total Z, unknown, is in both heights. It disappears from the ratio: f is enough."
+        formule: chance of accepting = min(1, f(x′)/f(x))
+        formuleTex: \text{chance} = \min\left(1,\ \frac{f(x')}{f(x)}\right)
+        image:
+          fichier: 04-metropolis.webp
+          credit: originale
+          alt: "Title: always up, sometimes down. The curve of f against τ, a hump. A point at 10 h. An arrow to 10.1 h,
+            higher: always yes. An arrow to 10.4 h, lower: yes 60 times out of 100."
+        enSavoirPlus: >-
+          ## Accepting 60 times out of 100
+
+          Draw a number U between 0 and 1. If U is less than 0.60, accept.
+
+
+          ## Where does the try come from?
+
+          Here, from the simplest jump: x′ = x + a normal draw centred on 0. Its standard deviation is the
+          typical size of the jump. Going from x to x′ and coming back must be proposed with equal chances.
+          The card “lopsided proposal” deals with the other case.
+
+
+          ## Why go down at all?
+
+          If we refused every step down, we would climb to the peak and stay there. That would be a search for
+          the maximum. To visit the whole distribution, we must also pass through its slopes, but less often.
+
+
+          The algorithm dates from 1953. It is named after Metropolis, the first of its five authors.
+      - motCle: detailed balance
+        phrases:
+          - Why does this rule aim at π? Take three states, with π = 50%, 25%, 25%. From each state, propose
+            one of the other two, with one chance in two each.
+          - "From A to B, π drops by half: we accept one time in two. So 50% × ½ × ½ = 12.5% of the
+            probability flows across. From B to A, we always accept: 25% × ½ = 12.5%."
+          - "The flow out equals the flow back, for each pair of states. This is detailed balance. No state
+            gains or loses: if the chain follows π, it keeps it. To get there from any start, it must also be
+            able to go everywhere, with no imposed rhythm."
+        formule: π(x) × P(x → x′) = π(x′) × P(x′ → x), where P is the chance of moving
+        formuleTex: \pi(x)\,P(x \to x') = \pi(x')\,P(x' \to x)
+        image:
+          fichier: 05-equilibre.webp
+          credit: originale
+          alt: "Title: as many trips out as back. Three discs: A 50%, B 25%, C 25%. Between each pair, two opposite
+            arrows carry the same value, 12.5%. Below: nothing piles up, π does not change."
+        enSavoirPlus: >-
+          ## The proof for two states
+
+          Suppose f(x′) ≤ f(x), and symmetric proposals, with chance q. The trip out is accepted with chance
+          f(x′)/f(x), the trip back always:
+
+
+          = π(x) · q · f(x′)/f(x)
+
+          π(x) · q · π(x′)/π(x) = π(x′) · q
+
+
+          This is exactly the trip back.
+
+
+          ## From the pair to M · π = π
+
+          In the matrix M, the column is the starting state:
+
+
+          - M: [½ ½ ½ ; ¼ 0 ½ ; ¼ ½ 0]
+
+
+          The probability of a state tomorrow is the sum of what flows in. By the balance, it equals the sum
+          of what flows out, that is the column, which is 1, times its probability today. So M · π = π.
+
+
+          ## Getting there takes more
+
+          Going everywhere, with no imposed rhythm: with normal jumps and refusals, this is true here. In
+          theory only: crossing a deep dip can take centuries.
+      - motCle: a refusal counts
+        phrases:
+          - Is the try refused? Write down once more the state you are in. The chain then contains A, A, A, B…
+            and these repeats carry the information.
+          - With our three states, we stay in A one time in two, and never in B or C. If you only write down
+            the changes, you find one third everywhere, instead of 50%, 25% and 25%.
+          - "No message reports this mistake. Count the states written down: there must be one per try."
+        formule: "if refused: xₙ₊₁ = xₙ"
+        formuleTex: "\\text{if refused}: x_{n+1} = x_n"
+        image:
+          fichier: 06-refus.webp
+          credit: originale
+          alt: "Title: keep the repeats. Two groups of three bars, A, B, C. On the left, refusals counted: 50%, 25%,
+            25%, right. On the right, refusals forgotten: 33% everywhere, wrong."
+        enSavoirPlus: >-
+          ## Where does the third come from?
+
+          In 100 tries, the chain is on average 50 times in A, 25 in B, 25 in C. It leaves A one time in two,
+          so 25 times. It leaves B and C every time, so 25 times each. If you keep only the changes, the three
+          states come out equal.
+
+
+          ## This is not rejection sampling
+
+          In “Random sampling: the Monte Carlo method”, a refused point was thrown away, and we started again.
+          Here, a refusal means “one more turn in the same place”. A high place is kept for a long time,
+          because almost all tries go down.
+
+
+          ## The right test
+
+          Run your program on a small known distribution, like this one. The mistake is obvious. On an unknown
+          distribution, you would only see a hump that is a little too wide.
+      - motCle: checking on a known case
+        phrases:
+          - "The program starts from 14 h, far from the hump, and makes 20,000 tries. It compares logarithms:
+            ln U with ln f(x′) − ln f(x). With f itself, the computer could fall to zero."
+          - It throws away the first 500 states, still marked by the start. It finds 10.1 h, standard
+            deviation 0.27 h.
+          - The grid in “Estimating, from likelihood to Bayes” gave 10.12 h and 0.27 h, with the same flat
+            prior. The agreement does not prove everything, but a disagreement would have revealed a mistake.
+        formule: accept if ln U < ln f(x′) − ln f(x)
+        formuleTex: \ln U < \ln f(x') - \ln f(x)
+        code: code/01-metropolis.py
+        image:
+          fichier: 07-programme.webp
+          credit: originale
+          alt: "Title: the chain matches the grid. Blue bars, the visited states, follow a purple curve, the
+            distribution from the grid. Axis: τ, from 9 to 11.5 h. Chain: 10.1 h; grid: 10.12 h."
+        enSavoirPlus: >-
+          ## Reading the program
+
+          The names are in French.
+
+
+          - essai: the proposed state, x′; the jump has a standard deviation of 0.6 h
+
+          - L: ln f, up to a constant
+
+          - chaine: the chain, one state per try
+
+          - oui: the number of accepted tries, 47% here
+
+
+          Outside the prior, from 2 to 40 h, ln f is minus infinity: the try is always refused.
+
+
+          ## Three mistakes to try
+
+          - put “chaine.append” inside the “if”: refusals are forgotten
+
+          - remove the minus sign from ln_f: the walk flees to an edge
+
+          - replace 0.2 by 0.4: the standard deviation roughly doubles, with no warning
+
+
+          The third changes the distribution itself. The chain then explores a wrong distribution very well.
+          MCMC answers the question asked, not the right question.
+      - motCle: the size of the jump
+        phrases:
+          - "One setting remains: the typical size of the jump, that is, its standard deviation. If small, it
+            proposes a neighbouring state. If large, it proposes a distant one."
+          - "The simulator makes 1,000 tries on the same distribution: that of τ, for a single room. The two
+            lines hold 95% of the distribution, according to the grid."
+          - A good chain goes back and forth between these lines. Choose an answer before you try, then look
+            at all five sizes.
+        simulation: taille-du-saut
+        image:
+          fichier: 08-saut.webp
+          credit: originale
+          alt: "Title: what size of jump? Three arrows start from the same point, 10 h: a short one, a medium one, a
+            long one. Below: which explores best? The answer is not shown."
+        enSavoirPlus: >-
+          ## Reading the graph
+
+          - dark line: the state of the chain after each try
+
+          - flat stretch: a run of refusals, the state repeats
+
+          - dashed lines: 9.6 h and 10.7 h, according to the grid
+
+
+          ## Reading the summary
+
+          The last sentence compares the chain with independent draws. It answers this question: how many
+          independent draws would give a mean just as precise? This number is computed separately, for a very
+          long chain that has forgotten its start. Chapter 5 says how to estimate it.
+
+
+          ## A single run
+
+          The chains are drawn with a fixed seed, 2026. Another seed would give other paths. The mean shown
+          can be right by luck, even for a bad chain: look at the path instead.
+      - motCle: the acceptance rate
+        phrases:
+          - The share of accepted tries helps to set the jump. Too high, and the jumps are too small. Too low,
+            and they are too large.
+          - "Two rules of thumb are common: about 44% with one parameter, 23% with many. The first comes from
+            tests on normal distributions. The second is a limit, proved for an infinite number of independent
+            parameters with the same distribution, and normal jumps."
+          - Your distribution is not this ideal case. Use them to get started, without aiming for the exact
+            figure. A good rate does not prove that the chain has visited everything.
+        formule: rate = accepted tries / tries
+        formuleTex: \text{rate} = \frac{\text{accepted tries}}{\text{tries}}
+        image:
+          fichier: 09-taux.webp
+          credit: originale
+          alt: "Title: guides, not targets. A scale from 0 to 100% of accepted tries. A green zone, “fine with many
+            parameters”, runs from 10 to 60%. Two marks: 23%, many parameters; 44%, just one. On the left: too
+            many refusals. On the right: jumps too small. Below: share of accepted tries, by number of
+            parameters."
+        enSavoirPlus: >-
+          ## What the source says
+
+          In this ideal setting, Rosenthal reports a limit of 0.234, and an efficiency that stays good between
+          about 10 and 60%. The result is proved only for very special cases.
+
+
+          With just one parameter, this range is narrower: in the simulator, the 3 h jump (about 12% accepted)
+          is worth three times less than the 0.6 h jump (nearly half).
+
+
+          ## The size that goes with it
+
+          For a normal distribution with m parameters, known standard deviations and no link between them, the
+          same calculation suggests:
+
+
+          = jump = 2.4 / √m std dev
+
+
+          For m = 1 and our distribution, this gives 2.4 × 0.27 = 0.65 h. The program used 0.6 h.
+
+
+          ## Tune, then freeze
+
+          The jump is often changed during the first tries. Then freeze it, and keep only what follows. A rule
+          that keeps changing with the past is no longer a Markov chain, and the proof of the balance no
+          longer holds as it stands.
+      - motCle: lopsided proposal
+        phrases:
+          - "A duration is positive. So we can propose a jump in per cent: τ′ = τ × a factor drawn at random.
+            But upwards, these jumps are longer: the trip out and the trip back no longer have equal chances."
+          - "Metropolis–Hastings corrects this: we multiply the ratio by q(back)/q(out), where q is the
+            proposal density. For this jump, the correction is τ′/τ."
+          - With only the first two readings, 10% of the distribution is above 15 h. Without the correction,
+            the chain finds 7%, and reports nothing.
+        formule: chance = min(1, f(x′)/f(x) × q(x′ → x)/q(x → x′))
+        formuleTex: \min\left(1,\ \frac{f(x')}{f(x)}\cdot\frac{q(x' \to x)}{q(x \to x')}\right)
+        image:
+          fichier: 10-correction.webp
+          credit: originale
+          alt: "Title: jumps in per cent. From 10 h, doubling leads to 20 h, halving leads to 5 h: the jump up is
+            longer. Below, the share of the distribution above 15 h: grid 10%, with correction 10%, without
+            correction 7%."
+        enSavoirPlus: >-
+          ## Why τ′/τ?
+
+          Write τ′ = τ · e^z, with z normal, centred on 0. In ln τ, the jump is symmetric. But a given slice
+          of ln τ is wider in hours when τ is large: its width is proportional to τ. So the density per hour
+          is divided by the state of arrival:
+
+
+          = q(τ → τ′) = s(z)/τ′
+
+          q(τ′ → τ) = s(z)/τ
+
+
+          where s is the symmetric density of z. The ratio of back to out is τ′/τ.
+
+
+          ## The same proof
+
+          Redo the calculation on the card “detailed balance”, with q(out) and q(back) instead of q. The
+          correction is exactly what is needed for the two flows to be equal.
+
+
+          ## What the mistake explores
+
+          Without the correction, the chain aims at a distribution proportional to π(τ)/τ. The mean goes from
+          12.0 to 11.6 h: a neighbouring distribution, wrong, and believable.
+    questions:
+      - question: You are at x, with f(x) = 0.2. The try gives f(x′) = 0.05, with a symmetric jump. What do you do if
+          U = 0.31? And if U = 0.12?
+        reponse: The ratio is 0.25. With 0.31, we refuse and write x once more. With 0.12, we accept and write x′.
+      - question: A program accepts 97% of its tries. Is that a good sign?
+        reponse: "Not for this walk. The jumps are probably tiny: f hardly changes, so almost everything passes. The
+          chain creeps along. Try larger jumps."
+      - question: You multiply f by 1,000 everywhere. What changes in the chain?
+        reponse: "Nothing: the factor cancels in every ratio. That is why Z is not missed."
+  - titre: One parameter at a time
+    introduction: Moving ten parameters at once often gets the try refused. What if we moved just one, with the
+      others frozen? Sometimes, we can even do without refusals. Let us see this with two unknowns.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the conditional distribution
+        phrases:
+          - "Keep the same room, but admit that you do not know the outside temperature. The forecast says 5
+            °C, with a standard deviation of 1 °C. There are now two unknowns: τ and the outside."
+          - The distribution looks like a slanted ridge. If it were colder outside, a slower room would
+            explain the readings almost as well.
+          - Freeze the outside at one value, and look at τ alone. This slice, scaled to an area of 1, is the
+            conditional distribution of τ.
+        formule: π(τ | outside) = π(τ, outside) / area of the slice
+        formuleTex: \pi(\tau \mid \text{outside}) = \frac{\pi(\tau,\ \text{outside})}{\text{area of the slice}}
+        image:
+          fichier: 11-conditionnelle.webp
+          credit: originale
+          alt: "Title: freeze one, look at the other. Across, τ; up, the outside temperature. A slanted ridge, from top
+            left to bottom right. A horizontal line cuts it at 6 °C; below, the slice forms a narrow bell."
+        enSavoirPlus: >-
+          ## The known answer
+
+          With two parameters, a grid is still possible. It gives:
+
+
+          - τ: 10.1 h, standard deviation 0.86 h
+
+          - outside: 5.0 °C, standard deviation 0.99 °C
+
+          - correlation: −0.948
+
+
+          The standard deviation of τ has tripled: it was 0.27 h when the outside was known. The readings
+          teach us almost nothing about the outside: the forecast already said 1 °C.
+
+
+          ## Slice or shadow?
+
+          The slice keeps a single outside temperature. The shadow adds up all the slices: it is the
+          distribution of τ when we know nothing of the outside. Here, the slice has a standard deviation of
+          about 0.27 h, the shadow 0.86 h.
+
+
+          A correlation this close to −1 means that the two unknowns move almost together, in opposite
+          directions. See “From randomness to data”.
+      - motCle: Gibbs sampling
+        phrases:
+          - "Draw the outside from its conditional distribution, with τ frozen. Then draw τ from its own, with
+            this new outside. Start again: this is one Gibbs sweep."
+          - "No refusals: we do not propose just any try, we draw straight away from the right slice. Each
+            step leaves π unchanged, so the sweep does too."
+          - The program makes 20,000 sweeps. It finds 10.1 h (standard deviation 0.85) and 5.0 °C (0.97). The
+            grid said 10.1 h (0.86) and 5.0 °C (0.99).
+        formule: outside ← π(outside | τ), then τ ← π(τ | outside)
+        formuleTex: \begin{gathered} \text{outside} \leftarrow \pi(\text{outside} \mid \tau) \\ \tau \leftarrow
+          \pi(\tau \mid \text{outside}) \end{gathered}
+        code: code/02-gibbs.py
+        image:
+          fichier: 12-gibbs.webp
+          credit: originale
+          alt: "Title: steps at right angles. The same slanted ridge. The chain starts from τ = 12 h and moves like a
+            staircase: a vertical segment, the outside changes; a horizontal segment, τ changes. At the top:
+            short steps, a long ridge."
+        enSavoirPlus: >-
+          ## Reading the program
+
+          The names are in French: “dehors” means outside, “tirer” means draw.
+
+
+          - tirer_dehors: a bell, whose centre and precision we compute
+
+          - tirer_tau: a grid along a single axis, then the inversion of “Random sampling: the Monte Carlo
+          method”
+
+
+          ## A special case of Metropolis–Hastings
+
+          Take the conditional distribution as the proposal. The correction then exactly offsets the ratio of
+          heights: the chance of accepting is always 1.
+
+
+          ## Why the sweep leaves π unchanged
+
+          Suppose (τ, outside) follows π. Forget the outside, then draw it again from its slice: the pair
+          still follows π. The same goes for τ. After both steps, the distribution has not moved.
+
+
+          The method is named after the physicist Gibbs, but it dates from the 1980s.
+      - motCle: when Gibbs is possible
+        phrases:
+          - "Gibbs asks for one thing: being able to draw from each conditional distribution. Ask the question
+            parameter by parameter."
+          - "The outside enters the prediction as a straight line, with a normal noise and prior: its slice is
+            a bell, easy. For the standard deviation of the noise, with our prior, a formula exists too. For
+            τ, there is none, but a grid along a single axis is enough."
+          - What if a slice resists? Replace that draw with a Metropolis try on this parameter alone. The
+            mixture stays right.
+        image:
+          fichier: 13-possible.webp
+          credit: originale
+          alt: "Title: can I draw from its slice? Three rows. Outside: yes, a bell. Noise σ: yes, a formula. Time
+            constant τ: no formula, a one-axis grid. Below: otherwise, a Metropolis try on it alone."
+        enSavoirPlus: >-
+          ## The slice for the outside
+
+          Write w = 1 − e^(−t/τ). The prediction becomes a straight line in d, the outside temperature:
+
+
+          = T = 20·(1 − w) + w·d
+
+
+          So each reading gives a bell in d. We combine them with the prior, using the rule “precisions add
+          up” from “Estimating, from likelihood to Bayes”.
+
+
+          ## The slice for the noise
+
+          With n readings, a sum of squares S and a prior flat in ln σ:
+
+
+          = 1/σ² = K / S
+
+
+          where K follows a chi-squared distribution with n degrees of freedom. This is exact if the prior has
+          no limits; ours are so wide that they do not matter.
+
+
+          ## In the building
+
+          With the outside and the noise frozen, the eight rooms no longer interact. We draw the eight time
+          constants one by one, each on its own small grid.
+      - motCle: linked parameters
+        phrases:
+          - "Gibbs only moves along the axes. If the distribution is a slanted ridge, each slice is narrow:
+            the steps are short, and the chain crawls."
+          - "For two parameters with a normal distribution and correlation ρ, we know how many sweeps are
+            worth one independent draw. ρ = 0.5: 1.7 sweeps. 0.9: 9.5. 0.99: nearly 100."
+          - Our room has ρ = −0.948. The formula predicts about 19 sweeps; we measure about 20. So zero
+            refusals does not mean fast.
+        formule: sweeps per independent draw = (1 + ρ²)/(1 − ρ²)
+        formuleTex: \text{sweeps} = \frac{1 + \rho^2}{1 - \rho^2}
+        image:
+          fichier: 14-lies.webp
+          credit: originale
+          alt: "Title: more linked, slower. Two slanted ovals with 12 Gibbs sweeps each, computed. On the left, ρ = 0.5,
+            wide: the chain takes long steps, 1.7 sweeps per draw. On the right, ρ = 0.99, very thin: it stays
+            in one corner, 100 sweeps per draw."
+        enSavoirPlus: >-
+          ## Where does the formula come from?
+
+          Take two variables a and b, with variance 1. The slice for b is a bell centred on ρ·a, the slice for
+          a is a bell centred on ρ·b. After one sweep, the new a is ρ² times the old one, plus fresh
+          randomness.
+
+
+          So two states k sweeps apart have a correlation of ρ²ᵏ. The number of sweeps we want adds up these
+          resemblances, in both directions of time:
+
+
+          = 1 + 2(ρ² + ρ⁴ + ρ⁶ + …)
+
+          1 + 2ρ²/(1 − ρ²)
+
+
+          which gives the formula on the card. Chapter 5 explains this sum.
+
+
+          ## With −0.948
+
+          = ρ² = 0.8987
+
+          1.8987 / 0.1013 = 18.7
+
+
+          Our distribution is not quite normal, so the formula is only an approximation here.
+      - motCle: jumping along the ridge
+        phrases:
+          - "One cure: go back to Metropolis, and move both unknowns together, along the ridge. We read this
+            direction from the covariance matrix of a first chain."
+          - In our tests on the room, with jumps that have no direction, it takes about 30 tries at best to be
+            worth one independent draw. With oriented jumps, about 8.
+          - "Another cure: draw the linked parameters together, or rewrite them so that they are no longer
+            linked. These ideas assume that the ridge is roughly straight."
+        formule: x′ = x + c · G · z, where G · Gᵀ is the covariance and z a normal draw
+        formuleTex: x' = x + c\,G\,z, \quad G\,G^{\mathsf{T}} = \text{covariance}
+        image:
+          fichier: 15-orienter.webp
+          credit: originale
+          alt: "Title: aim along the ridge. The same ridge twice, with a point in the middle and 60 proposed tries,
+            computed. On the left, a round cloud: many fall off the ridge, 30 tries per draw. On the right, a
+            cloud slanted like the ridge: 8 tries per draw."
+        enSavoirPlus: >-
+          ## The symbols
+
+          - z: one number drawn at random per parameter, normal, with standard deviation 1
+
+          - G: the Cholesky factorisation of the covariance
+
+          - c: the size; here 1.7, or 2.4/√2, the guide from the card “acceptance rate”
+
+
+          ## Once the direction is known
+
+          In practice, we make a first chain, compute the covariance of its states, fix G, then start for
+          real. If the first chain has only seen a corner of the distribution, G is wrong. The chain stays
+          right, but slow.
+
+
+          ## How we measured 30 and 8
+
+          Both jumps have the same size, 1.7 standard deviations. We run 300 chains of the same length,
+          started from the centre, and throw away the beginning. We look at how far their means are from the
+          grid, and compare with what independent draws would give. The numbers are good to within 10 or 20%.
+    questions:
+      - question: Two normal parameters have a correlation of 0.8. How many Gibbs sweeps are worth one independent
+          draw?
+        reponse: (1 + 0.64)/(1 − 0.64) = 1.64/0.36 ≈ 4.6 sweeps. This is still quite acceptable.
+      - question: “Gibbs never refuses, so it always explores better than Metropolis.” What do you think?
+        reponse: "This is false if the parameters are linked. On our ridge, it takes about 20 Gibbs sweeps per
+          independent draw, against 8 well-oriented Metropolis tries. And a sweep costs more than a try: it
+          contains two draws."
+      - question: In your model, you can draw nine parameters out of ten from their conditional distribution. Must you
+          give up on Gibbs?
+        reponse: No. Make a Metropolis try for the tenth, with the other nine frozen. Each step leaves π unchanged, so
+          the full sweep does too.
+  - titre: "Following the slope: HMC"
+    introduction: "Metropolis jumps blindly. Yet we can often compute the slope of ln f. Can we use it to go far
+      without being refused? Mechanics gives the answer: let a ball roll."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the distribution becomes a landscape
+        phrases:
+          - "Take the opposite of the logarithm: V(x) = −ln f(x). Where f is high, V is low. The hump becomes
+            a valley."
+          - "Treat V as the potential energy of a ball placed at x. The force is minus the slope of V: it
+            pushes towards the bottom, so towards the plausible x."
+          - "Z is still no trouble: it adds a constant to V, and a constant has no slope. But we must be able
+            to compute this slope."
+        formule: V(x) = −ln f(x); force = −∇V(x)
+        formuleTex: \begin{gathered} V(x) = -\ln f(x) \\ \text{force} = -\nabla V(x) \end{gathered}
+        image:
+          fichier: 16-energie.webp
+          credit: originale
+          alt: "Title: flip the hump. At the top, f against τ, a hump. At the bottom, V = −ln f, a valley in the same
+            place. A ball on the right slope; an arrow, the force, points to the bottom."
+        enSavoirPlus: >-
+          ## For our room
+
+          S is the sum of the squared gaps to the readings:
+
+
+          = V = S/(2σ²) + (d − 5)²/2
+
+
+          For a normal distribution, V is a parabola: the ball is attached to a spring. The narrower the
+          distribution, the stiffer the spring.
+
+
+          ## One gradient entry per parameter
+
+          With ten parameters, the force has ten numbers, one per parameter. For our rooms, a formula gives
+          them. For a complicated model, “Automatic differentiation and the adjoint method” shows how to get
+          them without a hand-made formula.
+
+
+          ## One unit per parameter
+
+          We measure each parameter with its own unit, close to its standard deviation: 0.86 h for τ, 0.99 °C
+          for the outside. x, V and the force become numbers without units.
+      - motCle: Hamiltonian Monte Carlo (HMC)
+        phrases:
+          - "Give the ball a random push: a momentum p, one normal number per parameter. Let it roll for a
+            while, without friction. Its point of arrival is the try."
+          - "The total energy is H = V(x) + ½‖p‖², with a mass of 1. As it rolls, the ball trades height for
+            speed: it can go far, and H does not change."
+          - "We compute the motion with Verlet: half kick, drift, half kick. At the next turn, we draw a new
+            push. This is Hamiltonian Monte Carlo, or HMC."
+        formule: H(x, p) = V(x) + ½ · ‖p‖²
+        formuleTex: H(x, p) = V(x) + \tfrac12\,\lVert p \rVert^2
+        image:
+          fichier: 17-lancer.webp
+          credit: originale
+          alt: "Title: one throw, 12 Verlet steps. Across, τ; up, the outside temperature, and the slanted ridge. A blue
+            path starts at τ = 11.4 h and 3.5 °C, weaves along the ridge and ends at 9.3 h and 6.3 °C. Below:
+            a single try goes far along the ridge."
+        enSavoirPlus: >-
+          ## One Verlet step
+
+          h is the size of the step. The force at x replaces the acceleration, because the mass is 1:
+
+
+          = p ← p + h/2 · force(x)
+
+          x ← x + h · p
+
+          p ← p + h/2 · force(x)
+
+
+          This is the method of “Conserving energy over a million steps”.
+
+
+          ## Why a new push at every turn?
+
+          Without it, the ball would stay on one energy curve, and never visit the others. The push changes H
+          at random.
+
+
+          ## A larger distribution
+
+          We actually explore x and p together, with a density proportional to e^(−H). It splits:
+
+
+          = e^(−H) = f(x) × e^(−‖p‖²/2)
+
+
+          The part in x is indeed f. We forget p at the end.
+
+
+          Mind the letter: here p is the momentum, not a density.
+      - motCle: accepting or refusing the throw
+        phrases:
+          - "Verlet is not exact: on arrival, H has changed a little. So we finish like Metropolis. If H has
+            gone down, we accept. If it has gone up by ΔH, we accept with probability e^(−ΔH)."
+          - "In the throw drawn here, H goes from 3.12 to 3.26: we accept 87 times out of 100, although the
+            arrival is far away."
+          - "Two qualities of Verlet make this rule right. It retraces its steps if we reverse the push: the
+            trip out and the trip back have equal chances. And it keeps the volume: no correction to add."
+        formule: chance of accepting = min(1, e^(−ΔH)), ΔH = H(arrival) − H(start)
+        formuleTex: \begin{gathered} \text{chance} = \min\left(1,\ e^{-\Delta H}\right) \\ \Delta H =
+          H_{\text{arrival}} - H_{\text{start}} \end{gathered}
+        image:
+          fichier: 18-accepter.webp
+          credit: originale
+          alt: "Title: the energy hardly moves. H at each step of the throw, from 0 to 12: it wavers between 3.04 and
+            3.36. Start 3.12, arrival 3.26. Below: e^(−0.14) = 0.87, we accept 87 times out of 100."
+        enSavoirPlus: >-
+          ## Why the volume matters
+
+          Take a small cloud of starts (x, p). If the calculation inflated it, it would arrive more diluted
+          than it left. We would then have to correct the ratio by this factor, as for a lopsided proposal.
+
+
+          Each move of Verlet is a shear: its Jacobian has a determinant of 1. So the factor is 1. With Euler,
+          it would not be 1, and the rule on the card would be wrong.
+
+
+          ## Why the way back matters
+
+          From the arrival, reverse the push and redo the same steps: you land on the start, push reversed. A
+          push and its opposite are equally likely to be drawn. So the return trip is as probable as the trip
+          out, and detailed balance holds.
+
+
+          ## What if Verlet were exact?
+
+          ΔH would be zero, and everything would be accepted. The refusals only correct the error of the
+          calculation.
+      - motCle: HMC in about thirty lines
+        phrases:
+          - The program makes 5,000 throws of 12 steps, on the room with the unknown outside. It finds 10.1 h
+            (standard deviation 0.86) and 5.0 °C (1.00). This is the answer of the grid, to within 0.01 on the
+            standard deviations.
+          - It accepts 91% of the throws, and each can go far along the ridge.
+          - Each throw costs 12 calculations of the force. So we must compare the methods for the same number
+            of calculations, not the same number of tries.
+        code: code/03-hmc.py
+        image:
+          fichier: 19-hmc.webp
+          credit: originale
+          alt: "Title: one HMC turn. Four linked boxes: draw a push p; 12 Verlet steps; compare H; accept or refuse. An
+            arrow goes back to the start. Below: 12 force calculations per try."
+        enSavoirPlus: >-
+          ## Reading the program
+
+          The names are in French: “dehors” means outside, “oui” counts the accepted throws.
+
+
+          - u: the unit of each parameter
+
+          - r: the gaps to the readings, already divided by σ²
+
+          - V, force: kept for the next throw, without recomputing
+
+          - H: the energy at the start, just after drawing the push
+
+
+          ## A good test of the force
+
+          A sign mistake in the force does not distort the distribution: the last step refuses the bad throws.
+          But almost everything is refused. So compare the force with a finite difference of V, at a few
+          points, before running the chain.
+
+
+          ## Outside the limits
+
+          If τ leaves the interval from 2 to 40 h, V is infinite and the throw is refused. This stays right.
+          But if the distribution leaned against a limit, many throws would be wasted. We would then write the
+          model with ln τ, without forgetting the correction.
+      - motCle: two settings and a price
+        phrases:
+          - "HMC has two settings. The step h: too long, and H goes astray and everything is refused. The
+            number of steps: too few, and the throw is only a small jump; too many, and the ball comes back
+            towards its start. NUTS, the most widespread version, chooses this number by stopping at the
+            U-turn."
+          - On our ten parameters, without knowing the direction of the ridge, one independent draw costs
+            about 700 calculations with Metropolis, and 45 with HMC.
+          - "Give each one the covariance from a first chain: about 40 calculations for Metropolis, 4 for HMC.
+            But our distribution looks like a bell. When no fixed direction suits everywhere, the covariance
+            helps less."
+        image:
+          fichier: 20-reglages.webp
+          credit: originale
+          alt: "Title: price of one independent draw, ten parameters. Four bars. Metropolis, no direction: about 700
+            calculations. HMC, no direction: about 45. Metropolis, oriented: about 40. HMC, oriented: about 4.
+            Below: a force calculation costs more than a calculation of f."
+        enSavoirPlus: >-
+          ## How we counted
+
+          With 200 chains per method, the slowest parameter, and good settings: for HMC, 10 steps of 0.25,
+          then 2 steps of 0.7 with the covariance. The numbers are good to within 20%. A force calculation
+          costs more than a calculation of f, so HMC’s lead is somewhat flattered.
+
+
+          The units and the covariance come from calculations already made on this distribution. In a real
+          problem, they must be learned during burn-in, and that cost is not counted here.
+
+
+          ## When the dimension grows
+
+          For m independent parameters, Neal gives a computing time that grows like m² for Metropolis and
+          m^(5/4) for HMC. There, one calculation of f itself takes a time proportional to m. In number of
+          calculations, that makes m and m^(1/4). For the acceptance rate, the same text finds a theoretical
+          optimum of 65%; the Stan software aims for 80% by default.
+      - motCle: where HMC fails
+        phrases:
+          - "Two valleys separated by a mountain: the ball almost never has enough push to get across. It
+            visits one valley, and ignores the other."
+          - "A funnel-shaped valley: wide at the top, narrow at the bottom. A single step h does not suit
+            both. In our tests with ten parameters, about 80% of the throws are accepted. Yet the chain almost
+            never enters the bottom of the neck, which holds 10% of the distribution."
+          - And if f has no slope, for example with a whole-number parameter, HMC does not apply to that
+            parameter.
+        image:
+          fichier: 21-echecs.webp
+          credit: originale
+          alt: "Title: two traps for the ball. On the left, two valleys; the ball is in the right one, a mountain
+            separates it from the other. On the right, a funnel: the visited points fill the top, and stop
+            before the bottom, an orange region marked “10%, almost never seen”."
+        enSavoirPlus: >-
+          ## The funnel, in numbers
+
+          This is Neal’s example. One parameter v is normal, with standard deviation 3. The nine others are
+          normal, with standard deviation e^(v/2). When v goes down, they tighten very quickly.
+
+
+          So we know the answer: v goes below −3.84 in 10% of cases. Our 80 chains (h = 0.3, 20 steps, 2,000
+          kept throws) spend less than 2% of their time there, and most often none.
+
+
+          ## The warnings
+
+          There are some here, if we read them. Taken four at a time, these chains are all refused by the
+          diagnostics of chapter 5. Software also reports the throws where H blows up: Stan calls them
+          divergences.
+
+
+          ## The cure
+
+          Rewrite the problem. Set each of the nine parameters equal to e^(v/2) × w, and explore v and w: ten
+          independent bells, no funnel. A shorter step helps too, but is expensive.
+    questions:
+      - question: A throw starts with H = 5.2 and arrives with H = 5.9. What is the chance of accepting it? And if H
+          arrived at 4.8?
+        reponse: "e^(−0.7) ≈ 0.50: one time in two. At 4.8, H has gone down: we always accept."
+      - question: You halve h and double the number of steps. What happens to the length of the throw, its cost and
+          the acceptance rate?
+        reponse: The duration of the throw does not change. The cost doubles. H moves less, about four times less if h
+          was already small, so the rate usually goes up.
+      - question: Your program forgets the “accept or refuse” step. What is the risk?
+        reponse: It explores a slightly wrong distribution, because Verlet does not keep H exactly. With a step that
+          is too long, the ball may even run away.
+  - titre: Knowing whether the chain has converged
+    introduction: "So far, a grid gave us the answer. In a real problem, it is not there: only the chain remains.
+      What can it say about itself, and what will it never say?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: burn-in
+        phrases:
+          - "At first, a chain mostly tells the story of its start. So we throw away its first states: this is
+            burn-in. We also tune the jumps or the step during this time, then freeze them."
+          - "For the building, four HMC chains start from very different points, with outside temperatures
+            from 3.2 to 7.0 °C. With the step h = 0.2, everything is refused: far from the valley, the slope
+            is too steep."
+          - A burn-in of 200 throws, at first with steps ten times shorter, brings them all to the same place.
+            Always look at this plot before any calculation.
+        image:
+          fichier: 22-rodage.webp
+          credit: originale
+          alt: "Title: four starts, one region. The outside temperature against the number of the throw, from 0 to 300.
+            Four lines start between 3 and 7 °C, then mix around 4.2 °C. The first 200 throws have a grey
+            background: burn-in, thrown away. The rest: kept."
+        enSavoirPlus: >-
+          ## The burn-in in detail
+
+          The first 100 throws use h = 0.02, the next 100 use h = 0.1. After that, h = 0.2 for the 2,000
+          throws we keep. The number of steps stays at 10.
+
+
+          ## How much should we throw away?
+
+          No formula says. The plot helps: wait until the chains mix, then leave some margin. Throwing away
+          half is a cautious habit.
+
+
+          ## Burn-in is not a guarantee
+
+          It wipes out a bad start, nothing more. If the chain has not found a region, throwing away the
+          beginning changes nothing.
+
+
+          Geyer makes the point: if you can start from a plausible point, such as the peak of f, burn-in
+          becomes almost useless.
+
+
+          Geyer also distrusts multiple starts: if they all miss a region, they reassure you wrongly. The
+          chapter prefers one very long chain. We keep four starts, like Vehtari and colleagues, because a
+          disagreement between them is a useful warning. Their agreement proves nothing.
+      - motCle: the autocorrelation of the chain
+        phrases:
+          - "Each state looks like the one before. Measure this resemblance: ρₖ is the correlation between a
+            state and the one that comes k tries later. In our first program, ρ₁ = 0.64, ρ₅ = 0.09, then
+            almost 0."
+          - "The autocorrelation time adds up these resemblances: 1 + 2 × (ρ₁ + ρ₂ + …). It counts the tries
+            that are worth one independent draw. Here, about 4.4."
+          - "Divide the number of tries by this time: this is the effective sample size n_e. Our 19,500 states
+            are worth about 4,400."
+        formule: time = 1 + 2 · (ρ₁ + ρ₂ + …); n_e = n / time
+        formuleTex: \begin{gathered} \text{time} = 1 + 2\,(\rho_1 + \rho_2 + \dots) \\ n_e = \frac{n}{\text{time}}
+          \end{gathered}
+        image:
+          fichier: 23-autocorrelation.webp
+          credit: originale
+          alt: "Title: how long does the chain remember? Bars, the correlation against the gap k, from 0 to 15: 1, then
+            0.64, 0.41, 0.25, and almost 0 after 10. Below: time 4.4 tries; 19,500 states are worth 4,400."
+        enSavoirPlus: >-
+          ## The calculation
+
+          The first ten correlations are 0.64, 0.41, 0.25, 0.15, 0.09, 0.06, 0.04, 0.03, 0.02 and 0.01. Their
+          sum is 1.70:
+
+
+          = time = 1 + 2 × 1.70 = 4.4
+
+          19,500 / 4.4 ≈ 4,400
+
+
+          The Metropolis matrix, computed on a fine grid, gives 4.5.
+
+
+          ## Where should the sum stop?
+
+          Far away, the measured ρₖ are only noise. Adding up that noise would give nonsense. A common rule,
+          due to Geyer, adds them in pairs and stops at the first negative pair.
+
+
+          ## Same name, another calculation
+
+          The effective sample size in “Reducing the variance” came from unequal weights. Here, it comes from
+          the memory of the chain. The idea is the same: how many draws really count?
+
+
+          Keeping one state in ten creates no information. It only saves space.
+      - motCle: the Monte Carlo error
+        phrases:
+          - The mean of a chain has its own error, due to the randomness of the tries. Its standard error is
+            s/√n_e, where s is the standard deviation of the states. With n in place of n_e, you would be too
+            optimistic.
+          - "For the room: 0.27/√4,400 ≈ 0.004 h. The formula for independent draws would have said 0.002 h,
+            half of what it should be."
+          - Do not mix up two uncertainties. The standard deviation of 0.27 h says what the readings leave
+            unknown. The 0.004 h says what the calculation adds. Only the second shrinks with more tries.
+        formule: standard error of the mean = s / √n_e
+        formuleTex: \text{standard error} = \frac{s}{\sqrt{n_e}}
+        image:
+          fichier: 24-erreur.webp
+          credit: originale
+          alt: "Title: two different uncertainties. At the top, a wide blue bell: the distribution of τ, standard
+            deviation 0.27 h, comes from the readings, more tries change nothing. At the bottom, a very thin
+            line: the mean, standard error 0.004 h, comes from the calculation, more tries shrink it."
+        enSavoirPlus: >-
+          ## How many tries do we need?
+
+          A standard error ten times smaller than the standard deviation is often enough. That takes:
+
+
+          = n_e = 10² = 100
+
+
+          The ends of a 95% interval need more: they rest only on the 2.5% most extreme states.
+
+
+          ## How many digits should we write?
+
+          With a standard error of 0.004 h, “10.12 h” is reasonable, “10.1235 h” is not. The program prints
+          10.1 h.
+
+
+          ## The condition
+
+          The formula assumes that the chain has visited the whole distribution, and that n_e is well
+          estimated. A stuck chain shows a small standard error, computed from what it has seen. It does not
+          know what it has not seen: this is the subject of the cards “R-hat” and “the missed hump”.
+      - motCle: R̂, “R-hat”
+        phrases:
+          - Run several chains, at least four, from scattered starts. Cut each one in two, to catch those that
+            drift as well. If they all explore the same distribution, their means look alike.
+          - "R̂ compares two variances: B, that of the means of the half-chains, and W, the average variance
+            inside them. With no disagreement, it is close to 1."
+          - "The current rule: refuse above 1.01, or if the total effective sample size is under 400. If both
+            pass, you have not found a reason to refuse. That is all."
+        formule: R̂ = √((n − 1)/n + B/W), n states per half-chain
+        formuleTex: \hat{R} = \sqrt{\frac{n - 1}{n} + \frac{B}{W}}
+        image:
+          fichier: 25-r-chapeau.webp
+          credit: originale
+          alt: "Title: do the chains agree? On the left, four mixed chains, R̂ = 1.00: no reason to refuse. On the
+            right, one chain stays far from the other three, R̂ = 15: refuse."
+        enSavoirPlus: >-
+          ## Where do 1.01 and 400 come from?
+
+          From Vehtari and colleagues, in 2021. They are thresholds from experience and simulation, not
+          theorems. The old threshold, 1.1, let through chains that disagreed too much.
+
+
+          ## By hand
+
+          W = 1, B = 0.04, and n = 1,000:
+
+
+          = R̂ = √(0.999 + 0.04) ≈ 1.02
+
+
+          So means that differ by 0.2 standard deviations are enough to exceed 1.01.
+
+
+          ## A sturdier version
+
+          These authors replace the states by their ranks, which copes better with long-tailed distributions,
+          and also look at the spread. Software such as Stan uses it. Our program keeps the simple version.
+
+
+          Many books write B for the same variance multiplied by n: their formula looks different, the result
+          is the same.
+      - motCle: the missed hump
+        phrases:
+          - "A mass oscillates at the end of a spring. We read its position every 0.4 s, five times, and look
+            for its frequency, between 0 and 2.5 Hz (made-up readings). At this rate, 0.92 and 1.58 Hz give
+            exactly the same positions: the distribution has two humps, 50% each."
+          - "Four chains start between 1.4 and 1.7 Hz. R̂ = 1.00, n_e = 1,900: everything looks perfect. None
+            has seen the other half of the distribution."
+          - "One start at 0.9 Hz, and R̂ rises to 15. “It has converged” cannot be proved: we refuse a chain,
+            we do not certify it."
+        code: code/04-diagnostics.py
+        image:
+          fichier: 26-manquee.webp
+          credit: originale
+          alt: "Title: all looks fine, half is missing. The distribution of the frequency, from 0 to 2.5 Hz: two narrow
+            humps, at 0.92 and 1.58 Hz. The four starts, from 1.4 to 1.7 Hz, surround the right hump, in
+            green. The left one, in red: 50%, never seen. Below: R̂ = 1.00, effective size 1,900."
+        enSavoirPlus: >-
+          ## Why two humps?
+
+          This is the aliasing of “Sampling, the DFT and the FFT”. The mass starts from 10 cm, without
+          friction; the noise has a standard deviation of 2 cm. Every 0.4 s, a cosine of frequency F and
+          another of frequency 2.5 − F coincide:
+
+
+          = 0.92 + 1.58 = 2.50 Hz
+
+
+          No number of readings at this rate can separate them.
+
+
+          ## The starts seemed scattered
+
+          From 1.4 to 1.7 Hz is fourteen times the standard deviation of the hump. But we only scatter within
+          what we imagine. HMC misses it too, with the same starts.
+
+
+          ## What helps
+
+          - understand the model: look for symmetries, aliasing
+
+          - start from the whole prior: here, from 0 to 2.5 Hz
+
+          - measure differently: one more reading at 1 s, of −8 cm, gives more than 99% to 1.58 Hz
+
+
+          Pooling stuck chains is not enough: the share of each hump would come from the starts, not from the
+          distribution.
+      - motCle: the answer, for ten parameters
+        phrases:
+          - "How do we explore a distribution with ten parameters? We do not grid it: we visit it, with a
+            chain that goes more often where it is high. For the building: four HMC chains, scattered starts,
+            200 throws thrown away and 2,000 kept for each."
+          - "That makes 88,000 force calculations, instead of 10²⁰ points. R̂ does not exceed 1.002 and n_e is
+            at least 1,400: no reason to refuse. Outside: 4.16 °C, standard deviation 0.23 °C."
+          - "The conditions: being able to compute f and its slope, a valley with no wall or funnel. If a
+            chain started elsewhere found another hump, everything would have to be redone. And a
+            well-explored distribution does not prove the model: here, it made the readings."
+        formule: 4 chains × 2,200 throws × 10 steps = 88,000 calculations
+        formuleTex: 4 \times 2{,}200 \times 10 = 88{,}000
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Title: ten parameters, 88,000 calculations. A table with two columns, chains and separate calculation.
+            Outside: 4.16 and 4.16 °C. Room 1: 5.86 and 5.85 h. Room 8: 14.19 and 14.18 h. Noise: 0.19 and
+            0.19 °C. Below: R̂ at most 1.002, effective size at least 1,400."
+        enSavoirPlus: >-
+          ## How we checked
+
+          Our building has a secret: once the outside and the noise are fixed, each room becomes a
+          distribution with a single parameter. So we can compute the answer without any draws, with a
+          two-axis grid and eight small grids. This separate calculation gives the same means, to within 0.1
+          standard deviations. A real problem almost never offers this shortcut.
+
+
+          ## And the truth?
+
+          The readings were made with 4.0 °C outside and σ = 0.2 °C. The 95% interval for the outside runs
+          from 3.7 to 4.6 °C: it contains 4.0.
+
+
+          ## What to write down
+
+          - the method: HMC, step, number of steps, seed
+
+          - the chains: how many, from where, how much thrown away
+
+          - the diagnostics: largest R̂, smallest n_e
+
+          - the check: a case with a known answer, run through the same program
+    questions:
+      - question: A chain of 10,000 states has an autocorrelation time of 50. The standard deviation of the states is
+          2 °C. What is the standard error of the mean?
+        reponse: n_e = 10,000/50 = 200, so 2/√200 ≈ 0.14 °C. Forgetting the autocorrelation, we would have written
+          0.02 °C, seven times too small.
+      - question: Your four chains all start from the same point, and R̂ = 1.00. Are you reassured?
+        reponse: Not much. If another region exists, they may all have missed it in the same way. Start again with
+          starts scattered over the whole prior.
+      - question: R̂ is 1.08 and n_e is 60. What do you do?
+        reponse: "I refuse these chains. I look at the plots: a stuck chain, a badly set jump, linked parameters, two
+          humps? I fix the cause, or run longer chains if they mix slowly, then redo the checks."
+      - question: "A report says: “the diagnostics are good, so the model is right”. Where is the mistake?"
+        reponse: The diagnostics speak of the chain, not of the model. A chain can explore the distribution of a wrong
+          model very well. The model must be compared with measurements.

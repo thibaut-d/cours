@@ -1,0 +1,1360 @@
+# Leçon en brouillon (vague 5, leçon F4, spécialisation).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : licence. Frontière : ni ondelettes ni temps-fréquence (F5), ni filtre de Kalman (K3). Les filtres d’image
+# usuels sont dans « La vision sans réseau de neurones » et « La vision, de la caméra à l’image ».
+# Inventés, et dits comme tels : la presse, la force, le bourdonnement, le bruit, l’image et le gabarit.
+# Cas suivi : 1 000 points par seconde ; force lente 10 + 3 sin(2π t) + sin(2π 8 t) N ; choc en cloche de 6 N, large de
+# 12 ms ; secteur ±0,5 N à 50 Hz et ±0,15 N à 150 Hz ; bruit d’écart type 0,05 N (graine 2026).
+# Gabarit : gain à 1 % près de 0 à 10 Hz, au plus 0,01 dès 45 Hz.
+# Lettres : x entrée, y sortie, h réponse impulsionnelle, H fonction de transfert, p pôle, n numéro du point, comme dans
+# « Laplace, transformée en Z et systèmes linéaires » ; k numéro d’un coefficient, N longueur du filtre FIR, m ordre,
+# Q facteur de qualité, τ_g retard de groupe (τ : durée d’extinction), u et v tours par image, σ écart type, R rayon.
+# Nombres : programmes de code/ et scripts/simulation/filtrer.py. Schémas : scripts/figures-simulation.
+titre: Filtrer un signal et une image
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 55
+langue: fr
+statut: brouillon
+resume: Un capteur de force bourdonne à 50 Hz. Écris ce que tu exiges d’un filtre, construis-en deux sortes,
+  mesure leur retard et leurs dégâts, puis retire une trame d’une image.
+sources:
+  - libelle: "J. O. Smith (Stanford, CCRMA) · Spectral Audio Signal Processing : méthode des fenêtres, sinus
+      cardinal coupé"
+    url: https://ccrma.stanford.edu/~jos/sasp/Window_Method_FIR_Filter.html
+  - libelle: "J. O. Smith · Introduction to Digital Filters : coefficients symétriques, retard (N − 1)/2"
+    url: https://ccrma.stanford.edu/~jos/filters/Linear_Phase_Filters_Symmetric_Impulse.html
+  - libelle: "J. O. Smith · Introduction to Digital Filters : définition du retard de groupe"
+    url: https://ccrma.stanford.edu/~jos/filters/Group_Delay.html
+  - libelle: "S. W. Smith · The Scientist and Engineer’s Guide to DSP, chapitre 16 : fenêtre de Hamming, longueur
+      et transition"
+    url: https://www.dspguide.com/ch16/2.htm
+  - libelle: "S. W. Smith · chapitre 24 : convolution séparable, coût, cas gaussien"
+    url: https://www.dspguide.com/ch24/3.htm
+  - libelle: "S. W. Smith · chapitre 24 : transformée de Fourier d’une image, paires de points"
+    url: https://www.dspguide.com/ch24/5.htm
+  - libelle: "Notch Filters without Transient Effects (arXiv 2406.10706) : 50 ou 60 Hz selon les régions, longs
+      transitoires des coupe-bande étroits"
+    url: https://arxiv.org/html/2406.10706v1
+  - libelle: "SciPy 1.16 · scipy.signal.firwin : longueur, coupure à la moitié de l’amplitude, fenêtre"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.signal.firwin.html
+  - libelle: "SciPy 1.16 · scipy.signal.butter : coupure à −3 dB, sections d’ordre 2 conseillées"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.signal.butter.html
+  - libelle: "SciPy 1.16 · scipy.signal.iirnotch : coupe-bande et facteur de qualité"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.signal.iirnotch.html
+  - libelle: "SciPy 1.16 · scipy.signal.sosfiltfilt : filtrage dans les deux sens, prolongement des bords"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.signal.sosfiltfilt.html
+  - libelle: "SciPy 1.16 · scipy.signal.sosfilt_zi : conditions initiales"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.signal.sosfilt_zi.html
+  - libelle: "SciPy 1.16 · scipy.ndimage.gaussian_filter : suite de filtres à une dimension, bords de l’image"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.ndimage.gaussian_filter.html
+introduction: >-
+  Une presse appuie sur une pièce. Un capteur mesure la force, 1 000 fois par seconde. Mais une onde régulière
+  s’ajoute à la courbe : les fils du réseau électrique, le « secteur », passent tout près. Comment retirer ce
+  bourdonnement sans abîmer la mesure ?
+
+
+  On écrit d’abord ce que l’on exige. On construit ensuite deux familles de filtres, et on mesure ce que
+  chacun retire en trop. On regarde aussi le retard qu’ils ajoutent. Le dernier chapitre passe aux images.
+
+
+  Il te faut « Laplace, transformée en Z et systèmes linéaires », pour la réponse impulsionnelle, les pôles et
+  les décibels, « Échantillonnage, TFD et FFT », pour le repliement et les fenêtres, et « Fourier et la
+  convolution ». Les quatre programmes utilisent Python, NumPy et SciPy.
+
+
+  À la fin, tu sauras concevoir un filtre, donner son retard et dire ce qu’il abîme. La presse, les forces, le
+  bruit, l’image et les exigences sont inventés. Nous connaissons donc la vraie force, ce qui n’arrive pas
+  avec une vraie mesure.
+chapitres:
+  - titre: Un gabarit à respecter
+    introduction: La courbe de la presse tremble, 50 fois par seconde. Un collègue propose de « lisser un peu ».
+      Mais lisser combien ? Et comment savoir si la vraie force a survécu ? Avant de choisir un filtre, on
+      écrit ce qu’il doit garder et ce qu’il doit retirer.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: bourdonnement du secteur
+        phrases:
+          - "La vraie force est lente : environ 10 N, avec une oscillation de ±3 N à 1 Hz et une autre de ±1 N
+            à 8 Hz. Parfois, la presse heurte la pièce : un choc de 6 N, large de 12 ms."
+          - "Le secteur ajoute une onde de ±0,5 N à 50 Hz. Dans certains pays, c’est 60 Hz. Il ajoute aussi
+            des harmoniques, c’est-à-dire des multiples de 50 : ici, ±0,15 N à 150 Hz."
+          - "Le capteur ajoute enfin un petit bruit au hasard, d’écart type 0,05 N. Retiens les deux
+            situations, force lente seule ou avec choc : elles n’auront pas la même réponse."
+        image:
+          fichier: 01-bourdonnement.webp
+          credit: originale
+          alt: "Titre : une force lente, et le secteur par-dessus. Sur 0,5 s, la vraie force ondule entre 7 et 15 N ; la
+            courbe mesurée tremble autour d’elle. En bas : bourdonnement de ±0,5 N à 50 Hz et ±0,15 N à 150 Hz
+            ; parfois, un choc de 6 N vient aussi."
+        enSavoirPlus: >-
+          Le meilleur filtre est celui dont on n’a pas besoin. Avant tout calcul, éloigne les câbles
+          d’alimentation, protège les fils du capteur et refais la mesure.
+
+
+          ## Des lettres à surveiller
+
+
+          - x et y: l’entrée et la sortie du filtre ; au chapitre 5, la position d’un pixel
+
+          - n: le numéro d’un point
+
+          - k: le numéro d’un coefficient
+
+          - N: la longueur d’un filtre, et non celle de l’enregistrement
+
+          - m: l’ordre d’un filtre
+
+
+          ## Pourquoi « 50 Hz » n’est pas tout à fait 50
+
+
+          La fréquence du réseau bouge un peu avec la production et la consommation. On essaiera donc aussi
+          49,8 Hz, une valeur choisie pour l’exemple. Un filtre trop étroit peut manquer sa cible.
+      - motCle: filtrer avant de numériser
+        phrases:
+          - "Un enregistreur lent ne prend que 40 points par seconde. Le bourdonnement de 50 Hz se replie :
+            dans les points, il devient une onde de 10 Hz."
+          - Cette fausse onde est juste à côté de la vraie oscillation de 8 Hz. Aucun calcul sur ces points ne
+            peut dire qu’elle vient de 50 Hz.
+          - "Il faut donc un filtre avant le convertisseur : un petit circuit électrique. Notre capteur, lui,
+            prend 1 000 points par seconde. 50 et 150 Hz y restent à leur place, et un programme peut les
+            retirer."
+        formule: "fréquence lue : 50 − 40 = 10 Hz"
+        formuleTex: "\\text{fréquence lue} : 50 - 40 = 10\\ \\text{Hz}"
+        image:
+          fichier: 02-avant.webp
+          credit: originale
+          alt: "Titre : 40 points par seconde, 50 Hz devient 10 Hz. Une onde fine et serrée, le vrai bourdonnement de 50
+            Hz, et une onde épaisse et lente de 10 Hz passent par les mêmes points, pendant 0,3 s. En bas :
+            filtrer avant de prendre les points."
+        enSavoirPlus: >-
+          C’est la règle d’« Échantillonnage, TFD et FFT » : on retire à la fréquence le multiple de fₛ le
+          plus proche, avec fₛ le nombre de points par seconde.
+
+
+          ## Et à 1 000 points par seconde ?
+
+
+          Une onde se replie dans notre zone utile, de 0 à 10 Hz, si sa fréquence est proche de 1 000 Hz :
+
+
+          = 1 000 − 990 = 10 Hz
+
+
+          Le circuit placé avant doit donc garder 10 Hz et affaiblir ce qui dépasse 990 Hz. Entre les deux, il
+          a beaucoup de place. Un simple circuit RC, de coupure 100 Hz, donne :
+
+
+          - à 10 Hz: 99,5 % de l’amplitude reste
+
+          - à 990 Hz: 10 % reste
+
+
+          Prendre beaucoup de points rend donc le circuit plus facile à faire. Si 10 % est encore trop, il
+          faut un circuit plus raide.
+      - motCle: passe-bas et coupe-bande
+        phrases:
+          - Envoie une sinusoïde de fréquence f dans un filtre stable. Il en sort une sinusoïde de même
+            fréquence, d’une autre taille. Le gain |H(f)| est le rapport des deux amplitudes, une fois le
+            départ passé.
+          - Un filtre passe-bas garde les ondes lentes et affaiblit les rapides. Un filtre coupe-bande garde
+            tout, sauf une bande étroite.
+          - Si la vraie force est toujours plus lente que le bourdonnement, un passe-bas convient. Un choc
+            contient des fréquences des deux côtés de 50 Hz. On pense alors au coupe-bande.
+        formule: "|H(f)| = amplitude de sortie / amplitude d’entrée"
+        formuleTex: "|H(f)| = \\dfrac{\\text{amplitude de sortie}}{\\text{amplitude d’entrée}}"
+        image:
+          fichier: 03-types.webp
+          credit: originale
+          alt: "Titre : gain, ce qui reste de chaque fréquence. Deux courbes de 0 à 100 Hz, avec un trait à 50 Hz, le
+            bourdonnement. En haut, passe-bas, garde le lent : la courbe part de 1 et tombe à 0. En bas,
+            coupe-bande, retire une bande : 1 partout, sauf un creux à 50 Hz."
+        enSavoirPlus: >-
+          Il existe deux autres filtres courants :
+
+
+          - passe-haut: il retire le lent, par exemple une dérive
+
+          - passe-bande: il ne garde qu’une bande
+
+
+          ## Calculer un gain
+
+
+          Dans « Laplace, transformée en Z et systèmes linéaires », z vaut e^(s · Tₛ). Pour une sinusoïde, on
+          prend donc un point du cercle unité, à l’angle 2πf/fₛ. Le filtre y[n] = 0,8 · y[n−1] + 0,2 · x[n] a,
+          à 50 Hz, un angle de 18° :
+
+
+          = |1 − 0,8 · z⁻¹| = 0,344
+
+          0,2 / 0,344 = 0,58
+
+
+          Il garde 58 % du bourdonnement. En décibels, un gain de 0,1 fait −20 dB, un gain de 0,01 fait −40
+          dB. On dit aussi « un affaiblissement de 40 dB ».
+      - motCle: gabarit
+        phrases:
+          - Un gabarit écrit ce que l’on exige du gain, avant de choisir le filtre. Le nôtre vise la force
+            lente, sans choc.
+          - "Bande passante, de 0 à 10 Hz : le gain reste entre 0,99 et 1,01. Ses petites variations
+            s’appellent l’ondulation. Bande coupée, à partir de 45 Hz : le gain est d’au plus 0,01, soit un
+            affaiblissement d’au moins 40 dB."
+          - "Entre 10 et 45 Hz, on n’exige rien : c’est la zone de transition. Avec ce gabarit, les ±0,5 N à
+            50 Hz deviennent au plus ±0,005 N."
+        formule: 0,99 ≤ |H| ≤ 1,01 de 0 à 10 Hz ; |H| ≤ 0,01 dès 45 Hz
+        formuleTex: \begin{gathered} 0{,}99 \le |H| \le 1{,}01 \\ \text{de 0 à 10 Hz} \\ |H| \le 0{,}01 \text{ dès 45
+          Hz} \end{gathered}
+        image:
+          fichier: 04-gabarit.webp
+          credit: originale
+          alt: "Titre : le gabarit vient avant le filtre. Gain de 0 à 70 Hz. De 0 à 10 Hz, bande passante, ± 1 % : un
+            couloir étroit autour de 1. Dès 45 Hz, bande coupée : au plus 0,01. Entre les deux, transition.
+            Une courbe bleue passe dans les couloirs. En orange, les zones où le gain ne doit pas aller."
+        enSavoirPlus: >-
+          Chaque nombre vient d’un besoin :
+
+
+          - 10 Hz: la vraie force va jusqu’à 8 Hz, plus une marge
+
+          - 1 %: au plus 0,01 N sur l’onde de ±1 N, et 0,03 N sur celle de ±3 N ; la force constante exige un
+          gain de 1 à 0 Hz, ce que font nos filtres
+
+          - 40 dB: le bourdonnement passe sous le bruit du capteur, de 0,05 N
+
+          - 45 Hz: une marge, car le secteur n’est pas toujours à 50,0 Hz
+
+
+          ## Pourquoi accepter une transition
+
+
+          Un filtre ne peut pas passer d’un coup de 1 à 0. Plus la transition est étroite, plus il lui faut de
+          points, donc de temps. Demande seulement ce qui te sert.
+
+
+          ## Le contrôle
+
+
+          Un gabarit se vérifie : on calcule le gain sur une grille serrée de fréquences, et on cherche le
+          pire. La carte « longueur du filtre » le fait avec un programme.
+      - motCle: mesurer le dégât
+        phrases:
+          - "« Sans abîmer » n’est pas une impression : cela se mesure. Ici, on connaît la vraie force,
+            puisqu’on l’a fabriquée. On compare donc la sortie du filtre avec elle, après avoir retiré son
+            retard."
+          - "Deux nombres suffiront. E est l’écart typique, en newtons, pour la force lente. Il vaut 0,37 N
+            avant tout filtre. L’autre est la hauteur du choc : 6 N au départ."
+          - Une courbe lisse n’est pas forcément juste. Avec une vraie mesure, essaie d’abord ton filtre sur
+            un signal fabriqué qui lui ressemble.
+        formule: E = √(moyenne de (sortie − vraie force)²)
+        formuleTex: \begin{gathered} E = \sqrt{\text{moyenne de } e^2} \\ e = \text{sortie} - \text{vraie force}
+          \end{gathered}
+        image:
+          fichier: 05-erreur.webp
+          credit: originale
+          alt: "Titre : est-ce abîmé ? Comparer avec la vérité connue. En haut, avant le filtre : la courbe tremble,
+            écart typique 0,37 N. En bas, après un filtre : courbe lisse, écart typique « ? ». En pointillé,
+            la vraie force, connue dans cet essai."
+        enSavoirPlus: >-
+          D’où vient 0,37 N ? Une sinusoïde d’amplitude A a une puissance moyenne de A²/2. Les puissances
+          d’ondes de fréquences différentes s’ajoutent, et celle du bruit aussi :
+
+
+          = 0,5² / 2 = 0,125
+
+          0,15² / 2 = 0,011
+
+          0,05² = 0,0025
+
+
+          La somme fait 0,139, et sa racine 0,37 N.
+
+
+          ## Ce que cette mesure ne dit pas
+
+
+          E est une moyenne sur 2 s : un court dégât peut s’y cacher. C’est pourquoi on suit aussi la hauteur
+          du choc. On regardera enfin ce qui reste après lui.
+
+
+          ## Un signal d’essai
+
+
+          Pour une vraie mesure, fabrique un signal avec les mêmes durées et les mêmes tailles, ajoute-lui un
+          bourdonnement, et filtre. Cet essai peut faire refuser un filtre. Il ne prouve pas que ta vraie
+          mesure ressemble au modèle.
+    questions:
+      - question: Un filtre a un gain de 0,02 à 50 Hz. Que reste-t-il de nos ±0,5 N ? Respecte-t-il le gabarit ?
+        reponse: "Il reste 0,02 × 0,5 = 0,01 N. Le gabarit demande un gain d’au plus 0,01 dès 45 Hz : il est refusé.
+          En décibels, 0,02 fait −34 dB, et non −40."
+      - question: Un enregistreur prend 160 points par seconde. À quelle fréquence lit-on l’harmonique de 150 Hz ?
+          Peut-on la retirer après ?
+        reponse: "150 − 160 = −10 Hz : on la lit à 10 Hz, dans notre bande passante. On ne peut plus la distinguer
+          d’une vraie force à 10 Hz. Il fallait filtrer avant de prendre les points."
+      - question: "Un collègue montre une courbe très lisse et dit : « le filtre est bon ». Que lui demandes-tu ?"
+        reponse: "Je lui demande un essai sur un signal connu : l’écart typique avec la vérité, et la hauteur des
+          événements brefs. Un filtre qui efface tout donne aussi une courbe lisse."
+  - titre: Filtres FIR
+    introduction: "Une idée toute simple : remplacer chaque point par la moyenne des derniers. Le bourdonnement
+      monte et descend, donc il s’annule en partie. Avec combien de points ? Et peut-on faire mieux qu’une
+      moyenne ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: filtre FIR
+        phrases:
+          - "Un tour de 50 Hz dure 20 ms, soit 20 points. Sur un tour entier, l’onde est autant au-dessus
+            qu’au-dessous de zéro : sa moyenne est nulle. La moyenne des 20 derniers points efface donc 50 Hz,
+            et aussi 100 et 150 Hz."
+          - Plus généralement, chaque sortie y[n] est une somme des N dernières entrées, multipliées par des
+            poids h[k]. Pour la moyenne, chaque poids vaut 1/20.
+          - Après un coup unité, la sortie redonne ces poids, puis plus rien. Sa réponse impulsionnelle est
+            finie. C’est un filtre FIR (finite impulse response).
+        formule: y[n] = somme de k = 0 à N − 1 de h[k] · x[n−k]
+        formuleTex: y[n] = \sum_{k=0}^{N-1} h[k]\,x[n-k]
+        image:
+          fichier: 06-moyenne.webp
+          credit: originale
+          alt: "Titre : moyenner les 20 derniers points, un tour de 50 Hz. Une onde sur 40 ms ; une fenêtre de 20 ms
+            couvre un tour entier. Texte : autant au-dessus qu’au-dessous, la moyenne est 0. 100 Hz : 2 tours
+            entiers. 150 Hz : 3 tours entiers."
+        enSavoirPlus: >-
+          C’est la convolution de « Fourier et la convolution » : le noyau est h. Sa fonction de transfert est
+          une simple somme :
+
+
+          = H(z) = h[0] + h[1] · z⁻¹ + …
+
+
+          ## Toujours stable
+
+
+          Le filtre ne réutilise jamais ses sorties. Si l’entrée est bornée, la somme de N termes l’est aussi.
+          Ses seuls pôles sont en z = 0, au centre du cercle.
+
+
+          ## Si le secteur n’est pas à 50 Hz
+
+
+          - 49,8 Hz: il reste 0,4 %, c’est encore très peu
+
+          - 60 Hz: un tour dure 16,67 points, et l’on ne peut pas moyenner 16,67 points
+
+
+          Dans un pays à 60 Hz, on prend par exemple 1 200 points par seconde : un tour fait alors 20 points.
+          La moyenne n’annule exactement que les ondes qui font un nombre entier de tours dans la fenêtre.
+      - motCle: ce que la moyenne retire en trop
+        phrases:
+          - "La moyenne sur 20 ms efface le bourdonnement. Mais son gain baisse dès les basses fréquences :
+            0,96 à 8 Hz, 0,94 à 10 Hz. Notre gabarit demandait 0,99."
+          - "Pour la force lente, le dégât reste modeste : E passe de 0,37 à 0,03 N. Pour le choc, il est
+            grand : son sommet passe de 6 N à 3,6 N, et il s’étale."
+          - Dans la formule, D = 0,02 s est la durée de la moyenne. L’angle est en radians.
+        formule: "|H(f)| ≈ |sin(π · f · D) / (π · f · D)|"
+        formuleTex: "|H(f)| \\approx \\left|\\dfrac{\\sin(\\pi f D)}{\\pi f D}\\right|"
+        image:
+          fichier: 07-trop.webp
+          credit: originale
+          alt: "Titre : moyenne sur 20 ms, le bourdonnement part, et d’autres choses aussi. À gauche, le gain : il part
+            de 1, touche 0 à 50, 100 et 150 Hz, avec des bosses entre les deux ; à 10 Hz, il reste 0,94. À
+            droite, le choc sur 100 ms : 6 N avant, 3,6 N après, plus large. En bas : il ne respecte pas notre
+            gabarit."
+        enSavoirPlus: >-
+          Le calcul à 10 Hz, avec π · f · D = 0,628 :
+
+
+          = sin(0,628) / 0,628
+
+          0,588 / 0,628 = 0,94
+
+
+          La formule est celle d’une moyenne en temps continu. Avec 20 points, elle est exacte à mieux que
+          0,001 près jusqu’à 50 Hz.
+
+
+          ## Pourquoi le choc perd sa hauteur
+
+
+          L’aire sous le choc vaut environ 0,075 N·s. La moyenne garde cette aire, mais l’étale sur 20 ms de
+          plus :
+
+
+          = 0,075 / 0,02 = 3,8 N
+
+
+          C’est la hauteur maximale possible. On trouve 3,6 N, car le choc déborde un peu de la fenêtre.
+
+
+          ## Quand la choisir quand même
+
+
+          Elle se programme en une ligne et supporte bien une petite dérive du secteur. Pour une force très
+          lente, sous 3 Hz, son gain dépasse 0,99.
+      - motCle: sinus cardinal coupé
+        phrases:
+          - "Le passe-bas idéal garderait tout jusqu’à une coupure f_c, et rien après. Le calcul de Fourier
+            donne ses poids : une ondulation appelée sinus cardinal."
+          - "Problème : elle n’a ni début ni fin. Il faudrait connaître tout le passé et tout l’avenir. On
+            garde donc 101 poids au centre, et on les décale pour n’utiliser que le passé. k est le numéro du
+            poids, de 0 à 100, et fₛ le nombre de points par seconde."
+          - Cette coupure brutale se paie. Avec f_c = 27,5 Hz, au milieu de la transition, le gain ondule de
+            10 % dans la bande passante. À partir de 45 Hz, l’affaiblissement n’est que de 27 dB.
+        formule: h[k] = sin(2π · f_c · (k − 50) / fₛ) / (π · (k − 50)) ; h[50] = 2 · f_c / fₛ
+        formuleTex: \begin{gathered} h[k] = \dfrac{\sin\!\big(2\pi f_c (k-50)/f_s\big)}{\pi\,(k-50)} \\ h[50] =
+          \dfrac{2 f_c}{f_s} \end{gathered}
+        image:
+          fichier: 08-sinc.webp
+          credit: originale
+          alt: "Titre : le filtre idéal ne finit jamais, alors on le coupe. En haut, une bosse centrale entourée
+            d’ondulations sans fin ; une bande colorée en garde 101 points. En bas, son gain une fois coupé,
+            jusqu’à 70 Hz : ondulations de 10 %, et 27 dB à 45 Hz."
+        enSavoirPlus: >-
+          Avec fₛ = 1 000, deux poids calculés à la main, avec sin(1,728) = 0,988 :
+
+
+          = h[50] = 55 / 1 000 = 0,055
+
+          h[40] = 0,988/(10π) = 0,031
+
+
+          On divise ensuite tous les poids par leur somme. Une force constante ressort alors intacte : le gain
+          vaut 1 à 0 Hz.
+
+
+          ## Garder plus de points ?
+
+
+          La chute devient plus raide, mais l’ondulation juste avant la coupure garde à peu près sa taille.
+          C’est le phénomène de Gibbs de « Fourier et la convolution », vu cette fois dans les fréquences. Le
+          problème n’est pas la longueur, c’est le bord brutal.
+
+
+          ## Quelle coupure ?
+
+
+          Avec ces filtres, il reste à f_c la moitié de l’amplitude, et non 71 %. On la place au milieu de la
+          transition : (10 + 45)/2 = 27,5 Hz.
+      - motCle: conception par fenêtrage
+        phrases:
+          - "Le remède est celui des spectres : une fenêtre. On multiplie les poids par une courbe qui descend
+            doucement vers les bords. Celle de Hamming vaut 1 au centre et 0,08 aux bouts. k va de 0 à N − 1."
+          - Avec les mêmes 101 points, l’ondulation tombe à 0,3 % et l’affaiblissement monte à 52 dB. Notre
+            gabarit est respecté.
+          - "Le prix : une chute plus lente. La fenêtre de Blackman, encore plus douce, n’a pas assez de 101
+            points : elle ne donne que 32 dB à partir de 45 Hz."
+        formule: w[k] = 0,54 − 0,46 · cos(2πk / (N − 1))
+        formuleTex: w[k] = 0{,}54 - 0{,}46\cos\dfrac{2\pi k}{N-1}
+        image:
+          fichier: 09-fenetre.webp
+          credit: originale
+          alt: "Titre : adoucir les bouts, une fenêtre. En haut, les poids coupés et la fenêtre en pointillé ; à droite,
+            les poids obtenus finissent en douceur. En bas, l’affaiblissement de 0 à 100 Hz, de 0 à −80 dB :
+            coupé, 27 dB ; Hamming, 52 dB."
+        enSavoirPlus: >-
+          Quatre choix pour 101 points et 27,5 Hz. Pour chacun : ondulation de 0 à 10 Hz, puis affaiblissement
+          dès 45 Hz.
+
+
+          - sans fenêtre: 10 %, 27 dB
+
+          - Hann: 0,8 %, 44 dB
+
+          - Hamming: 0,3 %, 52 dB
+
+          - Blackman: 2,4 %, 32 dB
+
+
+          Blackman n’est pas mauvaise : sa transition est plus large. Le plus court filtre qui respecte notre
+          gabarit a 89 points avec Hamming, 91 avec Hann, 117 avec Blackman. Loin de la transition, c’est elle
+          qui affaiblit le plus.
+
+
+          ## Comment choisir
+
+
+          - affaiblissement: il dépend surtout de la fenêtre
+
+          - raideur: elle dépend surtout de la longueur
+
+
+          On choisit donc d’abord la fenêtre d’après la bande coupée, puis la longueur d’après la transition.
+      - motCle: longueur du filtre
+        phrases:
+          - "Combien de points ? Pour la fenêtre de Hamming, un repère : N ≈ 3 · fₛ / Δf. fₛ est le nombre de
+            points par seconde. Δf est la largeur de la transition, en hertz : de 10 à 45 Hz, 35 Hz. On trouve
+            3 × 1 000 / 35 = 86. Le 3 vaut pour nos exigences, 1 % et 40 dB."
+          - "Un repère ne suffit pas : on vérifie. Le programme donne la fenêtre, N, l’ondulation,
+            l’affaiblissement, puis « True » si le gabarit est respecté."
+          - "Avec 87 points, l’ondulation est de 1,13 % : refusé. Avec 89, tout passe. On garde 101 points,
+            pour une marge."
+        formule: N ≈ 3 · fₛ / Δf (fenêtre de Hamming)
+        formuleTex: N \approx \dfrac{3\,f_s}{\Delta f} \quad \text{(Hamming)}
+        code: code/01-fir.py
+        image:
+          fichier: 10-longueur.webp
+          credit: originale
+          alt: "Titre : plus de points, une chute plus raide. Trois gains de 0 à 70 Hz. 41 points : refusé, la courbe
+            descend trop lentement. 101 : accepté. 301 : accepté, chute très raide. Traits à 10 et 45 Hz. En
+            bas : N ≈ 3 × 1000 / 35 = 86, puis vérifier."
+        enSavoirPlus: >-
+          Le nombre 3 vient de nos essais, avec 51 à 401 points et une coupure de 100 Hz : entre un gain de
+          0,99 et un gain de 0,01, la transition mesure 3,0 à 3,1 fois fₛ/N. Avec la fenêtre de Blackman, nous
+          trouvons 4,1. Le manuel de S. W. Smith cité en source propose environ 4 : un repère plus prudent.
+
+
+          ## Le programme
+
+
+          « firwin » calcule les poids. « freqz » donne le gain à chaque fréquence demandée. « passe » et «
+          coupe » sont les deux bandes du gabarit. « boxcar » veut dire : sans fenêtre.
+
+
+          ## Le prix d’une transition étroite
+
+
+          Pour séparer 49 et 50 Hz avec un filtre de ce type, Δf = 1 Hz :
+
+
+          = 3 × 1 000 / 1 = 3 000 points
+
+
+          Il faut 3 s de signal pour chaque sortie, et 3 000 produits. Une transition étroite coûte du temps,
+          quel que soit l’ordinateur.
+      - motCle: coefficients symétriques
+        phrases:
+          - "Lis les 101 poids de gauche à droite, puis de droite à gauche : ce sont les mêmes. Cette symétrie
+            a un effet précieux."
+          - "Toutes les fréquences de la bande passante sortent avec le même retard : celui du poids du
+            milieu, (N − 1)/2 points. Ici, 50 points, donc 50 ms. Le retard seul ne déforme pas le signal."
+          - "Sur un enregistrement, il suffit de reculer la courbe de 50 points. En direct, on ne peut pas :
+            la sortie parle d’il y a 50 ms."
+        formule: retard = (N − 1) / 2 points
+        formuleTex: \text{retard} = \dfrac{N-1}{2} \text{ points}
+        image:
+          fichier: 11-symetrie.webp
+          credit: originale
+          alt: "Titre : mêmes poids à gauche et à droite, un seul retard pour tous. En haut, les poids de 0 à 100,
+            symétriques autour du milieu, 50. En bas, la force et la sortie, la même courbe 50 ms plus tard.
+            En bas : (101 − 1) / 2 = 50 points."
+        enSavoirPlus: >-
+          Pourquoi ? Associe chaque poids à son symétrique. Deux poids égaux, à k points avant et après le
+          milieu, donnent ensemble une onde centrée sur le milieu. Dans H, on peut donc mettre en facteur le
+          retard du milieu, c = (N − 1)/2. Avec θ = 2πf/fₛ, l’angle d’un point :
+
+
+          = H = e^(−i·c·θ) · (réel)
+
+
+          Le facteur réel vaut h[c] plus tous les 2 · h[c + k] · cos(k · θ). Il change la taille, pas le
+          retard. Il peut devenir négatif dans la bande coupée ; l’onde est alors retournée, mais elle est
+          déjà minuscule.
+
+
+          ## La moyenne de 20 points
+
+
+          Elle est symétrique aussi :
+
+
+          = (20 − 1) / 2 = 9,5 points
+
+
+          Avec N pair, le retard tombe entre deux points. Une longueur impaire évite cet ennui.
+    questions:
+      - question: On prend 500 points par seconde. Combien de points faut-il moyenner pour effacer 50 Hz ? Et quel est
+          le retard ?
+        reponse: Un tour de 50 Hz dure 20 ms, donc 10 points. Le retard est (10 − 1)/2 = 4,5 points, soit 9 ms.
+      - question: "Notre gabarit change : la bande coupée commence à 30 Hz. Quelle longueur essayer avec Hamming ?
+          Quel retard ?"
+        reponse: "Δf = 20 Hz, donc N ≈ 3 × 1 000 / 20 = 150. On essaie 151, avec une coupure à 20 Hz : l’ondulation
+          est de 1,1 %, donc refusé. Dès 153 points, le gabarit est respecté. Avec 161, pour une marge, le
+          retard est de 80 points, soit 80 ms."
+      - question: Un filtre a les poids 0,5, 0,3, 0,2. Retarde-t-il toutes les fréquences pareil ?
+        reponse: "Non : ses poids ne sont pas symétriques. Avec 0,25, 0,5, 0,25, ce serait le cas, et le retard serait
+          d’un point."
+  - titre: Filtres IIR
+    introduction: "Notre filtre FIR fait 101 produits par point et répond 50 ms plus tard. Un autre filtre
+      respecte le même gabarit avec 11 produits. Son astuce : se servir de ses propres sorties. Quel en est le
+      prix ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: filtre IIR
+        phrases:
+          - "Reprends la récurrence y[n] = 0,8 · y[n−1] + 0,2 · x[n]. Chaque sortie se sert de la précédente.
+            Après un coup, la réponse diminue sans jamais atteindre exactement zéro : elle est infinie. C’est
+            un filtre IIR (infinite impulse response)."
+          - Plus généralement, on ajoute des entrées récentes, de poids b, et on retire des sorties récentes,
+            de poids a. Le nombre de sorties utilisées est l’ordre, m.
+          - Un tel filtre a des pôles. S’il est causal, il est stable quand tous ses pôles sont strictement
+            dans le cercle de rayon 1.
+        formule: y[n] = somme des b[k] · x[n−k], k de 0 à m, − somme des a[k] · y[n−k], k de 1 à m
+        formuleTex: \begin{gathered} y[n] = \sum_{k=0}^{m} b[k]\,x[n-k] \\ {} - \sum_{k=1}^{m} a[k]\,y[n-k]
+          \end{gathered}
+        image:
+          fichier: 12-recursif.webp
+          credit: originale
+          alt: "Titre : la sortie resservie. x entre dans une boîte « 0,2 x + 0,8 y » ; y en sort et revient dans la
+            boîte, un point plus tard. En dessous, des bâtons de plus en plus petits : après un coup, × 0,8 à
+            chaque fois. En bas : jamais tout à fait zéro, une réponse infinie."
+        enSavoirPlus: >-
+          Dans l’exemple, b[0] = 0,2 et a[1] = −0,8. Le signe moins de la formule redonne +0,8 : c’est la
+          convention de SciPy, vue dans « Laplace, transformée en Z et systèmes linéaires ».
+
+
+          ## Compter les produits
+
+
+          Un filtre d’ordre 5 a 6 poids b et 5 poids a :
+
+
+          = 6 + 5 = 11 produits
+
+
+          Notre FIR en demande 101. Sur un petit processeur, dans un capteur, la différence compte.
+
+
+          ## Ce que l’on perd
+
+
+          - symétrie: une réponse causale et infinie n’a pas de milieu, donc le retard dépend de la fréquence
+
+          - garantie: un FIR est toujours stable, un IIR doit être vérifié
+
+          - fin nette: une perturbation du départ met un temps à s’éteindre
+      - motCle: filtre de Butterworth
+        phrases:
+          - "Le passe-bas de Butterworth a un gain sans ondulation : plat au début, puis il descend toujours.
+            À la coupure f_c, il reste 71 % de l’amplitude, soit −3 dB, quel que soit l’ordre m."
+          - "Un ordre plus grand donne une chute plus raide. L’ordre 5, avec f_c = 17 Hz, respecte notre
+            gabarit : la formule donne 0,008 à 45 Hz."
+          - Alors, pourquoi ne pas prendre le plus grand ordre possible ? Dans le simulateur, un choc de 6 N
+            traverse le filtre. Fais ta prédiction, puis essaie.
+        formule: "|H(f)| = 1 / √(1 + (f / f_c)^(2m))"
+        formuleTex: "|H(f)| = \\dfrac{1}{\\sqrt{1 + (f/f_c)^{2m}}}"
+        simulation: coupure-et-ordre
+        image:
+          fichier: 13-butterworth.webp
+          credit: originale
+          alt: "Titre : Butterworth, coupure 20 Hz : plat, puis descendant. Quatre gains de 0 à 70 Hz, pour les ordres
+            1, 2, 4 (violet) et 8 : tous passent par 0,71 à 20 Hz, et la chute est plus raide quand l’ordre
+            augmente. Trait rouge : bourdonnement, 50 Hz. En bas : plus raide, mais à quel prix ?"
+        enSavoirPlus: >-
+          Le calcul à 45 Hz, avec f_c = 17 Hz et m = 5 :
+
+
+          = (45 / 17)⁵ = 130
+
+          1 / √(1 + 130²) = 0,0077
+
+
+          La formule est celle du filtre continu. SciPy le transforme en récurrence. Près de fₛ/2, les deux
+          gains s’écartent. Ici, à 1 000 points par seconde, ils sont proches : 0,0075 à 45 Hz pour la
+          récurrence.
+
+
+          ## Quel ordre pour notre gabarit ?
+
+
+          « buttord », dans SciPy, donne 5. L’ordre 4 ne tient pas les deux bandes à la fois : si la coupure
+          est assez haute pour garder 10 Hz, il affaiblit trop peu 45 Hz.
+
+
+          ## Ce que montre le simulateur
+
+
+          L’entrée est un choc de 6 N à 300 ms, plus un bourdonnement de ±0,5 N à 50 Hz. Il n’y a ni
+          harmonique ni bruit. La hauteur et le retard sont lus sur le choc filtré seul : le filtre est
+          linéaire, donc on peut séparer les deux.
+      - motCle: sections d’ordre 2
+        phrases:
+          - "Un filtre d’ordre 12 peut s’écrire de deux façons : une seule grande fraction, ou six petits
+            filtres d’ordre 2 à la suite. Sur le papier, c’est le même filtre."
+          - "Essaie avec une coupure de 5 Hz et une entrée constante de 1 N. La grande fraction dépasse un
+            million de newtons : le calcul explose. Les six sections finissent bien à 1,000 N."
+          - Les pôles du vrai filtre sont dans le cercle, mais serrés près de 1. Dans une grande fraction, les
+            arrondis des coefficients suffisent à en pousser un dehors. Écris donc toujours un IIR en
+            sections.
+        formule: H(z) = H₁(z) · H₂(z) · … · H₆(z)
+        formuleTex: H(z) = H_1(z) \cdot H_2(z) \cdots H_6(z)
+        code: code/02-sections.py
+        image:
+          fichier: 14-sections.webp
+          credit: originale
+          alt: "Titre : ordre 12, coupure 5 Hz, deux façons de l’écrire. En haut, une grande fraction : plus de 1 000
+            000 N. Au milieu, six sections d’ordre 2 : 1,000 N. En bas, la sortie des sections pendant 1 s :
+            elle monte et se pose sur 1 N, comme l’entrée."
+        enSavoirPlus: >-
+          Pourquoi une si petite erreur suffit-elle ? Un nombre de la machine est faux d’environ 10⁻¹⁶, en
+          proportion. Imagine 12 pôles tous au même endroit. Changer un coefficient de 10⁻¹⁶ les écarte de :
+
+
+          = (10⁻¹⁶)^(1/12) = 0,05
+
+
+          Nos pôles ne sont pas confondus, mais très proches. Celui qui a le plus grand module est à 0,996 du
+          centre : il lui suffit de 0,004 pour sortir. Avec une section, on ne calcule que deux pôles à la
+          fois, et l’erreur reste minuscule.
+
+
+          ## Le programme
+
+
+          Il donne l’ordre, la coupure, la plus grande sortie et la dernière. D’abord l’ordre 5 à 17 Hz : les
+          deux écritures donnent la même chose. Le danger vient d’un ordre élevé et d’une coupure basse devant
+          fₛ.
+
+
+          La valeur atteinte dépend des derniers chiffres, donc de la machine : le programme affiche seulement
+          « > 1e6 N ». Dans nos 300 essais avec d’autres arrondis, le calcul explose à chaque fois.
+
+
+          Dans SciPy, demande « output="sos" », puis utilise « sosfilt ».
+      - motCle: coupe-bande étroit
+        phrases:
+          - "Pour retirer 50 Hz seulement, place un zéro sur le cercle, à l’angle de 50 Hz : le gain y vaut 0.
+            Place un pôle juste derrière, dans le cercle : un peu plus loin, le gain revient vers 1. Ajoute
+            leurs conjugués."
+          - Le facteur de qualité Q dit si la bande est étroite. f₀ est la fréquence retirée, et la largeur se
+            mesure à −3 dB. Q = 30 donne 1,7 Hz, Q = 5 donne 10 Hz.
+          - Étroit n’est pas toujours mieux. Si le secteur passe à 49,8 Hz, il reste 23 % du bourdonnement
+            avec Q = 30, et 4 % avec Q = 5. Et il faut un second filtre pour 150 Hz.
+        formule: Q = f₀ / largeur de la bande
+        formuleTex: Q = \dfrac{f_0}{\text{largeur de la bande}}
+        image:
+          fichier: 15-coupe-bande.webp
+          credit: originale
+          alt: "Titre : un coupe-bande, étroit ou large ? À gauche, le cercle : ronds sur le bord, « zéro : 50 Hz donne
+            0 » ; croix, « pôle, juste à l’intérieur ». À droite, le gain de 40 à 60 Hz : Q = 30, creux large
+            de 1,7 Hz ; Q = 5, creux large de 10 Hz. En bas : à gauche, pôle dessiné trop loin du bord, pour
+            être vu."
+        enSavoirPlus: >-
+          L’angle de 50 Hz, pour 1 000 points par seconde :
+
+
+          = 360° × 50 / 1 000 = 18°
+
+
+          Le module des pôles vaut 0,995 pour Q = 30 et 0,969 pour Q = 5. Plus la bande est étroite, plus le
+          pôle est près du bord.
+
+
+          ## Pourquoi le gain revient à 1
+
+
+          Loin de 18°, un point du cercle est à peu près à la même distance du zéro et du pôle. Or le gain
+          est, à une constante près, le rapport de ces distances. Ce rapport est donc presque le même partout,
+          sauf tout près.
+
+
+          ## La dérive du secteur
+
+
+          - 49,5 Hz, Q = 30: il reste 52 %
+
+          - 49,5 Hz, Q = 5: il reste 10 %
+
+
+          Mesure donc la fréquence du secteur sur ton enregistrement avant de choisir Q. Dans SciPy, «
+          iirnotch » calcule ce filtre.
+      - motCle: traînée après un choc
+        phrases:
+          - "Un choc contient un peu de toutes les fréquences lentes et moyennes, donc aussi autour de 50 Hz.
+            Le coupe-bande les retire, et cela laisse une trace : une fausse oscillation à 50 Hz."
+          - "Avec Q = 30, le sommet est presque intact : 5,89 N sur 6. Mais 100 ms plus tard, la sortie
+            oscille encore de ±0,14 N, alors que la vraie force est revenue à zéro."
+          - "Avec Q = 5, la sortie descend d’abord à −0,74 N, puis se calme vite. Bande étroite : traînée
+            petite et longue. Bande large : grande et brève. Dans la formule, τ est le temps au bout duquel la
+            traînée est divisée par 2,7."
+        formule: "τ ≈ Q / (π · f₀) : 0,19 s pour Q = 30"
+        formuleTex: "\\begin{gathered} \\tau \\approx \\dfrac{Q}{\\pi f_0} \\\\ Q = 30 : \\tau \\approx 0{,}19\\
+          \\text{s} \\end{gathered}"
+        image:
+          fichier: 16-trainee.webp
+          credit: originale
+          alt: "Titre : après un choc, le filtre continue d’osciller. Zoom de −1 à 1 N, pendant 0,35 s. En haut, étroit,
+            Q = 30 : ±0,14 N après 100 ms, l’oscillation dure. En bas, large, Q = 5 : descend à −0,74 N, puis
+            s’éteint. La vraie force est revenue à 0."
+        enSavoirPlus: >-
+          La traînée est la réponse libre du filtre. À chaque point, elle est multipliée par le module p du
+          pôle. Pour Q = 30, p = 0,9948 :
+
+
+          = −1 / ln(0,9948) = 191 points
+
+
+          On retrouve 0,19 s. Pour Q = 5, on trouve 32 ms.
+
+
+          ## Ce qui reste, en nombres
+
+
+          - Q = 30, après 200 ms: ±0,08 N
+
+          - Q = 5, après 100 ms: ±0,06 N
+
+          - Q = 5, après 200 ms: moins de 0,01 N
+
+
+          ## Un piège de lecture
+
+
+          Cette traînée ressemble à une vibration de la machine. Avant d’y croire, filtre un choc fabriqué,
+          sans bourdonnement. Si l’oscillation apparaît aussi, elle peut venir du filtre.
+
+
+          Le même effet existe au début de l’enregistrement : le filtre met plusieurs τ à « apprendre » le
+          bourdonnement qu’il doit retirer.
+    questions:
+      - question: Un filtre a deux pôles de module 0,98 et un pôle réel en 1,001. Est-il stable ?
+        reponse: "Non. Un seul pôle hors du cercle suffit : son terme est multiplié par 1,001 à chaque point, et
+          grandit sans fin. Après 10 000 points, soit 10 s, il est environ 22 000 fois plus grand."
+      - question: Quel est le gain d’un Butterworth d’ordre 2 et de coupure 10 Hz, à 20 Hz ? Et en décibels ?
+        reponse: "(20/10)⁴ = 16, donc le gain est 1/√17 = 0,24. En décibels : 20 · log₁₀(0,24) = −12 dB, à peu près."
+      - question: Après chaque choc, un enregistrement filtré montre une oscillation de 50 Hz qui dure 0,5 s.
+          Vient-elle de la machine ?
+        reponse: Peut-être pas. Un coupe-bande étroit à 50 Hz laisse une telle traînée. On regarde le signal avant
+          filtrage, et on filtre un choc fabriqué pour comparer.
+  - titre: Le retard et la phase
+    introduction: La sortie d’un filtre arrive après l’entrée. Si tout arrive en retard de la même durée, on
+      recule la courbe et c’est fini. Mais si chaque fréquence a son propre retard ? Et si l’on veut une
+      réponse tout de suite ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: retard de groupe
+        phrases:
+          - Prends un petit paquet d’ondes, toutes proches de la fréquence f. Son enveloppe, c’est-à-dire sa
+            forme générale, sort du filtre avec un certain retard. C’est le retard de groupe τ_g, en secondes.
+          - "Il se lit sur la phase φ, en degrés : c’est sa pente, changée de signe et divisée par 360. Une
+            phase qui descend de 18° par hertz donne 18/360 = 0,05 s."
+          - "Notre FIR a 50 ms pour toute la bande passante. Le Butterworth d’ordre 5 répond plus vite, mais
+            son retard change : 30 ms à 1 Hz, 33,5 ms à 8 Hz, 48 ms vers 16 Hz."
+        formule: τ_g(f) = −(1 / 360) · dφ/df, φ en degrés
+        formuleTex: \tau_g(f) = -\dfrac{1}{360}\,\dfrac{d\varphi}{df}
+        image:
+          fichier: 17-groupe.webp
+          credit: originale
+          alt: "Titre : retard de groupe, le retard à chaque fréquence. De 0 à 30 Hz. FIR, 101 points : une ligne plate
+            à 50 ms. Butterworth 5 : part de 30 ms, monte presque à 50 vers 16 Hz, puis redescend. En vert, la
+            bande passante, 0 à 10 Hz."
+        enSavoirPlus: >-
+          Avec la pulsation ω en radians par seconde et la phase en radians, la même définition s’écrit :
+
+
+          = τ_g = −dφ/dω
+
+
+          L’indice g rappelle « groupe » : τ seul est une constante de temps. SciPy, avec « group_delay »,
+          donne le résultat en points. Ici, un point vaut 1 ms.
+
+
+          ## Le lien avec la symétrie
+
+
+          Un retard de c points ajoute une phase de −360 · f · c/fₛ degrés : une droite. Sa pente est
+          constante, donc τ_g aussi. On parle de phase linéaire.
+
+
+          ## Une précaution
+
+
+          Le retard de groupe décrit un paquet étroit, dont les fréquences ont à peu près le même retard. Pour
+          un choc, qui en contient beaucoup, il n’y a pas un seul retard. Là où le gain est presque nul, il
+          n’a pas d’intérêt.
+
+
+          Pour une onde seule, qui dure, le retard est −φ/(360 · f). À 8 Hz, notre Butterworth donne ainsi
+          31,2 ms, et non 33,5 ms. Avec notre FIR, les deux retards sont égaux.
+      - motCle: retard qui déforme
+        phrases:
+          - Le même choc traverse nos deux passe-bas. Le FIR donne une bosse de 3,6 N, symétrique, 50 ms plus
+            tard. Il a perdu des fréquences, mais celles qui restent sont en ordre.
+          - "Le Butterworth donne 2,7 N, une montée rapide, puis un creux à −0,59 N. Ses fréquences ne sortent
+            pas en même temps : la forme change."
+          - "Pour lire une forme, une largeur ou un instant, préfère un retard constant. Pour répondre vite,
+            un IIR a souvent l’avantage. Mais aucun des deux ne garde ce choc : il contient des fréquences que
+            le gabarit retire."
+        image:
+          fichier: 18-forme.webp
+          credit: originale
+          alt: "Titre : le même choc, à travers deux filtres. Sur 0,3 s : vrai choc de 6 N, étroit ; FIR, 3,6 N,
+            symétrique ; Butterworth, 2,7 N, puis un creux. En bas : Butterworth, ses fréquences sortent à des
+            instants différents."
+        enSavoirPlus: >-
+          Le FIR a aussi deux petits creux, de −0,29 N, un de chaque côté. Ils viennent des fréquences
+          retirées, pas du retard.
+
+
+          ## L’effet sur la force lente
+
+
+          La force lente contient 1 Hz et 8 Hz. Dans le Butterworth, l’onde de 1 Hz sort 30,3 ms plus tard,
+          celle de 8 Hz 31,2 ms plus tard. Un seul décalage ne remet donc pas les deux exactement en place.
+          Avec le meilleur, 31,1 ms :
+
+
+          - FIR: E = 0,011 N
+
+          - Butterworth: E = 0,017 N
+
+
+          Ce 31,1 ms est choisi en connaissant la vraie force. Avec 30,3 ms, on aurait 0,036 N : le décalage
+          compte autant que le filtre.
+
+
+          Le FIR gagne de peu, et son décalage se calcule sans la vérité. Mais il demande 101 produits par
+          point et 50 ms d’attente, contre 11 produits et environ 31 ms. Ce classement vaut pour ce signal et
+          ces deux filtres.
+      - motCle: filtrer dans les deux sens
+        phrases:
+          - "Sur un enregistrement complet, une astuce annule le retard : filtrer, retourner le résultat,
+            filtrer encore, puis retourner. Les deux retards se compensent, à toutes les fréquences."
+          - "Le gain, lui, agit deux fois : il est mis au carré. À la coupure, il reste 50 % au lieu de 71 %.
+            Le sommet du choc est au bon instant, mais il tombe à 2,5 N."
+          - "Et la sortie bouge dès 83 ms avant le choc : elle se sert de l’avenir. C’est donc impossible en
+            temps réel, et trompeur pour dater un début."
+        formule: gain total = |H(f)|², retard nul
+        formuleTex: \begin{gathered} \text{gain total} = |H(f)|^2 \\ \text{retard} = 0 \end{gathered}
+        image:
+          fichier: 19-deux-sens.webp
+          credit: originale
+          alt: "Titre : aller, puis retour, pas de retard, mais… Sur 0,34 s : vrai choc de 6 N ; en pointillé, un seul
+            sens, en retard ; en trait épais, dans les deux sens, 2,5 N, bien centré, avec un creux de chaque
+            côté. Une flèche : bouge avant le choc. En bas : il se sert de l’avenir, jamais en temps réel."
+        enSavoirPlus: >-
+          Nous comptons que la sortie « bouge » quand elle dépasse 1 % du choc, soit 0,06 N. Le filtre est le
+          Butterworth d’ordre 5 à 17 Hz.
+
+
+          ## Les bords
+
+
+          Au départ et à la fin, le filtre ne connaît pas la suite. SciPy (« sosfiltfilt » ou « filtfilt »)
+          prolonge le signal en le retournant autour de son premier et de son dernier point. Si ce point porte
+          du bourdonnement, le prolongement est faux. Sur notre force lente, avec 1 000 tirages du bruit et de
+          la phase du secteur, la pire erreur vaut :
+
+
+          - au milieu: jamais plus de 0,1 N
+
+          - 100 premières ms: de presque 0 à plus de 0,6 N
+
+          - 100 dernières ms: de plus de 0,7 à moins de 1 N
+
+
+          Enregistre donc plus long, puis jette les bords.
+
+
+          ## Refaire le gabarit
+
+
+          Le gain au carré change tout : 0,99 devient 0,98, et 0,01 devient 0,0001. Vérifie le gabarit sur
+          |H|², pas sur |H|.
+      - motCle: régime transitoire
+        phrases:
+          - Allume le filtre alors que la force vaut déjà 10 N, sans bouger. Par défaut, il croit que tout
+            valait 0 avant. Il voit donc un saut de 0 à 10 N.
+          - Le Butterworth d’ordre 5 donne 1,2 N après 20 ms, dépasse jusqu’à 11,3 N à 59 ms, et ne reste à
+            moins de 0,1 N de la vérité qu’après 130 ms. Ce départ s’appelle le régime transitoire.
+          - "Deux remèdes : jeter le début, ou donner de bonnes conditions initiales. On règle alors la
+            mémoire du filtre comme si la force valait 10 N depuis toujours."
+        image:
+          fichier: 20-depart.webp
+          credit: originale
+          alt: "Titre : force constante de 10 N, filtre tout juste allumé. Sur 250 ms, la sortie part de 0, monte
+            jusqu’à 11,3 N, puis se pose sur la vraie valeur, 10 N, en pointillé. En bas : stable à 0,1 N près
+            après 130 ms."
+        enSavoirPlus: >-
+          Dans SciPy, « sosfilt_zi » donne la mémoire qui convient à une entrée constante de 1. On la
+          multiplie par la première valeur, puis on la passe à « sosfilt ». Avec 10 N constants, la sortie
+          vaut alors 10 N dès le premier point.
+
+
+          ## Une limite
+
+
+          Ce réglage suppose une entrée constante avant le départ. Si la première valeur contient du
+          bourdonnement ou du bruit, on part de cette valeur fausse. Avec une vraie mesure, il reste donc un
+          petit transitoire.
+
+
+          ## Pour un FIR
+
+
+          Son départ est plus simple : la mémoire contient N − 1 points. Après 100 ms, notre FIR de 101 points
+          a tout oublié de ce qui précède.
+
+
+          ## Combien jeter ?
+
+
+          Le plus grand module des pôles du Butterworth vaut 0,968 :
+
+
+          = 0,968¹⁴⁰ = 0,01
+
+
+          Au bout de 140 points environ, il ne reste que 1 % de ce terme.
+      - motCle: retirer sans abîmer
+        phrases:
+          - "Voici la réponse. Éloigne d’abord les câbles, et filtre avant de numériser. Puis choisis d’après
+            ce que contient ta mesure. Le programme donne, par filtre : E sur la force lente seule, puis le
+            sommet du choc et la traînée 100 ms après."
+          - "Force lente seule, sous 10 Hz : le FIR de 101 points ramène E de 0,37 à 0,011 N, avec 50 ms de
+            retard. Avec un choc, il est à refuser : 6 N deviennent 3,6 N. Deux coupe-bande étroits, à 50 et
+            150 Hz, gardent 5,89 N. Sur la force lente seule, ils laissent E = 0,05 N, surtout le bruit du
+            capteur. Après le choc, ils laissent une traînée de ±0,14 N."
+          - "Conditions : si le secteur passe à 49,8 Hz, leur E monte à 0,115 N sur la force lente. Et aucun
+            de ces filtres ne sépare une vraie vibration de 50 Hz du bourdonnement."
+        code: code/03-comparer.py
+        image:
+          fichier: 21-reponse.webp
+          credit: originale
+          alt: "Titre : quel filtre ? Cela dépend de la force. À gauche, force lente seule : passe-bas FIR, écart 0,37 →
+            0,011 N, prix : 50 ms de retard. À droite, avec un choc : deux coupe-bande, sommet 6 → 5,89 N,
+            prix : une traînée. En bas : protéger les câbles, et filtrer avant d’échantillonner."
+        enSavoirPlus: >-
+          Trois lignes du programme, dans l’ordre E, sommet, traînée. « 0 » veut dire sans filtre, « 20 ms »
+          la moyenne.
+
+
+          - FIR 101: 0,011 N ; 3,60 N ; 0,00 N
+
+          - Butter 5: 0,017 N ; 2,74 N ; 0,07 N
+
+          - 50+150 Hz: 0,050 N ; 5,89 N ; 0,14 N
+
+
+          ## Comment il compare
+
+
+          « lente » est la force lente, « choc » le choc, « parasite » le bourdonnement et le bruit. Chaque
+          sortie est avancée du retard du filtre. Pour « Butter 5 », ce décalage, 31,1 ms, est le meilleur :
+          on l’a trouvé en connaissant la vraie force. E est calculé de 1 à 3 s, loin des bords, sans le choc.
+
+
+          Si l’on calcule E avec le choc, le FIR donne 0,17 N et les deux coupe-bande 0,06 N.
+
+
+          ## Ce qui changerait la réponse
+
+
+          - un choc plus lent, de 100 ms: un passe-bas peut le garder
+
+          - une commande en direct: 50 ms peuvent être de trop
+    questions:
+      - question: La phase d’un filtre descend de 36° quand la fréquence passe de 5 à 6 Hz. Quel est son retard de
+          groupe vers 5,5 Hz ?
+        reponse: "La pente est de −36° par hertz : 36/360 = 0,1 s, soit 100 ms."
+      - question: "Un collègue filtre dans les deux sens la mesure d’une presse, puis écrit : « la force monte avant
+          le contact ». Que réponds-tu ?"
+        reponse: "Ce filtrage se sert de l’avenir : la sortie peut bouger avant le choc. Il faut regarder le signal
+          brut, ou un filtre causal, avant de conclure."
+      - question: Une commande doit réagir en moins de 20 ms. Peut-elle utiliser notre FIR de 101 points ? Et la
+          moyenne sur 20 ms ?
+        reponse: "Le FIR a 50 ms de retard : non. La moyenne a 9,5 ms de retard : oui, si l’on accepte un gain de 0,94
+          à 10 Hz et des chocs très aplatis."
+  - titre: Fourier et filtres en deux dimensions
+    introduction: La pièce sort de la presse, et une caméra la photographie. L’image montre des rayures
+      régulières, à cause d’un tissu posé dessous. C’est encore un bourdonnement, mais dans l’espace. Nos
+      filtres marchent-ils encore ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: transformée de Fourier en deux dimensions
+        phrases:
+          - Notre image a 256 × 256 pixels. Un disque de niveau 150, la pièce, est posé sur un fond de niveau
+            50. Des rayures obliques ajoutent ±20.
+          - "Dans une image, une onde a une direction. Il faut deux nombres : u tours sur la largeur, v tours
+            sur la hauteur. La FFT en deux dimensions donne, pour chaque couple (u, v), la force et la phase
+            de cette onde."
+          - Les rayures font environ 40 tours en largeur et 24 en hauteur. Elles donnent une paire de points
+            opposés, (40, 24) et (−40, −24). Au centre, (0, 0) porte la moyenne de l’image. Dans la formule, x
+            et y sont la position du pixel.
+        formule: F(u, v) = somme sur x et y de image(x, y) · e^(−i2π(u·x + v·y)/256)
+        formuleTex: \begin{gathered} F(u,v) = \sum_{x,\,y} \text{image}(x,y) \\ \times\, e^{-i2\pi(ux+vy)/256}
+          \end{gathered}
+        image:
+          fichier: 22-fft2.webp
+          credit: originale
+          alt: "Titre : une trame tissée, une paire de points. À gauche, une partie de l’image : un disque clair sur un
+            fond sombre, couvert de rayures obliques. À droite, ses fréquences : un point au centre, la
+            moyenne, et deux points opposés, (40, 24) et (−40, −24). En bas : tours sur la largeur, tours sur
+            la hauteur."
+        enSavoirPlus: >-
+          Le calcul se fait en deux fois : une FFT sur chaque ligne, puis une FFT sur chaque colonne du
+          résultat. Cela marche car l’exponentielle est un produit :
+
+
+          = e^(−i2πux/256)
+
+          · e^(−i2πvy/256)
+
+
+          ## Deux points pour une onde
+
+
+          Un cosinus réel est la somme de deux exponentielles opposées, comme en une dimension. Pour garder
+          une image réelle, on modifie toujours les deux points ensemble.
+
+
+          ## La distance entre deux rayures
+
+
+          Le nombre total de tours donne l’écart, compté en travers des rayures :
+
+
+          = √(40² + 24²) = 46,6 tours
+
+          256 / 46,6 = 5,5 pixels
+
+
+          « La vision sans réseau de neurones » montre l’idée avec quelques bandes. Ici, on mesure ce que le
+          filtre coûte. Le plan se dessine d’habitude avec (0, 0) au centre ; NumPy le range dans un coin.
+      - motCle: retirer une trame
+        phrases:
+          - "Mets à zéro un petit disque autour de chacun des deux points, puis reviens à l’image. C’est un
+            coupe-bande en deux dimensions. Il marche parce que la trame est régulière : elle tient près de
+            deux points. Pour lisser ou trouver un bord, travaille plutôt sur les pixels."
+          - "Quel rayon choisir, en tours ? Le programme mesure l’écart typique avec la vraie image, en
+            niveaux de gris : 14,1 avant filtrage. Rayon 1 : 7,5, il reste de la trame. Rayon 16 : 2,4. Rayon
+            30 : 3,6, car on abîme le bord de la pièce."
+          - "Le meilleur rayon dépend de l’image et de la zone jugée : sans le bord de l’image, c’est environ
+            8, et non 16. Ici, on l’a trouvé en connaissant la vérité. Pour une vraie photo, fais l’essai sur
+            une image fabriquée."
+        code: code/04-trame.py
+        image:
+          fichier: 23-trame.webp
+          credit: originale
+          alt: "Titre : quelle taille de trou autour de chaque point ? Écart avec la vraie image, en niveaux de gris,
+            selon le rayon du trou. Deux courbes descendent puis remontent. Image entière : 16 est le
+            meilleur. Sans son bord : 8 est le meilleur. Trop petit : il reste de la trame. Trop grand : le
+            bord s’en va."
+        enSavoirPlus: >-
+          Un bord contient beaucoup de fréquences. Pour cette raison, le manuel de S. W. Smith cité en source
+          déconseille en général de modifier une image par ses fréquences. Une trame régulière s’y prête
+          mieux.
+
+
+          ## Pourquoi un trou, et pas deux points
+
+
+          La trame fait en réalité 40,3 tours sur 24,4. C’est la fuite spectrale d’« Échantillonnage, TFD et
+          FFT » : l’image ne se raccorde pas d’un côté à l’autre.
+
+
+          ## Où est l’erreur ?
+
+
+          Le second nombre du programme ignore 32 pixels tout autour de l’image. Avec un rayon de 8, l’écart
+          passe ainsi de 2,9 à 1,1 : l’erreur est surtout au bord, là où la trame ne se raccorde pas. Dans
+          cette zone centrale, le rayon 16 donne 1,9, et les rayons de 6 à 9 se valent.
+
+
+          ## Deux améliorations
+
+
+          - garder une marge: laisse de la place autour de la pièce, puis coupe-la
+
+          - adoucir le trou: un bord progressif fait moins d’ondulations
+      - motCle: rebonds près d’un bord
+        phrases:
+          - Prends la pièce sans trame, et ne garde que les ondes de moins de 20 tours. Si l’on coupe d’un
+            coup, des vagues apparaissent près du bord. Les niveaux vont de 41 à 163, alors que la vraie image
+            va de 50 à 150.
+          - Si le gain descend en douceur, selon une courbe en cloche, dite gaussienne, les niveaux restent
+            entre 50 et 150. Le bord est flou dans les deux cas.
+          - "Pour une mesure, attention : lisser déplace aussi un bord courbe. Le rayon du disque, lu à
+            mi-hauteur, diminue d’environ σ²/(2R). σ est l’écart type du flou et R le rayon, en pixels. Pour σ
+            = 5 et R = 60, on perd 0,21 pixel."
+        formule: recul du bord ≈ σ² / (2 · R), si σ est petit devant R
+        formuleTex: \begin{gathered} \text{recul du bord} \approx \dfrac{\sigma^2}{2R} \\ \sigma \text{ petit devant }
+          R \end{gathered}
+        image:
+          fichier: 24-rebonds.webp
+          credit: originale
+          alt: "Titre : une coupure brutale laisse des vagues près du bord. Niveau de gris sur une ligne de l’image, de
+            l’intérieur de la pièce vers le fond. La vraie pièce passe de 150 à 50 d’un coup. Coupure brutale
+            : des vagues, de 41 à 163. Coupure douce : de 50 à 150, sans vague. Ces nombres valent pour
+            l’image entière."
+        enSavoirPlus: >-
+          C’est encore le phénomène de Gibbs. Les deux filtres gardent la moitié de l’amplitude à 20 tours.
+          Pour la courbe en cloche, cela correspond à un flou d’écart type 2,4 pixels.
+
+
+          ## Le recul du bord
+
+
+          Au bord d’un disque, il y a un peu plus de fond que de pièce autour d’un pixel : le contour recule.
+
+
+          Près du bord, le cercle s’écarte de sa tangente de y²/(2R), à la distance y du point de contact. Le
+          flou fait la moyenne de cet écart, et la moyenne de y² vaut σ². D’où σ²/(2R), si σ est petit devant
+          R. Nos calculs, pour R = 60 :
+
+
+          - σ = 2,4: 0,05 pixel
+
+          - σ = 3: 0,08 pixel
+
+          - σ = 5: 0,21 pixel
+
+
+          Un bord droit, loin des coins, ne recule pas avec un flou symétrique. Pour un petit disque ou un
+          petit trou, l’effet grandit et la formule ne suffit plus : pour R = 5 et σ = 3, on perd 1,13 pixel,
+          et non 0,9.
+      - motCle: filtre séparable
+        phrases:
+          - Sans passer par les fréquences, on peut convoluer l’image avec un petit tableau de poids. Un
+            tableau de 15 × 15 demande 225 produits par pixel.
+          - "La gaussienne a un avantage : son tableau est le produit d’une colonne par une ligne. On filtre
+            donc les lignes, puis les colonnes : 15 + 15 = 30 produits, pour le même résultat. Un tel filtre
+            est séparable."
+          - "Le filtre médian, qui prend la valeur du milieu des voisins, n’est pas linéaire : il n’a ni
+            réponse impulsionnelle utile ni gain par fréquence."
+        formule: poids(x, y) = g(x) · g(y)
+        formuleTex: \text{poids}(x,y) = g(x)\,g(y)
+        image:
+          fichier: 25-separable.webp
+          credit: originale
+          alt: "Titre : un tableau, ou une ligne puis une colonne. À gauche, une tache ronde de 15 × 15 = 225 cases,
+            foncée au centre. À droite, une ligne et une colonne de 15 cases : 15 + 15 = 30. Produits pour
+            chaque pixel, même résultat. Foncé : grand poids."
+        enSavoirPlus: >-
+          Pourquoi la gaussienne se sépare :
+
+
+          = e^(−(x² + y²) / (2σ²))
+
+          = e^(−x²/(2σ²))
+
+          · e^(−y²/(2σ²))
+
+
+          Une moyenne sur un carré se sépare aussi. Une moyenne sur un disque, non.
+
+
+          ## Quand préférer la FFT
+
+
+          Pour un grand tableau qui ne se sépare pas, passer par la FFT coûte souvent moins cher. Pense alors
+          aux zéros autour de l’image, comme dans « Échantillonnage, TFD et FFT ».
+
+
+          ## La médiane n’est pas linéaire
+
+
+          Trois pixels, (0, 0, 9) : médiane 0. Trois autres, (0, 9, 0) : médiane 0. Leur somme, (0, 9, 9), a
+          une médiane de 9, et non de 0. Un seul contre-exemple suffit. Cela ne la rend pas mauvaise : contre
+          quelques pixels aberrants, elle fait souvent mieux qu’une moyenne. Mais nos calculs de gain ne s’y
+          appliquent pas.
+      - motCle: bords de l’image
+        phrases:
+          - Au bord de l’image, le tableau de poids dépasse. Que mettre dehors ? Essaie avec une image unie,
+            de niveau 100, et un flou gaussien d’écart type 3 pixels.
+          - "Avec des zéros dehors, le bord tombe à 57 et le coin à 32 : on a créé une ombre. Avec un miroir,
+            l’image reste à 100 partout. La FFT, elle, colle le bord opposé."
+          - "Aucun de ces choix n’invente la vraie suite de l’image. Ne mesure rien dans cette bande : ici, 12
+            pixels, soit quatre écarts types. Cadre plus large que la pièce."
+        image:
+          fichier: 26-bords.webp
+          credit: originale
+          alt: "Titre : une image unie, 100 partout, puis lissée. Niveau selon la distance au bord, jusqu’à 23 pixels.
+            Miroir dehors : reste à 100. Zéros dehors : trop sombre, 57 au bord, puis la courbe rejoint 100.
+            En bas : lissage, 3 pixels d’écart type."
+        enSavoirPlus: >-
+          Pourquoi 57, et non 50 ? Le pixel du bord compte lui-même. La moitié des poids voisins tombe dehors,
+          mais pas le sien, qui vaut 0,13 :
+
+
+          = 0,13 + (1 − 0,13) / 2 = 0,57
+
+
+          Dans le coin, l’effet joue deux fois, en largeur et en hauteur :
+
+
+          = 0,57 × 0,57 = 0,32
+
+
+          ## Dans SciPy
+
+
+          « gaussian_filter » a un réglage « mode ». Sa valeur par défaut est « reflect », le miroir. «
+          constant » met des zéros, « wrap » colle le bord opposé. Le tableau s’arrête à quatre écarts types,
+          sauf demande contraire. D’autres fonctions ont d’autres habitudes : « convolve2d », par exemple, met
+          des zéros.
+
+
+          ## Même histoire en une dimension
+
+
+          Le régime transitoire d’un filtre est un effet de bord : avant le départ, on a mis des zéros.
+      - motCle: vérifier un filtre
+        phrases:
+          - "Un filtre mélange des points voisins : leurs erreurs se ressemblent ensuite. Après notre FIR, le
+            bruit de deux points qui se suivent a une corrélation de 0,996. Cent points filtrés ne valent pas
+            cent mesures indépendantes."
+          - "Exemple : la moyenne de 100 points a une erreur typique de 0,005 N, avec ou sans ce filtre.
+            Diviser le bruit filtré, 0,011 N, par √100 donnerait 0,001 N : bien trop beau."
+          - "Dernier piège : régler le filtre sur les données mêmes que l’on veut nettoyer. Un coupe-bande
+            étroit, calé sur 49,8 Hz le premier jour, efface tout. Le lendemain, à 50,1 Hz, il laisse ±0,17 N
+            sur ±0,5. Choisis sur un enregistrement, juge sur un autre."
+        image:
+          fichier: 27-verifier.webp
+          credit: originale
+          alt: "Titre : réglé le jour 1, jugé le jour 2. Coupe-bande étroit calé à 49,8 Hz. Jour 1, secteur à 49,8 Hz :
+            bourdonnement restant 0 N, ligne plate. Jour 2, secteur à 50,1 Hz : reste ±0,17 N, une onde. En
+            bas : 100 points filtrés ne sont pas 100 mesures indépendantes."
+        enSavoirPlus: >-
+          Le bruit du capteur est blanc : ses points sont indépendants. Après un filtre FIR, chaque sortie est
+          une somme pondérée. Son écart type est celui du bruit, multiplié par la racine de la somme des h[k]²
+          :
+
+
+          = 0,05 × √0,047 = 0,011 N
+
+
+          Deux sorties voisines partagent 100 entrées sur 101. Dix points plus loin, la corrélation est encore
+          de 0,63.
+
+
+          ## La moyenne n’y gagne rien
+
+
+          Une moyenne est déjà un passe-bas. Filtrer avant ne lui apporte presque rien contre un bruit blanc :
+          0,0049 N avec filtre, 0,0050 N sans, sur 4 000 essais. Le filtre sert à lire la courbe, pas à créer
+          de l’information.
+
+
+          ## À noter à côté du résultat
+
+
+          - le filtre: type, coupure, longueur ou ordre
+
+          - le retard: et s’il a été compensé
+
+          - les bords: ce qui a été jeté
+
+          - l’essai: sur quel signal connu, avec quel écart
+    questions:
+      - question: Une image de 512 pixels de large montre des rayures verticales, une tous les 8 pixels. Où sont ses
+          deux points dans le plan (u, v) ?
+        reponse: "Il y a 512/8 = 64 tours en largeur et aucun en hauteur : (64, 0) et (−64, 0). Si les rayures ne sont
+          pas de simples sinusoïdes, on trouve aussi des harmoniques, comme (128, 0)."
+      - question: On lisse l’image d’un trou de rayon 20 pixels avec une gaussienne d’écart type 2. De combien son
+          bord se déplace-t-il, à peu près ? Dans quel sens ?
+        reponse: "σ²/(2R) = 4/40 = 0,1 pixel. Le contour se resserre vers le centre du trou : son rayon paraît plus
+          petit, 19,9 pixels environ."
+      - question: Un tableau de poids fait 31 × 31. Combien de produits par pixel, en direct, puis s’il est séparable ?
+        reponse: "En direct : 31² = 961. Séparable : 31 + 31 = 62, soit 15,5 fois moins."
+      - question: Un article donne une moyenne « à 0,001 N près », car il divise l’écart type du signal filtré par √n.
+          Que vérifies-tu ?
+        reponse: "Si les points filtrés sont indépendants : ils ne le sont presque jamais. On calcule l’incertitude
+          avec les points d’avant le filtre, ou en répétant toute la mesure."

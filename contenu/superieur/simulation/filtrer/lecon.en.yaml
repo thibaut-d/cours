@@ -1,0 +1,1352 @@
+# Leçon en brouillon (vague 5, leçon F4, spécialisation).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : licence. Frontière : ni ondelettes ni temps-fréquence (F5), ni filtre de Kalman (K3). Les filtres d’image
+# usuels sont dans « La vision sans réseau de neurones » et « La vision, de la caméra à l’image ».
+# Inventés, et dits comme tels : la presse, la force, le bourdonnement, le bruit, l’image et le gabarit.
+# Cas suivi : 1 000 points par seconde ; force lente 10 + 3 sin(2π t) + sin(2π 8 t) N ; choc en cloche de 6 N, large de
+# 12 ms ; secteur ±0,5 N à 50 Hz et ±0,15 N à 150 Hz ; bruit d’écart type 0,05 N (graine 2026).
+# Gabarit : gain à 1 % près de 0 à 10 Hz, au plus 0,01 dès 45 Hz.
+# Lettres : x entrée, y sortie, h réponse impulsionnelle, H fonction de transfert, p pôle, n numéro du point, comme dans
+# « Laplace, transformée en Z et systèmes linéaires » ; k numéro d’un coefficient, N longueur du filtre FIR, m ordre,
+# Q facteur de qualité, τ_g retard de groupe (τ : durée d’extinction), u et v tours par image, σ écart type, R rayon.
+# Nombres : programmes de code/ et scripts/simulation/filtrer.py. Schémas : scripts/figures-simulation.
+titre: Filtering a signal and an image
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 55
+langue: en
+statut: brouillon
+resume: A force sensor hums at 50 Hz. Write down what you demand from a filter, build two kinds, measure their
+  delay and their damage, then remove a woven pattern from an image.
+sources:
+  - libelle: "J. O. Smith (Stanford, CCRMA) · Spectral Audio Signal Processing: window method, truncated sinc"
+    url: https://ccrma.stanford.edu/~jos/sasp/Window_Method_FIR_Filter.html
+  - libelle: "J. O. Smith · Introduction to Digital Filters: symmetric coefficients, delay (N − 1)/2"
+    url: https://ccrma.stanford.edu/~jos/filters/Linear_Phase_Filters_Symmetric_Impulse.html
+  - libelle: "J. O. Smith · Introduction to Digital Filters: definition of group delay"
+    url: https://ccrma.stanford.edu/~jos/filters/Group_Delay.html
+  - libelle: "S. W. Smith · The Scientist and Engineer’s Guide to DSP, chapter 16: Hamming window, length and
+      transition"
+    url: https://www.dspguide.com/ch16/2.htm
+  - libelle: "S. W. Smith · chapter 24: separable convolution, cost, the Gaussian case"
+    url: https://www.dspguide.com/ch24/3.htm
+  - libelle: "S. W. Smith · chapter 24: Fourier transform of an image, pairs of points"
+    url: https://www.dspguide.com/ch24/5.htm
+  - libelle: "Notch Filters without Transient Effects (arXiv 2406.10706): 50 or 60 Hz depending on the region,
+      long transients of narrow notch filters"
+    url: https://arxiv.org/html/2406.10706v1
+  - libelle: "SciPy 1.16 · scipy.signal.firwin: length, cut-off at half the amplitude, window"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.signal.firwin.html
+  - libelle: "SciPy 1.16 · scipy.signal.butter: cut-off at −3 dB, second-order sections recommended"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.signal.butter.html
+  - libelle: "SciPy 1.16 · scipy.signal.iirnotch: notch filter and quality factor"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.signal.iirnotch.html
+  - libelle: "SciPy 1.16 · scipy.signal.sosfiltfilt: forward-backward filtering, padding at the ends"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.signal.sosfiltfilt.html
+  - libelle: "SciPy 1.16 · scipy.signal.sosfilt_zi: initial conditions"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.signal.sosfilt_zi.html
+  - libelle: "SciPy 1.16 · scipy.ndimage.gaussian_filter: sequence of one-dimensional filters, image borders"
+    url: https://docs.scipy.org/doc/scipy-1.16.1/reference/generated/scipy.ndimage.gaussian_filter.html
+introduction: >-
+  A press pushes on a part. A sensor measures the force, 1,000 times per second. But a regular wave is added
+  to the curve: the wires of the electrical supply, the “mains”, run close by. How can you remove this hum
+  without damaging the measurement?
+
+
+  We first write down what we demand. We then build two families of filters, and measure what each one removes
+  in excess. We also look at the delay they add. The last chapter moves on to images.
+
+
+  You need “Laplace, the Z transform and linear systems”, for the impulse response, poles and decibels,
+  “Sampling, the DFT and the FFT”, for aliasing and windows, and “Fourier and convolution”. The four programs
+  use Python, NumPy and SciPy.
+
+
+  At the end, you will be able to design a filter, give its delay and say what it damages. The press, the
+  forces, the noise, the image and the demands are made up. So we know the true force, which never happens
+  with a real measurement.
+chapitres:
+  - titre: A specification to meet
+    introduction: The press curve trembles, 50 times per second. A colleague suggests “smoothing it a little”. But
+      how much? And how do you know that the true force has survived? Before choosing a filter, we write down
+      what it must keep and what it must remove.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: mains hum
+        phrases:
+          - "The true force is slow: about 10 N, with an oscillation of ±3 N at 1 Hz and another of ±1 N at 8
+            Hz. Sometimes the press hits the part: a shock of 6 N, 12 ms wide."
+          - "The mains adds a wave of ±0.5 N at 50 Hz. In some countries, it is 60 Hz. It also adds harmonics,
+            that is, multiples of 50: here, ±0.15 N at 150 Hz."
+          - "Finally, the sensor adds a little random noise, with a standard deviation of 0.05 N. Remember the
+            two situations, slow force alone or with a shock: they will not have the same answer."
+        image:
+          fichier: 01-bourdonnement.webp
+          credit: originale
+          alt: "Title: a slow force, and the mains on top. Over 0.5 s, the true force waves between 7 and 15 N; the
+            measured curve trembles around it. At the bottom: hum, ±0.5 N at 50 Hz, ±0.15 N at 150 Hz;
+            sometimes, a shock of 6 N comes too."
+        enSavoirPlus: >-
+          The best filter is the one you do not need. Before any calculation, move the power cables away,
+          shield the sensor wires and measure again.
+
+
+          ## Letters to watch
+
+
+          - x and y: the input and output of the filter; in chapter 5, the position of a pixel
+
+          - n: the number of a point
+
+          - k: the number of a coefficient
+
+          - N: the length of a filter, not of the recording
+
+          - m: the order of a filter
+
+
+          ## Why “50 Hz” is not quite 50
+
+
+          The mains frequency moves a little with production and consumption. So we will also try 49.8 Hz, a
+          value chosen for the example. A filter that is too narrow can miss its target.
+      - motCle: filter before digitising
+        phrases:
+          - "A slow recorder takes only 40 points per second. The 50 Hz hum folds: in the points, it becomes a
+            10 Hz wave."
+          - This false wave is right next to the true oscillation at 8 Hz. No calculation on these points can
+            tell that it comes from 50 Hz.
+          - "So you need a filter before the converter: a small electrical circuit. Our own sensor takes 1,000
+            points per second. There, 50 and 150 Hz stay in their place, and a program can remove them."
+        formule: "frequency read: 50 − 40 = 10 Hz"
+        formuleTex: "\\text{frequency read: } 50 - 40 = 10\\ \\text{Hz}"
+        image:
+          fichier: 02-avant.webp
+          credit: originale
+          alt: "Title: 40 points per second: 50 Hz becomes 10 Hz. A thin, tight wave, the true 50 Hz hum, and a thick,
+            slow 10 Hz wave go through the same points, over 0.3 s. At the bottom: so filter before taking the
+            points."
+        enSavoirPlus: >-
+          This is the rule from “Sampling, the DFT and the FFT”: take away from the frequency the nearest
+          multiple of fₛ, where fₛ is the number of points per second.
+
+
+          ## And at 1,000 points per second?
+
+
+          A wave folds into our useful range, from 0 to 10 Hz, if its frequency is close to 1,000 Hz:
+
+
+          = 1,000 − 990 = 10 Hz
+
+
+          So the circuit placed before must keep 10 Hz and weaken what lies above 990 Hz. Between the two, it
+          has plenty of room. A simple RC circuit, with a cut-off at 100 Hz, gives:
+
+
+          - at 10 Hz: 99.5% of the amplitude stays
+
+          - at 990 Hz: 10% stays
+
+
+          So taking many points makes the circuit easier to build. If 10% is still too much, you need a
+          steeper circuit.
+      - motCle: low-pass and band-stop
+        phrases:
+          - Send a sine of frequency f into a stable filter. Out comes a sine of the same frequency, with
+            another size. The gain |H(f)| is the ratio of the two amplitudes, once the start is over.
+          - A low-pass filter keeps the slow waves and weakens the fast ones. A band-stop filter keeps
+            everything except a narrow band.
+          - If the true force is always slower than the hum, a low-pass filter will do. A shock contains
+            frequencies on both sides of 50 Hz. Then you think of a band-stop filter.
+        formule: "|H(f)| = output amplitude / input amplitude"
+        formuleTex: "|H(f)| = \\dfrac{\\text{output amplitude}}{\\text{input amplitude}}"
+        image:
+          fichier: 03-types.webp
+          credit: originale
+          alt: "Title: gain: how much of each frequency stays. Two curves from 0 to 100 Hz, with a line at 50 Hz, the
+            hum. At the top, low-pass, keeps the slow: the curve starts at 1 and falls to 0. At the bottom,
+            band-stop, removes one band: 1, except for a dip at 50 Hz."
+        enSavoirPlus: >-
+          There are two other common filters:
+
+
+          - high-pass: it removes the slow part, a drift for example
+
+          - band-pass: it keeps only one band
+
+
+          ## Calculating a gain
+
+
+          In “Laplace, the Z transform and linear systems”, z is e^(s · Tₛ). For a sine, we therefore take a
+          point of the unit circle, at the angle 2πf/fₛ. The filter y[n] = 0.8 · y[n−1] + 0.2 · x[n] has, at
+          50 Hz, an angle of 18°:
+
+
+          = |1 − 0.8 · z⁻¹| = 0.344
+
+          0.2 / 0.344 = 0.58
+
+
+          It keeps 58% of the hum. In decibels, a gain of 0.1 is −20 dB, a gain of 0.01 is −40 dB. We also say
+          “an attenuation of 40 dB”.
+      - motCle: filter specification
+        phrases:
+          - A specification writes down what you demand from the gain, before choosing the filter. Ours is
+            made for the slow force, without a shock.
+          - "Pass band, from 0 to 10 Hz: the gain stays between 0.99 and 1.01. Its small variations are called
+            ripple. Stop band, from 45 Hz: the gain is at most 0.01, an attenuation of at least 40 dB."
+          - "Between 10 and 45 Hz, we demand nothing: this is the transition band. With this specification,
+            the ±0.5 N at 50 Hz become at most ±0.005 N."
+        formule: 0.99 ≤ |H| ≤ 1.01 from 0 to 10 Hz; |H| ≤ 0.01 from 45 Hz
+        formuleTex: \begin{gathered} 0.99 \le |H| \le 1.01 \\ \text{from 0 to 10 Hz} \\ |H| \le 0.01 \text{ from 45
+          Hz} \end{gathered}
+        image:
+          fichier: 04-gabarit.webp
+          credit: originale
+          alt: "Title: the specification comes before the filter. Gain from 0 to 70 Hz. From 0 to 10 Hz, pass, ± 1 %: a
+            narrow corridor around 1. From 45 Hz, stop: at most 0.01. Between the two, transition. A blue
+            curve goes through the corridors. Orange: the gain must not go there."
+        enSavoirPlus: >-
+          Each number comes from a need:
+
+
+          - 10 Hz: the true force goes up to 8 Hz, plus a margin
+
+          - 1%: at most 0.01 N on the ±1 N wave, and 0.03 N on the ±3 N one; the constant force needs a gain
+          of 1 at 0 Hz, which our filters have
+
+          - 40 dB: the hum drops below the sensor noise, 0.05 N
+
+          - 45 Hz: a margin, because the mains is not always at 50.0 Hz
+
+
+          ## Why accept a transition
+
+
+          A filter cannot jump from 1 to 0. The narrower the transition, the more points it needs, and so the
+          more time. Ask only for what you need.
+
+
+          ## The check
+
+
+          A specification can be checked: calculate the gain on a fine grid of frequencies, and look for the
+          worst value. The card “filter length” does it with a program.
+      - motCle: measuring the damage
+        phrases:
+          - "“Without damaging” is not an impression: it can be measured. Here, we know the true force, since
+            we made it. So we compare the filter output with it, after removing its delay."
+          - "Two numbers will be enough. E is the typical gap, in newtons, for the slow force. It is 0.37 N
+            before any filter. The other is the height of the shock: 6 N at the start."
+          - A smooth curve is not always right. With a real measurement, first try your filter on a made-up
+            signal that looks like it.
+        formule: E = √(mean of (output − true force)²)
+        formuleTex: \begin{gathered} E = \sqrt{\text{mean of } e^2} \\ e = \text{output} - \text{true force}
+          \end{gathered}
+        image:
+          fichier: 05-erreur.webp
+          credit: originale
+          alt: "Title: is it damaged? compare with the known truth. At the top, before the filter: the curve trembles,
+            typical gap 0.37 N. At the bottom, after a filter: a smooth curve, typical gap “?”. Dashed: the
+            true force, known in this test."
+        enSavoirPlus: >-
+          Where does 0.37 N come from? A sine of amplitude A has a mean power of A²/2. The powers of waves
+          with different frequencies add up, and so does that of the noise:
+
+
+          = 0.5² / 2 = 0.125
+
+          0.15² / 2 = 0.011
+
+          0.05² = 0.0025
+
+
+          The sum is 0.139, and its square root is 0.37 N.
+
+
+          ## What this measure does not say
+
+
+          E is a mean over 2 s: a short piece of damage can hide in it. That is why we also follow the height
+          of the shock. Finally, we will look at what remains after it.
+
+
+          ## A test signal
+
+
+          For a real measurement, make a signal with the same durations and the same sizes, add a hum to it,
+          and filter. This test can make you reject a filter. It does not prove that your real measurement
+          looks like the model.
+    questions:
+      - question: A filter has a gain of 0.02 at 50 Hz. What remains of our ±0.5 N? Does it meet the specification?
+        reponse: "0.02 × 0.5 = 0.01 N remains. The specification asks for a gain of at most 0.01 from 45 Hz: it is
+          rejected. In decibels, 0.02 is −34 dB, not −40."
+      - question: A recorder takes 160 points per second. At which frequency is the 150 Hz harmonic read? Can it be
+          removed afterwards?
+        reponse: "150 − 160 = −10 Hz: it is read at 10 Hz, inside our pass band. It can no longer be told apart from a
+          true force at 10 Hz. You had to filter before taking the points."
+      - question: "A colleague shows a very smooth curve and says: “the filter is good”. What do you ask?"
+        reponse: "I ask for a test on a known signal: the typical gap from the truth, and the height of short events.
+          A filter that wipes everything out also gives a smooth curve."
+  - titre: FIR filters
+    introduction: "A very simple idea: replace each point by the average of the last ones. The hum goes up and
+      down, so it partly cancels. With how many points? And can we do better than an average?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: FIR filter
+        phrases:
+          - "One turn of 50 Hz lasts 20 ms, or 20 points. Over a whole turn, the wave is as much above zero as
+            below: its average is zero. So the average of the last 20 points wipes out 50 Hz, and also 100 and
+            150 Hz."
+          - More generally, each output y[n] is a sum of the last N inputs, multiplied by weights h[k]. For
+            the average, each weight is 1/20.
+          - After a unit blow, the output gives back these weights, then nothing more. Its impulse response is
+            finite. This is an FIR filter (finite impulse response).
+        formule: y[n] = sum from k = 0 to N − 1 of h[k] · x[n−k]
+        formuleTex: y[n] = \sum_{k=0}^{N-1} h[k]\,x[n-k]
+        image:
+          fichier: 06-moyenne.webp
+          credit: originale
+          alt: "Title: average the last 20 points: one turn of 50 Hz. A wave over 40 ms; a 20 ms window covers one whole
+            turn. Text: as much above as below: the average is 0. 100 Hz: 2 whole turns. 150 Hz: 3 whole
+            turns."
+        enSavoirPlus: >-
+          This is the convolution of “Fourier and convolution”: the kernel is h. Its transfer function is a
+          simple sum:
+
+
+          = H(z) = h[0] + h[1] · z⁻¹ + …
+
+
+          ## Always stable
+
+
+          The filter never reuses its outputs. If the input is bounded, the sum of N terms is too. Its only
+          poles are at z = 0, in the centre of the circle.
+
+
+          ## If the mains is not at 50 Hz
+
+
+          - 49.8 Hz: 0.4% remains, still very little
+
+          - 60 Hz: one turn lasts 16.67 points, and you cannot average 16.67 points
+
+
+          In a 60 Hz country, you can take 1,200 points per second, for example: one turn is then 20 points.
+          The average exactly cancels only the waves that make a whole number of turns in the window.
+      - motCle: what the average removes in excess
+        phrases:
+          - "The 20 ms average wipes out the hum. But its gain already falls at low frequencies: 0.96 at 8 Hz,
+            0.94 at 10 Hz. Our specification asked for 0.99."
+          - "For the slow force, the damage stays modest: E goes from 0.37 to 0.03 N. For the shock, it is
+            large: its peak goes from 6 N to 3.6 N, and it spreads out."
+          - In the formula, D = 0.02 s is the duration of the average. The angle is in radians.
+        formule: "|H(f)| ≈ |sin(π · f · D) / (π · f · D)|"
+        formuleTex: "|H(f)| \\approx \\left|\\dfrac{\\sin(\\pi f D)}{\\pi f D}\\right|"
+        image:
+          fichier: 07-trop.webp
+          credit: originale
+          alt: "Title: 20 ms average: the hum goes, and more. On the left, the gain: it starts at 1, touches 0 at 50,
+            100 and 150 Hz, with bumps in between; at 10 Hz, 0.94 stays. On the right, the shock over 100 ms:
+            6 N before, 3.6 N after, wider. At the bottom: it fails our specification."
+        enSavoirPlus: >-
+          The calculation at 10 Hz, with π · f · D = 0.628:
+
+
+          = sin(0.628) / 0.628
+
+          0.588 / 0.628 = 0.94
+
+
+          The formula is that of an average in continuous time. With 20 points, it is right to better than
+          0.001 up to 50 Hz.
+
+
+          ## Why the shock loses its height
+
+
+          The area under the shock is about 0.075 N·s. The average keeps this area, but spreads it over 20 ms
+          more:
+
+
+          = 0.075 / 0.02 = 3.8 N
+
+
+          This is the greatest possible height. We find 3.6 N, because the shock sticks out of the window a
+          little.
+
+
+          ## When to choose it anyway
+
+
+          It takes one line of code and tolerates a small drift of the mains. For a very slow force, below 3
+          Hz, its gain is above 0.99.
+      - motCle: truncated sinc
+        phrases:
+          - "The ideal low-pass filter would keep everything up to a cut-off f_c, and nothing after. Fourier’s
+            calculation gives its weights: a wavy curve called the sinc."
+          - "The problem: it has no beginning and no end. You would need to know the whole past and the whole
+            future. So we keep 101 weights in the centre, and shift them to use only the past. k is the number
+            of the weight, from 0 to 100, and fₛ the number of points per second."
+          - This abrupt cut has a price. With f_c = 27.5 Hz, in the middle of the transition, the gain ripples
+            by 10% in the pass band. From 45 Hz, the attenuation is only 27 dB.
+        formule: h[k] = sin(2π · f_c · (k − 50) / fₛ) / (π · (k − 50)); h[50] = 2 · f_c / fₛ
+        formuleTex: \begin{gathered} h[k] = \dfrac{\sin\!\big(2\pi f_c (k-50)/f_s\big)}{\pi\,(k-50)} \\ h[50] =
+          \dfrac{2 f_c}{f_s} \end{gathered}
+        image:
+          fichier: 08-sinc.webp
+          credit: originale
+          alt: "Title: the ideal filter never ends, so we cut it. At the top, a central bump surrounded by endless
+            waves; a coloured band keeps 101 of its points. At the bottom, its gain, once cut, up to 70 Hz:
+            ripples of 10 %, and 27 dB at 45 Hz."
+        enSavoirPlus: >-
+          With fₛ = 1,000, two weights calculated by hand, with sin(1.728) = 0.988:
+
+
+          = h[50] = 55 / 1,000 = 0.055
+
+          h[40] = 0.988/(10π) = 0.031
+
+
+          We then divide all the weights by their sum. A constant force then comes out intact: the gain is 1
+          at 0 Hz.
+
+
+          ## Keep more points?
+
+
+          The fall becomes steeper, but the ripple just before the cut-off keeps about the same size. This is
+          the Gibbs phenomenon of “Fourier and convolution”, seen this time in the frequencies. The problem is
+          not the length, it is the abrupt edge.
+
+
+          ## Which cut-off?
+
+
+          With these filters, half the amplitude remains at f_c, not 71%. We place it in the middle of the
+          transition: (10 + 45)/2 = 27.5 Hz.
+      - motCle: window method
+        phrases:
+          - "The remedy is the one used for spectra: a window. We multiply the weights by a curve that falls
+            gently towards the ends. The Hamming window is 1 in the centre and 0.08 at the ends. k goes from 0
+            to N − 1."
+          - With the same 101 points, the ripple drops to 0.3% and the attenuation rises to 52 dB. Our
+            specification is met.
+          - "The price: a slower fall. The Blackman window, gentler still, does not have enough with 101
+            points: it gives only 32 dB from 45 Hz."
+        formule: w[k] = 0.54 − 0.46 · cos(2πk / (N − 1))
+        formuleTex: w[k] = 0.54 - 0.46\cos\dfrac{2\pi k}{N-1}
+        image:
+          fichier: 09-fenetre.webp
+          credit: originale
+          alt: "Title: fade the ends gently: a window. At the top, the cut weights and the dashed window; on the right,
+            the resulting weights end gently. At the bottom, the weakening from 0 to 100 Hz, from 0 to −80 dB:
+            cut, 27 dB; Hamming, 52 dB."
+        enSavoirPlus: >-
+          Four choices for 101 points and 27.5 Hz. For each: ripple from 0 to 10 Hz, then attenuation from 45
+          Hz.
+
+
+          - no window: 10%, 27 dB
+
+          - Hann: 0.8%, 44 dB
+
+          - Hamming: 0.3%, 52 dB
+
+          - Blackman: 2.4%, 32 dB
+
+
+          Blackman is not bad: its transition is wider. The shortest filter that meets our specification has
+          89 points with Hamming, 91 with Hann, 117 with Blackman. Far from the transition, Blackman is the
+          one that weakens most.
+
+
+          ## How to choose
+
+
+          - attenuation: it depends mostly on the window
+
+          - steepness: it depends mostly on the length
+
+
+          So first choose the window from the stop band, then the length from the transition.
+      - motCle: filter length
+        phrases:
+          - "How many points? For the Hamming window, a rule of thumb: N ≈ 3 · fₛ / Δf. fₛ is the number of
+            points per second. Δf is the width of the transition, in hertz: from 10 to 45 Hz, 35 Hz. We find 3
+            × 1,000 / 35 = 86. The 3 holds for our demands, 1% and 40 dB."
+          - "A rule of thumb is not enough: we check. The program gives the window, N, the ripple, the
+            attenuation, then “True” if the specification is met."
+          - "With 87 points, the ripple is 1.13%: rejected. With 89, everything passes. We keep 101 points,
+            for a margin."
+        formule: N ≈ 3 · fₛ / Δf (Hamming window)
+        formuleTex: N \approx \dfrac{3\,f_s}{\Delta f} \quad \text{(Hamming)}
+        code: code/01-fir.py
+        image:
+          fichier: 10-longueur.webp
+          credit: originale
+          alt: "Title: more points, a steeper fall. Three gains from 0 to 70 Hz. 41 points: fails, the curve falls too
+            slowly. 101: passes. 301: passes, a very steep fall. Lines at 10 and 45 Hz. At the bottom: N ≈ 3 ×
+            1000 / 35 = 86, then check."
+        enSavoirPlus: >-
+          The number 3 comes from our tests, with 51 to 401 points and a cut-off at 100 Hz: between a gain of
+          0.99 and a gain of 0.01, the transition measures 3.0 to 3.1 times fₛ/N. With the Blackman window, we
+          find 4.1. S. W. Smith’s book, listed in the sources, suggests about 4: a more cautious rule.
+
+
+          ## The program
+
+
+          “firwin” calculates the weights. “freqz” gives the gain at each requested frequency. “passe” (pass)
+          and “coupe” (cut) are the two bands of the specification. “fenetre” is the window, “ondulation” the
+          ripple. “boxcar” means: no window.
+
+
+          ## The price of a narrow transition
+
+
+          To separate 49 and 50 Hz with this type of filter, Δf = 1 Hz:
+
+
+          = 3 × 1,000 / 1 = 3,000 points
+
+
+          You need 3 s of signal for each output, and 3,000 products. A narrow transition costs time, whatever
+          the computer.
+      - motCle: symmetric coefficients
+        phrases:
+          - "Read the 101 weights from left to right, then from right to left: they are the same. This
+            symmetry has a precious effect."
+          - "All the frequencies of the pass band come out with the same delay: that of the middle weight, (N
+            − 1)/2 points. Here, 50 points, so 50 ms. The delay alone does not distort the signal."
+          - "On a recording, you just move the curve back by 50 points. Live, you cannot: the output tells you
+            about 50 ms ago."
+        formule: delay = (N − 1) / 2 points
+        formuleTex: \text{delay} = \dfrac{N-1}{2} \text{ points}
+        image:
+          fichier: 11-symetrie.webp
+          credit: originale
+          alt: "Title: same weights left and right: one delay for all. At the top, the weights from 0 to 100, symmetric
+            around the middle, 50. At the bottom, the force and the output, the same curve 50 ms later. Below:
+            (101 − 1) / 2 = 50 points."
+        enSavoirPlus: >-
+          Why? Pair each weight with its mirror image. Two equal weights, k points before and after the
+          middle, together give a wave centred on the middle. In H, we can therefore take out the delay of the
+          middle as a factor, c = (N − 1)/2. With θ = 2πf/fₛ, the angle of one point:
+
+
+          = H = e^(−i·c·θ) · (real)
+
+
+          The real factor is h[c] plus all the 2 · h[c + k] · cos(k · θ). It changes the size, not the delay.
+          It can become negative in the stop band; the wave is then flipped, but it is already tiny.
+
+
+          ## The average of 20 points
+
+
+          It is symmetric too:
+
+
+          = (20 − 1) / 2 = 9.5 points
+
+
+          With N even, the delay falls between two points. An odd length avoids this trouble.
+    questions:
+      - question: You take 500 points per second. How many points must you average to wipe out 50 Hz? And what is the
+          delay?
+        reponse: One turn of 50 Hz lasts 20 ms, so 10 points. The delay is (10 − 1)/2 = 4.5 points, or 9 ms.
+      - question: "Our specification changes: the stop band starts at 30 Hz. Which length should you try with Hamming?
+          Which delay?"
+        reponse: "Δf = 20 Hz, so N ≈ 3 × 1,000 / 20 = 150. Try 151, with a cut-off at 20 Hz: the ripple is 1.1%, so it
+          is rejected. From 153 points, the specification is met. With 161, for a margin, the delay is 80
+          points, or 80 ms."
+      - question: A filter has the weights 0.5, 0.3, 0.2. Does it delay all frequencies equally?
+        reponse: "No: its weights are not symmetric. With 0.25, 0.5, 0.25 it would, and the delay would be one point."
+  - titre: IIR filters
+    introduction: "Our FIR filter makes 101 products per point and answers 50 ms later. Another filter meets the
+      same specification with 11 products. Its trick: using its own outputs. What is the price?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: IIR filter
+        phrases:
+          - "Take the recurrence y[n] = 0.8 · y[n−1] + 0.2 · x[n] again. Each output uses the previous one.
+            After a blow, the response shrinks without ever reaching exactly zero: it is infinite. This is an
+            IIR filter (infinite impulse response)."
+          - More generally, you add recent inputs, with weights b, and subtract recent outputs, with weights
+            a. The number of outputs used is the order, m.
+          - Such a filter has poles. If it is causal, it is stable when all its poles are strictly inside the
+            circle of radius 1.
+        formule: y[n] = sum of b[k] · x[n−k], k from 0 to m, − sum of a[k] · y[n−k], k from 1 to m
+        formuleTex: \begin{gathered} y[n] = \sum_{k=0}^{m} b[k]\,x[n-k] \\ {} - \sum_{k=1}^{m} a[k]\,y[n-k]
+          \end{gathered}
+        image:
+          fichier: 12-recursif.webp
+          credit: originale
+          alt: "Title: the output is used again. x enters a box “0.2 x + 0.8 y”; y comes out and returns to the box, one
+            point later. Below, bars get smaller and smaller: after one blow: × 0.8 each time. At the bottom:
+            never quite zero: an infinite response."
+        enSavoirPlus: >-
+          In the example, b[0] = 0.2 and a[1] = −0.8. The minus sign of the formula gives back +0.8: this is
+          SciPy’s convention, seen in “Laplace, the Z transform and linear systems”.
+
+
+          ## Counting the products
+
+
+          A filter of order 5 has 6 weights b and 5 weights a:
+
+
+          = 6 + 5 = 11 products
+
+
+          Our FIR filter needs 101. On a small processor, inside a sensor, the difference matters.
+
+
+          ## What we lose
+
+
+          - symmetry: a causal, infinite response has no middle, so the delay depends on the frequency
+
+          - guarantee: an FIR filter is always stable, an IIR filter must be checked
+
+          - clean end: a disturbance at the start takes time to die out
+      - motCle: Butterworth filter
+        phrases:
+          - "The Butterworth low-pass filter has a gain without ripple: flat at first, then always falling. At
+            the cut-off f_c, 71% of the amplitude remains, or −3 dB, whatever the order m."
+          - "A higher order gives a steeper fall. Order 5, with f_c = 17 Hz, meets our specification: the
+            formula gives 0.008 at 45 Hz."
+          - So why not take the highest possible order? In the simulator, a 6 N shock goes through the filter.
+            Make your prediction, then try.
+        formule: "|H(f)| = 1 / √(1 + (f / f_c)^(2m))"
+        formuleTex: "|H(f)| = \\dfrac{1}{\\sqrt{1 + (f/f_c)^{2m}}}"
+        simulation: coupure-et-ordre
+        image:
+          fichier: 13-butterworth.webp
+          credit: originale
+          alt: "Title: Butterworth, cut-off 20 Hz: flat, then falling. Four gains from 0 to 70 Hz, for orders 1, 2, 4
+            (purple) and 8: all go through 0.71 at 20 Hz, and the fall is steeper as the order increases. Red
+            line: hum, 50 Hz. At the bottom: purple: order 4. steeper, but at what price?"
+        enSavoirPlus: >-
+          The calculation at 45 Hz, with f_c = 17 Hz and m = 5:
+
+
+          = (45 / 17)⁵ = 130
+
+          1 / √(1 + 130²) = 0.0077
+
+
+          The formula is that of the continuous filter. SciPy turns it into a recurrence. Near fₛ/2, the two
+          gains move apart. Here, at 1,000 points per second, they are close: 0.0075 at 45 Hz for the
+          recurrence.
+
+
+          ## Which order for our specification?
+
+
+          “buttord”, in SciPy, gives 5. Order 4 cannot hold both bands at once: if the cut-off is high enough
+          to keep 10 Hz, it weakens 45 Hz too little.
+
+
+          ## What the simulator shows
+
+
+          The input is a 6 N shock at 300 ms, plus a hum of ±0.5 N at 50 Hz. There is no harmonic and no
+          noise. The height and the delay are read on the filtered shock alone: the filter is linear, so the
+          two can be separated.
+      - motCle: second-order sections
+        phrases:
+          - "A filter of order 12 can be written in two ways: a single big fraction, or six small filters of
+            order 2, one after another. On paper, it is the same filter."
+          - "Try it with a cut-off of 5 Hz and a constant input of 1 N. The big fraction goes over one million
+            newtons: the calculation blows up. The six sections do end at 1.000 N."
+          - The poles of the true filter are inside the circle, but crowded near 1. In a big fraction, the
+            rounding of the coefficients is enough to push one outside. So always write an IIR filter in
+            sections.
+        formule: H(z) = H₁(z) · H₂(z) · … · H₆(z)
+        formuleTex: H(z) = H_1(z) \cdot H_2(z) \cdots H_6(z)
+        code: code/02-sections.py
+        image:
+          fichier: 14-sections.webp
+          credit: originale
+          alt: "Title: order 12, cut-off 5 Hz: two ways to write it. At the top, one big fraction: more than 1,000,000
+            N. In the middle, six sections of order 2: 1.000 N. At the bottom, the output of the sections over
+            1 s: it rises and settles on 1 N, like the input."
+        enSavoirPlus: >-
+          Why is such a small error enough? A machine number is wrong by about 10⁻¹⁶, in proportion. Imagine
+          12 poles all in the same place. Changing one coefficient by 10⁻¹⁶ spreads them by:
+
+
+          = (10⁻¹⁶)^(1/12) = 0.05
+
+
+          Our poles are not in the same place, but very close. The one with the largest modulus is 0.996 from
+          the centre: it needs only 0.004 to get out. With a section, you calculate only two poles at a time,
+          and the error stays tiny.
+
+
+          ## The program
+
+
+          It gives the order, the cut-off, the largest output and the last one. First, order 5 at 17 Hz: both
+          ways give the same result. The danger comes from a high order and a cut-off that is low compared
+          with fₛ.
+
+
+          The value it reaches depends on the last digits, so on the machine: the program only shows “> 1e6
+          N”. In our 300 trials with other roundings, the calculation blows up every time.
+
+
+          In SciPy, ask for “output="sos"”, then use “sosfilt”.
+      - motCle: notch filter
+        phrases:
+          - "To remove only 50 Hz, put a zero on the circle, at the angle of 50 Hz: the gain there is 0. Put a
+            pole just behind it, inside the circle: a little further away, the gain comes back towards 1. Add
+            their conjugates."
+          - The quality factor Q says whether the band is narrow. f₀ is the removed frequency, and the width
+            is measured at −3 dB. Q = 30 gives 1.7 Hz, Q = 5 gives 10 Hz.
+          - Narrow is not always better. If the mains moves to 49.8 Hz, 23% of the hum remains with Q = 30,
+            and 4% with Q = 5. And you need a second filter for 150 Hz.
+        formule: Q = f₀ / width of the band
+        formuleTex: Q = \dfrac{f_0}{\text{width of the band}}
+        image:
+          fichier: 15-coupe-bande.webp
+          credit: originale
+          alt: "Title: a band-stop: narrow or wide? On the left, the circle: rounds on the edge, “zero: 50 Hz gives 0”;
+            crosses, “pole, just inside”. On the right, the gain from 40 to 60 Hz: Q = 30, a dip 1.7 Hz wide;
+            Q = 5, a dip 10 Hz wide. At the bottom: left: pole drawn too far in, to be seen."
+        enSavoirPlus: >-
+          The angle of 50 Hz, for 1,000 points per second:
+
+
+          = 360° × 50 / 1,000 = 18°
+
+
+          The modulus of the poles is 0.995 for Q = 30 and 0.969 for Q = 5. The narrower the band, the closer
+          the pole is to the edge.
+
+
+          ## Why the gain comes back to 1
+
+
+          Far from 18°, a point of the circle is about as far from the zero as from the pole. Now the gain is,
+          up to a constant, the ratio of these distances. So this ratio is almost the same everywhere, except
+          very close by.
+
+
+          ## The drift of the mains
+
+
+          - 49.5 Hz, Q = 30: 52% remains
+
+          - 49.5 Hz, Q = 5: 10% remains
+
+
+          So measure the mains frequency on your recording before choosing Q. In SciPy, “iirnotch” calculates
+          this filter.
+      - motCle: ringing after a shock
+        phrases:
+          - "A shock contains a little of all the slow and medium frequencies, so also some around 50 Hz. The
+            band-stop filter removes them, and this leaves a trace: a false oscillation at 50 Hz."
+          - "With Q = 30, the peak is almost intact: 5.89 N out of 6. But 100 ms later, the output still
+            oscillates by ±0.14 N, although the true force is back to zero."
+          - "With Q = 5, the output first dips to −0.74 N, then calms down quickly. Narrow band: a small, long
+            trail. Wide band: large and brief. In the formula, τ is the time after which the trail is divided
+            by 2.7."
+        formule: "τ ≈ Q / (π · f₀): 0.19 s for Q = 30"
+        formuleTex: "\\begin{gathered} \\tau \\approx \\dfrac{Q}{\\pi f_0} \\\\ Q = 30: \\tau \\approx 0.19\\
+          \\text{s} \\end{gathered}"
+        image:
+          fichier: 16-trainee.webp
+          credit: originale
+          alt: "Title: after a shock, the filter keeps ringing. Zoom from −1 to 1 N, over 0.35 s. At the top, narrow, Q
+            = 30: ±0.14 N after 100 ms, the oscillation lasts. At the bottom, wide, Q = 5: dips to −0.74 N,
+            then fades. The true force is back to 0."
+        enSavoirPlus: >-
+          The trail is the free response of the filter. At each point, it is multiplied by the modulus p of
+          the pole. For Q = 30, p = 0.9948:
+
+
+          = −1 / ln(0.9948) = 191 points
+
+
+          We find 0.19 s again. For Q = 5, we find 32 ms.
+
+
+          ## What remains, in numbers
+
+
+          - Q = 30, after 200 ms: ±0.08 N
+
+          - Q = 5, after 100 ms: ±0.06 N
+
+          - Q = 5, after 200 ms: less than 0.01 N
+
+
+          ## A trap when reading
+
+
+          This trail looks like a vibration of the machine. Before you believe it, filter a made-up shock,
+          without hum. If the oscillation appears there too, it may come from the filter.
+
+
+          The same effect exists at the start of the recording: the filter takes several τ to “learn” the hum
+          it must remove.
+    questions:
+      - question: A filter has two poles of modulus 0.98 and a real pole at 1.001. Is it stable?
+        reponse: "No. A single pole outside the circle is enough: its term is multiplied by 1.001 at each point, and
+          grows without limit. After 10,000 points, or 10 s, it is about 22,000 times larger."
+      - question: What is the gain of a Butterworth filter of order 2 with a cut-off at 10 Hz, at 20 Hz? And in
+          decibels?
+        reponse: "(20/10)⁴ = 16, so the gain is 1/√17 = 0.24. In decibels: 20 · log₁₀(0.24) = −12 dB, approximately."
+      - question: After each shock, a filtered recording shows a 50 Hz oscillation that lasts 0.5 s. Does it come from
+          the machine?
+        reponse: Perhaps not. A notch filter at 50 Hz leaves such a trail. Look at the signal before filtering, and
+          filter a made-up shock to compare.
+  - titre: Delay and phase
+    introduction: The output of a filter comes after the input. If everything is late by the same time, you move
+      the curve back and that is all. But what if each frequency has its own delay? And what if you want an
+      answer right now?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: group delay
+        phrases:
+          - Take a small packet of waves, all close to the frequency f. Its envelope, that is, its overall
+            shape, comes out of the filter with a certain delay. This is the group delay τ_g, in seconds.
+          - "It can be read on the phase φ, in degrees: it is its slope, with the sign changed, divided by
+            360. A phase that falls by 18° per hertz gives 18/360 = 0.05 s."
+          - "Our FIR filter has 50 ms over the whole pass band. The Butterworth filter of order 5 answers
+            faster, but its delay changes: 30 ms at 1 Hz, 33.5 ms at 8 Hz, 48 ms near 16 Hz."
+        formule: τ_g(f) = −(1 / 360) · dφ/df, φ in degrees
+        formuleTex: \tau_g(f) = -\dfrac{1}{360}\,\dfrac{d\varphi}{df}
+        image:
+          fichier: 17-groupe.webp
+          credit: originale
+          alt: "Title: group delay: how late, at each frequency. From 0 to 30 Hz. FIR, 101 points: a flat line at 50 ms.
+            Butterworth 5: starts at 30 ms, rises almost to 50 near 16 Hz, then comes down. Green: the pass
+            band, 0 to 10 Hz."
+        enSavoirPlus: >-
+          With the angular frequency ω in radians per second and the phase in radians, the same definition
+          reads:
+
+
+          = τ_g = −dφ/dω
+
+
+          The subscript g recalls “group”: τ alone is a time constant. SciPy, with “group_delay”, gives the
+          result in points. Here, one point is 1 ms.
+
+
+          ## The link with symmetry
+
+
+          A delay of c points adds a phase of −360 · f · c/fₛ degrees: a straight line. Its slope is constant,
+          so τ_g is too. This is called linear phase.
+
+
+          ## A precaution
+
+
+          The group delay describes a narrow packet, whose frequencies have about the same delay. For a shock,
+          which contains many, there is no single delay. Where the gain is almost zero, it is of no interest.
+
+
+          For a single wave that goes on and on, the delay is −φ/(360 · f). At 8 Hz, our Butterworth filter
+          therefore gives 31.2 ms, not 33.5 ms. With our FIR filter, the two delays are equal.
+      - motCle: delay that distorts
+        phrases:
+          - The same shock goes through our two low-pass filters. The FIR filter gives a bump of 3.6 N,
+            symmetric, 50 ms later. It has lost some frequencies, but those that remain are in order.
+          - "The Butterworth filter gives 2.7 N, a fast rise, then a dip to −0.59 N. Its frequencies do not
+            come out together: the shape changes."
+          - "To read a shape, a width or a time, prefer a constant delay. To answer fast, an IIR filter often
+            has the advantage. But neither keeps this shock: it contains frequencies that the specification
+            removes."
+        image:
+          fichier: 18-forme.webp
+          credit: originale
+          alt: "Title: the same shock, through two filters. Over 0.3 s: the true shock, 6 N, narrow; FIR: 3.6 N,
+            symmetric; Butterworth: 2.7 N, then a dip. At the bottom: Butterworth: its frequencies come out at
+            different times."
+        enSavoirPlus: >-
+          The FIR filter also has two small dips, of −0.29 N, one on each side. They come from the removed
+          frequencies, not from the delay.
+
+
+          ## The effect on the slow force
+
+
+          The slow force contains 1 Hz and 8 Hz. In the Butterworth filter, the 1 Hz wave comes out 30.3 ms
+          later, the 8 Hz wave 31.2 ms later. So a single shift does not put both exactly back in place. With
+          the best one, 31.1 ms:
+
+
+          - FIR: E = 0.011 N
+
+          - Butterworth: E = 0.017 N
+
+
+          This 31.1 ms is chosen by knowing the true force. With 30.3 ms, we would get 0.036 N: the shift
+          matters as much as the filter.
+
+
+          The FIR filter wins by a little, and its shift can be calculated without the truth. But it needs 101
+          products per point and a 50 ms wait, against 11 products and about 31 ms. This ranking holds for
+          this signal and these two filters.
+      - motCle: forward-backward filtering
+        phrases:
+          - "On a complete recording, a trick cancels the delay: filter, reverse the result, filter again,
+            then reverse. The two delays cancel out, at every frequency."
+          - "The gain, however, acts twice: it is squared. At the cut-off, 50% remains instead of 71%. The
+            peak of the shock is at the right time, but it drops to 2.5 N."
+          - "And the output already moves 83 ms before the shock: it uses the future. So this is impossible in
+            real time, and misleading for dating a start."
+        formule: total gain = |H(f)|², zero delay
+        formuleTex: \begin{gathered} \text{total gain} = |H(f)|^2 \\ \text{delay} = 0 \end{gathered}
+        image:
+          fichier: 19-deux-sens.webp
+          credit: originale
+          alt: "Title: forward, then backward: no delay, but… Over 0.34 s: the true shock, 6 N; dashed, one way: late;
+            thick, both ways: 2.5 N, well centred, with a dip on each side. An arrow: moves before the shock.
+            At the bottom: it uses the future: never in real time."
+        enSavoirPlus: >-
+          We say that the output “moves” when it goes beyond 1% of the shock, or 0.06 N. The filter is the
+          Butterworth filter of order 5 at 17 Hz.
+
+
+          ## The ends
+
+
+          At the start and at the end, the filter does not know what comes next. SciPy (“sosfiltfilt” or
+          “filtfilt”) extends the signal by flipping it around its first and last points. If that point
+          carries some hum, the extension is wrong. On our slow force, with 1,000 draws of the noise and of
+          the mains phase, the worst error is:
+
+
+          - in the middle: never more than 0.1 N
+
+          - first 100 ms: from almost 0 to more than 0.6 N
+
+          - last 100 ms: from more than 0.7 to less than 1 N
+
+
+          So record for longer, then throw the ends away.
+
+
+          ## Redo the specification
+
+
+          The squared gain changes everything: 0.99 becomes 0.98, and 0.01 becomes 0.0001. Check the
+          specification on |H|², not on |H|.
+      - motCle: start-up transient
+        phrases:
+          - Switch the filter on when the force is already 10 N, not moving. By default, it believes that
+            everything was 0 before. So it sees a jump from 0 to 10 N.
+          - The Butterworth filter of order 5 gives 1.2 N after 20 ms, overshoots to 11.3 N at 59 ms, and
+            stays within 0.1 N of the truth only after 130 ms. This start is called the transient.
+          - "Two remedies: throw away the beginning, or give good initial conditions. You then set the memory
+            of the filter as if the force had always been 10 N."
+        image:
+          fichier: 20-depart.webp
+          credit: originale
+          alt: "Title: constant force of 10 N, filter just switched on. Over 250 ms, the output starts from 0, goes up
+            to 11.3 N, then settles on the true value, 10 N, dashed. At the bottom: settled within 0.1 N after
+            130 ms."
+        enSavoirPlus: >-
+          In SciPy, “sosfilt_zi” gives the memory that suits a constant input of 1. You multiply it by the
+          first value, then pass it to “sosfilt”. With a constant 10 N, the output is then 10 N from the first
+          point.
+
+
+          ## A limit
+
+
+          This setting assumes a constant input before the start. If the first value contains hum or noise,
+          you start from this wrong value. With a real measurement, a small transient therefore remains.
+
+
+          ## For an FIR filter
+
+
+          Its start is simpler: the memory contains N − 1 points. After 100 ms, our 101-point FIR filter has
+          forgotten everything that came before.
+
+
+          ## How much to throw away?
+
+
+          The largest modulus of the Butterworth poles is 0.968:
+
+
+          = 0.968¹⁴⁰ = 0.01
+
+
+          After about 140 points, only 1% of this term remains.
+      - motCle: removing without damaging
+        phrases:
+          - Here is the answer. First move the cables away, and filter before digitising. Then choose
+            according to what your measurement contains. For each filter, the program gives E on the slow
+            force alone, then the peak of the shock and the trail 100 ms later.
+          - "Slow force alone, below 10 Hz: the 101-point FIR filter brings E from 0.37 to 0.011 N, with a 50
+            ms delay. With a shock, reject it: 6 N become 3.6 N. Two notch filters, at 50 and 150 Hz, keep
+            5.89 N. On the slow force alone, they leave E = 0.05 N, mostly the sensor noise. After the shock,
+            they leave a trail of ±0.14 N."
+          - "Conditions: if the mains moves to 49.8 Hz, their E rises to 0.115 N on the slow force. And none
+            of these filters can separate a true 50 Hz vibration from the hum."
+        code: code/03-comparer.py
+        image:
+          fichier: 21-reponse.webp
+          credit: originale
+          alt: "Title: which filter? it depends on the force. On the left, slow force only: low-pass FIR, gap 0.37 →
+            0.011 N, price: 50 ms late. On the right, with a shock: two band-stops, peak 6 → 5.89 N, price: a
+            trail. At the bottom: protect the cables, and filter before sampling."
+        enSavoirPlus: >-
+          Three lines of the program, in the order E, peak, trail. “0” means no filter, “20 ms” the average.
+
+
+          - FIR 101: 0.011 N; 3.60 N; 0.00 N
+
+          - Butter 5: 0.017 N; 2.74 N; 0.07 N
+
+          - 50+150 Hz: 0.050 N; 5.89 N; 0.14 N
+
+
+          ## How it compares
+
+
+          “lente” is the slow force, “choc” the shock, “parasite” the hum and the noise, “ecart” the gap E.
+          Each output is moved forward by the delay of the filter. For “Butter 5”, this shift, 31.1 ms, is the
+          best one: we found it by knowing the true force. E is calculated from 1 to 3 s, far from the ends,
+          without the shock.
+
+
+          If E is calculated with the shock, the FIR filter gives 0.17 N and the two notch filters 0.06 N.
+
+
+          ## What would change the answer
+
+
+          - a slower shock, 100 ms: a low-pass filter may keep it
+
+          - live control: 50 ms may be too much
+    questions:
+      - question: The phase of a filter falls by 36° when the frequency goes from 5 to 6 Hz. What is its group delay
+          near 5.5 Hz?
+        reponse: "The slope is −36° per hertz: 36/360 = 0.1 s, or 100 ms."
+      - question: "A colleague filters the measurement of a press both ways, then writes: “the force rises before
+          contact”. What do you answer?"
+        reponse: "This filtering uses the future: the output can move before the shock. Look at the raw signal, or at
+          a causal filter, before you conclude."
+      - question: A controller must react in less than 20 ms. Can it use our 101-point FIR filter? And the 20 ms
+          average?
+        reponse: "The FIR filter has a 50 ms delay: no. The average has a 9.5 ms delay: yes, if you accept a gain of
+          0.94 at 10 Hz and very flattened shocks."
+  - titre: Fourier and filters in two dimensions
+    introduction: The part leaves the press, and a camera takes its picture. The image shows regular stripes,
+      because of a cloth laid underneath. It is a hum again, but in space. Do our filters still work?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: two-dimensional Fourier transform
+        phrases:
+          - Our image has 256 × 256 pixels. A disc of level 150, the part, lies on a background of level 50.
+            Slanted stripes add ±20.
+          - "In an image, a wave has a direction. You need two numbers: u turns across the width, v turns down
+            the height. For each pair (u, v), the two-dimensional FFT gives the strength and the phase of this
+            wave."
+          - The stripes make about 40 turns across and 24 down. They give a pair of opposite points, (40, 24)
+            and (−40, −24). In the centre, (0, 0) carries the mean of the image. In the formula, x and y are
+            the position of the pixel.
+        formule: F(u, v) = sum over x and y of image(x, y) · e^(−i2π(u·x + v·y)/256)
+        formuleTex: \begin{gathered} F(u,v) = \sum_{x,\,y} \text{image}(x,y) \\ \times\, e^{-i2\pi(ux+vy)/256}
+          \end{gathered}
+        image:
+          fichier: 22-fft2.webp
+          credit: originale
+          alt: "Title: a woven pattern: one pair of points. On the left, part of the image: a light disc on a dark
+            background, covered with slanted stripes. On the right, its frequencies: a point in the centre,
+            the mean, and two opposite points, (40, 24) and (−40, −24). At the bottom: turns across the width,
+            turns down the height."
+        enSavoirPlus: >-
+          The calculation is done in two steps: one FFT on each row, then one FFT on each column of the
+          result. This works because the exponential is a product:
+
+
+          = e^(−i2πux/256)
+
+          · e^(−i2πvy/256)
+
+
+          ## Two points for one wave
+
+
+          A real cosine is the sum of two opposite exponentials, as in one dimension. To keep a real image,
+          you always change both points together.
+
+
+          ## The distance between two stripes
+
+
+          The total number of turns gives the spacing, counted across the stripes:
+
+
+          = √(40² + 24²) = 46.6 turns
+
+          256 / 46.6 = 5.5 pixels
+
+
+          “Computer vision without neural networks” shows the idea with a few bands. Here, we measure what the
+          filter costs. The plane is usually drawn with (0, 0) in the centre; NumPy stores it in a corner.
+      - motCle: removing a woven pattern
+        phrases:
+          - "Set to zero a small disc around each of the two points, then go back to the image. This is a
+            band-stop filter in two dimensions. It works because the pattern is regular: it fits close to two
+            points. To smooth or find an edge, work on the pixels instead."
+          - "Which radius should you choose, in turns? The program measures the typical gap from the true
+            image, in grey levels: 14.1 before filtering. Radius 1: 7.5, some of the pattern stays. Radius 16:
+            2.4. Radius 30: 3.6, because we damage the edge of the part."
+          - "The best radius depends on the image and on the area you judge: without the border of the image,
+            it is about 8, not 16. Here, we found it by knowing the truth. For a real photo, run the test on a
+            made-up image."
+        code: code/04-trame.py
+        image:
+          fichier: 23-trame.webp
+          credit: originale
+          alt: "Title: how large a hole around each point? Gap from the true image, in grey levels, against the radius
+            of the hole. Two curves go down, then rise. Whole image: best 16. Without its border: best 8. Too
+            small: some pattern stays. Too large: the edge goes."
+        enSavoirPlus: >-
+          An edge contains many frequencies. For this reason, S. W. Smith’s book, listed in the sources,
+          generally advises against changing an image through its frequencies. A regular pattern suits it.
+
+
+          ## Why a hole, and not two points
+
+
+          The pattern really makes 40.3 turns by 24.4. This is the spectral leakage of “Sampling, the DFT and
+          the FFT”: the image does not join up from one side to the other.
+
+
+          ## Where is the error?
+
+
+          The program’s second number ignores 32 pixels all around. With a radius of 8, the gap goes from 2.9
+          to 1.1: the error is mostly at the border, where the pattern does not join up. In this central area,
+          radius 16 gives 1.9, and radii 6 to 9 are about equal.
+
+
+          ## Two improvements
+
+
+          - keep a margin: leave room around the part, then crop it
+
+          - soften the hole: a gradual edge makes fewer ripples
+
+
+          ## The program
+
+
+          “piece” is the true image, “rayon” the radius, “trou” the hole, “ecart” the gap.
+      - motCle: ringing near an edge
+        phrases:
+          - Take the part without the pattern, and keep only the waves below 20 turns. If you cut abruptly,
+            waves appear near the edge. The levels go from 41 to 163, although the true image goes from 50 to
+            150.
+          - If the gain falls gently, along a bell-shaped curve, called Gaussian, the levels stay between 50
+            and 150. The edge is blurred in both cases.
+          - "For a measurement, be careful: smoothing also moves a curved edge. The radius of the disc, read
+            at mid-height, shrinks by about σ²/(2R). σ is the standard deviation of the blur and R the radius,
+            in pixels. For σ = 5 and R = 60, you lose 0.21 pixel."
+        formule: edge shift ≈ σ² / (2 · R), if σ is small compared with R
+        formuleTex: \begin{gathered} \text{edge shift} \approx \dfrac{\sigma^2}{2R} \\ \sigma \text{ small compared
+          with } R \end{gathered}
+        image:
+          fichier: 24-rebonds.webp
+          credit: originale
+          alt: "Title: an abrupt cut leaves waves near the edge. Grey level on one line of the image, from inside the
+            part to the background. The true part goes from 150 to 50 at once. Abrupt: waves, 41 to 163.
+            Gentle: 50 to 150, no wave. Numbers: the whole image."
+        enSavoirPlus: >-
+          This is the Gibbs phenomenon again. Both filters keep half the amplitude at 20 turns. For the
+          bell-shaped curve, this corresponds to a blur with a standard deviation of 2.4 pixels.
+
+
+          ## The edge shift
+
+
+          At the edge of a disc, there is a little more background than part around a pixel: the outline moves
+          in.
+
+
+          Near the edge, the circle moves away from its tangent by y²/(2R), at a distance y from the point of
+          contact. The blur averages this gap, and the mean of y² is σ². Hence σ²/(2R), if σ is small compared
+          with R. Our calculations, for R = 60:
+
+
+          - σ = 2.4: 0.05 pixel
+
+          - σ = 3: 0.08 pixel
+
+          - σ = 5: 0.21 pixel
+
+
+          A straight edge, far from the corners, does not move with a symmetric blur. For a small disc or a
+          small hole, the effect grows and the formula is no longer enough: for R = 5 and σ = 3, you lose 1.13
+          pixels, not 0.9.
+      - motCle: separable filter
+        phrases:
+          - Without going through the frequencies, you can convolve the image with a small table of weights. A
+            15 × 15 table needs 225 products per pixel.
+          - "The Gaussian has an advantage: its table is the product of a column and a row. So you filter the
+            rows, then the columns: 15 + 15 = 30 products, for the same result. Such a filter is separable."
+          - "The median filter, which takes the middle value of the neighbours, is not linear: it has neither
+            a useful impulse response nor a gain for each frequency."
+        formule: weight(x, y) = g(x) · g(y)
+        formuleTex: \text{weight}(x,y) = g(x)\,g(y)
+        image:
+          fichier: 25-separable.webp
+          credit: originale
+          alt: "Title: one table, or one row then one column. On the left, a round spot of 15 × 15 = 225 cells, dark in
+            the centre. On the right, a row and a column of 15 cells: 15 + 15 = 30. Products for each pixel,
+            same result. Dark: large weight."
+        enSavoirPlus: >-
+          Why the Gaussian separates:
+
+
+          = e^(−(x² + y²) / (2σ²))
+
+          = e^(−x²/(2σ²))
+
+          · e^(−y²/(2σ²))
+
+
+          An average over a square separates too. An average over a disc does not.
+
+
+          ## When to prefer the FFT
+
+
+          For a large table that does not separate, going through the FFT often costs less. Then remember the
+          zeros around the image, as in “Sampling, the DFT and the FFT”.
+
+
+          ## The median is not linear
+
+
+          Three pixels, (0, 0, 9): median 0. Three others, (0, 9, 0): median 0. Their sum, (0, 9, 9), has a
+          median of 9, not 0. A single counter-example is enough. This does not make it bad: against a few
+          outlying pixels, it often does better than an average. But our gain calculations do not apply to it.
+      - motCle: image borders
+        phrases:
+          - At the border of the image, the table of weights sticks out. What should you put outside? Try with
+            a uniform image, of level 100, and a Gaussian blur with a standard deviation of 3 pixels.
+          - "With zeros outside, the border drops to 57 and the corner to 32: we have created a shadow. With a
+            mirror, the image stays at 100 everywhere. The FFT, for its part, pastes the opposite border."
+          - "None of these choices invents what the image really looks like beyond. Do not measure anything in
+            this strip: here, 12 pixels, or four standard deviations. Frame wider than the part."
+        image:
+          fichier: 26-bords.webp
+          credit: originale
+          alt: "Title: a uniform image, 100 everywhere, then smoothed. Level against the distance from the border, up to
+            23 pixels. Mirror outside: stays 100. Zeros outside: too dark, 57 at the edge, then the curve
+            joins 100. At the bottom: smoothing: 3 pixels wide (standard deviation)."
+        enSavoirPlus: >-
+          Why 57, and not 50? The border pixel counts too. Half of the neighbouring weights fall outside, but
+          not its own, which is 0.13:
+
+
+          = 0.13 + (1 − 0.13) / 2 = 0.57
+
+
+          In the corner, the effect plays twice, across and down:
+
+
+          = 0.57 × 0.57 = 0.32
+
+
+          ## In SciPy
+
+
+          “gaussian_filter” has a “mode” setting. Its default value is “reflect”, the mirror. “constant” puts
+          zeros, “wrap” pastes the opposite border. The table stops at four standard deviations, unless you
+          ask otherwise. Other functions have other habits: “convolve2d”, for example, puts zeros.
+
+
+          ## The same story in one dimension
+
+
+          The transient of a filter is a border effect: before the start, we put zeros.
+      - motCle: checking a filter
+        phrases:
+          - "A filter mixes neighbouring points: afterwards, their errors look alike. After our FIR filter,
+            the noise of two successive points has a correlation of 0.996. A hundred filtered points are not
+            worth a hundred independent measurements."
+          - "Example: the mean of 100 points has a typical error of 0.005 N, with or without this filter.
+            Dividing the filtered noise, 0.011 N, by √100 would give 0.001 N: far too good."
+          - "The last trap: tuning the filter on the very data you want to clean. A notch filter, set to 49.8
+            Hz on the first day, wipes everything out. The next day, at 50.1 Hz, it leaves ±0.17 N out of
+            ±0.5. Choose on one recording, judge on another."
+        image:
+          fichier: 27-verifier.webp
+          credit: originale
+          alt: "Title: tuned on day 1, judged on day 2. Narrow band-stop set at 49.8 Hz. Day 1, mains at 49.8 Hz: hum
+            left: 0 N, a flat line. Day 2, mains at 50.1 Hz: hum left: ±0.17 N, a wave. At the bottom: 100
+            filtered points are not 100 independent measurements."
+        enSavoirPlus: >-
+          The sensor noise is white: its points are independent. After an FIR filter, each output is a
+          weighted sum. Its standard deviation is that of the noise, multiplied by the square root of the sum
+          of the h[k]²:
+
+
+          = 0.05 × √0.047 = 0.011 N
+
+
+          Two neighbouring outputs share 100 inputs out of 101. Ten points further on, the correlation is
+          still 0.63.
+
+
+          ## The mean gains nothing
+
+
+          A mean is already a low-pass filter. Filtering first brings it almost nothing against white noise:
+          0.0049 N with the filter, 0.0050 N without, over 4,000 trials. The filter helps you read the curve,
+          it does not create information.
+
+
+          ## To write next to the result
+
+
+          - the filter: type, cut-off, length or order
+
+          - the delay: and whether it was compensated
+
+          - the ends: what was thrown away
+
+          - the test: on which known signal, with which gap
+    questions:
+      - question: An image 512 pixels wide shows vertical stripes, one every 8 pixels. Where are its two points in the
+          (u, v) plane?
+        reponse: "There are 512/8 = 64 turns across and none down: (64, 0) and (−64, 0). If the stripes are not simple
+          sines, there are also harmonics, such as (128, 0)."
+      - question: The image of a hole of radius 20 pixels is smoothed with a Gaussian of standard deviation 2. By how
+          much does its edge move, roughly? In which direction?
+        reponse: "σ²/(2R) = 4/40 = 0.1 pixel. The outline tightens towards the centre of the hole: its radius looks
+          smaller, about 19.9 pixels."
+      - question: A table of weights is 31 × 31. How many products per pixel, directly, then if it is separable?
+        reponse: "Directly: 31² = 961. Separable: 31 + 31 = 62, or 15.5 times fewer."
+      - question: An article gives a mean “to within 0.001 N”, because it divides the standard deviation of the
+          filtered signal by √n. What do you check?
+        reponse: "Whether the filtered points are independent: they almost never are. Calculate the uncertainty with
+          the points before the filter, or by repeating the whole measurement."

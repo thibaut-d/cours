@@ -215,6 +215,8 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
 - Un seuil tiré de nos calculs est dit nôtre, avec la grandeur et le cas pour lesquels il vaut.
 - Pour un mouvement chaotique, on ne montre que ce qui résiste à un pas plus petit et à une autre méthode.
 - Avant de conseiller une méthode, la comparer aux méthodes connues qui font mieux, ou dire entre lesquelles on choisit.
+- Deux méthodes se comparent avec la même information, le même budget, et chacune à son meilleur réglage.
+- Un script qui tire au hasard se relance avec le dernier bit de `np.exp` changé : le JSON doit rester identique.
 - Un contrôle conseillé s’essaie sur les fautes montrées dans la leçon : s’il les laisse passer, le dire.
 - Un repère en pourcentage dit de quel pourcentage il parle.
 - Une courbe de simulateur qui sort du cadre le signale.

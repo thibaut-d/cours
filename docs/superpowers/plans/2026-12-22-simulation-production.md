@@ -215,12 +215,20 @@ La publication du 23 décembre a échoué une fois : une valeur de référence p
 | 1 | P8, optique | 28 | 4 | 1 | 13 |
 | 1 | A2, réduire la variance | 28 | 4 | 1 | 12 |
 | 1 | Q3, valider un moyen de mesure | 28 | 3 | 1 | 17 |
+| 2 | F4, filtrer un signal et une image | 27 | 4 | 1 | 11 |
+| 2 | Q4, plans d’expériences | 28 | 4 | 1 | 17 |
+| 2 | K2, explorer une loi avec MCMC | 27 | 4 | 1 | 13 |
 
 Lot 1 : un exemple de chaos calculé avec un pas trop grand (S5), un conseil final qui oubliait des méthodes meilleures (S5), une
 énergie « divisée par 10 000 » fausse pour la masse de la leçon (F3), un geste conseillé qui ne marche pas (F3), des seuils à nous
 présentés comme une loi (P8), un gain de 340 dû à un essai chanceux, plutôt 270 à 280 (A2), un contrôle conseillé qui laissait passer
 les fautes de la leçon (A2), des repères de 10 et 30 % rattachés au mauvais pourcentage (Q3). Première publication refusée : une valeur de 98,05, donnée avec une
 décimale, s’arrondissait autrement sur le serveur (F3).
+
+Lot 2 : un filtre jugé mauvais à cause d’un décalage mal choisi (F4), un écart annoncé « avec un choc » et calculé sans (F4), une marge
+de ± 2,0 mm due à un bruit estimé par chance trop petit, plutôt ± 3,6 (Q4), un contrôle de domaine par axe qui acceptait une
+extrapolation (Q4), une méthode comparée avec une information que l’autre n’avait pas (K2), un résultat chaotique dans la référence, qui
+changeait avec le dernier bit d’une exponentielle (K2).
 
 ## Circuit d’une leçon
 

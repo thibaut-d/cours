@@ -64,7 +64,7 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 4, lot 2 : T2, T3, T4, K1, J5
 - [x] Vague 4, lot 3 : J1, J2, J3, R1 ; tronc commun complet
 - [x] Vague 5, lot 1 : S5, F3, P8, A2, Q3
-- [ ] Vague 5, lot 2 : F4, Q4, K2
+- [x] Vague 5, lot 2 : F4, Q4, K2
 - [ ] Vague 5, lot 3 : V3, J8
 - [ ] Vague 5, lot 4 : V4, V5
 - [ ] Vagues 6 à 10 : suite des spécialisations
