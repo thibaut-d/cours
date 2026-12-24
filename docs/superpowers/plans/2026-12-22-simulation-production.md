@@ -247,11 +247,18 @@ ce que le modèle suppose (V4), des réglages choisis en connaissant la vérité
 | 1 | F5, temps-fréquence et ondelettes | 26 | 4 | 1 | 12 |
 | 1 | A7, simuler une foule d’agents | 27 | 4 | 1 | 15 |
 | 1 | K3, observabilité et filtre de Kalman | 27 | 4 | 1 | 14 |
+| 2 | X1, apprendre à partir de données scientifiques | 28 | 4 | 1 | 13 |
+| 2 | K4, EKF, UKF et filtres particulaires | 27 | 4 | 1 | 18 |
+| 2 | K5, identifier un système | 26 | 4 | 1 | 17 |
 
 Lot 1 : une médiane chaotique qui pouvait s’afficher 21 ou 22 selon la machine (S4), une durée typique présentée comme une garantie (S4),
 une marge de ± 1,3 ms trop étroite, tirée de 200 essais seulement (F5), une méthode simple meilleure, citée seulement dans un volet (F5),
 un accord dû en partie à la chance entre deux vitesses de bouchon (A7), une bonne méthode simple absente du duel (K3), des programmes
 qui s’importent entre eux sans que la page donne leur nom (K3).
+
+Lot 2 : un réseau de neurones gagnant contre un rival mal réglé (X1), un duel dit « à armes égales » où certains filtres connaissaient déjà
+les deux couloirs (K4), un réglage courant de l’UKF qui donne une variance négative dès quatre nombres (K4), une victoire attribuée à la
+physique alors qu’elle venait de la façon d’ajuster (K5), un essai dit sans danger qui passait à 0,03 °C de la limite (K5).
 
 ## Circuit d’une leçon
 

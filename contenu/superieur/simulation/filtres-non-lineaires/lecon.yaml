@@ -1,0 +1,1352 @@
+# Leçon en brouillon (vague 6, leçon K4).
+# Public : supérieur, spécialisation. Frontière : identification, assimilation et filtre d’ensemble sont dans d’autres leçons ; la fusion complète de
+# plusieurs capteurs (cap, roues, balises) est laissée au projet « localisation d’un robot ».
+# Cas : deux couloirs parallèles, axes à c = 2 et −2 m, mur de −1,2 à 1,2 m ; 1 m par relevé ; balise 1 en (12 ; 0), dans l’axe du mur, relevés 1 à 7 ;
+# balise 2 en (6 ; 6), relevés 8 à 10 ; σ = 0,2 m ; secousses 0,1 et 0,05 m. Tout est inventé ou fabriqué. Trajet montré : graine 2026, non choisie.
+# Statistiques : 500 trajets pour le duel ; groupes : 500, 2 000 et 6 000 trajets (option --complet du script). Référence : grille de Bayes de 10 cm sur 5 cm.
+# Lettres : (a ; c) avance et côté, x̂, P, F, Q, H, R, K, ν, S comme dans « Observabilité et filtre de Kalman » ; f et h fonctions du modèle ;
+# w poids, donc la secousse de Kalman devient η ; θ cap ; d distance ; N particules ; n nombres dans l’état ; nₑ taille efficace ; κ réglage de l’UKF ;
+# Xᵢ points sigma ; d̄ leur distance moyenne (m dans ukf.py) ; u décalage du peigne.
+# Nombres : scripts/simulation/filtres-non-lineaires.py, code/ et le simulateur.
+titre: EKF, UKF et filtres particulaires
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 77
+langue: fr
+statut: brouillon
+resume: Un robot ne sait pas dans quel couloir il roule. Remplace la courbe par sa tangente, essaie quelques
+  points bien choisis, puis lâche un nuage d’hypothèses ; compare enfin ces filtres et choisis le tien.
+sources:
+  - libelle: "Särkkä · Bayesian Filtering and Smoothing, 2013 (PDF) : EKF, transformée et UKF (chapitre 5),
+      filtres particulaires, taille efficace, appauvrissement (chapitre 7)"
+    url: https://users.aalto.fi/~ssarkka/pub/cup_book_online_20131111.pdf
+  - libelle: "Julier et Uhlmann · Unscented Filtering and Nonlinear Estimation, 2004 (PDF) : points sigma, erreur
+      de la linéarisation sur un angle et une distance"
+    url: https://www.cs.ubc.ca/~murphyk/Papers/Julier_Uhlmann_mar04.pdf
+  - libelle: "Arulampalam et collègues · A Tutorial on Particle Filters, 2002 (PDF) : EKF, grille et particules
+      comparés, dégénérescence, seuil de recopie"
+    url: https://www.cs.ubc.ca/~murphyk/Software/Kalman/ParticleFilterTutorial.pdf
+  - libelle: "Douc, Cappé et Moulines · Comparison of Resampling Schemes for Particle Filtering, 2005 : peigne
+      systématique, contre-exemple"
+    url: https://arxiv.org/abs/cs/0507025
+  - libelle: "Elvira, Martino et Robert · Rethinking the Effective Sample Size, 2018 : limites de la taille efficace"
+    url: https://arxiv.org/abs/1809.04129
+  - libelle: "Thrun, Fox, Burgard et Dellaert · Robust Monte Carlo Localization for Mobile Robots (PDF) : bâtiment
+      symétrique, deux groupes, capteurs trop précis"
+    url: https://www.cs.cmu.edu/~thrun/papers/thrun.robust-mcl.pdf
+  - libelle: "Snyder et collègues · Obstacles to High-Dimensional Particle Filtering, 2008 (PDF) : nombre de
+      particules et taille du problème"
+    url: https://www.stat.berkeley.edu/~bickel/Snyder%20et%20al%202008.pdf
+introduction: >-
+  Un robot roule dans un bâtiment. Il connaît bien son avance, mais deux couloirs parallèles se ressemblent,
+  et une balise lui donne la même distance dans les deux. Le robot hésite entre deux couloirs. Une seule
+  cloche suffit-elle ?
+
+
+  Le filtre de Kalman résume le doute par une cloche et ne connaît que les droites. Tu vas le prolonger de
+  trois façons : la tangente (EKF), quelques points bien choisis (UKF), et un nuage de robots possibles
+  (filtre particulaire). Puis tu les compareras à une réponse sûre.
+
+
+  Il te faut le filtre de « Observabilité et filtre de Kalman », la jacobienne de « Dériver avec plusieurs
+  variables », les poids de « Réduire la variance » et la formule de Bayes de « Estimer, de la vraisemblance à
+  Bayes ». Les quatre programmes, en Python avec NumPy, sont facultatifs ; enregistre-les dans le même
+  dossier, sous le nom donné.
+
+
+  À la fin, tu sauras choisir un filtre selon la courbure du modèle et la forme du doute. Le robot et ses
+  relevés sont inventés.
+chapitres:
+  - titre: Remplacer la courbe par sa tangente
+    introduction: "Le filtre de Kalman calcule avec des droites. Ici, le relevé est une distance, et une distance
+      dessine une courbe. L’idée la plus simple : remplacer la courbe par sa tangente. Quand cela suffit-il ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: modèle non linéaire (nonlinear model)
+        phrases:
+          - "Un robot roule dans l’un de deux couloirs parallèles, séparés par un mur. Son état a deux
+            nombres, en mètres : a, son avance, et c, son côté. Le couloir A est à c = 2, le couloir B à c =
+            −2."
+          - Tous les mètres, une balise radio lui donne sa distance d, avec une erreur d’écart type 0,2 m.
+            Cette balise est au bout du mur, à a = 12 et c = 0.
+          - "La distance contient des carrés et une racine : le modèle est non linéaire. Et elle est la même
+            dans les deux couloirs."
+        formule: d = √((a − 12)² + c²)
+        formuleTex: d = \sqrt{(a-12)^2 + c^2}
+        image:
+          fichier: 01-deux-couloirs.webp
+          credit: originale
+          alt: "Titre : same distance, two places (même distance, deux places). Vue de dessus : un mur gris horizontal
+            sépare deux couloirs. En haut, corridor A, avec un robot bleu ; en bas, corridor B, avec un robot
+            orange, symétrique. À droite, au bout du mur, une balise verte : beacon. Deux traits de même
+            longueur, notés d, relient les robots à la balise. En bas : one reading cannot choose (un relevé
+            ne peut pas choisir)."
+        enSavoirPlus: >-
+          ## Le mouvement
+
+
+          À chaque pas, le robot avance de 1 m, plus une petite secousse au hasard : 0,1 m d’écart type en
+          avance, 0,05 m de côté. Leur matrice de covariance est Q, comme dans « Observabilité et filtre de
+          Kalman ».
+
+
+          Cette leçon notait la secousse w. Ici, w sera le poids d’une hypothèse, comme dans « Réduire la
+          variance » ; la secousse s’appelle donc η (êta).
+
+
+          ## Les deux fonctions du modèle
+
+
+          - f: l’état suivant, à partir de l’état actuel
+
+          - h: le relevé attendu, à partir de l’état
+
+
+          Ici, f est une droite et h est une courbe. Plus loin dans ce chapitre, on verra aussi le cas
+          contraire.
+
+
+          ## Le cas
+
+
+          Le robot, les couloirs et la balise sont inventés. Les relevés sont fabriqués avec le même modèle
+          que les filtres : c’est un cas favorable, qui ne prouve pas que le modèle est bon.
+      - motCle: linéariser (linearise)
+        phrases:
+          - "Linéariser, c’est remplacer la courbe par sa tangente en un point. Le filtre prend ce point là où
+            il croit être : à l’état estimé x̂."
+          - "Il croit être à a = 6 et c = 2, donc à 6,32 m de la balise. La tangente donne deux pentes : un
+            mètre d’avance de plus enlève 0,95 m, un mètre de côté de plus ajoute 0,32 m. Cette ligne de
+            pentes est la jacobienne H."
+          - "S’il se croit au milieu du mur, à c = 0, la pente de côté est nulle. La tangente dit alors : « la
+            distance ne dépend pas du côté ». C’est faux dès qu’on s’éloigne."
+        formule: H = [(a − 12)/d ; c/d] = [−0,95 ; 0,32]
+        formuleTex: \begin{gathered} H = \begin{bmatrix} \dfrac{a-12}{d} & \dfrac{c}{d} \end{bmatrix} \\ =
+          \begin{bmatrix} -0{,}95 & 0{,}32 \end{bmatrix} \end{gathered}
+        image:
+          fichier: 02-tangente.webp
+          credit: originale
+          alt: "Titre : distance at a = 6 m (distance à a = 6 m). En abscisse, c de −4 à 4 m ; en ordonnée, la distance.
+            Une courbe bleue en creux, plus basse en c = 0. En c = 2, une tangente violette monte, avec un
+            point : slope 0.32. En c = 0, une tangente orange horizontale, avec un point : slope 0. En bas :
+            at c = 0, the tangent sees no side (en c = 0, la tangente ne voit pas le côté)."
+        enSavoirPlus: >-
+          ## D’où viennent ces pentes ?
+
+
+          Ce sont les dérivées partielles de « Dériver avec plusieurs variables ». On garde c fixe et on
+          dérive d par rapport à a, puis l’inverse.
+
+
+          = pente en avance
+
+          = (a − 12) / d
+
+          (6 − 12) / 6,32 = −0,95
+
+
+          = pente de côté
+
+          c / d = 2 / 6,32 = 0,32
+
+
+          ## Vérifie avec un vrai pas
+
+
+          Passe de a = 6 à a = 7, en gardant c = 2. La distance tombe de 6,32 à 5,39 m : elle perd 0,94 m,
+          tout près de 0,95.
+
+
+          ## Une autre jacobienne
+
+
+          Si le mouvement f est une courbe, on la remplace de même par sa tangente. Sa jacobienne s’appelle F
+          : elle prend la place de la matrice F du filtre de Kalman. Ici, f est déjà droite, et F est la
+          matrice identité.
+      - motCle: EKF, filtre de Kalman étendu (extended Kalman filter)
+        phrases:
+          - L’EKF garde les lignes du filtre de Kalman. L’estimation suit la vraie courbe ; seul le doute P
+            passe par les tangentes F et H, recalculées à chaque pas.
+          - L’innovation ν est l’écart entre le relevé z et la distance attendue h(x̂⁻). Le signe ⁻ veut dire
+            « avant le relevé ».
+          - "Enregistre le programme sous le nom ekf.py. Premier bloc : le couloir A est connu. Au relevé 10,
+            l’EKF donne a = 9,07 ± 0,41 m, marge à 95 % ; la vraie valeur, entre parenthèses, est 8,97."
+        formule: x̂⁻ = f(x̂) ; P⁻ = F·P·Fᵀ + Q ; ν = z − h(x̂⁻) ; S = H·P⁻·Hᵀ + R ; K = P⁻·Hᵀ·S⁻¹ ; x̂ = x̂⁻ + K·ν ; P
+          = (I − K·H)·P⁻
+        formuleTex: \begin{gathered} \hat x^- = f(\hat x) \\ P^- = F P F^{\mathsf T} + Q \\ \nu = z - h(\hat x^-) \\ S
+          = H P^- H^{\mathsf T} + R \\ K = P^- H^{\mathsf T} S^{-1} \\ \hat x = \hat x^- + K\,\nu \\ P = (I -
+          KH)\,P^- \end{gathered}
+        code: code/ekf.py
+        image:
+          fichier: 03-ekf.webp
+          credit: originale
+          alt: "Titre : EKF, two paths (EKF, deux chemins). Deux lignes de cases. En haut, en bleu : estimate, puis une
+            flèche, puis curve f, h. En bas, en violet : doubt P, puis une flèche, puis tangents F, H. Les
+            deux flèches suivantes se rejoignent dans une case verte : correct. En bas : new tangents at each
+            step (nouvelles tangentes à chaque pas)."
+        enSavoirPlus: >-
+          R est la variance du relevé : 0,2² = 0,04 m². S est la variance de l’innovation, I la matrice
+          identité. La dernière ligne réduit le doute P. Le programme l’écrit sous la forme de Joseph, vue
+          avec le filtre de Kalman : pour ce gain K, elle donne la même matrice.
+
+
+          ## Lire le programme
+
+
+          - BALISES: une balise par relevé ; du relevé 8 au relevé 10, c’est une autre, en a = 6 et c = 6
+
+          - trajet: fabrique un vrai trajet et ses relevés
+
+          - cote: 2 pour le couloir A, −2 pour B
+
+          - suite: ce que le filtre retient à chaque relevé
+
+          - lnL: logarithme de la vraisemblance, utile plus tard
+
+
+          ## Le deuxième bloc
+
+
+          Là, le couloir est inconnu. On résume les deux couloirs par une cloche : c = 0, écart type √(2² +
+          0,2²) = 2,01 m. Au relevé 4, a vaut 2,72 ± 0,25, pour un vrai 3,01. Le chapitre suivant y revient.
+      - motCle: la tangente oublie la courbure
+        phrases:
+          - "Autre cas : le robot roule 10 m presque droit devant. Son cap θ, l’angle de sa direction, est mal
+            connu : 0° avec un écart type de 20°. De combien avance-t-il ?"
+          - La tangente du cosinus en 0° est horizontale. L’EKF répond donc 10 m, sans aucun doute dû au cap.
+          - Pourtant, dévier à gauche ou à droite raccourcit toujours l’avance. En moyenne, elle vaut 9,41 m.
+            La tangente s’est trompée de 59 cm.
+        formule: avance = 10 · cos θ
+        formuleTex: \text{avance} = 10\,\cos\theta
+        image:
+          fichier: 04-cap.webp
+          credit: originale
+          alt: "Titre : 10 m, heading 0° ± 20° (std) (10 m, cap 0°, écart type 20°). Un départ à gauche. Un nuage de
+            points bleus dessine un arc de cercle à droite. Un point orange, au bord de l’arc : EKF 10.00 m.
+            Un point violet, à l’intérieur de l’arc, sans aucun point bleu autour : true mean 9.41 m (vraie
+            moyenne). En bas : every turn shortens the way (chaque écart raccourcit le chemin)."
+        enSavoirPlus: >-
+          ## Combien la tangente oublie-t-elle ?
+
+
+          L’image s’arrête aux caps de 30° environ. Pour un petit angle en radians, cos θ vaut à peu près 1 −
+          θ²/2 : c’est la formule de Taylor. La tangente garde le 1 et oublie θ²/2.
+
+
+          En moyenne, θ² vaut σθ², le carré de l’écart type. Le terme oublié vaut donc environ :
+
+
+          = 10 · σθ² / 2
+
+          10 × 0,349² / 2 = 0,61 m
+
+
+          Les 20° doivent être en radians : 0,349.
+
+
+          La vraie moyenne d’un cosinus, pour une loi normale, est e^(−σθ²/2) ; on l’admet ici. Elle donne
+          9,41 m, donc un oubli exact de 0,59 m.
+
+
+          ## La règle à garder
+
+
+          La moitié de la courbure, multipliée par le doute au carré, donne la taille de l’oubli. Compare-la
+          au bruit du modèle ou du relevé : si elle est bien plus petite, la tangente suffit.
+      - motCle: trop sûr de lui (overconfident)
+        phrases:
+          - "Se tromper un peu n’est pas grave si on le dit. Ici, l’EKF ne le dit pas : sa marge ne compte que
+            l’erreur des roues, 0,1 m d’écart type sur les 10 m."
+          - Pour le voir, on refait 100 000 trajets et on compte. Une marge à 95 % honnête contient la vraie
+            avance 95 fois sur 100.
+          - Avec un cap connu à 3° près (écart type), celle de l’EKF la contient 94 fois sur 100. À 10°, 69
+            fois. À 20°, 41 fois.
+        image:
+          fichier: 05-trop-sur.webp
+          credit: originale
+          alt: "Titre : how often is the truth inside? (combien de fois la vérité est-elle dedans ?). En abscisse, le
+            doute sur le cap : 3, 5, 10, 20 et 30°. Une ligne verte en tirets, en haut : promised 95%
+            (promis). Des barres orange de plus en plus basses : 94, 90, 69, 41, 28. En bas : heading doubt
+            (std), EKF margin (doute sur le cap, écart type ; marge de l’EKF)."
+        enSavoirPlus: >-
+          ## Pourquoi c’est dangereux
+
+
+          Un filtre trop sûr de lui donne un gain K trop petit au relevé suivant. Il écoute alors moins les
+          relevés qui pourraient le corriger.
+
+
+          ## Vérifier un filtre
+
+
+          Un seul trajet ne dit presque rien : même un bon filtre sort de sa marge 5 fois sur 100. Il faut
+          beaucoup de répétitions, avec un simulateur où la vérité est connue. C’est la carte « couverture »
+          du filtre de Kalman, refaite ici avec une courbe.
+
+
+          Sur un vrai robot, la vérité est cachée. On juge alors les innovations, avec le test du khi-deux de
+          la même leçon.
+
+
+          ## Un remède grossier
+
+
+          On peut agrandir Q ou R exprès, pour élargir la marge. Elle devient honnête, mais l’estimation reste
+          décalée. Le chapitre suivant le mesure.
+      - motCle: écart entre deux angles (angle wrapping)
+        phrases:
+          - Un piège n’a rien à voir avec la tangente. Le filtre attend un cap de 179°, la boussole lit −179°.
+            Ces deux directions ne sont séparées que de 2°.
+          - "La soustraction donne pourtant −358°. Avec un gain de 0,5, le cap corrigé tombe à 0° : le robot
+            croit rouler en sens inverse."
+          - Il faut ramener chaque écart d’angle entre −180° et 180°. Ici ν = 2°, et le cap corrigé vaut 180°.
+        formule: ν = atan2(sin(z − ẑ), cos(z − ẑ)), avec ẑ l’angle attendu
+        formuleTex: \begin{gathered} e = z - \hat z \\ \nu = \operatorname{atan2}(\sin e, \cos e) \end{gathered}
+        image:
+          fichier: 06-angle.webp
+          credit: originale
+          alt: "Titre : 2° apart, not 358° (à 2° l’un de l’autre, pas 358°). Un cercle. À gauche, deux rayons très
+            proches : un bleu, expected 179° (attendu), et un vert, read −179° (lu). À droite, une flèche
+            orange pointe à l’opposé, vers 0°, avec une croix : plain subtraction (soustraction simple). En
+            bas : wrap every angle gap (ramène chaque écart d’angle)."
+        enSavoirPlus: >-
+          ẑ est l’angle attendu, h(x̂⁻) ; e est l’écart brut, sans précaution.
+
+
+          ## Pourquoi atan2 ?
+
+
+          sin e et cos e ne changent pas si on ajoute un tour entier. atan2 retrouve l’angle à partir des
+          deux, entre −180° et 180°. Dans un programme, tout se fait en radians.
+
+
+          = e = −179 − 179 = −358°
+
+          ν = −358 + 360 = 2°
+
+
+          Le cap corrigé vaut 179 + 0,5 × 2 = 180°. Il peut aussi dépasser 180° : ramène-le de même entre
+          −180° et 180°.
+
+
+          ## La même faute dans une moyenne
+
+
+          La moyenne de 179° et −179° n’est pas 0°. On fait la moyenne des sinus, puis celle des cosinus, et
+          atan2 rend 180°.
+
+
+          Tous les filtres de cette leçon demandent ce soin, dès qu’un état ou un relevé est un angle.
+    questions:
+      - question: Le robot se croit à a = 9 et c = −2. Quelles sont les deux pentes de H, avec la balise en (12 ; 0) ?
+        reponse: "La distance vaut √(3² + 2²) = 3,61 m. Les pentes valent (9 − 12)/3,61 = −0,83 et −2/3,61 = −0,55. Le
+          signe de la seconde a changé : dans le couloir B, aller vers les c positifs rapproche de la balise."
+      - question: Le cap est connu à 3° près (écart type), et le robot roule 10 m avec 0,1 m d’erreur de roues. La
+          tangente suffit-elle pour l’avance ?
+        reponse: Oui. L’oubli vaut environ 10 × 0,0524² / 2 = 0,014 m, sept fois moins que l’erreur des roues. La
+          marge de l’EKF contient alors la vérité 94 fois sur 100. Avec des roues dix fois plus précises, le
+          même oubli compterait.
+      - question: Le filtre attend 350° et la boussole lit 10°. Que vaut l’innovation ?
+        reponse: "La soustraction donne −340°. On ajoute un tour : ν = 20°. Le robot a un peu tourné ; il n’a pas fait
+          presque un tour complet."
+  - titre: Suivre quelques points bien choisis
+    introduction: La tangente ne regarde la courbe qu’en un seul point. Et si on essayait la vraie courbe en
+      quelques points, répartis selon le doute ? Il n’y aurait plus de dérivée à calculer. Reste à voir ce que
+      cela corrige, et ce que cela ne corrige pas.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: points sigma (sigma points)
+        phrases:
+          - "On résume une cloche par trois points : son centre, un point à droite, un point à gauche. Chacun
+            reçoit un poids w ; les trois poids font 1 en tout."
+          - Pour une cloche d’écart type σ, on place les deux points de côté à √3 · σ, soit 1,73 σ, avec un
+            poids 1/6 chacun. Le centre garde 2/3.
+          - "Ces nombres ne sont pas pris au hasard : les trois points ont exactement la même moyenne et le
+            même écart type que la cloche."
+        formule: "points : m, m + √3 · σ, m − √3 · σ ; poids : 2/3, 1/6, 1/6"
+        formuleTex: \begin{array}{cc} \text{point} & \text{poids} \\ m & 2/3 \\ m + \sqrt3\,\sigma & 1/6 \\ m -
+          \sqrt3\,\sigma & 1/6 \end{array}
+        image:
+          fichier: 07-points.webp
+          credit: originale
+          alt: "Titre : three points stand for a bell (trois points remplacent une cloche). Une cloche bleue. Sous elle,
+            trois disques violets dont la taille suit le poids : un grand au centre, 2/3 ; deux petits sur les
+            côtés, 1/6 et 1/6. Une double flèche va du centre au point de droite : 1.73 σ. En bas : same mean,
+            same spread (même moyenne, même étalement)."
+        enSavoirPlus: >-
+          m est le centre de la cloche.
+
+
+          ## Vérifie la variance
+
+
+          Prends m = 0. Le centre ne compte pas, et chaque côté compte pour son poids :
+
+
+          = 1/6 · 3σ² + 1/6 · 3σ²
+
+          = σ²
+
+
+          La moyenne vaut 0, car les deux côtés se compensent.
+
+
+          ## Pourquoi √3 ?
+
+
+          D’autres écarts gardent aussi la moyenne et la variance, avec d’autres poids. Avec √3, les points
+          redonnent en plus la moyenne de la puissance quatrième, qui vaut 3σ⁴ pour une loi normale :
+
+
+          = 1/6 · 9σ⁴ + 1/6 · 9σ⁴
+
+          = 3σ⁴
+
+
+          ## Pas des tirages
+
+
+          Ces points ne sont pas tirés au hasard. On les calcule, et ils sont les mêmes à chaque fois. C’est
+          la différence avec la méthode de Monte-Carlo.
+      - motCle: transformée sans parfum (unscented transform)
+        phrases:
+          - Reprenons le cap mal connu, 0° avec un écart type de 20°. Les trois points sont 0°, 34,6° et
+            −34,6°.
+          - On envoie chacun dans la vraie formule, 10 · cos θ. On obtient 10,00 m, 8,23 m et 8,23 m.
+          - Leur moyenne pondérée vaut 9,41 m, comme la vraie moyenne. Trois calculs ont retrouvé la courbure
+            que la tangente oubliait.
+        formule: 2/3 × 10,00 + 1/6 × 8,23 + 1/6 × 8,23 = 9,41 m
+        formuleTex: \begin{gathered} \tfrac23 \times 10{,}00 + \tfrac16 \times 8{,}23 \\ {} + \tfrac16 \times 8{,}23 =
+          9{,}41\ \text{m} \end{gathered}
+        image:
+          fichier: 08-a-la-main.webp
+          credit: originale
+          alt: "Titre : send the points through the curve (envoyer les points dans la courbe). Une courbe bleue en forme
+            de bosse : 10 cos θ, avec θ en degrés en abscisse. Trois points violets dessus : 10.00 au sommet,
+            en 0°, et 8.23 des deux côtés, en −34.6° et 34.6°. Une ligne violette en tirets, un peu sous le
+            sommet : mean 9.41 (moyenne). En bas : three tries, no derivative (trois essais, aucune dérivée)."
+        enSavoirPlus: >-
+          ## L’écart type aussi
+
+
+          Le même calcul, avec les carrés des écarts à 9,41, donne un écart type de 0,84 m. Le vrai vaut 0,81
+          m. La tangente donnait 0.
+
+
+          ## Est-ce toujours aussi juste ?
+
+
+          Non. Le livre de Särkkä, cité en bas de page, précise la limite : la moyenne est exacte si la courbe
+          est un polynôme de degré 3 au plus ; l’écart type, lui, n’est sûr d’être exact que pour une droite.
+
+
+          Un cosinus n’est pas un polynôme. Ici, l’accord est très bon parce que la courbe est douce sur la
+          largeur du doute. À 30°, l’écart type calculé vaut 1,81 m, pour un vrai de 1,70 m.
+
+
+          ## Un drôle de nom
+
+
+          « Unscented » veut dire « sans parfum ». On garde souvent le mot anglais, et le sigle UKF pour le
+          filtre.
+      - motCle: points sigma à n nombres
+        phrases:
+          - "Notre robot a un état à deux nombres : n = 2. Le doute n’est plus une largeur, c’est une ellipse,
+            celle de la covariance P."
+          - On garde le centre, et on place deux points opposés le long de chaque direction. Cela fait 2n + 1
+            points, donc 5 ici.
+          - "Un réglage, κ (kappa), fixe leur distance au centre. On prend souvent κ = 3 − n : c’était 2 avec
+            un seul nombre, c’est 1 avec deux. Au-delà de trois nombres, cette règle donne un poids négatif au
+            centre : garde plutôt κ = 0."
+        formule: "poids du centre : κ/(n + κ) = 1/3 ; poids des autres : 1/(2(n + κ)) = 1/6"
+        formuleTex: \begin{gathered} w_{\text{centre}} = \frac{\kappa}{n+\kappa} = \frac13 \\ w_{\text{autre}} =
+          \frac{1}{2(n+\kappa)} = \frac16 \end{gathered}
+        image:
+          fichier: 09-plusieurs.webp
+          credit: originale
+          alt: "Titre : two numbers, five points (deux nombres, cinq points). Une ellipse bleue penchée : doubt P
+            (doute). Un grand point violet au centre, 1/3. Quatre points plus petits autour, opposés deux à
+            deux, 1/6 chacun, reliés au centre par des traits. En bas : 2n + 1 points for n numbers (2n + 1
+            points pour n nombres)."
+        enSavoirPlus: >-
+          ## Où sont les points ?
+
+
+          On cherche une matrice G telle que G · Gᵀ = (n + κ) · P, par la factorisation de Cholesky. Chaque
+          colonne de G est une flèche, qu’on ajoute à x̂, puis qu’on retire.
+
+
+          ## Un poids négatif, est-ce grave ?
+
+
+          Prends 8 nombres, chacun de moyenne 0 et de variance 1. Avec κ = 3 − 8 = −5, le centre pèse −5/3.
+          Pour la somme des huit carrés, les points donnent une variance de −40, au lieu de 16. Une variance
+          négative peut arrêter le filtre.
+
+
+          Avec κ = 0, elle ne peut plus être négative, mais elle peut rester fausse : 0 dans cet exemple.
+
+
+          ## κ, mais aussi α et β
+
+
+          κ désigne ailleurs le conditionnement d’une matrice. Beaucoup de bibliothèques demandent aussi α,
+          qui rapproche ou éloigne les points, et β, un poids de plus au centre pour la covariance. Lis leur
+          documentation avant de copier des valeurs.
+      - motCle: UKF (unscented Kalman filter)
+        phrases:
+          - L’UKF remplace les tangentes par ces points. Il calcule la distance attendue en chacun, puis leur
+            moyenne d̄ et leur étalement S.
+          - "Le gain K vient de la covariance entre l’état et le relevé, calculée sur les mêmes points. La
+            correction reste celle de Kalman : x̂ + K · (z − d̄)."
+          - "Enregistre ukf.py à côté de ekf.py, qu’il utilise. Les deux premières lignes refont le cap à la
+            main. Les suivantes : le couloir est inconnu, et a au relevé 4 vaut 2,93 ± 0,37 m (95 %), pour un
+            vrai 3,01."
+        formule: K = covariance(état, relevé) / S
+        formuleTex: K = \dfrac{\operatorname{cov}(\text{état}, \text{relevé})}{S}
+        code: code/ukf.py
+        image:
+          fichier: 10-ukf.webp
+          credit: originale
+          alt: "Titre : one turn of the UKF (un tour d’UKF). Quatre cases à la suite, reliées par des flèches : bell, x̂
+            and P (cloche) ; 5 points ; true curve h (vraie courbe) ; mean, spread, gain (moyenne, étalement,
+            gain). Une flèche revient de la dernière à la première : new bell (nouvelle cloche). En bas : no
+            tangent anywhere (aucune tangente)."
+        enSavoirPlus: >-
+          ## Les formules
+
+
+          Xᵢ est un point, wᵢ son poids, et dᵢ = h(Xᵢ) la distance attendue en ce point.
+
+
+          - d̄: la somme des wᵢ · dᵢ, notée m dans le programme
+
+          - S: la somme des wᵢ · (dᵢ − d̄)², plus R
+
+          - covariance: la somme des wᵢ · (dᵢ − d̄) · (Xᵢ − x̂⁻)
+
+
+          Puis P = P⁻ − K · S · Kᵀ.
+
+
+          ## Dans le programme
+
+
+          Le mouvement est une droite : on le prédit comme Kalman, sans points. Si f était une courbe, on
+          ferait passer des points par f aussi, puis on ajouterait Q.
+
+
+          - cap: les trois angles essayés
+
+          - Xi: les 5 points, un par ligne
+
+          - montrer: affiche les relevés 1, 4, 7, 8 et 10
+
+
+          ## La sortie
+
+
+          Entre parenthèses, la vraie avance et le vrai côté.
+      - motCle: ce que l’UKF gagne
+        phrases:
+          - Le couloir est inconnu, et seule la balise du mur parle. On compare sur 500 trajets, avec les
+            mêmes relevés. On regarde l’avance a, au relevé 7.
+          - L’EKF se trompe de 0,37 m (erreur quadratique moyenne), et sa marge à 95 % ne contient la vérité
+            que 30 fois sur 100. Vue de c = 0, sa tangente ignore le côté.
+          - "L’UKF essaie les deux côtés : 0,17 m d’erreur, et la vérité est dans sa marge 99 fois sur 100. Si
+            le couloir est connu, le doute est petit : les deux filtres font jeu égal, à 0,16 m."
+        image:
+          fichier: 11-gagne.webp
+          credit: originale
+          alt: "Titre : error on a, reading 7 (erreur sur a, relevé 7). Deux groupes de deux barres. Known corridor
+            (couloir connu) : EKF 0.16 et UKF 0.16, de même hauteur. Unknown corridor (couloir inconnu) : EKF
+            0.37, barre orange haute ; UKF 0.17, barre violette basse. En bas : in metres, 500 journeys (en
+            mètres, 500 trajets)."
+        enSavoirPlus: >-
+          L’erreur quadratique moyenne est la racine de la moyenne des erreurs au carré.
+
+
+          ## D’où viennent les 0,37 m ?
+
+
+          À c = 2 ou −2, la distance est plus longue qu’à c = 0. L’EKF, qui se croit à c = 0, attribue ce
+          surplus à un retard : il se place en moyenne 0,33 m trop loin de la balise.
+
+
+          ## Et avec un meilleur réglage ?
+
+
+          Avec un R seize fois plus grand exprès, la marge de l’EKF contient la vérité 97 fois sur 100. Mais
+          l’erreur reste à 0,32 m : le doute est honnête, le décalage est toujours là.
+
+
+          Reprendre dix fois la tangente au même relevé (EKF itéré) n’aide pas ici : en c = 0, elle reste
+          plate. Un EKF qui ajoute le terme de courbure, dit du second ordre, fait comme l’UKF : 0,17 m.
+
+
+          Pour l’UKF, κ = 0,5, 1 ou 2 donne la même erreur, à 0,01 m près.
+      - motCle: une seule cloche
+        phrases:
+          - Regarde maintenant le côté c. Au relevé 7, l’UKF répond c = 0,00 ± 3,95 m. Sa marge contient bien
+            les deux couloirs. Mais son centre est au milieu du mur.
+          - "L’UKF rend toujours une moyenne et une covariance : une seule cloche. Celle-ci donne 45 % de
+            chances au mur, de c = −1,2 à c = 1,2."
+          - "Plus de points sigma n’y changeraient rien : à la fin, on les résume encore par une cloche. Il
+            faut une autre façon d’écrire le doute."
+        image:
+          fichier: 12-une-cloche.webp
+          credit: originale
+          alt: "Titre : the UKF, reading 7 (l’UKF, relevé 7). En abscisse, le côté c, de −6 à 6 m. Une large cloche
+            violette centrée en 0. Une bande grise au milieu, de −1,2 à 1,2 : wall 45% (mur). Deux traits
+            verts en −2 et 2 : B et A. En bas : the most likely place is inside the wall (l’endroit le plus
+            probable est dans le mur)."
+        enSavoirPlus: >-
+          ## D’où viennent les 45 % ?
+
+
+          L’écart type de la cloche, au relevé 7, vaut 3,95 / 1,96 = 2,01 m. Le bord du mur est donc à 1,2 /
+          2,01 = 0,6 écart type du centre. Une loi normale met 45 % de ses chances entre −0,6 et 0,6 écart
+          type.
+
+
+          Le vrai robot, lui, reste presque toujours à quelques dizaines de centimètres de 2 ou de −2.
+
+
+          ## Et pourtant, pas inutile
+
+
+          Pour l’avance a, cette cloche est bonne : 0,17 m d’erreur. Si ta décision ne dépend que de a, par
+          exemple freiner avant le bout du couloir, l’UKF suffit déjà.
+
+
+          ## Ce que dit la source
+
+
+          Le livre de Särkkä le dit aussi : quand la loi a plusieurs bosses, les filtres à une seule cloche ne
+          conviennent pas.
+    questions:
+      - question: Un état a trois nombres. Combien de points sigma, et quels poids si κ = 0 ?
+        reponse: "Il y a 2 × 3 + 1 = 7 points. Le centre reçoit 0 / 3 = 0 : il ne compte plus. Les six autres
+          reçoivent 1 / (2 × 3) = 1/6 chacun, et la somme fait bien 1."
+      - question: Si le mouvement et la mesure sont des droites, que gagne-t-on à passer de l’EKF à l’UKF ?
+        reponse: Rien. Une droite est sa propre tangente, et les points sigma gardent exactement la moyenne et la
+          covariance à travers une droite. Les deux redonnent le filtre de Kalman, et l’UKF demande plus de
+          calculs.
+      - question: "Un collègue dit : « la marge de l’UKF contient les deux couloirs, donc sa réponse est bonne. » Que
+          lui réponds-tu ?"
+        reponse: La marge est honnête, mais elle contient aussi le mur, et le centre est dedans. Si le robot doit
+          choisir une porte à gauche ou à droite, « c = 0 » ne l’aide pas. S’il doit seulement savoir quand
+          freiner, l’avance a suffit.
+  - titre: Un nuage d’hypothèses
+    introduction: Une cloche ne sait pas dire « ici ou là ». Au lieu de résumer le doute par une moyenne et une
+      largeur, on peut garder une foule de robots possibles, et laisser les relevés faire le tri.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: loi à deux bosses (bimodal)
+        phrases:
+          - Que faut-il vraiment croire au relevé 7 ? Pour le savoir, on découpe les deux couloirs en petites
+            cases et on applique Bayes case par case. C’est notre référence.
+          - La loi du côté c a deux bosses, une par couloir, et presque rien entre les deux. Chaque couloir
+            garde une chance sur deux.
+          - "Sa moyenne tombe à c = 0, dans le mur : un endroit où le robot n’est sûrement pas. Avec deux
+            bosses, on donne les deux endroits et leurs chances, pas la moyenne."
+        image:
+          fichier: 13-deux-bosses.webp
+          credit: originale
+          alt: "Titre : what the readings really say (ce que disent vraiment les relevés). En abscisse, le côté c, de −4
+            à 4 m. Deux bosses vertes étroites, de même hauteur : B 50% à gauche, A 50% à droite. Au milieu,
+            une bande grise : wall (mur). Dans la bande, une flèche orange vers c = 0 : mean (moyenne). En bas
+            : the mean is where nobody is (la moyenne est là où il n’y a personne)."
+        enSavoirPlus: >-
+          ## La grille de Bayes
+
+
+          « Localisation et navigation » a déjà ce filtre : chaque case porte une probabilité. Le mouvement
+          étale les probabilités, le relevé les multiplie, puis on ramène la somme à 1. Nos cases font 10 cm
+          sur 5 cm. Des cases plus fines donnent les mêmes moyennes, à mieux que 0,01 mm près, sur 20 trajets
+          essayés.
+
+
+          ## La moyenne a une excuse
+
+
+          Sur 500 trajets, répondre c = 0 donne 2,03 m d’erreur quadratique moyenne. Parier sur un couloir au
+          hasard donne 2,85 m : on tombe juste une fois sur deux, et on se trompe de 4 m l’autre fois.
+
+
+          La moyenne est donc bien la réponse qui réduit le plus le carré de l’erreur. Mais pour choisir une
+          porte, ce n’est pas la bonne question.
+      - motCle: particule (particle)
+        phrases:
+          - "Une particule est un robot possible : une avance a et un côté c. On en tire N au hasard, N étant
+            leur nombre, moitié dans chaque couloir."
+          - "À chaque pas, chaque particule avance de 1 m et reçoit sa propre secousse, tirée au hasard avec
+            la covariance Q. Le nuage s’élargit : c’est le doute qui grandit."
+          - Aucune tangente, aucune cloche. Avant le relevé, là où les particules sont nombreuses, le robot a
+            beaucoup de chances d’être.
+        formule: particule suivante = f(particule) + sa propre secousse η
+        formuleTex: x_i^- = f(x_i) + \eta_i
+        image:
+          fichier: 14-particules.webp
+          credit: originale
+          alt: "Titre : a crowd of possible robots (une foule de robots possibles). Vue de dessus, avance de −2 à 14 m.
+            Un mur gris au milieu. Dans chaque couloir, un groupe de points bleus autour de 1 m : reading 1
+            (relevé 1). Plus loin, près de 6 m, deux groupes de points violets : reading 7 (relevé 7). Une
+            balise verte au bout du mur. En bas : two groups, as in the reference (deux groupes, comme dans la
+            référence)."
+        enSavoirPlus: >-
+          xᵢ est la particule numéro i, avec ses deux nombres a et c. ηᵢ est sa secousse.
+
+
+          N désigne aussi l’ouverture d’un objectif dans « Optique, du rayon à l’onde ». Ici, c’est un nombre
+          de particules.
+
+
+          ## Pourquoi une secousse chacune ?
+
+
+          Le modèle dit que le vrai mouvement contient du hasard. Chaque particule essaie un tirage différent
+          de ce hasard. Avec la même secousse pour toutes, le nuage se déplacerait sans s’élargir.
+
+
+          ## C’est du Monte-Carlo
+
+
+          Comme dans « Tirer au hasard, la méthode de Monte-Carlo », une moyenne sur les particules approche
+          la vraie moyenne. Deux exécutions avec deux graines donnent deux réponses un peu différentes. Le
+          filtre a donc son propre hasard, en plus de celui des relevés.
+
+
+          L’image montre une particule sur huit du programme particules.py.
+      - motCle: poids d’une particule (weight)
+        phrases:
+          - "La balise dit 6,3 m, avec un écart type σ de 0,2 m. On pose une question à chaque particule : «
+            si tu étais le robot, ce relevé serait-il plausible ? »"
+          - "Une particule à a = 6 est à 6,32 m : presque parfait, elle garde un facteur 0,99, dans un couloir
+            comme dans l’autre. Une autre à a = 5,5 est à 6,80 m : elle tombe à 0,04."
+          - "On multiplie chaque poids w par ce facteur, puis on divise par la somme pour que le total fasse 1
+            : 0,49, 0,49 et 0,02. Les estimations sont des moyennes pondérées."
+        formule: facteur = exp(−(z − d)² / (2σ²))
+        formuleTex: \text{facteur} = \exp\!\left(-\dfrac{(z-d)^2}{2\sigma^2}\right)
+        image:
+          fichier: 15-poids.webp
+          credit: originale
+          alt: "Titre : beacon reads 6.3 m (la balise lit 6,3 m). Trois lignes, trois particules. Couloir A, a = 6 :
+            distance 6.32, weight 0.49, grand disque violet. Couloir B, a = 6 : distance 6.32, weight 0.49,
+            grand disque violet. Couloir A, a = 5.5 : distance 6.80, weight 0.02, tout petit disque. En bas :
+            close to the reading, heavy weight (proche du relevé, poids lourd)."
+        enSavoirPlus: >-
+          z est le relevé, d la distance attendue pour la particule. Les trois particules partent ici du même
+          poids ; les deux premières sont à c = 2 et c = −2, la troisième à c = 2.
+
+
+          ## Un échantillonnage préférentiel
+
+
+          C’est l’idée de « Réduire la variance ». On tire les particules avec une loi facile, le mouvement :
+          c’est la loi de proposition. Ce choix simple s’appelle le filtre bootstrap. Mais on voudrait la loi
+          qui tient compte du relevé. Le poids corrige la différence.
+
+
+          = poids
+
+          = loi voulue / loi tirée
+
+
+          Le mouvement se simplifie dans le rapport, et il ne reste que la plausibilité du relevé.
+
+
+          ## Ce que veut dire « plausible »
+
+
+          Le facteur est la vraisemblance de « Estimer, de la vraisemblance à Bayes », sans la constante
+          devant : elle est la même pour toutes les particules et disparaît dans la division.
+      - motCle: poids en logarithme (log weights)
+        phrases:
+          - "Un robot perdu a des particules loin du relevé. À 8 m d’écart, avec σ = 0,2 m, le facteur vaut
+            e⁻⁸⁰⁰. L’ordinateur ne sait pas écrire un nombre si petit : il met 0."
+          - Si toutes les particules tombent à 0, la somme vaut 0, et la division n’a plus de sens.
+          - "On garde donc ln w, et on ajoute au lieu de multiplier. Juste avant l’exponentielle, on retire le
+            plus grand : −800 et −802 deviennent 0 et −2, puis des poids de 0,88 et 0,12."
+        formule: w = exp(ln w − le plus grand ln w), puis w = w / somme
+        formuleTex: \begin{gathered} w_i = e^{\,\ln w_i - \max \ln w} \\ \text{puis } w_i / \textstyle\sum w
+          \end{gathered}
+        image:
+          fichier: 16-logarithmes.webp
+          credit: originale
+          alt: "Titre : same two particles, two ways (les deux mêmes particules, deux façons). À gauche, en orange :
+            exp(−800), exp(−802), puis 0 and 0, avec une croix. À droite, en vert : −800, −802, puis minus the
+            largest (moins le plus grand), 0, −2, puis 0.88 and 0.12, avec une coche. En bas : subtract before
+            the exponential (soustraire avant l’exponentielle)."
+        enSavoirPlus: >-
+          ## D’où vient −800 ?
+
+
+          L’écart de 8 m vaut 8 / 0,2 = 40 écarts types.
+
+
+          = −40² / 2 = −800
+
+
+          En double précision, l’exponentielle tombe à 0 vers −745.
+
+
+          ## Pourquoi a-t-on le droit ?
+
+
+          Retirer le même nombre à tous les ln w divise tous les poids par la même valeur. La division par la
+          somme efface cette valeur : les poids finaux sont les mêmes.
+
+
+          = e⁰ / (e⁰ + e⁻²)
+
+          1 / 1,135 = 0,88
+
+
+          ## Une réponse sûre d’elle, mais fausse
+
+
+          Avec cette astuce, le calcul ne s’arrête plus. Mais si toutes les particules sont à 40 écarts types,
+          la moins mauvaise reçoit un gros poids. Regarde donc aussi le plus grand ln w : très bas, il dit que
+          le nuage a perdu le robot.
+      - motCle: filtre particulaire (particle filter)
+        phrases:
+          - "Bouger, peser, recopier : voilà tout le filtre. La ligne « recopier », et le nombre ne qu’elle
+            utilise, sont expliqués au chapitre suivant."
+          - Enregistre particules.py à côté de ekf.py. Il prend 1 000 particules et le même trajet. Jusqu’au
+            relevé 7, le couloir A garde environ 50 % du poids.
+          - "Au relevé 8, le robot entend une autre balise, posée sur le côté, en a = 6 et c = 6. Elle est à
+            4,47 m du couloir A et à 8,25 m du couloir B : le poids de A passe à 100 %."
+        code: code/particules.py
+        image:
+          fichier: 17-programme.webp
+          credit: originale
+          alt: "Titre : weight of corridor A (poids du couloir A). En abscisse, les relevés 1 à 10. Des points bleus
+            restent près de 50% du relevé 1 au relevé 7, puis montent à 100% aux relevés 8, 9 et 10. Un trait
+            vertical vert entre 7 et 8 : side beacon (balise de côté). En bas : one good landmark settles it
+            (un bon repère tranche)."
+        enSavoirPlus: >-
+          ## Lire le programme
+
+
+          - x: les particules, une par ligne
+
+          - lnw: les logarithmes des poids
+
+          - w: les poids, de somme 1
+
+          - seuil: quand recopier ; 0,5 veut dire la moitié de N
+
+          - A: vrai pour les particules du couloir A
+
+
+          ## Lire la sortie
+
+
+          La première ligne est un exemple de recopie, expliqué plus loin. Ensuite, pour chaque relevé : ne,
+          le poids du couloir A, l’avance estimée et, entre parenthèses, la vraie avance.
+
+
+          ## Changer les yeux du robot
+
+
+          Pour un autre capteur, une seule ligne change : celle qui calcule la distance attendue. Il n’y a ni
+          dérivée, ni matrice à inverser. C’est une grande force de ce filtre.
+
+
+          100 % est arrondi : le couloir B garde un poids minuscule.
+    questions:
+      - question: Deux particules ont ln w = −1 000 et −1 000,7. Quels sont leurs poids ?
+        reponse: "On retire le plus grand : 0 et −0,7. Les exponentielles valent 1 et 0,50, de somme 1,50. Les poids
+          sont 0,67 et 0,33. Sans la soustraction, l’ordinateur aurait donné 0 et 0."
+      - question: Le nuage dit 50 % dans A et 50 % dans B, et le robot doit tourner à gauche ou à droite. Que faire ?
+        reponse: "Ne pas tourner tout de suite. Le nuage dit clairement qu’il ne sait pas. Le robot peut chercher un
+          repère qui sépare les deux couloirs : une balise posée sur le côté, pas dans l’axe du mur. Refaire
+          la même mesure n’aiderait pas."
+  - titre: Recopier les bonnes
+    introduction: "Après plusieurs relevés, presque toutes les particules sont mal placées et ne pèsent plus rien.
+      On calcule pour elles sans profit. L’idée : supprimer les mauvaises, recopier les bonnes. Mais recopier
+      n’est pas sans danger."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: dégénérescence des poids (weight degeneracy)
+        phrases:
+          - La taille efficace nₑ dit combien de particules comptent vraiment. Si les N poids sont égaux, nₑ =
+            N. Si une seule a tout le poids, nₑ = 1.
+          - On suit un robot pendant 40 relevés avec 1 000 particules, sans rien recopier. Au relevé 1, nₑ
+            vaut déjà 389. Au relevé 10, environ 25. Au relevé 40, il reste 1,4 (médianes sur 100 trajets).
+          - "C’est la dégénérescence : on calcule 1 000 particules, et une ou deux font tout le travail."
+        formule: nₑ = 1 / (w₁² + w₂² + … + w_N²)
+        formuleTex: n_e = \dfrac{1}{w_1^2 + w_2^2 + \dots + w_N^2}
+        image:
+          fichier: 18-degenerescence.webp
+          credit: originale
+          alt: "Titre : particles that really count (particules qui comptent vraiment). En abscisse, les relevés de 1 à
+            40 ; en ordonnée, une échelle logarithmique : 1, 10, 100, 1000. Une courbe orange descend de 389 à
+            1.4 : never copy (ne jamais recopier). Une ligne grise en tirets en haut : 1000 computed
+            (calculées). En bas : after 40 readings, one or two are left (après 40 relevés, il en reste une ou
+            deux)."
+        enSavoirPlus: >-
+          C’est la taille efficace de « Réduire la variance », avec tous les poids. Leur somme vaut 1, donc le
+          haut de la fraction, le carré de cette somme, vaut 1. Le nₑ de « Explorer une loi avec MCMC » mesure
+          autre chose : des tirages qui se ressemblent.
+
+
+          Ici, le couloir est connu. Le robot avance de 25 cm par relevé, et la balise a 0,2 m d’écart type.
+
+
+          ## Vérifie sur quatre poids
+
+
+          Avec 0,5, 0,5, 0 et 0 :
+
+
+          = 1 / (0,25 + 0,25) = 2
+
+
+          Deux particules comptent.
+
+
+          ## Un nₑ élevé ne prouve rien
+
+
+          nₑ ne regarde que les poids. Si toutes les particules sont au mauvais endroit, également mal
+          placées, leurs poids sont égaux et nₑ = N. Le nuage a l’air en pleine forme, et il se trompe.
+      - motCle: rééchantillonnage systématique (systematic resampling)
+        phrases:
+          - Rééchantillonner, c’est refaire un nuage de N particules en recopiant les lourdes. Mets les poids
+            bout à bout sur une règle de longueur 1, puis pose dessus un peigne de N dents régulières.
+          - Un seul nombre au hasard, u, entre 0 et 1, décale tout le peigne. Chaque dent recopie la particule
+            sur laquelle elle tombe.
+          - Avec les poids 0,05, 0,40, 0,10, 0,05 et 0,40, et u = 0,5, les dents tombent sur 2, 2, 3, 5, 5.
+            Les particules 1 et 4 disparaissent. Tous les poids redeviennent égaux.
+        formule: "dent numéro i : (i − 1 + u) / N, pour i de 1 à N"
+        formuleTex: \text{dent}_i = \dfrac{i - 1 + u}{N}
+        image:
+          fichier: 19-recopier.webp
+          credit: originale
+          alt: "Titre : one comb, five teeth (un peigne, cinq dents). Une règle de 0 à 1 découpée en cinq morceaux de
+            couleurs, numérotés : 1 petit, 2 grand, 3 moyen, 4 petit, 5 grand. Cinq flèches régulières tombent
+            dessus, en 0.1, 0.3, 0.5, 0.7 et 0.9. Dessous : copies 2, 2, 3, 5, 5. En bas : 1 and 4 are gone (1
+            et 4 ont disparu)."
+        enSavoirPlus: >-
+          ## Vérifie avec le programme
+
+
+          C’est la première ligne affichée par particules.py : 2 2 3 5 5. La fonction recopier tient en deux
+          lignes : cumsum met les poids bout à bout, searchsorted trouve le morceau sous chaque dent.
+
+
+          ## Est-ce juste ?
+
+
+          En moyenne sur u, une particule de poids w reçoit N · w copies.
+
+
+          = 5 × 0,40 = 2 copies
+
+          5 × 0,05 = 0,25 copie
+
+
+          Un poids de 0,05 est donc recopié une fois sur quatre.
+
+
+          ## D’autres façons
+
+
+          On peut aussi tirer N fois au hasard, sans peigne. Le peigne est simple et souvent préféré. Mais
+          Douc, Cappé et Moulines, cités en bas de page, montrent un contre-exemple, sans doute rare : le
+          peigne y varie en général plus que N tirages simples, même avec beaucoup de particules. Mélanger les
+          particules avant la recopie l’évite.
+      - motCle: "essaie : le nuage de tirages"
+        phrases:
+          - "Le robot est dans le couloir A, mais le filtre ne le sait pas : il met la moitié des particules
+            dans chaque couloir. Seule la balise du mur parle, 40 fois, tous les 25 cm."
+          - Aucun relevé ne distingue donc A de B. Le filtre recopie quand nₑ passe sous la moitié de N.
+          - Fais une prévision, puis change le nombre de particules, le bruit de la balise et le tirage.
+            Observe les deux groupes.
+        simulation: groupe-qui-survit
+        image:
+          fichier: 20-nuage.webp
+          credit: originale
+          alt: "Titre : same distance on both sides (même distance des deux côtés). Vue de dessus au départ : un mur
+            gris au milieu, un groupe de points bleus à gauche dans le couloir du haut, A, et un autre dans le
+            couloir du bas, B. À droite, une balise verte : 12 m. Une flèche vers la droite : 40 readings (40
+            relevés). En bas : what will the two groups become? (que deviendront les deux groupes ?)"
+        enSavoirPlus: >-
+          ## Ce que montre le dessin
+
+
+          Chaque point est une particule. Le trait est le chemin du vrai robot, que le filtre ne voit pas.
+          Plusieurs copies au même endroit se cachent l’une l’autre : lis aussi les nombres sous le dessin.
+
+
+          ## Les réglages
+
+
+          - nombre de particules: 20, 100 ou 500
+
+          - bruit de la balise: écart type de 0,1, 0,3 ou 1 m
+
+          - tirage: change le hasard du trajet, des relevés et du nuage
+
+
+          Le départ a un écart type de 0,5 m en avance et 0,2 m de côté. Les secousses sont celles de la
+          leçon, 0,1 et 0,05 m par relevé. Le modèle ne connaît pas le mur : quelques points peuvent y entrer.
+          Un vrai filtre leur donnerait un poids nul. Les tirages 1 à 4 sont les quatre premiers : on ne les a
+          pas choisis.
+      - motCle: quand recopier (resampling threshold)
+        phrases:
+          - "Recopier ne sert à rien quand les poids sont presque égaux. La règle courante : recopier
+            seulement si nₑ passe sous un seuil, ici la moitié de N."
+          - "Dans notre programme, avec 1 000 particules, cela arrive quatre fois en dix relevés : aux relevés
+            1, 5, 8 et 9. La recopie remet nₑ à 1 000, puis le relevé suivant trie de nouveau. Au relevé 9, la
+            balise de côté trie encore si fort que nₑ retombe aussitôt à 198."
+          - Le seuil exact compte peu ici. Avec les mêmes relevés et 100 nuages, l’avance estimée varie de 46
+            mm sans jamais recopier, et de 12 à 18 mm avec trois seuils très différents (écarts types).
+        formule: recopier si nₑ < N / 2
+        formuleTex: \text{recopier si } n_e < N/2
+        image:
+          fichier: 21-seuil.webp
+          credit: originale
+          alt: "Titre : copy when the count is low (recopier quand le compte est bas). En abscisse, les relevés 1 à 10 ;
+            en ordonnée, nₑ, de 0 à 1000. Une ligne brisée bleue monte et descend. Une ligne orange en tirets
+            à 500 : N / 2. Quatre points orange sous la ligne, aux relevés 1, 5, 8 et 9 : copy (recopier). Les
+            autres points, bleus, sont au-dessus. En bas : four copies in ten readings (quatre recopies en dix
+            relevés)."
+        enSavoirPlus: >-
+          ## Les seuils essayés
+
+
+          Couloir connu, 1 000 particules, un seul jeu de dix relevés. L’écart type mesure le hasard du filtre
+          seul :
+
+
+          - jamais: 46 mm
+
+          - sous N / 10: 18 mm
+
+          - sous N / 2: 13 mm
+
+          - à chaque relevé: 12 mm
+
+
+          Les 100 nuages ne permettent pas de départager 12 et 13. Särkkä cite N / 10 comme exemple de seuil.
+          Un autre cas peut donner un autre ordre : essaie sur le tien.
+
+
+          ## Compare à l’erreur totale
+
+
+          Ce hasard s’ajoute à celui des relevés, qui donne environ 0,2 m d’erreur sur a. Avec 1 000
+          particules, 13 mm ne se voient pas. Avec 100, il monte à 38 mm.
+
+
+          Cela ne dit rien des groupes : c’est l’affaire du simulateur.
+      - motCle: appauvrissement (sample impoverishment)
+        phrases:
+          - Une copie est au même endroit que l’original. C’est la secousse η du pas suivant qui les sépare.
+            Sans secousse, les copies restent collées.
+          - "Exemple : un robot à l’arrêt, 40 relevés, 1 000 particules sans aucune secousse. À la fin, il ne
+            reste que 67 positions différentes. C’est l’appauvrissement."
+          - Avec 2 cm de secousse à chaque relevé, les 1 000 positions sont différentes. Mais on a ajouté un
+            doute que le vrai robot n’a pas.
+        image:
+          fichier: 22-appauvrissement.webp
+          credit: originale
+          alt: "Titre : 1000 particles, 40 readings (1 000 particules, 40 relevés). Deux cases. À gauche, no kick (sans
+            secousse) : quelques gros points orange, 67 places (67 positions). À droite, 2 cm kick (secousse
+            de 2 cm) : un nuage serré de petits points bleus, 1000 places. En bas : copies need a kick to
+            spread (les copies ont besoin d’une secousse pour s’écarter)."
+        enSavoirPlus: >-
+          Les 2 cm sont un écart type, en avance comme de côté. Le nombre 67 vient d’un seul essai. Avec 200
+          autres graines, il reste 80 positions en médiane, et de 40 à 150 dans 95 % des essais.
+
+
+          ## Même avec la secousse
+
+
+          Les 1 000 positions finales descendent de 106 particules de départ seulement (de 60 à 120 avec les
+          autres graines). Une région vide, loin d’elles, ne se repeuple pas : les secousses sont trop
+          petites.
+
+
+          ## Le même mot chez les auteurs
+
+
+          Särkkä décrit cet effet, quand le bruit du modèle est très petit. Il cite aussi d’autres remèdes,
+          comme quelques pas de chaîne de Markov après la recopie.
+
+
+          ## Quand s’en méfier ?
+
+
+          Quand on cherche un nombre qui ne bouge pas : la position d’un robot à l’arrêt, ou un réglage fixe
+          du modèle. Un filtre particulaire simple y est mal à l’aise.
+
+
+          L’image est un schéma.
+    questions:
+      - question: Trois particules pèsent 0,5, 0,3 et 0,2. On pose un peigne avec u = 0,3. Lesquelles sont recopiées ?
+        reponse: "Les dents sont en 0,3/3 = 0,10, 1,3/3 = 0,43 et 2,3/3 = 0,77. La règle va de 0 à 0,5 pour la
+          première, puis à 0,8 pour la deuxième. On obtient 1, 1, 2 : la troisième disparaît, alors qu’elle
+          avait 20 % du poids."
+      - question: Un collègue ne secoue pas ses particules, « pour être plus précis ». Que va-t-il se passer après
+          quelques recopies ?
+        reponse: "Les copies restent au même endroit. Le nombre de positions différentes ne peut que baisser. Le nuage
+          paraît très sûr de lui, mais il n’explore plus rien : il choisit seulement parmi les positions
+          tirées au départ."
+      - question: Tous les poids sont égaux à 1/N. Le nuage est-il bon ?
+        reponse: On ne peut pas le savoir. C’est le cas juste après une recopie, quoi qu’il arrive. C’est aussi le cas
+          si toutes les particules sont également mal placées. Il faut regarder si les relevés sont
+          plausibles, par exemple avec les innovations.
+  - titre: Choisir son filtre
+    introduction: "Tangente, points sigma, nuage : aucun n’est le meilleur dans tous les cas. Il reste à les
+      comparer avec les mêmes relevés, à dire ce que chacun sait au départ, puis à compter ce qu’il coûte."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: un groupe perdu ne revient pas
+        phrases:
+          - "Le simulateur le montre : avec peu de particules, un couloir se vide, et ce n’est pas une
+            information. Les relevés n’ont rien dit ; le hasard des copies a tranché."
+          - Avec une balise précise à 0,1 m, un groupe disparaît dans 96 % des trajets avec 20 particules,
+            dans un tiers environ avec 100, et dans 1 % environ avec 500.
+          - Le groupe perdu est aussi souvent le bon que l’autre. Un filtre qui annonce « 100 % dans B » peut
+            donc être sûr, et faux.
+        image:
+          fichier: 23-groupe-perdu.webp
+          credit: originale
+          alt: "Titre : one group lost after 40 readings (un groupe perdu après 40 relevés). Trois groupes de barres
+            pour 20, 100 et 500 particules. Barres orange, noise 0.1 m (bruit) : 96%, 33%, 1%. Barres bleues,
+            noise 0.3 m : 59%, 4%, puis 0 of 200 (aucun sur 200). En bas : more particles, fewer accidents
+            (plus de particules, moins d’accidents)."
+        enSavoirPlus: >-
+          Avec 20 particules et 0,1 m, le bon groupe se perd dans 49 % des trajets, et l’autre dans 48 %. Le
+          nombre de trajets essayés : 500 avec 20 particules, 2 000 avec 100, 6 000 avec 500.
+
+
+          ## Un capteur trop précis ?
+
+
+          Avec 0,3 m de bruit, les accidents sont plus rares : 59 % et 4 %. Une balise précise rend le tri
+          plus sévère : moins de particules gardent du poids. Thrun et ses collègues, cités en bas de page,
+          notent aussi que le filtre simple se dégrade quand les capteurs sont trop précis.
+
+
+          ## Que faire ?
+
+
+          - plus de particules: le remède essayé ici
+
+          - une autre graine: relance, et compare les réponses
+
+          - un filtre par groupe: la carte suivante
+
+          - quelques particules neuves: semées au hasard à chaque recopie, elles peuvent repeupler un couloir
+          vide
+      - motCle: plusieurs cloches (Gaussian mixture)
+        phrases:
+          - "Il y a plus simple, quand on peut lister les hypothèses. Ici il y en a deux : lance deux EKF, un
+            par couloir. Chacun a un petit doute, donc sa tangente est bonne."
+          - "Chaque filtre reçoit un poids : la vraisemblance de tous ses relevés. Tant que les deux couloirs
+            expliquent aussi bien les distances, les poids restent à 50 %."
+          - "Enregistre cloches.py à côté de ekf.py. Au relevé 8, la balise de côté parle : A passe à 100 %.
+            Aucun hasard, donc aucun groupe perdu par malchance."
+        formule: poids de A = L_A / (L_A + L_B), avec L la vraisemblance
+        formuleTex: w_A = \dfrac{\mathcal L_A}{\mathcal L_A + \mathcal L_B}
+        code: code/cloches.py
+        image:
+          fichier: 24-plusieurs-cloches.webp
+          credit: originale
+          alt: "Titre : one bell per corridor (une cloche par couloir). Deux graphiques, l’un au-dessus de l’autre, avec
+            le côté c en abscisse. En haut, reading 7 (relevé 7) : deux cloches égales, orange en −2, B 50%,
+            et bleue en 2, A 50%. En dessous, reading 8 : une seule cloche bleue près de 2, A 100%. En bas :
+            two small EKFs, no random draw (deux petits EKF, aucun tirage)."
+        enSavoirPlus: >-
+          Les deux couloirs partent à égalité. Sinon, multiplie chaque vraisemblance par la chance de départ.
+
+
+          ## La vraisemblance d’un filtre
+
+
+          À chaque relevé, le filtre avait prévu une cloche de variance S. Une petite innovation ν est
+          plausible, une grande ne l’est pas :
+
+
+          = ln ℒ d’un relevé
+
+          = −½ · (ln(2πS) + ν²/S)
+
+
+          On additionne sur tous les relevés. ekf.py le fait déjà : c’est lnL.
+
+
+          ## Lire la sortie
+
+
+          Pour A puis pour B : le poids et le côté estimé. À la fin, le vrai côté. Après le relevé 8, le
+          filtre B dérive vers le mur ; son poids est presque nul, donc cela ne gêne pas.
+
+
+          ## Quand cela casse
+
+
+          Il faut connaître la liste des hypothèses. Si chaque carrefour en ajoute, leur nombre explose, et il
+          faut en jeter.
+      - motCle: comparer avec les mêmes relevés
+        phrases:
+          - Même modèle, mêmes 500 trajets, mêmes relevés, mais pas le même départ. L’EKF et l’UKF partent
+            d’une seule cloche, centrée dans le mur. Les deux cloches, les particules et la grille, notre
+            référence, savent déjà qu’il y a deux couloirs.
+          - "Avant la balise de côté, l’erreur sur l’avance a vaut 0,37 m pour l’EKF, 0,17 pour l’UKF et 0,15
+            pour les trois autres. Si les 1 000 particules partent elles aussi d’une seule cloche, elles
+            montent à 0,24 m : moins bien que l’UKF."
+          - "Après, au relevé 10, l’erreur sur c vaut 0,28 m pour l’EKF, 0,18 pour l’UKF, 0,15 pour les deux
+            cloches et 0,16 pour les particules parties des deux couloirs. Un écart de 0,01 m ne compte pas :
+            deux cloches font aussi bien qu’elles, pour 2 distances calculées au lieu de 1 000."
+        image:
+          fichier: 25-duel.webp
+          credit: originale
+          alt: "Titre : errors in metres, 500 journeys (erreurs en mètres, 500 trajets). Un tableau à trois colonnes :
+            a, before (avance, avant la balise de côté) ; c, after (côté, après) ; distances (distances
+            calculées par relevé). Premier groupe, start: one wide bell (départ : une cloche large). EKF :
+            0.37, 0.28, 1. UKF : 0.17, 0.18, 5. 1000 particles : 0.24, 0.24, 1000. Second groupe, start: two
+            corridors known (départ : deux couloirs connus). 2 bells (deux cloches) : 0.15, 0.15, 2. 1000
+            particles : 0.15, 0.16, 1000. Grid (grille) : 0.15, 0.15, 6966."
+        enSavoirPlus: >-
+          Les erreurs sont quadratiques moyennes. Réglages : le R du capteur, κ = 1, recopie sous N / 2.
+
+
+          ## Le nuage ne devine pas les couloirs
+
+
+          Parti d’une cloche large, il met encore 43 % de son poids dans le mur au relevé 7. Il faut lui
+          donner les couloirs, ou un capteur qui voit les murs.
+
+
+          ## Un groupe peut se perdre
+
+
+          Avec 100 particules, l’erreur finale sur c monte à 0,44 m. Avec 1 000, dans un autre essai, 4
+          trajets sur 5 000 finissent du mauvais côté : l’erreur y vaut 0,18 m, autant que pour l’UKF.
+
+
+          ## Un compte n’est pas un temps
+
+
+          Nos programmes calculent les 1 000 distances d’un seul coup : sur notre poste, le nuage prend une à
+          trois fois le temps de l’UKF. L’écart se creuse si chaque distance est longue à calculer.
+
+
+          ## Limites
+
+
+          Les relevés viennent du modèle des filtres. Avec de vrais capteurs, l’ordre peut changer.
+      - motCle: le prix de la dimension (curse of dimensionality)
+        phrases:
+          - Pourquoi ne pas prendre des particules à chaque fois ? Parce que chaque nombre de plus dans l’état
+            rend le tri plus sévère.
+          - Prenons 1 000 particules et un relevé par nombre, deux fois plus précis que le doute de départ.
+            Dans le cas le plus favorable, chaque nombre de plus multiplie nₑ par 0,6 environ.
+          - Il reste environ 600 particules utiles avec un nombre, 360 avec deux, 80 avec cinq, et une dizaine
+            avec dix (médianes de 400 nuages). Le nombre de particules nécessaire grandit donc très vite avec
+            la dimension.
+        formule: nₑ ≈ N · 0,6ⁿ, avec n nombres dans l’état
+        formuleTex: n_e \approx N \times 0{,}6^{\,n}
+        image:
+          fichier: 26-dimension.webp
+          credit: originale
+          alt: "Titre : useful particles out of 1000 (particules utiles sur 1 000). Quatre barres bleues de plus en plus
+            basses : 601 pour 1 nombre, 360 pour 2, 79 pour 5, 11 pour 10. En bas : numbers in the state
+            (nombres dans l’état)."
+        enSavoirPlus: >-
+          ## D’où vient 0,6 ?
+
+
+          Le doute de départ a un écart type de 1, le relevé de 0,5. Le cas favorable : le relevé tombe pile
+          au centre du nuage. Pour beaucoup de particules, le calcul des moyennes de w et de w² donne
+          exactement 0,6. Avec un relevé tiré au hasard selon le modèle, il en reste bien moins : environ 200
+          avec deux nombres, 14 avec cinq, 2 avec dix.
+
+
+          L’image montre de vrais tirages. Avec dix nombres, ils donnent 11 et la formule 6 : elle n’est juste
+          que s’il reste beaucoup de particules utiles.
+
+
+          ## Ce que dit la source
+
+
+          Snyder et ses collègues, cités en bas de page, montrent dans leurs exemples que le nombre de
+          particules nécessaire croît comme une exponentielle avec la taille du problème.
+
+
+          ## La grille aussi
+
+
+          Avec 80 cases par nombre, il en faut 80 fois plus à chaque nombre ajouté. EKF et UKF restent légers.
+      - motCle: une seule cloche suffit-elle ?
+        phrases:
+          - Non, tant que rien ne distingue les deux couloirs. Une seule cloche met le robot au milieu du mur,
+            avec 45 % de chances d’y être. Il en faut deux, ou un nuage semé dans les deux couloirs.
+          - "Oui, si le couloir est connu, ou dès qu’un repère tranche, à condition de prendre l’UKF. Après
+            trois relevés de la balise de côté, il se trompe de 0,18 m sur c, contre 0,15 m pour la référence.
+            L’EKF reste à 0,28 m, et sa marge à 95 % ne contient c que 75 fois sur 100. Oui aussi si seule
+            l’avance compte : 0,17 m avec l’UKF, contre 0,15."
+          - "Le prix par relevé : 5 distances pour l’UKF, 2 pour deux cloches, 1 000 pour le nuage. Deux
+            cloches suffisent si la liste des hypothèses est courte et connue. Le nuage sert quand elle est
+            trop longue ; ce cas n’est pas essayé ici. Un état plus grand, ou un modèle faux, peut renverser
+            ce choix."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Titre : how many bumps? (combien de bosses ?). Quatre lignes. one, nearly straight (une, presque droite)
+            : EKF. one, curved (une, courbée) : UKF. several, listed (plusieurs, listées) : one bell each (une
+            cloche chacune). several, too many (trop nombreuses) : particles. En bas : few numbers in the
+            state? a grid works too (peu de nombres dans l’état ? une grille convient aussi)."
+        enSavoirPlus: >-
+          ## Choisir en quatre questions
+
+
+          1. La loi peut-elle avoir plusieurs bosses ? Cherche les symétries : deux couloirs, deux portes
+          pareilles.
+
+          2. Si oui, peux-tu lister les bosses ? Une cloche par bosse. Si la liste est trop longue, un nuage,
+          semé partout où le robot peut être, assez grand, et relancé avec d’autres graines.
+
+          3. Si non, la courbure compte-t-elle ? Compare la moitié de la courbure, multipliée par le doute au
+          carré, au bruit : bien plus petite, l’EKF suffit ; sinon, l’UKF.
+
+          4. Combien de nombres dans l’état ? Deux ou trois : une grille est possible. Dix ou plus : un nuage
+          simple devient très cher.
+
+
+          ## Puis vérifie
+
+
+          Quel que soit le filtre, refais beaucoup de trajets simulés et compte combien de fois la vérité est
+          dans la marge.
+
+
+          Les erreurs citées sont quadratiques moyennes, sur 500 trajets fabriqués avec le modèle des filtres.
+    questions:
+      - question: Un filtre à 20 particules affiche « 100 % dans B » après 40 relevés de la balise du mur. Que valent
+          ces 100 % ?
+        reponse: "Rien sur le couloir. Cette balise est à la même distance des deux côtés : elle ne peut pas trancher.
+          Relance avec une autre graine ou plus de particules. Si la réponse change, elle venait du hasard des
+          copies."
+      - question: Un drone a un état de huit nombres, une position de départ bien connue et des mesures un peu
+          courbes. Par quel filtre commencer ?
+        reponse: "Une seule bosse, un petit doute : EKF ou UKF. L’UKF évite les dérivées, avec 17 points et κ = 0,
+          pour éviter un poids négatif. Un nuage coûterait bien plus avec huit nombres, sans gain attendu ici.
+          Vérifie ensuite la marge sur beaucoup de vols simulés."
+      - question: Le même drone peut avoir décollé de deux pistes connues. Qu’est-ce que cela change ?
+        reponse: La loi a deux bosses, et on sait les lister. On lance deux filtres, un par piste, et on suit leurs
+          vraisemblances. Cela double le calcul seulement. Un nuage à huit nombres serait bien plus cher.

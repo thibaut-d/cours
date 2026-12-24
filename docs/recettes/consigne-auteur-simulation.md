@@ -219,6 +219,11 @@ Un ou deux par leçon, dans `src/lib/simulateurs/lecons/<leçon>.ts` (types : `.
 - Un accord entre un calcul et une simulation se teste avec d’autres réglages de mesure, et chaque hypothèse du calcul se contrôle à part.
 - « Le contrôle ne voit pas la faute » dit la durée observée et les contrôles essayés.
 - Quand un programme en importe un autre, le nom de chaque fichier à enregistrer se lit sur la carte.
+- Dans un duel, chaque concurrent part avec la même information. Sinon, la carte et l’image le disent.
+- Quand deux méthodes diffèrent par deux choses, un troisième essai n’en change qu’une avant de dire laquelle fait gagner.
+- Un réglage courant se teste sur la taille de problème où la leçon le conseille.
+- Un essai qui respecte une limite de peu le dit, avec ce qui la ferait dépasser.
+- Si la carte donne une médiane et l’image un seul essai, chacune dit ce qu’elle montre.
 - Pour un mouvement chaotique, on ne montre que ce qui résiste à un pas plus petit et à une autre méthode.
 - Avant de conseiller une méthode, la comparer aux méthodes connues qui font mieux, ou dire entre lesquelles on choisit.
 - Deux méthodes se comparent avec la même information, le même budget, et chacune à son meilleur réglage.

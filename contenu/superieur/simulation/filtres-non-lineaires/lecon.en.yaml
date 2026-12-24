@@ -1,0 +1,1331 @@
+# Leçon en brouillon (vague 6, leçon K4).
+# Public : supérieur, spécialisation. Frontière : identification, assimilation et filtre d’ensemble sont dans d’autres leçons ; la fusion complète de
+# plusieurs capteurs (cap, roues, balises) est laissée au projet « localisation d’un robot ».
+# Cas : deux couloirs parallèles, axes à c = 2 et −2 m, mur de −1,2 à 1,2 m ; 1 m par relevé ; balise 1 en (12 ; 0), dans l’axe du mur, relevés 1 à 7 ;
+# balise 2 en (6 ; 6), relevés 8 à 10 ; σ = 0,2 m ; secousses 0,1 et 0,05 m. Tout est inventé ou fabriqué. Trajet montré : graine 2026, non choisie.
+# Statistiques : 500 trajets pour le duel ; groupes : 500, 2 000 et 6 000 trajets (option --complet du script). Référence : grille de Bayes de 10 cm sur 5 cm.
+# Lettres : (a ; c) avance et côté, x̂, P, F, Q, H, R, K, ν, S comme dans « Observabilité et filtre de Kalman » ; f et h fonctions du modèle ;
+# w poids, donc la secousse de Kalman devient η ; θ cap ; d distance ; N particules ; n nombres dans l’état ; nₑ taille efficace ; κ réglage de l’UKF ;
+# Xᵢ points sigma ; d̄ leur distance moyenne (m dans ukf.py) ; u décalage du peigne.
+# Nombres : scripts/simulation/filtres-non-lineaires.py, code/ et le simulateur.
+titre: EKF, UKF and particle filters
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 77
+langue: en
+statut: brouillon
+resume: A robot does not know which corridor it is driving along. Replace the curve by its tangent, try a few
+  well-chosen points, then release a cloud of hypotheses; finally compare these filters and choose yours.
+sources:
+  - libelle: "Särkkä · Bayesian Filtering and Smoothing, 2013 (PDF): EKF, unscented transform and UKF (chapter 5),
+      particle filters, effective sample size, impoverishment (chapter 7)"
+    url: https://users.aalto.fi/~ssarkka/pub/cup_book_online_20131111.pdf
+  - libelle: "Julier and Uhlmann · Unscented Filtering and Nonlinear Estimation, 2004 (PDF): sigma points,
+      linearisation error on an angle and a distance"
+    url: https://www.cs.ubc.ca/~murphyk/Papers/Julier_Uhlmann_mar04.pdf
+  - libelle: "Arulampalam and colleagues · A Tutorial on Particle Filters, 2002 (PDF): EKF, grid and particles
+      compared, degeneracy, resampling threshold"
+    url: https://www.cs.ubc.ca/~murphyk/Software/Kalman/ParticleFilterTutorial.pdf
+  - libelle: "Douc, Cappé and Moulines · Comparison of Resampling Schemes for Particle Filtering, 2005: systematic
+      comb, counter-example"
+    url: https://arxiv.org/abs/cs/0507025
+  - libelle: "Elvira, Martino and Robert · Rethinking the Effective Sample Size, 2018: limits of the effective
+      sample size"
+    url: https://arxiv.org/abs/1809.04129
+  - libelle: "Thrun, Fox, Burgard and Dellaert · Robust Monte Carlo Localization for Mobile Robots (PDF):
+      symmetric building, two groups, sensors that are too accurate"
+    url: https://www.cs.cmu.edu/~thrun/papers/thrun.robust-mcl.pdf
+  - libelle: "Snyder and colleagues · Obstacles to High-Dimensional Particle Filtering, 2008 (PDF): number of
+      particles and size of the problem"
+    url: https://www.stat.berkeley.edu/~bickel/Snyder%20et%20al%202008.pdf
+introduction: >-
+  A robot drives through a building. It knows well how far along it is, but two parallel corridors look alike,
+  and a beacon gives it the same distance in both. The robot hesitates between two corridors. Is a single bell
+  enough?
+
+
+  The Kalman filter sums up the doubt with one bell and only knows straight lines. You will extend it in three
+  ways: the tangent (EKF), a few well-chosen points (UKF), and a cloud of possible robots (particle filter).
+  Then you will compare them with a reliable answer.
+
+
+  You need the filter from “Observability and the Kalman filter”, the Jacobian from “Differentiation with
+  several variables”, the weights from “Reducing the variance” and Bayes’ formula from “Estimating, from
+  likelihood to Bayes”. The four programs, in Python with NumPy, are optional; save them in the same folder,
+  under the given names.
+
+
+  By the end, you will be able to choose a filter according to the curvature of the model and the shape of the
+  doubt. The robot and its readings are invented.
+chapitres:
+  - titre: Replace the curve by its tangent
+    introduction: "The Kalman filter works with straight lines. Here the reading is a distance, and a distance
+      draws a curve. The simplest idea: replace the curve by its tangent. When is this enough?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: nonlinear model
+        phrases:
+          - "A robot drives along one of two parallel corridors, separated by a wall. Its state has two
+            numbers, in metres: a, how far along it is, and c, how far across. Corridor A is at c = 2,
+            corridor B at c = −2."
+          - Every metre, a radio beacon gives it its distance d, with an error of standard deviation 0.2 m.
+            This beacon is at the end of the wall, at a = 12 and c = 0.
+          - "The distance contains squares and a root: the model is nonlinear. And it is the same in both
+            corridors."
+        formule: d = √((a − 12)² + c²)
+        formuleTex: d = \sqrt{(a-12)^2 + c^2}
+        image:
+          fichier: 01-deux-couloirs.webp
+          credit: originale
+          alt: "Title: same distance, two places. Top view: a horizontal grey wall separates two corridors. At the top,
+            corridor A, with a blue robot; below, corridor B, with an orange robot, mirrored. On the right, at
+            the end of the wall, a green beacon. Two lines of equal length, labelled d, link the robots to the
+            beacon. At the bottom: one reading cannot choose."
+        enSavoirPlus: >-
+          ## The motion
+
+
+          At each step, the robot moves forward by 1 m, plus a small random kick: 0.1 m standard deviation
+          along, 0.05 m across. Their covariance matrix is Q, as in “Observability and the Kalman filter”.
+
+
+          That lesson called the kick w. Here, w will be the weight of a hypothesis, as in “Reducing the
+          variance”; so the kick is called η (eta).
+
+
+          ## The two functions of the model
+
+
+          - f: the next state, from the current state
+
+          - h: the expected reading, from the state
+
+
+          Here, f is a straight line and h is a curve. Later in this chapter, we will also see the opposite
+          case.
+
+
+          ## The case
+
+
+          The robot, the corridors and the beacon are invented. The readings are made with the same model as
+          the filters: this is a favourable case, which does not prove that the model is right.
+      - motCle: linearise
+        phrases:
+          - "To linearise is to replace the curve by its tangent at one point. The filter takes this point
+            where it believes it is: at the estimated state x̂."
+          - "It believes it is at a = 6 and c = 2, so 6.32 m from the beacon. The tangent gives two slopes:
+            one more metre along takes off 0.95 m, one more metre across adds 0.32 m. This row of slopes is
+            the Jacobian H."
+          - "If it believes it is in the middle of the wall, at c = 0, the slope across is zero. The tangent
+            then says: “the distance does not depend on the side”. That is false as soon as we move away."
+        formule: H = [(a − 12)/d, c/d] = [−0.95, 0.32]
+        formuleTex: \begin{gathered} H = \begin{bmatrix} \dfrac{a-12}{d} & \dfrac{c}{d} \end{bmatrix} \\ =
+          \begin{bmatrix} -0.95 & 0.32 \end{bmatrix} \end{gathered}
+        image:
+          fichier: 02-tangente.webp
+          credit: originale
+          alt: "Title: distance at a = 6 m. Horizontal axis: c from −4 to 4 m; vertical axis: the distance. A blue
+            valley-shaped curve, lowest at c = 0. At c = 2, a purple tangent rises, with a dot: slope 0.32. At
+            c = 0, a horizontal orange tangent, with a dot: slope 0. At the bottom: at c = 0, the tangent sees
+            no side."
+        enSavoirPlus: >-
+          ## Where do these slopes come from?
+
+
+          They are the partial derivatives from “Differentiation with several variables”. We keep c fixed and
+          differentiate d with respect to a, then the other way round.
+
+
+          = slope along
+
+          = (a − 12) / d
+
+          (6 − 12) / 6.32 = −0.95
+
+
+          = slope across
+
+          c / d = 2 / 6.32 = 0.32
+
+
+          ## Check with a real step
+
+
+          Go from a = 6 to a = 7, keeping c = 2. The distance falls from 6.32 to 5.39 m: it loses 0.94 m, very
+          close to 0.95.
+
+
+          ## Another Jacobian
+
+
+          If the motion f is a curve, we replace it by its tangent in the same way. Its Jacobian is called F:
+          it takes the place of the matrix F of the Kalman filter. Here, f is already straight, and F is the
+          identity matrix.
+      - motCle: EKF, extended Kalman filter
+        phrases:
+          - The EKF keeps the lines of the Kalman filter. The estimate follows the true curve; only the doubt
+            P goes through the tangents F and H, computed again at each step.
+          - The innovation ν is the gap between the reading z and the expected distance h(x̂⁻). The sign ⁻
+            means “before the reading”.
+          - "Save the program under the name ekf.py. First block: corridor A is known. At reading 10, the EKF
+            gives a = 9.07 ± 0.41 m, a 95% margin; the true value, in brackets, is 8.97."
+        formule: x̂⁻ = f(x̂); P⁻ = F·P·Fᵀ + Q; ν = z − h(x̂⁻); S = H·P⁻·Hᵀ + R; K = P⁻·Hᵀ·S⁻¹; x̂ = x̂⁻ + K·ν; P = (I
+          − K·H)·P⁻
+        formuleTex: \begin{gathered} \hat x^- = f(\hat x) \\ P^- = F P F^{\mathsf T} + Q \\ \nu = z - h(\hat x^-) \\ S
+          = H P^- H^{\mathsf T} + R \\ K = P^- H^{\mathsf T} S^{-1} \\ \hat x = \hat x^- + K\,\nu \\ P = (I -
+          KH)\,P^- \end{gathered}
+        code: code/ekf.py
+        image:
+          fichier: 03-ekf.webp
+          credit: originale
+          alt: "Title: EKF, two paths. Two rows of boxes. At the top, in blue: estimate, then an arrow, then curve f, h.
+            Below, in purple: doubt P, then an arrow, then tangents F, H. The next two arrows meet in a green
+            box: correct. At the bottom: new tangents at each step."
+        enSavoirPlus: >-
+          R is the variance of the reading: 0.2² = 0.04 m². S is the variance of the innovation, I the
+          identity matrix. The last line reduces the doubt P. The program writes it in Joseph form, seen with
+          the Kalman filter: for this gain K, it gives the same matrix.
+
+
+          ## Reading the program
+
+
+          - BALISES: one beacon per reading; from reading 8 to reading 10, it is another one, at a = 6 and c =
+          6
+
+          - PAS: step; the motion between two readings
+
+          - trajet: journey; makes a true path and its readings
+
+          - cote: side; 2 for corridor A, −2 for B
+
+          - suite: sequence; what the filter keeps at each reading
+
+          - lnL: logarithm of the likelihood, useful later
+
+
+          ## The second block
+
+
+          There, the corridor is unknown. We sum up both corridors with one bell: c = 0, standard deviation
+          √(2² + 0.2²) = 2.01 m. At reading 4, a is 2.72 ± 0.25, for a true 3.01.
+      - motCle: the tangent forgets the curvature
+        phrases:
+          - "Another case: the robot rolls 10 m almost straight ahead. Its heading θ, the angle of its
+            direction, is poorly known: 0° with a standard deviation of 20°. How far along does it get?"
+          - The tangent of the cosine at 0° is horizontal. So the EKF answers 10 m, with no doubt at all from
+            the heading.
+          - Yet veering left or right always shortens the distance along. On average, it is 9.41 m. The
+            tangent is wrong by 59 cm.
+        formule: distance along = 10 · cos θ
+        formuleTex: \text{along} = 10\,\cos\theta
+        image:
+          fichier: 04-cap.webp
+          credit: originale
+          alt: "Title: 10 m, heading 0° ± 20° (std), where std means standard deviation. A start on the left. A cloud of
+            blue dots draws an arc of a circle on the right. An orange dot, on the edge of the arc: EKF 10.00
+            m. A purple dot, inside the arc, with no blue dot around it: true mean 9.41 m. At the bottom:
+            every turn shortens the way."
+        enSavoirPlus: >-
+          ## How much does the tangent forget?
+
+
+          The picture stops at headings of about 30°. For a small angle in radians, cos θ is about 1 − θ²/2:
+          this is Taylor’s formula. The tangent keeps the 1 and forgets θ²/2.
+
+
+          On average, θ² equals σθ², the square of the standard deviation. So the missing term is about:
+
+
+          = 10 · σθ² / 2
+
+          10 × 0.349² / 2 = 0.61 m
+
+
+          The 20° must be in radians: 0.349.
+
+
+          The true mean of a cosine, for a normal distribution, is e^(−σθ²/2); we accept this without proof.
+          It gives 9.41 m, so an exact gap of 0.59 m.
+
+
+          ## The rule to keep
+
+
+          Half the curvature, multiplied by the doubt squared, gives the size of what is missing. Compare it
+          with the noise of the model or of the reading: if it is much smaller, the tangent is enough.
+      - motCle: overconfident
+        phrases:
+          - "Being a little wrong is not serious if we say so. Here, the EKF does not say so: its margin only
+            counts the wheel error, 0.1 m of standard deviation over the 10 m."
+          - To see it, we repeat 100,000 journeys and count. An honest 95% margin contains the true distance
+            along 95 times out of 100.
+          - With a heading known to within 3° (standard deviation), the EKF’s margin contains it 94 times out
+            of 100. At 10°, 69 times. At 20°, 41 times.
+        image:
+          fichier: 05-trop-sur.webp
+          credit: originale
+          alt: "Title: how often is the truth inside? Horizontal axis: the doubt on the heading: 3, 5, 10, 20 and 30°. A
+            dashed green line at the top: promised 95%. Orange bars, lower and lower: 94, 90, 69, 41, 28. At
+            the bottom: heading doubt (std), EKF margin; std means standard deviation."
+        enSavoirPlus: >-
+          ## Why it is dangerous
+
+
+          An overconfident filter gives a gain K that is too small at the next reading. It then listens less
+          to the readings that could correct it.
+
+
+          ## Checking a filter
+
+
+          A single journey says almost nothing: even a good filter leaves its margin 5 times out of 100. Many
+          repetitions are needed, with a simulator where the truth is known. This is the “coverage” card of
+          the Kalman filter, repeated here with a curve.
+
+
+          On a real robot, the truth is hidden. We then judge the innovations, with the chi-squared test from
+          the same lesson.
+
+
+          ## A crude remedy
+
+
+          We can enlarge Q or R on purpose, to widen the margin. It becomes honest, but the estimate stays
+          shifted. The next chapter measures this.
+      - motCle: angle wrapping
+        phrases:
+          - One trap has nothing to do with the tangent. The filter expects a heading of 179°, the compass
+            reads −179°. These two directions are only 2° apart.
+          - "Yet the subtraction gives −358°. With a gain of 0.5, the corrected heading falls to 0°: the robot
+            believes it is driving the other way."
+          - Every gap between angles must be brought back between −180° and 180°. Here ν = 2°, and the
+            corrected heading is 180°.
+        formule: ν = atan2(sin(z − ẑ), cos(z − ẑ)), with ẑ the expected angle
+        formuleTex: \begin{gathered} e = z - \hat z \\ \nu = \operatorname{atan2}(\sin e, \cos e) \end{gathered}
+        image:
+          fichier: 06-angle.webp
+          credit: originale
+          alt: "Title: 2° apart, not 358°. A circle. On the left, two very close radii: a blue one, expected 179°, and a
+            green one, read −179°. On the right, an orange arrow points the opposite way, towards 0°, with a
+            cross: plain subtraction. At the bottom: wrap every angle gap."
+        enSavoirPlus: >-
+          ẑ is the expected angle, h(x̂⁻); e is the raw gap, without precautions.
+
+
+          ## Why atan2?
+
+
+          sin e and cos e do not change if we add a full turn. atan2 recovers the angle from both, between
+          −180° and 180°. In a program, everything is done in radians.
+
+
+          = e = −179 − 179 = −358°
+
+          ν = −358 + 360 = 2°
+
+
+          The corrected heading is 179 + 0.5 × 2 = 180°. It can also go past 180°: bring it back between −180°
+          and 180° in the same way.
+
+
+          ## The same mistake in an average
+
+
+          The average of 179° and −179° is not 0°. We average the sines, then the cosines, and atan2 returns
+          180°.
+
+
+          Every filter in this lesson needs this care, as soon as a state or a reading is an angle.
+    questions:
+      - question: The robot believes it is at a = 9 and c = −2. What are the two slopes of H, with the beacon at (12,
+          0)?
+        reponse: "The distance is √(3² + 2²) = 3.61 m. The slopes are (9 − 12)/3.61 = −0.83 and −2/3.61 = −0.55. The
+          sign of the second one has changed: in corridor B, moving towards positive c brings the robot closer
+          to the beacon."
+      - question: The heading is known to within 3° (standard deviation), and the robot rolls 10 m with 0.1 m of wheel
+          error. Is the tangent enough for the distance along?
+        reponse: Yes. What is missing is about 10 × 0.0524² / 2 = 0.014 m, seven times less than the wheel error. The
+          EKF’s margin then contains the truth 94 times out of 100. With wheels ten times more accurate, the
+          same gap would matter.
+      - question: The filter expects 350° and the compass reads 10°. What is the innovation?
+        reponse: "The subtraction gives −340°. We add one turn: ν = 20°. The robot has turned a little; it has not
+          made almost a full turn."
+  - titre: Follow a few well-chosen points
+    introduction: The tangent looks at the curve in one point only. What if we tried the true curve at a few
+      points, spread out according to the doubt? There would be no derivative left to compute. It remains to
+      see what this fixes, and what it does not.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: sigma points
+        phrases:
+          - "We sum up a bell with three points: its centre, a point on the right, a point on the left. Each
+            gets a weight w; the three weights add up to 1."
+          - For a bell with standard deviation σ, we place the two side points at √3 · σ, that is 1.73 σ, with
+            a weight of 1/6 each. The centre keeps 2/3.
+          - "These numbers are not picked at random: the three points have exactly the same mean and the same
+            standard deviation as the bell."
+        formule: "points: m, m + √3 · σ, m − √3 · σ; weights: 2/3, 1/6, 1/6"
+        formuleTex: \begin{array}{cc} \text{point} & \text{weight} \\ m & 2/3 \\ m + \sqrt3\,\sigma & 1/6 \\ m -
+          \sqrt3\,\sigma & 1/6 \end{array}
+        image:
+          fichier: 07-points.webp
+          credit: originale
+          alt: "Title: three points stand for a bell. A blue bell. Below it, three purple discs whose size follows the
+            weight: a large one in the centre, 2/3; two small ones on the sides, 1/6 and 1/6. A double arrow
+            goes from the centre to the right-hand point: 1.73 σ. At the bottom: same mean, same spread."
+        enSavoirPlus: >-
+          m is the centre of the bell.
+
+
+          ## Check the variance
+
+
+          Take m = 0. The centre does not count, and each side counts for its weight:
+
+
+          = 1/6 · 3σ² + 1/6 · 3σ²
+
+          = σ²
+
+
+          The mean is 0, because the two sides cancel out.
+
+
+          ## Why √3?
+
+
+          Other distances also keep the mean and the variance, with other weights. With √3, the points also
+          give back the mean of the fourth power, which is 3σ⁴ for a normal distribution:
+
+
+          = 1/6 · 9σ⁴ + 1/6 · 9σ⁴
+
+          = 3σ⁴
+
+
+          ## Not random draws
+
+
+          These points are not drawn at random. We compute them, and they are the same every time. That is the
+          difference from the Monte Carlo method.
+      - motCle: unscented transform
+        phrases:
+          - Back to the poorly known heading, 0° with a standard deviation of 20°. The three points are 0°,
+            34.6° and −34.6°.
+          - We send each one through the true formula, 10 · cos θ. We get 10.00 m, 8.23 m and 8.23 m.
+          - Their weighted mean is 9.41 m, like the true mean. Three calculations have recovered the curvature
+            that the tangent forgot.
+        formule: 2/3 × 10.00 + 1/6 × 8.23 + 1/6 × 8.23 = 9.41 m
+        formuleTex: \begin{gathered} \tfrac23 \times 10.00 + \tfrac16 \times 8.23 \\ {} + \tfrac16 \times 8.23 = 9.41\
+          \text{m} \end{gathered}
+        image:
+          fichier: 08-a-la-main.webp
+          credit: originale
+          alt: "Title: send the points through the curve. A blue hump-shaped curve: 10 cos θ, with θ in degrees on the
+            horizontal axis. Three purple points on it: 10.00 at the top, at 0°, and 8.23 on both sides, at
+            −34.6° and 34.6°. A dashed purple line, a little below the top: mean 9.41. At the bottom: three
+            tries, no derivative."
+        enSavoirPlus: >-
+          ## The standard deviation too
+
+
+          The same calculation, with the squared distances from 9.41, gives a standard deviation of 0.84 m.
+          The true one is 0.81 m. The tangent gave 0.
+
+
+          ## Is it always this accurate?
+
+
+          No. Särkkä’s book, listed at the bottom of the page, states the limit: the mean is exact if the
+          curve is a polynomial of degree 3 at most; the standard deviation is only sure to be exact for a
+          straight line.
+
+
+          A cosine is not a polynomial. Here, the agreement is very good because the curve is gentle over the
+          width of the doubt. At 30°, the computed standard deviation is 1.81 m, for a true one of 1.70 m.
+
+
+          ## A funny name
+
+
+          “Unscented” means “without perfume”. The initials UKF are used for the filter.
+      - motCle: sigma points with n numbers
+        phrases:
+          - "Our robot has a state with two numbers: n = 2. The doubt is no longer a width, it is an ellipse,
+            that of the covariance P."
+          - We keep the centre, and place two opposite points along each direction. That makes 2n + 1 points,
+            so 5 here.
+          - "A setting, κ (kappa), fixes their distance from the centre. A common choice is κ = 3 − n: it was
+            2 with a single number, it is 1 with two. Beyond three numbers, this rule gives the centre a
+            negative weight: keep κ = 0 instead."
+        formule: "weight of the centre: κ/(n + κ) = 1/3; weight of the others: 1/(2(n + κ)) = 1/6"
+        formuleTex: \begin{gathered} w_{\text{centre}} = \frac{\kappa}{n+\kappa} = \frac13 \\ w_{\text{other}} =
+          \frac{1}{2(n+\kappa)} = \frac16 \end{gathered}
+        image:
+          fichier: 09-plusieurs.webp
+          credit: originale
+          alt: "Title: two numbers, five points. A tilted blue ellipse: doubt P. A large purple dot in the centre, 1/3.
+            Four smaller dots around it, in opposite pairs, 1/6 each, linked to the centre by lines. At the
+            bottom: 2n + 1 points for n numbers."
+        enSavoirPlus: >-
+          ## Where are the points?
+
+
+          We look for a matrix G such that G · Gᵀ = (n + κ) · P, with the Cholesky factorisation. Each column
+          of G is an arrow, which we add to x̂, then subtract.
+
+
+          ## Is a negative weight serious?
+
+
+          Take 8 numbers, each with mean 0 and variance 1. With κ = 3 − 8 = −5, the centre weighs −5/3. For
+          the sum of the eight squares, the points give a variance of −40 instead of 16. A negative variance
+          can stop the filter.
+
+
+          With κ = 0, it can no longer be negative, but it can still be wrong: 0 in this example.
+
+
+          ## κ, but also α and β
+
+
+          Elsewhere, κ is the condition number of a matrix. Many libraries also ask for α, which moves the
+          points closer or further away, and β, an extra weight on the centre for the covariance. Read their
+          documentation before copying values.
+      - motCle: UKF, unscented Kalman filter
+        phrases:
+          - The UKF replaces the tangents by these points. It computes the expected distance at each one, then
+            their mean d̄ and their spread S.
+          - "The gain K comes from the covariance between the state and the reading, computed on the same
+            points. The correction is still Kalman’s: x̂ + K · (z − d̄)."
+          - "Save ukf.py next to ekf.py, which it uses. The first two lines redo the heading by hand. The next
+            ones: the corridor is unknown, and a at reading 4 is 2.93 ± 0.37 m (95%), for a true 3.01."
+        formule: K = covariance(state, reading) / S
+        formuleTex: K = \dfrac{\operatorname{cov}(\text{state}, \text{reading})}{S}
+        code: code/ukf.py
+        image:
+          fichier: 10-ukf.webp
+          credit: originale
+          alt: "Title: one turn of the UKF. Four boxes in a row, linked by arrows: bell, x̂ and P; 5 points; true curve
+            h; mean, spread, gain. An arrow goes back from the last to the first: new bell. At the bottom: no
+            tangent anywhere."
+        enSavoirPlus: >-
+          ## The formulas
+
+
+          Xᵢ is a point, wᵢ its weight, and dᵢ = h(Xᵢ) the distance expected at this point.
+
+
+          - d̄: the sum of the wᵢ · dᵢ, called m in the program
+
+          - S: the sum of the wᵢ · (dᵢ − d̄)², plus R
+
+          - covariance: the sum of the wᵢ · (dᵢ − d̄) · (Xᵢ − x̂⁻)
+
+
+          Then P = P⁻ − K · S · Kᵀ.
+
+
+          ## In the program
+
+
+          The motion is a straight line: we predict it as Kalman does, without points. If f were a curve, we
+          would send points through f too, then add Q.
+
+
+          - cap: heading; the three angles tried
+
+          - Xi: the 5 points, one per row
+
+          - montrer: show; prints readings 1, 4, 7, 8 and 10
+
+
+          ## The output
+
+
+          In brackets, the true distance along and across.
+      - motCle: what the UKF gains
+        phrases:
+          - The corridor is unknown, and only the wall beacon speaks. We compare over 500 journeys, with the
+            same readings. We look at a, the distance along, at reading 7.
+          - The EKF is off by 0.37 m (root mean square error), and its 95% margin contains the truth only 30
+            times out of 100. Seen from c = 0, its tangent ignores the side.
+          - "The UKF tries both sides: 0.17 m of error, and the truth is inside its margin 99 times out of
+            100. If the corridor is known, the doubt is small: the two filters are level, at 0.16 m."
+        image:
+          fichier: 11-gagne.webp
+          credit: originale
+          alt: "Title: error on a, reading 7. Two groups of two bars. Known corridor: EKF 0.16 and UKF 0.16, same
+            height. Unknown corridor: EKF 0.37, tall orange bar; UKF 0.17, short purple bar. At the bottom: in
+            metres, 500 journeys."
+        enSavoirPlus: >-
+          The root mean square error is the square root of the mean of the squared errors.
+
+
+          ## Where do the 0.37 m come from?
+
+
+          At c = 2 or −2, the distance is longer than at c = 0. The EKF, at c = 0, blames this on being late:
+          on average it is 0.33 m too far from the beacon.
+
+
+          ## And with a better setting?
+
+
+          With R made sixteen times larger on purpose, the EKF’s margin contains the truth 97 times out of
+          100. But the error stays at 0.32 m: the doubt is honest, the shift is still there.
+
+
+          Repeating the tangent ten times on the same reading (iterated EKF) does not help: at c = 0, it stays
+          flat. An EKF that adds the curvature term, called second-order, does as well as the UKF: 0.17 m.
+
+
+          For the UKF, κ = 0.5, 1 or 2 gives the same error, to within 0.01 m.
+      - motCle: a single bell
+        phrases:
+          - Now look at c, the distance across. At reading 7, the UKF answers c = 0.00 ± 3.95 m. Its margin
+            does contain both corridors. But its centre is in the middle of the wall.
+          - "The UKF always returns a mean and a covariance: a single bell. This one gives the wall, from c =
+            −1.2 to c = 1.2, a 45% chance."
+          - "More sigma points would change nothing: in the end, we still sum them up with one bell. We need
+            another way to write the doubt."
+        image:
+          fichier: 12-une-cloche.webp
+          credit: originale
+          alt: "Title: the UKF, reading 7. Horizontal axis: c, across, from −6 to 6 m. A wide purple bell centred at 0.
+            A grey band in the middle, from −1.2 to 1.2: wall 45%. Two green lines at −2 and 2: B and A. At
+            the bottom: the most likely place is inside the wall."
+        enSavoirPlus: >-
+          ## Where do the 45% come from?
+
+
+          The standard deviation of the bell, at reading 7, is 3.95 / 1.96 = 2.01 m. So the edge of the wall
+          is 1.2 / 2.01 = 0.6 standard deviations from the centre. A normal distribution puts 45% of its
+          chances between −0.6 and 0.6 standard deviations.
+
+
+          The real robot almost always stays within a few tens of centimetres of 2 or −2.
+
+
+          ## And yet, not useless
+
+
+          For a, the distance along, this bell is good: 0.17 m of error. If your decision only depends on a,
+          for instance braking before the end of the corridor, the UKF is already enough.
+
+
+          ## What the source says
+
+
+          Särkkä’s book says so too: when the distribution has several bumps, single-bell filters are not
+          suitable.
+    questions:
+      - question: A state has three numbers. How many sigma points, and which weights if κ = 0?
+        reponse: "There are 2 × 3 + 1 = 7 points. The centre gets 0 / 3 = 0: it no longer counts. The other six get 1
+          / (2 × 3) = 1/6 each, and the sum is indeed 1."
+      - question: If the motion and the measurement are straight lines, what do we gain by moving from the EKF to the
+          UKF?
+        reponse: Nothing. A straight line is its own tangent, and sigma points keep the mean and covariance exactly
+          through a straight line. Both give back the Kalman filter, and the UKF takes more calculations.
+      - question: "A colleague says: “the UKF’s margin contains both corridors, so its answer is good.” What do you
+          reply?"
+        reponse: The margin is honest, but it also contains the wall, and the centre is in it. If the robot has to
+          choose a door on the left or on the right, “c = 0” does not help. If it only needs to know when to
+          brake, a is enough.
+  - titre: A cloud of hypotheses
+    introduction: A bell cannot say “here or there”. Instead of summing up the doubt with a mean and a width, we
+      can keep a crowd of possible robots, and let the readings sort them out.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: bimodal distribution
+        phrases:
+          - What should we really believe at reading 7? To find out, we cut both corridors into small cells
+            and apply Bayes cell by cell. This is our reference.
+          - The distribution of c has two bumps, one per corridor, and almost nothing between them. Each
+            corridor keeps a one in two chance.
+          - "Its mean falls at c = 0, inside the wall: a place where the robot surely is not. With two bumps,
+            we give both places and their chances, not the mean."
+        image:
+          fichier: 13-deux-bosses.webp
+          credit: originale
+          alt: "Title: what the readings really say. Horizontal axis: c, across, from −4 to 4 m. Two narrow green bumps
+            of equal height: B 50% on the left, A 50% on the right. In the middle, a grey band: wall. In the
+            band, an orange arrow towards c = 0: mean. At the bottom: the mean is where nobody is."
+        enSavoirPlus: >-
+          ## Bayes’ grid
+
+
+          “Localisation and navigation” already has this filter: each cell carries a probability. The motion
+          spreads the probabilities, the reading multiplies them, then we bring the sum back to 1. Our cells
+          are 10 cm by 5 cm. Finer cells give the same means, to better than 0.01 mm, over the 20 journeys we
+          tried.
+
+
+          ## The mean has an excuse
+
+
+          Over 500 journeys, answering c = 0 gives a root mean square error of 2.03 m. Betting on a corridor
+          at random gives 2.85 m: we are right one time in two, and off by 4 m the other time.
+
+
+          So the mean really is the answer that most reduces the squared error. But for choosing a door, that
+          is not the right question.
+      - motCle: particle
+        phrases:
+          - "A particle is one possible robot: a position a along and c across. We draw N of them at random, N
+            being how many there are, half in each corridor."
+          - "At each step, each particle moves forward by 1 m and gets its own kick, drawn at random with
+            covariance Q. The cloud widens: this is the doubt growing."
+          - No tangent, no bell. Before the reading, where there are many particles, the robot has a high
+            chance of being.
+        formule: next particle = f(particle) + its own kick η
+        formuleTex: x_i^- = f(x_i) + \eta_i
+        image:
+          fichier: 14-particules.webp
+          credit: originale
+          alt: "Title: a crowd of possible robots. Top view, distance along from −2 to 14 m. A grey wall in the middle.
+            In each corridor, a group of blue dots around 1 m: reading 1. Further on, near 6 m, two groups of
+            purple dots: reading 7. A green beacon at the end of the wall. At the bottom: two groups, as in
+            the reference."
+        enSavoirPlus: >-
+          xᵢ is particle number i, with its two numbers a and c. ηᵢ is its kick.
+
+
+          N is also the f-number of a lens in “Optics, from ray to wave”. Here, it is a number of particles.
+
+
+          ## Why one kick each?
+
+
+          The model says that the true motion contains chance. Each particle tries a different draw of this
+          chance. With the same kick for all of them, the cloud would move without widening.
+
+
+          ## This is Monte Carlo
+
+
+          As in “Random sampling: the Monte Carlo method”, an average over the particles approaches the true
+          mean. Two runs with two seeds give two slightly different answers. So the filter has its own chance,
+          on top of that of the readings.
+
+
+          The picture shows one particle in eight from the program particules.py.
+      - motCle: weight of a particle
+        phrases:
+          - "The beacon says 6.3 m, with a standard deviation σ of 0.2 m. We ask each particle a question: “if
+            you were the robot, would this reading be plausible?”"
+          - "A particle at a = 6 is at 6.32 m: almost perfect, it keeps a factor of 0.99, in either corridor.
+            Another at a = 5.5 is at 6.80 m: it drops to 0.04."
+          - "We multiply each weight w by this factor, then divide by the sum so that the total is 1: 0.49,
+            0.49 and 0.02. The estimates are weighted averages."
+        formule: factor = exp(−(z − d)² / (2σ²))
+        formuleTex: \text{factor} = \exp\!\left(-\dfrac{(z-d)^2}{2\sigma^2}\right)
+        image:
+          fichier: 15-poids.webp
+          credit: originale
+          alt: "Title: beacon reads 6.3 m. Three rows, three particles. Corridor A, a = 6: distance 6.32, weight 0.49,
+            large purple disc. Corridor B, a = 6: distance 6.32, weight 0.49, large purple disc. Corridor A, a
+            = 5.5: distance 6.80, weight 0.02, a tiny disc. At the bottom: close to the reading, heavy
+            weight."
+        enSavoirPlus: >-
+          z is the reading, d the distance expected for the particle. The three particles start here with the
+          same weight; the first two are at c = 2 and c = −2, the third at c = 2.
+
+
+          ## Importance sampling
+
+
+          This is the idea from “Reducing the variance”. We draw the particles from an easy distribution, the
+          motion: this is the proposal distribution. This simple choice is called the bootstrap filter. But we
+          would like the distribution that takes the reading into account. The weight corrects the difference.
+
+
+          = weight
+
+          = wanted / drawn from
+
+
+          The motion cancels out in the ratio, and only the plausibility of the reading is left.
+
+
+          ## What “plausible” means
+
+
+          The factor is the likelihood from “Estimating, from likelihood to Bayes”, without the constant in
+          front: it is the same for all particles and disappears in the division.
+      - motCle: log weights
+        phrases:
+          - "A lost robot has particles far from the reading. With a gap of 8 m and σ = 0.2 m, the factor is
+            e⁻⁸⁰⁰. The computer cannot write such a small number: it puts 0."
+          - If all the particles fall to 0, the sum is 0, and the division no longer makes sense.
+          - "So we keep ln w, and we add instead of multiplying. Just before the exponential, we subtract the
+            largest: −800 and −802 become 0 and −2, then weights of 0.88 and 0.12."
+        formule: w = exp(ln w − the largest ln w), then w = w / sum
+        formuleTex: \begin{gathered} w_i = e^{\,\ln w_i - \max \ln w} \\ \text{then } w_i / \textstyle\sum w
+          \end{gathered}
+        image:
+          fichier: 16-logarithmes.webp
+          credit: originale
+          alt: "Title: same two particles, two ways. On the left, in orange: exp(−800), exp(−802), then 0 and 0, with a
+            cross. On the right, in green: −800, −802, then minus the largest, 0, −2, then 0.88 and 0.12, with
+            a tick. At the bottom: subtract before the exponential."
+        enSavoirPlus: >-
+          ## Where does −800 come from?
+
+
+          The gap of 8 m is 8 / 0.2 = 40 standard deviations.
+
+
+          = −40² / 2 = −800
+
+
+          In double precision, the exponential falls to 0 at about −745.
+
+
+          ## Why are we allowed to?
+
+
+          Subtracting the same number from all the ln w divides all the weights by the same value. Dividing by
+          the sum removes this value: the final weights are the same.
+
+
+          = e⁰ / (e⁰ + e⁻²)
+
+          1 / 1.135 = 0.88
+
+
+          ## A confident but wrong answer
+
+
+          With this trick, the calculation no longer stops. But if all the particles are 40 standard
+          deviations away, the least bad one gets a large weight. So also look at the largest ln w: if it is
+          very low, the cloud has lost the robot.
+      - motCle: particle filter
+        phrases:
+          - "Move, weigh, copy: that is the whole filter. The “recopier” (copy) line, and the number ne that
+            it uses, are explained in the next chapter."
+          - Save particules.py next to ekf.py. It takes 1,000 particles and the same journey. Up to reading 7,
+            corridor A keeps about 50% of the weight.
+          - "At reading 8, the robot hears another beacon, placed to the side, at a = 6 and c = 6. It is 4.47
+            m from corridor A and 8.25 m from corridor B: the weight of A goes to 100%."
+        code: code/particules.py
+        image:
+          fichier: 17-programme.webp
+          credit: originale
+          alt: "Title: weight of corridor A. Horizontal axis: readings 1 to 10. Blue dots stay near 50% from reading 1
+            to reading 7, then rise to 100% at readings 8, 9 and 10. A vertical green line between 7 and 8:
+            side beacon. At the bottom: one good landmark settles it."
+        enSavoirPlus: >-
+          ## Reading the program
+
+
+          - recopier: copy; explained in the next chapter
+
+          - x: the particles, one per row
+
+          - lnw: the logarithms of the weights
+
+          - w: the weights, which add up to 1
+
+          - seuil: threshold; when to copy; 0.5 means half of N
+
+          - A: true for the particles in corridor A
+
+
+          ## Reading the output
+
+
+          The first line is an example of copying, explained later. Then, for each reading: ne, the weight of
+          corridor A, the estimated distance along and, in brackets, the true one.
+
+
+          ## Changing the robot’s eyes
+
+
+          For another sensor, only one line changes: the one that computes the expected distance. There is no
+          derivative, and no matrix to invert. This is a great strength of this filter.
+
+
+          100% is rounded: corridor B keeps a tiny weight.
+    questions:
+      - question: Two particles have ln w = −1,000 and −1,000.7. What are their weights?
+        reponse: "We subtract the largest: 0 and −0.7. The exponentials are 1 and 0.50, with sum 1.50. The weights are
+          0.67 and 0.33. Without the subtraction, the computer would have given 0 and 0."
+      - question: The cloud says 50% in A and 50% in B, and the robot has to turn left or right. What should it do?
+        reponse: "Do not turn yet. The cloud clearly says that it does not know. The robot can look for a landmark
+          that separates the two corridors: a beacon placed to the side, not in line with the wall. Repeating
+          the same measurement would not help."
+  - titre: Copy the good ones
+    introduction: "After several readings, almost all the particles are badly placed and weigh nothing. We compute
+      for them without any benefit. The idea: drop the bad ones, copy the good ones. But copying is not
+      without danger."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: weight degeneracy
+        phrases:
+          - The effective sample size nₑ tells how many particles really count. If the N weights are equal, nₑ
+            = N. If only one has all the weight, nₑ = 1.
+          - We follow a robot for 40 readings with 1,000 particles, without copying anything. At reading 1, nₑ
+            is already 389. At reading 10, about 25. At reading 40, 1.4 is left (medians over 100 journeys).
+          - "This is degeneracy: we compute 1,000 particles, and one or two do all the work."
+        formule: nₑ = 1 / (w₁² + w₂² + … + w_N²)
+        formuleTex: n_e = \dfrac{1}{w_1^2 + w_2^2 + \dots + w_N^2}
+        image:
+          fichier: 18-degenerescence.webp
+          credit: originale
+          alt: "Title: particles that really count. Horizontal axis: readings from 1 to 40; vertical axis: a logarithmic
+            scale, 1, 10, 100, 1000. An orange curve falls from 389 to 1.4: never copy. A dashed grey line at
+            the top: 1000 computed. At the bottom: after 40 readings, one or two are left."
+        enSavoirPlus: >-
+          This is the effective sample size from “Reducing the variance”, with all the weights. Their sum is
+          1, so the top of the fraction, the square of this sum, is 1. The nₑ in “Exploring a distribution
+          with MCMC” measures something else: draws that resemble each other.
+
+
+          Here, the corridor is known. The robot moves 25 cm per reading, and the beacon has a standard
+          deviation of 0.2 m.
+
+
+          ## Check with four weights
+
+
+          With 0.5, 0.5, 0 and 0:
+
+
+          = 1 / (0.25 + 0.25) = 2
+
+
+          Two particles count.
+
+
+          ## A high nₑ proves nothing
+
+
+          nₑ only looks at the weights. If all the particles are in the wrong place, equally badly placed,
+          their weights are equal and nₑ = N. The cloud looks in great shape, and it is wrong.
+      - motCle: systematic resampling
+        phrases:
+          - To resample is to make a new cloud of N particles by copying the heavy ones. Put the weights end
+            to end on a ruler of length 1, then lay a comb with N regular teeth on it.
+          - A single random number, u, between 0 and 1, shifts the whole comb. Each tooth copies the particle
+            it falls on.
+          - With the weights 0.05, 0.40, 0.10, 0.05 and 0.40, and u = 0.5, the teeth fall on 2, 2, 3, 5, 5.
+            Particles 1 and 4 disappear. All the weights become equal again.
+        formule: "tooth number i: (i − 1 + u) / N, for i from 1 to N"
+        formuleTex: \text{tooth}_i = \dfrac{i - 1 + u}{N}
+        image:
+          fichier: 19-recopier.webp
+          credit: originale
+          alt: "Title: one comb, five teeth. A ruler from 0 to 1 cut into five coloured pieces, numbered: 1 small, 2
+            large, 3 medium, 4 small, 5 large. Five evenly spaced arrows fall on it, at 0.1, 0.3, 0.5, 0.7 and
+            0.9. Below: copies 2, 2, 3, 5, 5. At the bottom: 1 and 4 are gone."
+        enSavoirPlus: >-
+          ## Check with the program
+
+
+          This is the first line printed by particules.py: 2 2 3 5 5. The function recopier takes two lines:
+          cumsum puts the weights end to end, searchsorted finds the piece under each tooth.
+
+
+          ## Is it fair?
+
+
+          On average over u, a particle of weight w gets N · w copies.
+
+
+          = 5 × 0.40 = 2 copies
+
+          5 × 0.05 = 0.25 copies
+
+
+          So a weight of 0.05 is copied one time in four.
+
+
+          ## Other ways
+
+
+          We can also draw N times at random, without a comb. The comb is simple and often preferred. But
+          Douc, Cappé and Moulines, listed at the bottom of the page, show a counter-example, probably rare:
+          there, the comb usually varies more than N plain draws, even with many particles. Shuffling the
+          particles before copying avoids it.
+      - motCle: "try it: the cloud of draws"
+        phrases:
+          - "The robot is in corridor A, but the filter does not know it: it puts half of the particles in
+            each corridor. Only the wall beacon speaks, 40 times, every 25 cm."
+          - So no reading tells A from B. The filter copies when nₑ falls below half of N.
+          - Make a prediction, then change the number of particles, the beacon noise and the draw. Watch the
+            two groups.
+        simulation: groupe-qui-survit
+        image:
+          fichier: 20-nuage.webp
+          credit: originale
+          alt: "Title: same distance on both sides. Top view at the start: a grey wall in the middle, a group of blue
+            dots on the left in the top corridor, A, and another in the bottom corridor, B. On the right, a
+            green beacon: 12 m. An arrow to the right: 40 readings. At the bottom: what will the two groups
+            become?"
+        enSavoirPlus: >-
+          ## What the drawing shows
+
+
+          Each dot is a particle. The line is the path of the real robot, which the filter does not see.
+          Several copies in the same place hide each other: also read the numbers under the drawing.
+
+
+          ## The settings
+
+
+          - number of particles: 20, 100 or 500
+
+          - beacon noise: standard deviation of 0.1, 0.3 or 1 m
+
+          - draw: changes the chance in the path, the readings and the cloud
+
+
+          The start has a standard deviation of 0.5 m along and 0.2 m across. The kicks are those of the
+          lesson, 0.1 and 0.05 m per reading. The model does not know about the wall: a few dots may enter it.
+          A real filter would give them zero weight. Draws 1 to 4 are the first four: we did not choose them.
+      - motCle: resampling threshold
+        phrases:
+          - "Copying is useless when the weights are almost equal. The usual rule: copy only if nₑ falls below
+            a threshold, here half of N."
+          - "In our program, with 1,000 particles, this happens four times in ten readings: at readings 1, 5,
+            8 and 9. Copying brings nₑ back to 1,000, then the next reading sorts again. At reading 9, the
+            side beacon still sorts so hard that nₑ falls straight back to 198."
+          - The exact threshold matters little here. With the same readings and 100 clouds, the estimated
+            distance along varies by 46 mm if we never copy, and by 12 to 18 mm with three very different
+            thresholds (standard deviations).
+        formule: copy if nₑ < N / 2
+        formuleTex: \text{copy if } n_e < N/2
+        image:
+          fichier: 21-seuil.webp
+          credit: originale
+          alt: "Title: copy when the count is low. Horizontal axis: readings 1 to 10; vertical axis: nₑ, from 0 to 1000.
+            A blue broken line goes up and down. A dashed orange line at 500: N / 2. Four orange dots below
+            the line, at readings 1, 5, 8 and 9: copy. The other dots, blue, are above. At the bottom: four
+            copies in ten readings."
+        enSavoirPlus: >-
+          ## The thresholds we tried
+
+
+          Known corridor, 1,000 particles, a single set of ten readings. The standard deviation measures the
+          filter’s own chance only:
+
+
+          - never: 46 mm
+
+          - below N / 10: 18 mm
+
+          - below N / 2: 13 mm
+
+          - at each reading: 12 mm
+
+
+          The 100 clouds are not enough to separate 12 and 13. Särkkä gives N / 10 as an example of a
+          threshold. Another case may give another order: try it on yours.
+
+
+          ## Compare with the total error
+
+
+          This chance adds to that of the readings, which gives about 0.2 m of error on a. With 1,000
+          particles, 13 mm cannot be seen. With 100, it rises to 38 mm.
+
+
+          This says nothing about the groups: the simulator deals with them.
+      - motCle: sample impoverishment
+        phrases:
+          - A copy is in the same place as the original. It is the kick η of the next step that separates
+            them. Without a kick, the copies stay stuck together.
+          - "Example: a robot standing still, 40 readings, 1,000 particles with no kick at all. At the end,
+            only 67 different positions are left. This is impoverishment."
+          - With a 2 cm kick at each reading, all 1,000 positions are different. But we have added a doubt
+            that the real robot does not have.
+        image:
+          fichier: 22-appauvrissement.webp
+          credit: originale
+          alt: "Title: 1000 particles, 40 readings. Two boxes. On the left, no kick: a few large orange dots, 67 places.
+            On the right, 2 cm kick: a dense cloud of small blue dots, 1000 places. At the bottom: copies need
+            a kick to spread."
+        enSavoirPlus: >-
+          The 2 cm are a standard deviation, both along and across. The number 67 comes from a single run.
+          With 200 other seeds, 80 positions are left as a median, and 40 to 150 in 95% of runs.
+
+
+          ## Even with the kick
+
+
+          The 1,000 final positions descend from only 106 starting particles (60 to 120 with the other seeds).
+          An empty region far from them does not fill up again: the kicks are too small.
+
+
+          ## The same word in the books
+
+
+          Särkkä describes this effect, when the model noise is very small. He also mentions other remedies,
+          such as a few Markov chain steps after copying.
+
+
+          ## When should we be wary?
+
+
+          When we look for a number that does not move: the position of a robot standing still, or a fixed
+          setting of the model. A simple particle filter is not at ease there.
+
+
+          The picture is a sketch.
+    questions:
+      - question: Three particles weigh 0.5, 0.3 and 0.2. We lay a comb with u = 0.3. Which ones are copied?
+        reponse: "The teeth are at 0.3/3 = 0.10, 1.3/3 = 0.43 and 2.3/3 = 0.77. The ruler goes from 0 to 0.5 for the
+          first one, then to 0.8 for the second. We get 1, 1, 2: the third disappears, although it had 20% of
+          the weight."
+      - question: A colleague does not kick the particles, “to be more precise”. What will happen after a few copies?
+        reponse: "The copies stay in the same place. The number of different positions can only fall. The cloud looks
+          very confident, but it no longer explores anything: it only chooses among the positions drawn at the
+          start."
+      - question: All the weights are equal to 1/N. Is the cloud good?
+        reponse: We cannot tell. This is the case just after copying, whatever happens. It is also the case if all the
+          particles are equally badly placed. We must check whether the readings are plausible, for instance
+          with the innovations.
+  - titre: Choose your filter
+    introduction: "Tangent, sigma points, cloud: none of them is the best in every case. It remains to compare
+      them on the same readings, to say what each one knows at the start, then to count what it costs."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: a lost group does not come back
+        phrases:
+          - "The simulator shows it: with few particles, one corridor empties, and this is not information.
+            The readings said nothing; the luck of the copies decided."
+          - With a beacon accurate to 0.1 m, a group disappears in 96% of journeys with 20 particles, in about
+            a third with 100, and in about 1% with 500.
+          - The lost group is the right one as often as the other. So a filter that reports “100% in B” can be
+            certain, and wrong.
+        image:
+          fichier: 23-groupe-perdu.webp
+          credit: originale
+          alt: "Title: one group lost after 40 readings. Three groups of bars for 20, 100 and 500 particles. Orange
+            bars, noise 0.1 m: 96%, 33%, 1%. Blue bars, noise 0.3 m: 59%, 4%, then 0 of 200. At the bottom:
+            more particles, fewer accidents."
+        enSavoirPlus: >-
+          With 20 particles and 0.1 m, the right group is lost in 49% of journeys, and the other in 48%.
+          Number of journeys tried: 500 with 20 particles, 2,000 with 100, 6,000 with 500.
+
+
+          ## A sensor that is too accurate?
+
+
+          With 0.3 m of noise, accidents are rarer: 59% and 4%. An accurate beacon makes the sorting harsher:
+          fewer particles keep some weight. Thrun and colleagues, listed at the bottom of the page, also note
+          that the simple filter gets worse when the sensors are too accurate.
+
+
+          ## What can we do?
+
+
+          - more particles: the remedy tried here
+
+          - another seed: run again, and compare the answers
+
+          - one filter per group: the next card
+
+          - a few fresh particles: scattered at random at each copy, they can fill an empty corridor again
+      - motCle: several bells, Gaussian mixture
+        phrases:
+          - "There is something simpler, when we can list the hypotheses. Here there are two: run two EKFs,
+            one per corridor. Each has a small doubt, so its tangent is good."
+          - "Each filter gets a weight: the likelihood of all its readings. As long as both corridors explain
+            the distances equally well, the weights stay at 50%."
+          - "Save cloches.py next to ekf.py. At reading 8, the side beacon speaks: A goes to 100%. No chance
+            involved, so no group lost by bad luck."
+        formule: weight of A = L_A / (L_A + L_B), with L the likelihood
+        formuleTex: w_A = \dfrac{\mathcal L_A}{\mathcal L_A + \mathcal L_B}
+        code: code/cloches.py
+        image:
+          fichier: 24-plusieurs-cloches.webp
+          credit: originale
+          alt: "Title: one bell per corridor. Two plots, one above the other, with c, across, on the horizontal axis. At
+            the top, reading 7: two equal bells, orange at −2, B 50%, and blue at 2, A 50%. Below, reading 8:
+            a single blue bell near 2, A 100%. At the bottom: two small EKFs, no random draw."
+        enSavoirPlus: >-
+          The two corridors start level. Otherwise, multiply each likelihood by the starting chance.
+
+
+          ## The likelihood of a filter
+
+
+          At each reading, the filter had predicted a bell with variance S. A small innovation ν is plausible,
+          a large one is not:
+
+
+          = ln ℒ of one reading
+
+          = −½ · (ln(2πS) + ν²/S)
+
+
+          We add up over all the readings. ekf.py already does it: this is lnL.
+
+
+          ## Reading the output
+
+
+          For A, then for B: the weight and the estimated c. At the end, the true c. After reading 8, filter B
+          drifts towards the wall; its weight is almost zero, so this does no harm.
+
+
+          ## When it breaks
+
+
+          We must know the list of hypotheses. If each junction adds some, their number explodes, and some
+          must be thrown away.
+      - motCle: comparing on the same readings
+        phrases:
+          - Same model, same 500 journeys, same readings, but not the same start. The EKF and the UKF start
+            from a single bell, centred in the wall. The two bells, the particles and the grid, our reference,
+            already know that there are two corridors.
+          - "Before the side beacon, the error on a, the distance along, is 0.37 m for the EKF, 0.17 for the
+            UKF and 0.15 for the other three. If the 1,000 particles also start from a single bell, they rise
+            to 0.24 m: worse than the UKF."
+          - "Afterwards, at reading 10, the error on c is 0.28 m for the EKF, 0.18 for the UKF, 0.15 for the
+            two bells and 0.16 for the particles that started from the two corridors. A gap of 0.01 m does not
+            count: two bells do as well as they do, for 2 computed distances instead of 1,000."
+        image:
+          fichier: 25-duel.webp
+          credit: originale
+          alt: "Title: errors in metres, 500 journeys. A table with three columns: a, before (along, before the side
+            beacon); c, after (across, afterwards); distances (computed per reading). First group, start: one
+            wide bell. EKF: 0.37, 0.28, 1. UKF: 0.17, 0.18, 5. 1000 particles: 0.24, 0.24, 1000. Second group,
+            start: two corridors known. 2 bells: 0.15, 0.15, 2. 1000 particles: 0.15, 0.16, 1000. Grid: 0.15,
+            0.15, 6966."
+        enSavoirPlus: >-
+          The errors are root mean square errors. Settings: the sensor’s R, κ = 1, copying below N / 2.
+
+
+          ## The cloud does not guess the corridors
+
+
+          From one wide bell, it still puts 43% of its weight in the wall at reading 7. It needs the
+          corridors, or a sensor that sees the walls.
+
+
+          ## A group can be lost
+
+
+          With 100 particles, the final error on c rises to 0.44 m. With 1,000, in another test, 4 journeys
+          out of 5,000 end on the wrong side: the error there is 0.18 m, as for the UKF.
+
+
+          ## A count is not a time
+
+
+          Our programs compute all 1,000 distances at once: on our machine, the cloud takes one to three times
+          as long as the UKF. The gap widens if each distance is slow to compute.
+
+
+          ## Limits
+
+
+          The readings come from the filters’ own model. With real sensors, the order may change.
+      - motCle: curse of dimensionality
+        phrases:
+          - Why not use particles every time? Because each extra number in the state makes the sorting harsher.
+          - Take 1,000 particles and one reading per number, twice as accurate as the starting doubt. In the
+            most favourable case, each extra number multiplies nₑ by about 0.6.
+          - We are left with about 600 useful particles with one number, 360 with two, 80 with five, and about
+            ten with ten (medians of 400 clouds). So the number of particles needed grows very fast with the
+            dimension.
+        formule: nₑ ≈ N · 0.6ⁿ, with n numbers in the state
+        formuleTex: n_e \approx N \times 0.6^{\,n}
+        image:
+          fichier: 26-dimension.webp
+          credit: originale
+          alt: "Title: useful particles out of 1000. Four blue bars, lower and lower: 601 for 1 number, 360 for 2, 79
+            for 5, 11 for 10. At the bottom: numbers in the state."
+        enSavoirPlus: >-
+          ## Where does 0.6 come from?
+
+
+          The starting doubt has a standard deviation of 1, the reading of 0.5. The favourable case: the
+          reading falls right in the centre of the cloud. For many particles, computing the means of w and w²
+          gives exactly 0.6. With a reading drawn at random from the model, far fewer are left: about 200 with
+          two numbers, 14 with five, 2 with ten.
+
+
+          The picture shows real draws. With ten numbers, they give 11 and the formula 6: it is only accurate
+          if many are left.
+
+
+          ## What the source says
+
+
+          Snyder and colleagues, listed at the bottom of the page, show in their examples that the number of
+          particles needed grows like an exponential with the size of the problem.
+
+
+          ## The grid too
+
+
+          With 80 cells per number, we need 80 times more for each number added. The EKF and the UKF stay
+          light.
+      - motCle: is a single bell enough?
+        phrases:
+          - No, as long as nothing tells the two corridors apart. A single bell puts the robot in the middle
+            of the wall, with a 45% chance of being there. We need two, or a cloud spread over both corridors.
+          - "Yes, if the corridor is known, or as soon as a landmark settles it, provided we use the UKF.
+            After three readings from the side beacon, it is off by 0.18 m on c, against 0.15 m for the
+            reference. The EKF stays at 0.28 m, and its 95% margin contains c only 75 times out of 100. Yes
+            too if only a, the distance along, matters: 0.17 m with the UKF, against 0.15."
+          - "The price per reading: 5 distances for the UKF, 2 for two bells, 1,000 for the cloud. Two bells
+            are enough if the list of hypotheses is short and known. The cloud is for when it is too long;
+            that case is not tested here. A larger state, or a wrong model, can overturn this choice."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Title: how many bumps? Four rows. one, nearly straight: EKF. one, curved: UKF. several, listed: one bell
+            each. several, too many: particles. At the bottom: few numbers in the state? a grid works too."
+        enSavoirPlus: >-
+          ## Choosing in four questions
+
+
+          1. Can the distribution have several bumps? Look for symmetries: two corridors, two identical doors.
+
+          2. If so, can you list the bumps? One bell per bump. If the list is too long, a cloud, spread
+          everywhere the robot may be, large enough, and run again with other seeds.
+
+          3. If not, does the curvature matter? Compare half the curvature, multiplied by the doubt squared,
+          with the noise: if it is much smaller, the EKF is enough; if not, the UKF.
+
+          4. How many numbers in the state? Two or three: a grid is possible. Ten or more: a simple cloud
+          becomes very expensive.
+
+
+          ## Then check
+
+
+          Whatever the filter, simulate many journeys and count how often the truth is inside the margin.
+
+
+          The errors given are root mean square errors, over 500 journeys made with the filters’ own model.
+    questions:
+      - question: A filter with 20 particles shows “100% in B” after 40 readings from the wall beacon. What is this
+          100% worth?
+        reponse: "Nothing about the corridor. This beacon is at the same distance on both sides: it cannot decide. Run
+          it again with another seed or more particles. If the answer changes, it came from the luck of the
+          copies."
+      - question: A drone has a state of eight numbers, a well-known starting position and slightly curved
+          measurements. Which filter would you start with?
+        reponse: "A single bump, a small doubt: EKF or UKF. The UKF avoids derivatives, with 17 points and κ = 0, to
+          avoid a negative weight. A cloud would cost much more with eight numbers, with no expected gain
+          here. Then check the margin over many simulated flights."
+      - question: The same drone may have taken off from either of two known runways. What does this change?
+        reponse: The distribution has two bumps, and we can list them. We run two filters, one per runway, and follow
+          their likelihoods. This only doubles the calculation. A cloud with eight numbers would be much more
+          expensive.

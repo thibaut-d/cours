@@ -1,0 +1,1259 @@
+# Leçon en brouillon (vague 6, leçon X1).
+# Public : supérieur, spécialisation. Frontière : réseaux informés par la physique, opérateurs appris et déconvolution sont dans d’autres leçons.
+# Exemple : un béton inventé. Une gâchée = une recette, 12 cubes. Écart type 3 MPa entre gâchées, 1 MPa entre cubes.
+# Lettres : q rapport eau sur ciment, t âge (jours), y résistance (MPa), x entrées, ŷ = f(x ; θ) prédiction, θ réglages, E erreur typique (MPa), L perte,
+# m neurones, W et b poids et biais cachés, z scores, h réponses, v et c poids et biais de sortie, μ adjoints, α pas, p nombre de coefficients, n mesures.
+# Nombres : scripts/simulation/apprendre-pour-la-science.py, code/ et le simulateur.
+titre: Learning from scientific data
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 76
+langue: en
+statut: brouillon
+resume: "A network predicts the known tests well. What about the next one: a cube from a new mix of concrete,
+  drawn like the others? Split your data without cheating, build a small neural network, train it yourself,
+  then compare it fairly with simple, well-tuned methods."
+sources:
+  - libelle: "Dive into Deep Learning · Multilayer Perceptrons: hidden layer, activation, universal approximation
+      and what it does not promise"
+    url: https://d2l.ai/chapter_multilayer-perceptrons/mlp.html
+  - libelle: "Dive into Deep Learning · Forward Propagation, Backward Propagation: the two passes, and memory"
+    url: https://d2l.ai/chapter_multilayer-perceptrons/backprop.html
+  - libelle: "Dive into Deep Learning · Minibatch Stochastic Gradient Descent: gradient right on average, noise
+      against batch size"
+    url: https://d2l.ai/chapter_optimization/minibatch-sgd.html
+  - libelle: "Dive into Deep Learning · Generalization in Deep Learning: early stopping, large networks"
+    url: https://d2l.ai/chapter_multilayer-perceptrons/generalization-deep.html
+  - libelle: "scikit-learn · Cross-validation: grouped data, test set, preprocessing learned on the training set"
+    url: https://scikit-learn.org/stable/modules/cross_validation.html
+  - libelle: "scikit-learn · Common pitfalls: choosing features before splitting, on data without information"
+    url: https://scikit-learn.org/stable/common_pitfalls.html
+  - libelle: "Weinberger · Cornell CS4780, lecture 12: error = variance + bias² + noise, with proof"
+    url: https://www.cs.cornell.edu/courses/cs4780/2018fa/lectures/lecturenote12.html
+  - libelle: "Belkin, Hsu, Ma and Mandal · Reconciling modern machine learning practice and the bias-variance
+      trade-off: double descent"
+    url: https://arxiv.org/abs/1812.11118
+  - libelle: "Kapoor and Narayanan · Leakage and the Reproducibility Crisis in ML-based Science: leakage in 17 fields"
+    url: https://arxiv.org/abs/2207.07048
+  - libelle: "McGreivy and Hakim · Weak baselines and reporting biases: weak baselines, 60 articles out of 76"
+    url: https://arxiv.org/abs/2407.07218
+  - libelle: "Blueprints · EN 1992-1-1, formula 3.2: concrete hardening with age, coefficient 0.25 for class N cement"
+    url: https://blueprints.readthedocs.io/en/stable/API%20reference/codes/eurocode/en_1992_1_1_2004/chapter_3_materials/formula_3_2/
+  - libelle: "Blueprints · EN 1992-1-1, formula 3.1: strength at t days, for an average temperature of 20 °C"
+    url: https://blueprints.readthedocs.io/en/stable/API%20reference/codes/eurocode/en_1992_1_1_2004/chapter_3_materials/formula_3_1/
+introduction: >-
+  A laboratory makes concrete. It has prepared 24 recipes, cast cubes, then crushed them to measure their
+  strength. A neural network learns these measurements and reproduces them well. Tomorrow, a twenty-fifth
+  recipe will be prepared, drawn at random like the others. What will the prediction be worth for one of the
+  new cubes?
+
+
+  The answer depends less on the network than on how you judge it. Many reported errors are too good, because
+  the model has already seen part of the answer without anyone noticing.
+
+
+  You need least squares from “Least squares and QR”, the dose from “Inverse problems and regularisation”,
+  descent from “Going downhill” and the backward pass from “Automatic differentiation and the adjoint method”.
+  The Gaussian process comes from “Surrogate models and Gaussian processes”. The four programs use NumPy. You
+  can skip them.
+
+
+  By the end, you will be able to split data, write and train a small network, and compare it with simple,
+  well-tuned methods. The concrete is invented: its measurements come from a formula and random draws. That is
+  what lets us compare the reported error with the real one.
+chapitres:
+  - titre: Fitting, predicting, generalising
+    introduction: "Has a model that reproduces the known measurements understood anything? Before the network, let
+      us take a model you know: a polynomial. It already shows the whole problem."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the next test
+        phrases:
+          - "A mix is concrete prepared in one go. It has its recipe, summed up here by one number q: the mass
+            of water divided by the mass of cement, between 0.35 and 0.65."
+          - We cast 12 cubes from it. We crush three at 3 days, three at 7, three at 28 and three at 90 days.
+            The strength y is measured in megapascals (MPa).
+          - "We have 24 mixes, so 288 cubes. The question is about one cube from the following mix: a new
+            recipe, drawn like the others, on a new day."
+        image:
+          fichier: 01-situation.webp
+          credit: originale
+          alt: "Cloud of 24 points: the strength at 28 days, from 23 to 50 MPa, falls as the water / cement ratio q goes
+            from 0.35 to 0.65. A dashed red line at q = 0.52 marks the next mix: what strength? Title: 24
+            mixes tested; what about the next?"
+        enSavoirPlus: >-
+          ## Our pretend laboratory
+
+          The mean strength rises with age as in the European standard, for class N cement and an average
+          temperature of 20 °C. The effect of q is invented: the strength falls as water is added.
+
+
+          The mean is, in MPa:
+
+
+          = 140 · e^(−2.6 q) · g · a
+
+          g = 1 − e^((0.25 − q)/0.05)
+
+          a = e^(0.25 · (1 − √(28/t)))
+
+
+          The factor g pulls down concretes that are too dry, which compact badly. The age t is in days.
+
+
+          ## The added chance
+
+          - between mixes: a shift shared by the 12 cubes, standard deviation 3 MPa
+
+          - between cubes: a shift of its own for each one, standard deviation 1 MPa
+
+
+          A new cube from a new mix therefore departs from the mean with a standard deviation of √(9 + 1) ≈
+          3.2 MPa. Even a perfect model would make this error.
+      - motCle: supervised learning
+        phrases:
+          - "Each cube is an example: inputs x, here the ratio q and the age t, and a measured answer y."
+          - A model is a function f that contains adjustable numbers, stored in a list θ (theta). Its
+            prediction is written ŷ, “y hat”.
+          - "Learning means looking for the settings θ that bring ŷ close to y on the examples. The answer is
+            supplied each time: the learning is called supervised. Least squares was already one case of it."
+        formule: ŷ = f(x ; θ)
+        formuleTex: \hat y = f(x\,;\theta)
+        image:
+          fichier: 02-exemples.webp
+          credit: originale
+          alt: "Three examples: inputs q and age on the left, answer in MPa on the right. 0.40 and 28 days give 48; 0.59
+            and 28 days, 31; 0.64 and 28 days, 23. Below, f(x ; θ) = ŷ. At the bottom: turn the settings θ
+            until ŷ is close to y. Title: learn from examples."
+        enSavoirPlus: >-
+          ## Three examples already seen
+
+          - a line: θ holds two numbers, the intercept and the slope
+
+          - a polynomial: θ holds its coefficients
+
+          - a network: θ holds its weights and biases, from ten to billions
+
+
+          ## What changes with a network
+
+          For a polynomial, ŷ is a sum of columns multiplied by θ. The best θ comes in one go, by QR. For a
+          network, θ also sits inside curved functions: we have to go down step by step.
+
+
+          ## And without an answer?
+
+          Looking for groups or directions in data without an answer y, like the PCA of “SVD, PCA and the
+          pseudoinverse”, is called unsupervised learning.
+      - motCle: known error, new error
+        phrases:
+          - "Let us simplify: a single recipe, q = 0.5, and ten cubes aged from 1 to 90 days, each from a
+            different mix. The model is a polynomial in the logarithm of the age."
+          - The typical error E is the gap between ŷ and y, squared, averaged, then under the root. It is in
+            MPa. On the cubes used for learning, it is the known error. On cubes never seen, it is the new
+            error.
+          - "With 3 coefficients: 2.5 known, 3.2 new. With 10: 0.0 known, 7.3 new. The model that is perfect
+            on the past is the worse one for what comes next."
+        formule: E = √(mean of (ŷ − y)²)
+        formuleTex: E = \sqrt{\frac1n \sum_{i=1}^{n} (\hat y_i - y_i)^2}
+        image:
+          fichier: 03-deux-erreurs.webp
+          credit: originale
+          alt: "Two charts with the same ten cubes, strength against age from 1 to 90 days, and the true mean as dashes.
+            Left, 3 coefficients: smooth curve, known error 2.5 MPa, new 3.2 MPa. Right, 10 coefficients: the
+            curve goes through every point but leaps between them, known 0.0 MPa, new 7.3 MPa. Title: same ten
+            cubes, two models."
+        enSavoirPlus: >-
+          ## Where does the new error come from?
+
+          In real life, we measure it on cubes set aside. Here, the concrete is invented: we know its true
+          mean. So the new error is computed as if on a huge number of new cubes, at all ages from 1 to 90
+          days (evenly spread on the logarithmic axis).
+
+
+          = E² = 10 + D
+
+
+          D is the average of (ŷ − true mean)². The 10 is the scatter of a new cube: 3² + 1².
+
+
+          ## Letters not to confuse
+
+          In “Automatic differentiation and the adjoint method”, E is the gap between two slopes. Here, E is
+          always a prediction error, in MPa.
+
+
+          ## Generalising
+
+          Keeping a small error on new cases is called generalising. It is the only goal.
+      - motCle: four times as many measurements
+        phrases:
+          - What can we do about the ten-coefficient polynomial? We can make it smaller. We can also give it
+            more cubes.
+          - "The simulator fits the polynomial and shows both errors. You set the size of the model and the
+            number of known cubes. It is always the same draw: the first shifts of a single list."
+          - Answer the question first, then try the other settings.
+        simulation: cubes-et-coefficients
+        image:
+          fichier: 04-question.webp
+          credit: originale
+          alt: "The ten-coefficient polynomial goes through ten cubes and leaps between them, with ages from 1 to 90
+            days. On the right: 10 cubes, known 0.0, new 7.3; then an arrow to 40 cubes, known and new marked
+            with question marks. Errors in MPa. Title: what if we crush four times as many?"
+        enSavoirPlus: >-
+          ## How to read the chart
+
+          - points: the known cubes, crushed at evenly spaced ages on the logarithmic axis
+
+          - solid line: the learned curve
+
+          - dashes: the true mean, which nobody knows in practice
+
+
+          ## What is fixed
+
+          The recipe is q = 0.5, and each cube comes from a different mix. Its shifts are therefore
+          independent. When several cubes come from the same mix, things get harder: that is the subject of
+          the next chapter.
+
+
+          ## A single draw
+
+          Other cubes would give other errors. The simulator shows an example, not an average. The card “bias
+          and variance” gives the averages.
+      - motCle: overfitting
+        phrases:
+          - Keep the ten cubes and enlarge the model, from one coefficient to ten. The program prints both
+            errors.
+          - "The known error never goes back up: 10.4, then 2.5 with 3 coefficients, then 0.0. The new error
+            comes down to 3.2, then climbs to 7.3."
+          - "With one coefficient, the model is too stiff: it misses even the known cubes. With ten, it also
+            learns the chance part of each cube: this is overfitting. The known error cannot help you choose
+            between them."
+        code: code/01-courbe.py
+        image:
+          fichier: 05-surapprentissage.webp
+          credit: originale
+          alt: "Typical error in MPa against the number of coefficients, from 1 to 10. The blue curve for known cubes
+            goes down from 10.4 to 0. The red curve for new cubes goes down to 3.2 then climbs to 7.3:
+            overfitting. Title: ten cubes: the known error misleads."
+        enSavoirPlus: >-
+          ## Why the known error never goes back up
+
+          A polynomial with 4 coefficients contains all those with 3: just set the last one to zero. Least
+          squares takes the best, so it does at least as well. With ten coefficients and ten different ages, a
+          curve goes through every point.
+
+
+          ## What does a coefficient cost?
+
+          If the family of curves contains the true one, and if the noises are independent with standard
+          deviation σ, then on average over the draws:
+
+
+          = known E² = σ² · (n − p) / n
+
+
+          with n measurements and p coefficients. For n = 10, p = 3 and σ² = 10: √7 ≈ 2.6 MPa. So the known
+          error is already too good with 3 coefficients.
+
+
+          ## The program
+
+          “connue” is the known error and “neuve” the new error, one line per size p. “vraie” is the true
+          mean, “bruit” the noise.
+      - motCle: bias and variance
+        phrases:
+          - Repeat the experiment with ten other cubes, again and again. Each draw gives another curve.
+          - The bias is the gap between the average of these curves and the truth. The spread, the root of the
+            variance, says how far one curve strays from that average. The noise σ = √10 ≈ 3.2 MPa comes from
+            the new cubes.
+          - "With 3 coefficients: bias 0.1, spread 1.6, and E = 3.5 MPa. With 1, the bias dominates: 8.8. With
+            10, it is the spread: 8.1. Choosing a size means trading one for the other."
+        formule: E² = bias² + spread² + σ²
+        formuleTex: E^2 = \text{bias}^2 + \text{spread}^2 + \sigma^2
+        image:
+          fichier: 06-biais-variance.webp
+          credit: originale
+          alt: "Three charts, eight draws of ten cubes each, eight grey curves, the true mean as green dashes. With 1
+            coefficient: eight flat lines, bias 8.8, spread 1.0. With 3: eight curves close to the true one,
+            bias 0.1, spread 1.6. With 10: eight curves flying off at both ends, bias 0.0, spread 8.1. In MPa.
+            Title: eight sets of ten cubes, eight curves."
+        enSavoirPlus: >-
+          ## Check it by hand
+
+          For 3 coefficients:
+
+
+          = E² = 0.1² + 1.6² + 10 ≈ 12.6
+
+          E ≈ 3.5 MPa
+
+
+          For 10 coefficients: 8.1² + 10 = 75.6, so 8.7 MPa.
+
+
+          ## Averages, not one draw
+
+          These numbers are averages, in the sense of squares, over all possible draws and all ages. The
+          picture shows eight draws. The draw on the card “overfitting” gave 3.2 and 7.3: a little luck.
+
+
+          ## Why the squares add up
+
+          The total gap is the sum of three gaps: (curve − average curve) + (average curve − truth) + (truth −
+          new cube). When we expand the square, the cross products have a zero mean: the curve does not know
+          the noise of the new cube, and strays above its own average as much as below.
+      - motCle: the U curve is not a law
+        phrases:
+          - "Too small, just right, too large: the new error often draws a U. That is true of our polynomials,
+            with ten cubes."
+          - It is not a general law. For some very large models, the new error climbs up to the size where the
+            model goes through every point, then comes down again as the model grows further. This is called
+            double descent.
+          - "So remember the method, not the shape: we do not guess the right size, we choose it by measuring
+            the error on examples set aside."
+        image:
+          fichier: 07-au-dela.webp
+          credit: originale
+          alt: "Sketch without a scale: error on new points against model size. It falls then rises, the U, up to a peak
+            where the model passes through every point. Beyond it, sometimes, it falls again. Title: the U is
+            not the whole story."
+        enSavoirPlus: >-
+          ## What the source says
+
+          Belkin and colleagues (2019) proposed a single curve: the usual U, a peak at the size where the
+          known error reaches zero, then a second descent. They observed it with several models and several
+          data sets.
+
+
+          ## How is that possible?
+
+          When infinitely many curves go through every point, everything depends on the one the algorithm
+          picks. Some methods prefer smooth curves, a little like the dose in “Inverse problems and
+          regularisation”. This is a proposed explanation, not a guarantee.
+
+
+          ## For you
+
+          With a few dozen mixes and a small network, expect the U, and check. We have not reproduced double
+          descent here: the curve in the picture is a sketch.
+    questions:
+      - question: One model has a known error of 0.2 MPa, another 2.4 MPa. Which do you choose?
+        reponse: There is no way to tell. The known error falls as the model grows, even if it only learns chance. We
+          must compare their errors on measurements set aside.
+      - question: A model size gives a bias of 1 MPa and a spread of 2 MPa, with σ² = 10 MPa². What is E on new cubes?
+          What would a perfect model gain?
+        reponse: "E² = 1 + 4 + 10 = 15, so E ≈ 3.9 MPa. A perfect model would go down to √10 ≈ 3.2 MPa, not to zero:
+          the rest comes from the concrete."
+      - question: Your model has a large known error, and a new error almost equal to it. Do you need more
+          measurements or a more flexible model?
+        reponse: "If this error is clearly above the measurement noise, the bias dominates: more measurements will
+          change almost nothing. You need a more flexible model, or a better input. If it equals the noise,
+          there is nothing left to gain."
+  - titre: Splitting the data without cheating
+    introduction: "So a model must be judged on examples it has not seen. That sounds simple: hide a few. But with
+      12 cubes per mix, hiding a cube is not enough to hide the answer."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: learn, choose, judge (training, validation, test)
+        phrases:
+          - "We share the 24 mixes among three sets. Twelve are for learning: they fix θ. Six are for
+            choosing: the size of the model, its training time, its other settings."
+          - The last six are for judging. We open them once only, at the end, when everything has been decided.
+          - Why three? The chosen model was picked because it did well on the choosing mixes. So its error
+            there is a little too good. Only the judging set has influenced no decision.
+        image:
+          fichier: 08-trois-jeux.webp
+          credit: originale
+          alt: "One square = one mix of 12 cubes. Left, learn: 12 blue squares, set θ. Middle, choose: 6 purple squares,
+            pick the model. Right, judge: 6 orange squares, used once. Title: 24 mixes, three jobs."
+        enSavoirPlus: >-
+          ## The usual names
+
+          - learn: training set
+
+          - choose: validation set
+
+          - judge: test set
+
+
+          “Why does my model know the future?” uses these names, and shows the case where time dictates the
+          order: learn on April, choose on May, judge on June.
+
+
+          ## Setting or parameter?
+
+          The numbers in θ are learned. The size of the model or the dose β are chosen beforehand: they are
+          called hyperparameters.
+
+
+          ## How many in each set?
+
+          There is no exact rule. Fewer mixes for learning give a poorer model. Fewer mixes for judging give a
+          blurrier verdict. Count the mixes, not the cubes.
+      - motCle: group leakage
+        phrases:
+          - "Shuffle the 288 cubes, and hide a third of them at random. Almost every hidden cube has twins
+            among the learned ones: same recipe, same day, same shared shift of the mix."
+          - A flexible model can remember “at q = 0.404, add 1 MPa”. It then guesses the hidden cube very
+            well. But the next mix will have no twin.
+          - "This is a leak: information that will be missing tomorrow was used in the judging. The remedy: a
+            whole mix goes to one side only. The same holds for a patient, a specimen, a day or a simulation."
+        image:
+          fichier: 09-fuite.webp
+          credit: originale
+          alt: "The 12 cubes of one mix. Left, shuffled: 8 blue learned, 4 orange to guess; judged by its twins, red
+            cross. Right, kept together: 12 orange to guess; judged by strangers, green tick. Title: 12 cubes
+            from one mix."
+        enSavoirPlus: >-
+          ## Almost every cube?
+
+          We hide one cube in three. A hidden cube has eleven twins. The probability that they are all hidden
+          too is about (1/3)¹¹, less than one in a hundred thousand.
+
+
+          ## Finding the right group
+
+          Ask: “what will the next test share with those I have?” If it shares the machine but not the day,
+          the group is the day. If it shares nothing, the group is the largest bundle: the laboratory, for
+          example.
+
+
+          ## A widespread problem
+
+          Kapoor and Narayanan listed leaks of several kinds in work from 17 scientific fields. This one,
+          related examples on both sides, is among them.
+
+
+          ## A leak through time
+
+          “Why does my model know the future?” follows another leak: a measurement that arrived after the
+          decision.
+      - motCle: reported error, real error
+        phrases:
+          - Let us measure the leak. We invent 40 measurement campaigns. In each, a Gaussian process learns 18
+            mixes, and its length ℓ is chosen among six by the smallest error on hidden cubes.
+          - "Cubes shuffled: it reports 2.5 MPa and is really worth 5.8 MPa on new mixes. The report is too
+            good 40 times out of 40. Split by mix: 3.5 reported, 3.7 real."
+          - "Same mixes, same six lengths, same final learning on all 18: only the length kept differs. The
+            damage is double: the reported error is wrong, and the chosen model is poor. Shuffling rewards a
+            short length, the one that recognises twins."
+        code: code/02-separer.py
+        image:
+          fichier: 10-separer.webp
+          credit: originale
+          alt: "Bars of typical error in MPa. Cubes shuffled: reported 2.5 in purple, real 5.8 in orange. Split by mix:
+            reported 3.5, real 3.7. Title: reported error, real error."
+        enSavoirPlus: >-
+          ## Reading the program
+
+          It takes a single campaign and three lengths, counted in standard deviations of each input. “au
+          hasard” means cubes shuffled. “par gâchée” means whole mixes. “apprendre” is learn, “deviner” is
+          guess, “pli” is fold.
+
+
+          With ℓ = 0.2, shuffling reports 3.5 MPa, and splitting 5.5. With ℓ = 4: 3.0 and 3.2. Shuffling
+          prefers ℓ = 1 here; splitting prefers ℓ = 4.
+
+
+          ## Why 3.7 and not 3.5?
+
+          Mostly the luck of our 40 campaigns: over 150 others, we find 3.5 and 3.5. Two effects offset each
+          other. We keep the smallest of six errors, which flatters. But each fold learns on 12 mixes instead
+          of 18, which penalises. The report is too good about one time in two.
+
+
+          ## Averages
+
+          Each number in the picture pools the 40 campaigns: average of the squares, then the root. The real
+          error uses the true formula of the concrete.
+      - motCle: cross-validation
+        phrases:
+          - "Keeping six mixes for choosing is not much: the choice depends heavily on which ones we took. And
+            those six teach the model nothing."
+          - So we swap roles. The 18 mixes, judging set excluded, form three bundles of six, called folds. We
+            learn on two folds, guess the third, and start again with another fold. Each mix is guessed once.
+          - We pool the errors of the three passes to score a setting. Once the best is chosen, we learn again
+            on all 18 mixes. The six for judging have still not been used.
+        image:
+          fichier: 11-croisee.webp
+          credit: originale
+          alt: "Three rows, one per pass, of three blocks of 6 mixes. In each pass, a different purple block is guessed
+            and the two blue ones are used for learning. At the bottom: the 6 mixes for judging stay out of
+            all this. Title: three passes, each mix guessed once."
+        enSavoirPlus: >-
+          ## How many folds?
+
+          With three folds, each model learns on 12 mixes instead of 18: its error is a little pessimistic.
+          With more folds, we get closer to 18, but more training runs are needed. Five or ten folds are
+          common. At the extreme, one fold per mix: this is the “guess each night without it” of Gaussian
+          processes.
+
+
+          ## The cost
+
+          Six settings and three folds require 18 training runs, plus a last one on everything.
+
+
+          ## The fold trap
+
+          Folds are made of whole mixes. Three folds of shuffled cubes repeat the leak of the card “reported
+          error, real error”, three times over.
+
+
+          ## What it estimates
+
+          Cross-validation scores a way of working: this size, this training time. The final model is rebuilt
+          afterwards.
+      - motCle: prepare after splitting
+        phrases:
+          - "Before learning, we often prepare the data: remove the mean, divide by the standard deviation,
+            choose the useful inputs. These calculations learn too. So they are done on the learning set
+            alone, then applied unchanged to the others."
+          - The most serious case is choosing the inputs. Take 18 mixes and 200 readings that have nothing to
+            do with their strength. Keep the 3 most correlated with it.
+          - "Chosen before splitting, they report 2.4 MPa, less than the spread of 3 MPa: it looks like a
+            discovery. Chosen inside each fold: 3.8 MPa. They are worth nothing."
+        image:
+          fichier: 12-preparer.webp
+          credit: originale
+          alt: "Two paths. Left, in red: choose then split, 2.4 MPa, looks clever. Right, in green: split then choose,
+            3.8 MPa, worth nothing. Below: the readings are pure chance; typical error in cross-validation.
+            Title: 200 useless readings, keep the best 3."
+        enSavoirPlus: >-
+          ## The experiment
+
+          We draw 18 strengths with a standard deviation of 3 MPa and 200 random columns. We keep three
+          columns, fit least squares, and run a three-fold cross-validation. We repeat this 200 times.
+
+
+          Always answering “the mean” would give about 3 MPa. With three useless inputs, we do worse: 3.8.
+
+
+          ## Why it deceives
+
+          Among 200 random columns, a few resemble the 18 strengths, including those we will hide later. The
+          choice has already read the answer.
+
+
+          ## Centring and scaling
+
+          For our network, each input becomes (value − mean) / standard deviation, with the mean and standard
+          deviation of the learning mixes. A new mix uses these same numbers. “Why does my model know the
+          future?” shows the same rule on a mean.
+      - motCle: judge only once
+        phrases:
+          - "A judging set wears out when it is used to decide. A trial: ten identical networks, with ten
+            random starts. We judge them all on the six mixes, and keep the best."
+          - Pooling our 40 campaigns, it reports 3.2 MPa. It is really worth 3.5 MPa, almost the same as the
+            ten on average, 3.6. The winner was mostly lucky with those six mixes.
+          - The more models you try, the greater the risk. If you looked at the judging result and then
+            changed something, it has become a choosing set. Say so, and measure new mixes.
+        image:
+          fichier: 13-une-fois.webp
+          credit: originale
+          alt: "Ten squares, one for each network; a single one, orange, is kept: the one judged best. It reports 3.2
+            MPa; it is worth 3.5 MPa. At the bottom: judging has become choosing. Title: ten networks, one
+            small judging set."
+        enSavoirPlus: >-
+          ## A modest gap, here
+
+          0.3 MPa is small. Our ten networks are alike: same size, same data. With hundreds of very different
+          models, or an answer that is almost impossible to predict, the gap can become most of the result.
+          The card “prepare after splitting” shows an example.
+
+
+          ## A verdict stays blurry
+
+          Even used only once, a set of six mixes is a poor judge. Over our 40 campaigns, it gives from 2.5 to
+          4.5 MPa in eight cases out of ten, for networks worth about 3.6. The number of mixes is what counts:
+          72 cubes, but only six mix shifts.
+
+
+          ## In a team
+
+          A good habit: one person holds the judging set, and the decision rule is written before opening it.
+    questions:
+      - question: Twenty patients, ten images each. The model will be used on new patients. How do you split the 200
+          images?
+        reponse: "By patient: all the images of one person go to the same side. For example 12 patients for learning,
+          4 for choosing, 4 for judging. Shuffling the images would let the model recognise people."
+      - question: You compute the mean and the standard deviation on all 24 mixes, then you split. What is wrong?
+        reponse: "The judging mixes took part in the preparation: that is a leak, sometimes a small one. Split first,
+          compute the mean and standard deviation on the learning mixes, then apply those numbers to the
+          others."
+      - question: You compare 8 settings with a 5-fold cross-validation. How many training runs, counting the final
+          model?
+        reponse: "8 × 5 = 40, plus a last run of the chosen setting on all the data except the judging set: 41."
+      - question: A paper reports an error measured “on 5,000 unseen measurements”, drawn at random from ten tests.
+          What do you ask?
+        reponse: The error when a whole test is set aside. Drawn at random, the 5,000 measurements have twins in the
+          learned data. And to judge on new tests, the sample holds only ten tests, not 5,000 measurements.
+  - titre: A neural network is a function
+    introduction: "We know how to judge a model. Now let us build the one in the question. There is no mystery: a
+      network is a formula, made of small S-shaped curves added together."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: a neuron, a smooth S-curve
+        phrases:
+          - A neuron receives an input x. It multiplies it by a weight w, adds a bias b, then passes the
+            result through a curved function, here tanh, the hyperbolic tangent.
+          - "tanh goes smoothly from −1 to 1. So its output h draws a gentle ramp shaped like an S: we will
+            call it an S-curve. The weight w sets how steep it is, and the S-curve is at mid-height at x =
+            −b/w. With w = 4 and b = −6, that is at 1.5."
+          - "Mind the word: this bias b is an adjustable number. It has nothing to do with the one on the card
+            “bias and variance”."
+        formule: h = tanh(w · x + b)
+        formuleTex: h = \tanh(w\,x + b)
+        image:
+          fichier: 14-neurone.webp
+          credit: originale
+          alt: "Output h = tanh(w x + b) against the input x, from −3 to 3. With w = 1 and b = 0, a slow rise from −1 to
+            1. With w = 4 and b = 0, a steep S-curve at 0. With w = 4 and b = −6, the same S-curve, shifted to
+            1.5. Title: a neuron is a smooth S-curve."
+        enSavoirPlus: >-
+          ## The formula for tanh
+
+          = tanh(z) = (eᶻ − e⁻ᶻ) / (eᶻ + e⁻ᶻ)
+
+
+          It is 0 at 0, 0.462 at 0.5 and 0.762 at 1. Its slope can be written with its own value: 1 −
+          tanh²(z). That is handy for the backward pass.
+
+
+          ## Why not ReLU?
+
+          “The maths of neural networks” uses ReLU, a kink: zero on the left, a straight line on the right.
+          Both work. We take tanh because it is smooth: it can be differentiated everywhere, as many times as
+          you like. That is useful when the physics speaks of slopes and curvatures.
+
+
+          ## Why a curved function?
+
+          Without it, adding up w · x + b terms gives a straight line again, whatever the number of neurons.
+          The learned curve could never bend.
+      - motCle: adding S-curves
+        phrases:
+          - "A single S-curve is not much use. Take two, h₁ and h₂, one rising earlier than the other.
+            Subtract the second: a bump is left."
+          - The network does exactly that. Each neuron gives its S-curve, an output weight v says how much of
+            it to take, and a last bias c shifts the whole.
+          - With many well-placed S-curves, we can draw a great variety of curves. Learning chooses their
+            position, their steepness and their weight.
+        formule: ŷ = v₁ · h₁ + v₂ · h₂ + … + c
+        formuleTex: \hat y = v_1 h_1 + v_2 h_2 + \dots + c
+        image:
+          fichier: 15-somme.webp
+          credit: originale
+          alt: "Left, two S-curves rising from −1 to 1: h₁ earlier, h₂ later. Right, ŷ = h₁ − h₂: a bump. Weights v₁ = 1
+            and v₂ = −1, bias c = 0. Title: add S-curves, get a bump."
+        enSavoirPlus: >-
+          ## The bump in numbers
+
+          In the picture, h₁ = tanh(3x + 3) rises at x = −1, and h₂ = tanh(3x − 3) rises at x = 1.
+
+
+          - at x = −3: h₁ ≈ −1 and h₂ ≈ −1, so ŷ ≈ 0
+
+          - at x = 0: h₁ ≈ 0.995 and h₂ ≈ −0.995, so ŷ ≈ 1.99
+
+          - at x = 3: h₁ ≈ 1 and h₂ ≈ 1, so ŷ ≈ 0
+
+
+          ## The difference from a polynomial
+
+          In a polynomial, the columns 1, x, x² are fixed, and we only set the doses. Here, we also set the
+          columns: the weights w and biases b move the S-curves. The network makes its own variables. That is
+          its strength, and it is why there is no longer a one-shot solution.
+      - motCle: neural network
+        phrases:
+          - Our concrete has two inputs, q and the logarithm of t, centred and scaled. We put them in a row x.
+            Each neuron receives both. With m neurons, the weights form a matrix W with 2 rows and m columns,
+            and b is a row of m biases.
+          - "The calculation takes two lines. z holds the scores, h the S-curve values: this is the hidden
+            layer. v is a column of m weights, c is a number."
+          - With m = 4 neurons, there are 8 + 4 + 4 + 1 = 17 settings. The list θ is W, b, v and c.
+        formule: z = x · W + b ; h = tanh(z) ; ŷ = h · v + c
+        formuleTex: \begin{gathered} z = x\,W + b, \quad h = \tanh(z) \\ \hat y = h\,v + c \end{gathered}
+        image:
+          fichier: 16-matrices.webp
+          credit: originale
+          alt: "Two inputs x₁ and x₂, each connected to four neurons h₁ to h₄, all connected to the output ŷ. W and b: 8
+            + 4 settings. v and c: 4 + 1. Title: two inputs, four neurons: 17 settings."
+        enSavoirPlus: >-
+          ## A calculation by hand
+
+          Input x = (1, 2), two neurons. The first has weights 1 and −0.25, the second 0 and 0.5. The biases
+          are zero, v = (2, 1) and c = 0.
+
+
+          - scores: z = (0.5, 1)
+
+          - S-curve values: h = (0.462, 0.762)
+
+          - output: ŷ = 2 × 0.462 + 0.762 = 1.686
+
+
+          ## Counting the settings
+
+          With d inputs and m neurons, we add d·m, m, m and 1:
+
+
+          = (d + 2)·m + 1
+
+
+          For d = 2 and m = 12: 49.
+
+
+          ## All the measurements at once
+
+          We stack the rows x in an array X. The same formulas then give the arrays Z and H, and a column ŷ.
+          In “The maths of neural networks”, the output also goes through a sigmoid, because a probability is
+          predicted. Here, we predict MPa.
+      - motCle: approximating is not predicting
+        phrases:
+          - "A theorem, which we accept without proof, says this: on a closed and bounded domain, a single
+            hidden layer can approximate any continuous function as closely as we like, provided it has enough
+            neurons."
+          - In the picture, with no noise at all, three S-curves are almost enough for the concrete curve.
+          - "Note what it does not say: how many neurons are needed, how to find the right settings, what the
+            network will be worth between the measurements, or what it will do outside the domain. Polynomials
+            also approximate any continuous function. You saw what ten coefficients did."
+        image:
+          fichier: 17-approcher.webp
+          credit: originale
+          alt: "Strength in MPa against age, from 1 to 90 days, no noise. The target as green dashes, one S-curve in
+            purple far from it, three S-curves in black almost on top of the target. Title: more S-curves,
+            closer fit."
+        enSavoirPlus: >-
+          ## The conditions
+
+          The function tanh is suitable, like any continuous function that is not a polynomial. The domain
+          must be closed and bounded: for example q from 0.35 to 0.65 and t from 3 to 90 days.
+
+
+          ## Three separate difficulties
+
+          - approximating: do good settings exist? The theorem says yes
+
+          - training: does the descent find them? No guarantee
+
+          - generalising: are these settings good beyond the measurements? Only the judging tells
+
+
+          ## The picture
+
+          There, the S-curves are placed in advance, with a fixed steepness. Only the doses v and c are
+          fitted, by least squares. A real network also sets the position and steepness of the S-curves.
+
+
+          ## Several layers
+
+          We can feed h into a second layer, then a third. For some functions, this takes far fewer neurons.
+          “Neural network atlas” shows many of them.
+    questions:
+      - question: A network has 5 inputs, one layer of 10 neurons and one output. How many settings?
+        reponse: "W has 5 × 10 = 50, b has 10, v has 10 and c has 1: 71. With the formula: (5 + 2) × 10 + 1 = 71."
+      - question: "We remove tanh: h = z. Which curves can this network still draw, with a single input?"
+        reponse: Straight lines only. A sum of terms v · (w · x + b) is still of the form a · x + d, whatever the
+          number of neurons.
+      - question: “A theorem proves that networks can learn everything.” Correct the sentence.
+        reponse: It says that a large enough network can approximate any continuous function on a closed and bounded
+          domain. It does not say that training will find the settings, nor that a few noisy measurements will
+          be enough.
+  - titre: Training it
+    introduction: The concrete network has 17 settings, first drawn at random. So its answers are nonsense. We
+      must turn them all, a little, in the right direction, thousands of times. And know when to stop.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: loss and descent
+        phrases:
+          - "The loss L is the average of the squared gaps, over n measurements. It is what the descent brings
+            down. So that no input swamps the others, x and y are centred and scaled: L therefore has no
+            unit."
+          - "One iteration, called a round in “Going downhill”: we compute the slope of L with respect to each
+            setting, then move back by a step size α."
+          - L is not convex in θ. So the descent may stop in a dip that is not the lowest, and two starts may
+            give two networks.
+        formule: L = mean of (ŷ − y)² ; θ ← θ − α · ∂L/∂θ
+        formuleTex: \begin{gathered} L = \frac1n \sum_{i=1}^{n} (\hat y_i - y_i)^2 \\ \theta \leftarrow \theta -
+          \alpha\, \frac{\partial L}{\partial \theta} \end{gathered}
+        image:
+          fichier: 18-perte.webp
+          credit: originale
+          alt: "The loss L against a single weight, W₁₁, from −1 to 3: it falls to 0 near 0.7, then rises and flattens.
+            At the point W₁₁ = 1, L = 0.236 and the red tangent has a slope of 1.53. Text: move back,
+            downhill. Title: one setting moves, the loss follows."
+        enSavoirPlus: >-
+          ## Loss or typical error?
+
+          If y is divided by its standard deviation, written s_y, then:
+
+
+          = E = s_y · √L
+
+
+          E is in MPa: it is the one to report. Lowering L or lowering E comes to the same thing.
+
+
+          ## Why squares?
+
+          If the noise is normal, with the same standard deviation everywhere and independent, minimising the
+          sum of squares gives the maximum likelihood. Here, the cubes of a mix share a shift: they are not
+          independent. The loss can still be used, but margins taken from the usual formulas would be wrong.
+          One more reason to judge by mix.
+
+
+          ## The letter L
+
+          In “Going downhill”, L is the largest eigenvalue of the Hessian. Here, L is the loss, as in “The
+          maths of neural networks”.
+      - motCle: backpropagation
+        phrases:
+          - "One output, L, and many settings: this is the ideal case for reverse mode. Applied to a network,
+            it is called backpropagation."
+          - On the way forward, we compute z, h, ŷ and keep them. On the way back, the adjoint μ of a value
+            says how much L changes when that value moves a little. We start from ŷ, then return to z. The
+            sign ⊙ multiplies entry by entry, and 1 − h² is the slope of tanh.
+          - "The slopes of the settings follow: each weight receives the μ of its output multiplied by its
+            input. One forward pass and one backward pass give the 17 slopes, or a million."
+        formule: μ_ŷ = 2(ŷ − y)/n ; μ_z = (μ_ŷ · vᵀ) ⊙ (1 − h²) ; ∂L/∂W = xᵀ · μ_z ; ∂L/∂v = hᵀ · μ_ŷ
+        formuleTex: \begin{gathered} \mu_{\hat y} = \tfrac{2}{n}\,(\hat y - y) \\ \mu_z = (\mu_{\hat y}\, v^{\mathsf
+          T}) \odot (1 - h^2) \\ \tfrac{\partial L}{\partial W} = x^{\mathsf T} \mu_z, \quad \tfrac{\partial
+          L}{\partial v} = h^{\mathsf T} \mu_{\hat y} \end{gathered}
+        image:
+          fichier: 19-retour.webp
+          credit: originale
+          alt: "Chain x, z₁, h₁, ŷ, L. Forward, in blue, the values: 0.500, 0.462, 1.686 and 0.236. Backward, in red,
+            how much L would move: 1 for L, 0.972 for ŷ, 1.943 for h₁, 1.528 for z₁. At the bottom: W₁₁ = 1
+            receives 1.528 × x₁ = 1.528. Title: there and back."
+        enSavoirPlus: >-
+          ## Following the example in the picture
+
+          This is the two-neuron network from the card “neural network”, with x = (1, 2), a single measurement
+          y = 1.2, so n = 1.
+
+
+          - loss: (1.686 − 1.2)² = 0.236
+
+          - output: μ_ŷ = 2 × 0.486 = 0.972
+
+          - S-curve values: 0.972 × (2, 1) ≈ (1.943, 0.972)
+
+          - scores: × (0.786, 0.420), giving (1.528, 0.408)
+
+          - weights W₁₁ and W₂₁: 1.528 × 1 = 1.528 and 1.528 × 2 ≈ 3.057
+
+
+          The biases receive μ directly: ∂L/∂b = μ_z and ∂L/∂c = μ_ŷ. With several measurements, we add over
+          the rows. With a step size α = 0.01, ŷ goes from 1.686 to 1.508: closer to 1.2.
+
+
+          ## Other letters
+
+          “The maths of neural networks” writes G for what we call μ. The letter μ is that of “Automatic
+          differentiation and the adjoint method”.
+      - motCle: checking the gradient
+        phrases:
+          - "A wrong gradient does not crash: the loss may even go down a little. So we check it before
+            training, as in “Automatic differentiation and the adjoint method”."
+          - The program draws a random direction among the 17 settings. It compares the slope given by the
+            backward pass with a central difference of increment 0.1, then 0.01, then 0.001.
+          - "Correct gradient: the gap is divided by 100 each time. If we forget the factor 1 − h², the gap
+            stays near 10. The mistake shows at once."
+        code: code/03-gradient.py
+        image:
+          fichier: 20-verifier.webp
+          credit: originale
+          alt: "Gap between the two slopes against the increment of the finite difference, logarithmic axes. In green,
+            correct gradient: from 0.07 to 0.000007, divided by 100 each time. In red, one factor forgotten:
+            stuck at 10. Title: does the gradient pass the test?"
+        enSavoirPlus: >-
+          ## Reading the output
+
+          The first line counts the settings: 17 (“paramètres”). Then one line per increment. “juste” is the
+          gap with the correct backward pass, “faute” the gap with the damaged one. 7e-04 means 0.0007.
+
+
+          ## Why divided by 100?
+
+          The central difference has an error proportional to the square of its increment. An increment ten
+          times smaller gives an error a hundred times smaller, until rounding takes over.
+
+
+          ## The test data
+
+          These are 50 invented measurements, unrelated to concrete. Checking the gradient does not need real
+          data: it compares two calculations of the same slope.
+
+
+          ## What the test does not see
+
+          It checks that the gradient is that of the loss you wrote. It does not say that you wrote the right
+          loss, nor that the data are properly split.
+      - motCle: stochastic gradient
+        phrases:
+          - An exact slope requires going through every measurement. With a million measurements, a single
+            iteration would be costly.
+          - "So we draw a small mini-batch at random, here 16 cubes, and compute the slope on it alone. It is
+            an estimate, like a Monte Carlo average: right on average, wrong each time. We move the settings,
+            then draw another mini-batch."
+          - The path shakes, but each iteration is quick. With a fixed step size, it never quite settles. We
+            then reduce the step size, or keep the best network met along the way.
+        formule: θ ← θ − α · (slope of L on 16 random cubes)
+        formuleTex: "\\begin{gathered} \\theta \\leftarrow \\theta - \\alpha\\, \\frac{\\partial
+          L_{\\text{batch}}}{\\partial \\theta} \\\\ L_{\\text{batch}} : 16 \\text{ random cubes}
+          \\end{gathered}"
+        image:
+          fichier: 21-lots.webp
+          credit: originale
+          alt: "A grid of cubes, 16 of them coloured purple: a new draw each iteration. An arrow leads to “slope,
+            roughly”, then to “small move α”. At the bottom: right on average, wrong each time. Title: 16
+            cubes at a time."
+        enSavoirPlus: >-
+          ## How much does the slope shake?
+
+          With independent draws, the standard deviation of the slope is divided by the root of the mini-batch
+          size. A mini-batch of 16 shakes four times less than a single cube, and costs nine times less than
+          the 144 cubes.
+
+
+          ## An epoch
+
+          Once we have drawn as many cubes as there are, we have completed an epoch. Here, 144 / 16 = 9
+          iterations.
+
+
+          ## Our settings
+
+          Mini-batch of 16, step size α = 0.1, random start. As the inputs are centred and scaled, a step size
+          like this is reasonable. Too large, it makes the loss jump; too small, nothing moves.
+
+
+          ## Other descents
+
+          Adam adapts the step size of each setting. It is very common. “Neural network atlas” presents it.
+          For a small network, the simple version is enough.
+      - motCle: early stopping
+        phrases:
+          - The program trains 12 neurons, which means 49 settings, on 12 mixes. Every 100 iterations, it
+            notes the error on the 6 choosing mixes.
+          - "The learning error goes down: 3.1, then 2.6 MPa at iteration 4,000. The choosing error shakes,
+            then tends to end higher. We keep the network from the iteration where it is lowest: here 1,300,
+            with 2.5 MPa."
+          - "Then we open the judging set: 4.6 MPa. The real error, which only we can compute, is 3.7. The
+            choosing mixes were easy, the judging ones hard. With six mixes, the verdict stays blurry."
+        code: code/04-entrainer.py
+        image:
+          fichier: 22-arret.webp
+          credit: originale
+          alt: "Typical error in MPa against the number of iterations, from 0 to 4,000. In blue, learn: from 3.1 to 2.6.
+            In purple, choose: a shaky line between 2.5 and 3.6, higher at the end. A red line marks the
+            network kept, at iteration 1,300. Title: stop when the choosing error is lowest."
+        enSavoirPlus: >-
+          ## Is it useful in general?
+
+          Over our 40 campaigns, we compare early stopping with the network of iteration 4,000. Real error:
+          3.7 against 4.1 MPa. Early stopping does better 33 times out of 40. The choosing error reports 3.1:
+          too good, since we kept the smallest of 40.
+
+
+          ## Why it works
+
+          At the start, the S-curves are gentle. With long training, the network can steepen them to follow
+          the shift of each mix. Stopping early acts like a dose, as β does in “Inverse problems and
+          regularisation”.
+
+
+          ## The other remedy
+
+          We can also add to the loss a dose times the sum of the squared weights. This is Tikhonov
+          regularisation, called weight decay here.
+
+
+          ## Reading the output
+
+          The columns give the iteration, the error for learning (“apprendre”) and the error for choosing
+          (“choisir”). The last line gives the iteration kept (“arrêt au tour”), then choosing and judging
+          (“juger”).
+      - motCle: ten starts, ten networks
+        phrases:
+          - "Chance comes in twice: in the starting settings and in the mini-batches. The seed of the
+            generator fixes both. Change it, and you get another network."
+          - "Take our first campaign, 4 neurons, 1,000 iterations and ten seeds. The real error goes from 3.5
+            to 4.2 MPa. The error judged on six mixes goes from 4.1 to 5.7: this judging is hard on all of
+            them. We reopen it to show you how blurry it is, and choose nothing with it. In a real study, it
+            would stay closed."
+          - So report several seeds and their spread, never the best one alone. A difference smaller than that
+            spread proves nothing.
+        image:
+          fichier: 23-graines.webp
+          credit: originale
+          alt: "Two bars on an axis from 3 to 6 MPa, from the lowest to the highest error of ten networks. Real error:
+            from 3.5 to 4.2. Error judged on 6 mixes: from 4.1 to 5.7. Title: same data, ten starting points."
+        enSavoirPlus: >-
+          ## How much does a prediction vary?
+
+          Ask ten networks for the strength at q = 0.5 and 28 days. Between seeds, the standard deviation is
+          0.6 MPa (median of our 40 campaigns). That is small next to the 3.2 MPa of the concrete, but it adds
+          up.
+
+
+          ## Averaging
+
+          We can keep the ten networks and average their answers. Over our 40 campaigns, the real error goes
+          from 3.6 to 3.5 MPa. The gain is small here, but this average needs no judging set.
+
+
+          ## Repeating exactly
+
+          The same seed is not always enough: another computer rounds differently. For our small network, it
+          does not show: when we disturb the last digit of the settings at every iteration, the predictions
+          move by less than a billionth of an MPa. On large networks, with parallel calculations, the gap can
+          become visible. “Reproducing and comparing training runs” covers this subject.
+    questions:
+      - question: A neuron has z = 0. What is the slope of tanh there? And for z = 5? What happens to the backward
+          pass in that second case?
+        reponse: "At 0: 1 − 0² = 1. At 5: tanh is 0.9999, so 1 − h² ≈ 0.0002. Almost nothing comes back: the weights
+          of this neuron hardly learn any more. It is one reason to centre and scale the inputs."
+      - question: One measurement, y = 3; the network answers ŷ = 2.5, with h = (0.5, −0.2). Compute μ_ŷ and the slope
+          of L with respect to v.
+        reponse: μ_ŷ = 2 × (2.5 − 3) = −1. The slope with respect to v is h × μ_ŷ = (−0.5, 0.2). So the descent
+          increases v₁ and decreases v₂, which raises ŷ.
+      - question: Your colleague stops training at the iteration where the judging error is lowest. What do you tell
+          them?
+        reponse: "The judging set has just been used for choosing: its error is flattering. Stop with the choosing
+          set, then open the judging set only once."
+      - question: "Network A: 3.6 MPa. Network B: 3.4 MPa. One seed each, and you know that a seed changes the error
+          by several tenths. Is B better?"
+        reponse: We cannot tell. The gap, 0.2 MPa, is smaller than the effect of a seed. We need several seeds for
+          each, on the same folds, then compare the averages and the spreads.
+  - titre: Comparing with a simple method
+    introduction: The network is trained and judged. Is its error small or large? A number on its own says
+      nothing. It must be compared with what simple methods do with the same mixes. And those rivals must be
+      well chosen.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: baseline
+        phrases:
+          - A baseline is a simple, known and well-tuned method. If the network does not beat it, it is of no
+            use here.
+          - "The duel must be fair. Same mixes, same folds, same judging. Same effort: at most six settings
+            tried for each. And a real rival: the best simple method in the trade, not a straight line chosen
+            to lose."
+          - "Write these rules before seeing the result. In fluid mechanics, a study reviewed 76 articles that
+            claim to beat a standard method: 60 compared it with a baseline that was too weak."
+        image:
+          fichier: 24-regles.webp
+          credit: originale
+          alt: "Four rules ticked. Same mixes: same folds, same judge. Same effort: at most six settings. A simple
+            rival: the best known formula. Same question: new mixes, in MPa. At the bottom: decided before
+            looking at the result. Title: a fair duel."
+        enSavoirPlus: >-
+          ## Our four contenders
+
+          - formula: ln y = a + b·q + d/√t, three coefficients, no setting
+
+          - polynomial: degree 2 or 3 in q and ln t, with a dose β among three
+
+          - Gaussian process: one length for q and one for ln t, six pairs
+
+          - network: 4 or 12 neurons, and 300, 1,000 or 2,500 iterations
+
+
+          Here a, b and d are the three coefficients of the formula, not biases.
+
+
+          ## Why this formula?
+
+          It says what the trade knows: more water weakens concrete, and hardening slows with age. The
+          logarithm makes it linear: ordinary least squares is enough.
+
+
+          ## An even simpler rival
+
+          Always start with “answer the mean”. A model that does not beat it has learned nothing.
+
+
+          ## The source
+
+          McGreivy and Hakim studied the articles that solve fluid equations with machine learning. Their 60
+          out of 76 holds for that field only.
+      - motCle: almost a tie
+        phrases:
+          - "Result over 40 campaigns, with 18 mixes for learning and choosing. Real error on new mixes, in
+            MPa: Gaussian process 3.46, formula 3.55, network from 3.6 to 3.7 depending on its seed,
+            polynomial 3.75. Nobody can go below 3.2, the scatter of the concrete."
+          - This order hangs on very little. Our Gaussian process has one length for q and another for ln t.
+            With a single length for both, it gets 3.70 and falls behind the formula.
+          - "So the ranking depends on the rival and on the care taken to tune it. When it is a tie, or
+            nearly, take the simplest and most readable: here, the formula, with three coefficients and no
+            random draw. It starts with an advantage, because our measurements are made with almost its own
+            law."
+        image:
+          fichier: 25-duel.webp
+          credit: originale
+          alt: "Bars of typical error in MPa, over 40 campaigns: Gaussian process 3.46; formula with 3 coefficients
+            3.55; network from 3.6 to 3.7; polynomial 3.75. A dashed red line at 3.2: the scatter of the
+            concrete. Title: new mixes: almost a tie."
+        enSavoirPlus: >-
+          ## Is this order solid?
+
+          Over 150 other campaigns, the Gaussian process beats the formula 103 times, and the formula beats
+          the network 104 times. The order repeats itself, but the gap between first and last is only 0.2 MPa
+          there. With a single campaign, as in real life, you could have crowned any of them.
+
+
+          ## Where does the tie come from?
+
+          Almost all the error comes from the shift of the new mix, which nobody can guess from q and t. More
+          mixes would bring us closer to 3.2 MPa, never below. To go lower, a bigger model is no use. We need
+          one more input that explains this shift: the temperature of the day, for example.
+
+
+          ## The flaw in the formula
+
+          It does not know that our very dry concretes compact badly. This is a bias, small between 0.35 and
+          0.65. Outside, it becomes huge.
+      - motCle: another problem, another ranking
+        phrases:
+          - "Change the problem: six inputs, and an invented answer that contains folds. These folds are
+            slanted: they mix several inputs. No trade formula predicts them."
+          - "With 1,000 examples, the typical gap to the true answer is 2.1 for the polynomial and 1.5 for a
+            Gaussian process with a single length. The network does better: from 1.2 to 1.3. But give the
+            Gaussian process one length per input: 1.3, like the network. With 100 examples, it moves ahead:
+            2.4 against 2.9 to 3.4."
+          - A network stands a chance with many independent examples, several inputs and a shape you cannot
+            write down. But a win means nothing until we name the rival and the care taken to tune it.
+        image:
+          fichier: 26-gagner.webp
+          credit: originale
+          alt: "Bars of the typical gap to the true answer. With 100 examples: polynomial 2.7; Gaussian process with one
+            length 3.1; with one length per input 2.4; network from 2.9 to 3.4. With 1,000 examples: 2.1; 1.5;
+            1.3; network from 1.2 to 1.3. Title: six inputs: it depends on the rival."
+        enSavoirPlus: >-
+          ## The invented answer
+
+          We draw six inputs at random, then two perpendicular directions. They give two combinations of the
+          inputs, r₁ and r₂. The answer, without a unit, is:
+
+
+          = 40 + 10·|r₁| + 10·k
+
+          k = max(0, r₂ − 0.3)
+
+
+          We add noise with a standard deviation of 1.5.
+
+
+          ## The duel
+
+          Four fifths of the examples for learning, one fifth for choosing among six settings, over 8 draws.
+          The lengths per input are set by the likelihood, as in “Surrogate models and Gaussian processes”.
+
+
+          ## And with more care?
+
+          With 1,000 examples, a larger network, trained for 20,000 iterations with a decreasing step size,
+          gets down to 0.9. A Gaussian process that also learns the directions of the folds gets about 0.65:
+          it has an advantage, because our folds are straight. Each effort can change the ranking.
+      - motCle: outside the domain (extrapolation)
+        phrases:
+          - "Ask our network about a very dry concrete: q = 0.28, at 28 days. It answers 59 MPa, without
+            hesitation. The true mean is 31. It is off by 28 MPa, far more than its judged error, 4.6."
+          - Nothing warned it. All our mixes have q between 0.35 and 0.65, the judging ones too. Below that,
+            the invented concrete compacts badly and weakens, but no measurement shows it.
+          - "The simple formula fails in the same way: 61 MPa. Over 40 campaigns, the network answers about 50
+            MPa. Before predicting, check that the new test lies inside the measured domain."
+        image:
+          fichier: 27-dehors.webp
+          credit: originale
+          alt: "Strength at 28 days in MPa against q. Between 0.35 and 0.65, the blue zone of mixes seen, the network in
+            black and the true mean in green dashes stay together. On the left, the network keeps rising to 59
+            while the true mean plunges to 31: 28 off. Title: outside, nothing warns you."
+        enSavoirPlus: >-
+          ## Where do 61 and 50 come from?
+
+          They are the median answers, over 40 campaigns, of a model learned again on 18 mixes. In nine
+          campaigns out of ten, the network goes from about 43 to 59 MPa, the formula from 56 to 70. Neither
+          range contains 31.
+
+
+          ## On the other side
+
+          At q = 0.8, a very wet concrete, the true mean is 17.5. The formula answers 18 (from 16 to 23): its
+          law still nearly holds on that side. The network answers 25 (from 17 to 30). A good physical law can
+          extend; a network knows only what it has seen.
+
+
+          ## Being inside the domain
+
+          Check each input, but also their combinations: a value of q already seen and an age already seen may
+          form a pair never seen. Finally, check what is not an input: the cement, the laboratory, the season.
+      - motCle: and the next one?
+        phrases:
+          - "Take a new mix drawn like the others: q at random between 0.35 and 0.65, same cement, same
+            laboratory. On one of its cubes, the typical error of the network is 3.6 to 3.7 MPa. A margin of ±
+            7 MPa contains that cube about 94 times out of 100, on average over q, and 9 times out of 10 near
+            the edges."
+          - A formula with three coefficients does just as well. These numbers come from 40 invented
+            campaigns. With only one, and six mixes for judging, the reported error usually lies between about
+            2.4 and 4.5 MPa. Ours was 4.6.
+          - "Other conditions: an age from 3 to 90 days, whole mixes kept together, a judging set opened once.
+            Outside that, the measured error promises nothing: at q = 0.28, our network is off by 28 MPa."
+        formule: 1.96 × 3.6 ≈ 7 MPa
+        formuleTex: 1.96 \times 3.6 \approx 7\ \text{MPa}
+        image:
+          fichier: 28-reponse.webp
+          credit: originale
+          alt: "Two panels. Left, in green: one cube from a mix drawn like the others, ± 7 MPa, about 94 in 100, near
+            the edges 9 in 10. Right, in orange: outside, no promise, 28 MPa off at q = 0.28. At the bottom:
+            the measured error travels only with its conditions. Title: and the next cube?"
+        enSavoirPlus: >-
+          ## Where does ± 7 come from?
+
+          For normal errors, 1.96 times the typical error covers 95% of cases. Here, the error changes with q:
+          it is larger at the edges, where mixes are missing on one side.
+
+
+          ## And with a single campaign?
+
+          We do not know 3.6: we take the error E of our own cross-validation, sometimes too small. The margin
+          ± 1.96 × E then contains 92 to 93% of the new cubes, on average. And the 12 cubes of a mix share a
+          shift: if it is large, almost all of them fall outside together.
+
+
+          ## What to write in a report
+
+          - data: 24 mixes, 288 cubes, how they are split
+
+          - choice: the settings tried, and on which set
+
+          - chance: the number of seeds and their spread
+
+          - baseline: the simple method, and its error
+
+          - domain: where the reported error is valid
+    questions:
+      - question: Your network has an error of 1.8 °C, and “answer the mean” has 1.9 °C. What do you conclude?
+        reponse: It has learned almost nothing useful. Before enlarging the network, check that the inputs contain the
+          information, and compare the gap of 0.1 °C with the spread between seeds and between folds.
+      - question: A paper tries 200 settings for its network and the default settings for the baseline. The network
+          wins by 3%. Is it convincing?
+        reponse: "No. The effort is not the same: the baseline, well tuned, might have won. We need the same tuning
+          budget, the same folds, and a spread to know whether 3% means anything."
+      - question: The laboratory changes its cement supplier. Does the reported error still hold?
+        reponse: "Nothing guarantees it. All the judging mixes came from the old cement: the new one is outside the
+          domain, even if q and t have not changed. Measure a few new mixes and judge again."
+      - question: You have 30 tests, three inputs, and a known law with two coefficients. Where do you start?
+        reponse: With the known law, fitted by least squares, and its residuals. If they show no pattern, a network
+          has nothing to add. If they show one, try one more column or a Gaussian process before a network.
