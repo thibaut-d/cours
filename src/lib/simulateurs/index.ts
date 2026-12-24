@@ -107,6 +107,14 @@ import equationsDifferentiellesStochastiques from './lecons/equations-differenti
 import evenementsDiscretsEtFiles from './lecons/evenements-discrets-et-files';
 import projetSystemeEnergetique from './lecons/projet-systeme-energetique';
 import projetTraficEtFiles from './lecons/projet-trafic-et-files';
+import reductionDeModeles from './lecons/reduction-de-modeles';
+import simulationDifferentiable from './lecons/simulation-differentiable';
+import pinn from './lecons/pinn';
+import operateursNeuronaux from './lecons/operateurs-neuronaux';
+import decouvrirDesLois from './lecons/decouvrir-des-lois';
+import jumeauxNumeriquesScientifiques from './lecons/jumeaux-numeriques-scientifiques';
+import projetJumeauNumerique from './lecons/projet-jumeau-numerique';
+import projetPhysiqueContreNeuronal from './lecons/projet-physique-contre-neuronal';
 import type { Definition, Valeurs } from './types';
 
 export const parLecon: Record<string, Record<string, Definition>> = {
@@ -217,6 +225,14 @@ export const parLecon: Record<string, Record<string, Definition>> = {
   'evenements-discrets-et-files': evenementsDiscretsEtFiles,
   'projet-systeme-energetique': projetSystemeEnergetique,
   'projet-trafic-et-files': projetTraficEtFiles,
+  'reduction-de-modeles': reductionDeModeles,
+  'simulation-differentiable': simulationDifferentiable,
+  'pinn': pinn,
+  'operateurs-neuronaux': operateursNeuronaux,
+  'decouvrir-des-lois': decouvrirDesLois,
+  'jumeaux-numeriques-scientifiques': jumeauxNumeriquesScientifiques,
+  'projet-jumeau-numerique': projetJumeauNumerique,
+  'projet-physique-contre-neuronal': projetPhysiqueContreNeuronal,
 };
 export const definitions: Record<string, Definition> = Object.assign({}, ...Object.values(parLecon));
 export const simulateurs = Object.keys(definitions);
