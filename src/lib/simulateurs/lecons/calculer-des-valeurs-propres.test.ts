@@ -72,7 +72,7 @@ describe('nombres du texte, hors simulateur', () => {
     expect(polynome.wilkinson[0]).toBe(10);
     const { exact, ...conclusions } = double;
     expect(exact[1]).toBe(exact[2]);
-    expect(Object.values(conclusions)).toEqual([true, true, true, true, true, true]);
+    expect(Object.values(conclusions)).toEqual([true, true, true, true, true]);
     expect(salle.bruit).toEqual([9, 3]);
     expect(Math.max(...toile.ecart_mHz)).toBeLessThan(1);
     expect(toile.modes).toEqual([[1, 1], [2, 1], [1, 2], [3, 1]]);

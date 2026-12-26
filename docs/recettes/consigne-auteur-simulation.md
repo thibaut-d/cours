@@ -34,6 +34,8 @@ et la [recette générale](creer-une-lecon.md), qui priment. Modèle à égaler 
 - Un nom par objet, le même dans le texte, la figure, le programme et le simulateur.
 - Aucun TP de code (demande de l’auteur du 26 décembre 2026). Un programme se montre, s’explique et se lit avec son résultat ;
   ni la leçon ni ses questions ne demandent au lecteur d’écrire, de compléter, d’installer ou de lancer du code.
+- Un comptage de réussites ou d’échecs d’un calcul itératif peut dépendre du processeur. Le refaire avec OPENBLAS_CORETYPE = Nehalem, Haswell, Zen
+  et SkylakeX : la sortie doit être identique, et le texte ne donne que ce qui tient sur tous.
 
 ## Pièges relevés au pilote
 
