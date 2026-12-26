@@ -1,0 +1,1108 @@
+# Leçon en brouillon (vague 9, leçon X5).
+# Public : supérieur, spécialisation. Frontière : la réduction de modèles, les réseaux informés par la physique et le solveur dérivable sont dans d’autres leçons.
+# Exemple inventé : une vague sur un anneau de 1 m (Burgers, ν = 10⁻³ m²/s, 3 s), reprise de « Méthodes spectrales ».
+# Lettres : u₀ vague de départ, u arrivée, û réponse apprise, G opérateur, N points, x place, k mode, Cₖ dose, b et t branche et tronc, p formes,
+# v canaux, w leur nombre, Rₖ matrice du mode k, W matrice locale, b décalage (couche), K modes gardés, n* seuil.
+# Nombres : scripts/simulation/operateurs-neuronaux.py (réglages du petit FNO et relevé des entraînements dans operateurs-neuronaux-poids.json), code/, simulateur.
+titre: Opérateurs neuronaux, DeepONet et FNO
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 111
+langue: fr
+statut: brouillon
+resume: "Une simulation donne une solution. Un opérateur neuronal en apprend toute une famille : il reçoit une
+  fonction et rend une fonction. Suis à la main DeepONet et le Fourier Neural Operator, change la grille, sors
+  du domaine appris, puis compte le nombre d’appels qui rembourse l’apprentissage."
+sources:
+  - libelle: "Lu, Jin et Karniadakis · DeepONet : branche, tronc, capteurs fixes, et l’énoncé du théorème de Chen
+      et Chen (version libre de l’article paru en 2021 dans Nature Machine Intelligence)"
+    url: https://arxiv.org/abs/1910.03193
+  - libelle: "Chen et Chen (1995) · Universal approximation to nonlinear operators : le théorème d’origine (résumé)"
+    url: https://pubmed.ncbi.nlm.nih.gov/18263379/
+  - libelle: "Li et al. (2021) · Fourier Neural Operator : la couche, les modes gardés, l’essai sur l’équation de
+      Burgers"
+    url: https://arxiv.org/abs/2010.08895
+  - libelle: "Lu et al. (2021) · A comprehensive and fair comparison of two neural operators : DeepONet et FNO sur
+      16 problèmes"
+    url: https://arxiv.org/abs/2111.05512
+  - libelle: "Batlle, Darcy, Hosseini et Owhadi · Kernel Methods are Competitive for Operator Learning : noyaux et
+      modèle linéaire face aux réseaux"
+    url: https://arxiv.org/abs/2304.13202
+  - libelle: "Sakarvadia et al. (2026) · The False Promise of Zero-Shot Super-Resolution in Machine-Learned
+      Operators : changer de grille, repliement"
+    url: https://arxiv.org/abs/2510.06646
+  - libelle: "McGreivy et Hakim · Weak baselines and reporting biases : deux règles pour comparer à un solveur, 60
+      articles sur 76 trop indulgents"
+    url: https://arxiv.org/abs/2407.07218
+introduction: >-
+  Une vague part sur un anneau d’eau. Où sera-t-elle dans 3 secondes ? Un solveur répond, puis recommence de
+  zéro pour la vague suivante. Et si on lui posait la question cent mille fois ? Peut-on apprendre toutes les
+  solutions d’un coup, puis répondre sans solveur ?
+
+
+  C’est la promesse des opérateurs neuronaux. Elle est à moitié vraie, et cette leçon mesure quelle moitié.
+  Nous mettrons face à face deux réseaux célèbres, deux méthodes simples et un solveur bien réglé.
+
+
+  Il te faut les réseaux et le jugement de « Apprendre à partir de données scientifiques », la vague et les
+  modes de « Méthodes spectrales », et le repliement de « Échantillonnage, TFD et FFT ». Les quatre courts
+  programmes utilisent Python. Tu peux les sauter.
+
+
+  À la fin, tu sauras décrire DeepONet et FNO, tester une autre grille et un autre régime, et calculer le
+  nombre d’appels qui rembourse l’entraînement. La vague est inventée, et toutes les données sortent d’un
+  calcul : aucune mesure réelle ici.
+chapitres:
+  - titre: Apprendre une fonction de fonctions
+    introduction: Un réseau ordinaire prend quelques nombres et en rend un. Ici, l’entrée est une vague entière,
+      et la sortie aussi. Que faut-il changer ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: cent mille vagues
+        phrases:
+          - "Reprends l’anneau de « Méthodes spectrales » : 1 m de tour, et une vague de vitesse u, en cm/s.
+            Les tranches rapides rattrapent les lentes, un front se raidit, la viscosité l’adoucit."
+          - On note u₀ la vague au départ, et u la vague 3 secondes plus tard. Un solveur calcule u à partir
+            de u₀.
+          - Un ingénieur doit essayer cent mille départs, pour en choisir un. Refaire cent mille fois le même
+            genre de calcul semble du gaspillage. Peut-on apprendre le passage de u₀ à u, une fois pour toutes
+            ?
+        image:
+          fichier: 01-vague.webp
+          credit: originale
+          alt: "Vitesse le long de l’anneau, de 0 à 100 cm. En tirets, la vague de départ, 10 cm/s au plus ; en trait
+            plein, la même vague après 3 s : plus basse, avec des pentes raides. Titre : un départ, une
+            arrivée."
+        enSavoirPlus: >-
+          ## L’équation
+
+          C’est l’équation de Burgers, avec une viscosité ν = 10⁻³ m²/s :
+
+
+          = ∂u/∂t + ∂(u²/2)/∂x
+            = ν · ∂²u/∂x²
+
+          L’anneau n’a pas de bout : après 1 m, on revient au départ.
+
+
+          ## Notre vérité
+
+          Un solveur spectral à 256 points et 300 pas de temps, dit « solveur fin ». Nous l’avons contrôlé :
+          cette équation a une solution exacte, la formule de Cole et Hopf. Sur 400 vagues, l’écart reste sous
+          0,01 %.
+
+
+          Cette formule suffirait à résoudre notre problème. Nous l’oublions dans la suite, car la plupart des
+          équations n’en ont pas.
+      - motCle: opérateur (operator)
+        phrases:
+          - "Une fonction transforme un nombre en un nombre : à la place x, la vitesse u(x)."
+          - "Un opérateur transforme une fonction entière en une autre fonction. Le nôtre, noté G, prend toute
+            la vague de départ et rend toute la vague d’arrivée. Dériver est aussi un opérateur : il prend une
+            courbe et rend sa pente."
+          - "G existe déjà : c’est l’équation qui le définit. Le solveur en donne une valeur à la fois, pour
+            un départ choisi."
+        formule: u = G(u₀)
+        formuleTex: u = G(u_0)
+        image:
+          fichier: 02-operateur.webp
+          credit: originale
+          alt: "Deux lignes. En haut, une fonction : un nombre, x = 0,3, entre dans la boîte u, et un nombre sort, 3,9.
+            En bas, un opérateur : une courbe entière entre dans une boîte G et une autre courbe entière sort.
+            Titre : nombre ou courbe entière ?"
+        enSavoirPlus: >-
+          ## Linéaire ou pas
+
+          Un opérateur est linéaire quand la réponse d’une somme est la somme des réponses. Dériver est
+          linéaire. La diffusion seule aussi.
+
+
+          Le nôtre ne l’est pas. Deux fois plus de vitesse au départ ne donne pas une arrivée deux fois plus
+          haute : le front se forme plus tôt, et la vague s’use davantage.
+
+
+          ## Attention à la lettre
+
+          Dans d’autres leçons, G désigne une matrice ou un facteur d’amplification. Ici, c’est toujours
+          l’opérateur.
+      - motCle: une fonction lue en N points
+        phrases:
+          - Un ordinateur ne reçoit jamais une fonction. Il en lit N valeurs, ici 64, régulières sur l’anneau.
+          - "Un réseau ordinaire, à une couche cachée par exemple, relierait 64 cases à 64 cases. Chaque case
+            a ses poids. Avec 256 points, ses matrices n’ont plus la bonne taille : il faut tout réapprendre."
+          - Un opérateur neuronal est construit autrement. Ses réglages ne sont pas attachés aux cases de
+            sortie. On peut donc demander la réponse ailleurs, ou sur une grille plus fine, sans changer un
+            seul réglage.
+        image:
+          fichier: 03-points.webp
+          credit: originale
+          alt: "La même vague lue deux fois : 16 points en haut, 64 points en bas. À droite, « réseau ordinaire : refait
+            » et « opérateur neuronal : mêmes réglages ». Titre : même vague, deux grilles."
+        enSavoirPlus: >-
+          ## Ce que promet « indépendant de la grille »
+
+          - la forme: les mêmes réglages s’appliquent à une autre grille
+
+          - le sens: les réponses de deux grilles assez fines se ressemblent
+
+
+          ## Ce que cela ne promet pas
+
+          - la justesse: une réponse fausse à 64 points reste fausse à 256
+
+          - le détail: une forme trop fine pour les données n’a pas été apprise
+
+
+          DeepONet et FNO ne tiennent d’ailleurs pas la même promesse. Le premier rend sa réponse partout,
+          mais lit toujours les mêmes capteurs. Le second peut changer de grille à l’entrée et à la sortie, si
+          elle est régulière. Le chapitre 4 mesure tout cela.
+      - motCle: apprentissage d’opérateur (operator learning)
+        phrases:
+          - "Un exemple est maintenant une paire de fonctions : un départ u₀ et son arrivée u. Le solveur fin
+            fabrique ces paires."
+          - "Notre famille : des vagues faites de 4 modes au plus, dont la plus grande vitesse est tirée entre
+            2 et 10 cm/s. Un mode est une sinusoïde qui fait un nombre entier de tours."
+          - "Une première campagne sert à régler : 200 simulations pour apprendre, 50 pour choisir. Puis cinq
+            campagnes neuves, de 200 simulations chacune, gardent ces réglages. On juge toujours sur 400
+            autres vagues de la même famille."
+        image:
+          fichier: 04-exemples.webp
+          credit: originale
+          alt: "Trois paires de courbes : à gauche le départ, à droite l’arrivée après 3 s, reliés par une flèche. En
+            bas : 200 pour apprendre, 50 pour choisir, 400 pour juger. Titre : un exemple est une paire de
+            courbes."
+        enSavoirPlus: >-
+          ## Tirer une vague
+
+          Pour chaque mode k, de 1 à 4, on tire deux doses au hasard, par une loi normale, divisées par √k. On
+          additionne, puis on étire la vague pour que sa plus grande vitesse soit celle voulue. La vitesse
+          moyenne est nulle.
+
+
+          ## Pourquoi cinq campagnes ?
+
+          Chacune a ses propres vagues et son propre départ du réseau. L’écart entre les cinq montre la part
+          du hasard.
+
+
+          ## Un choix qui décide de tout
+
+          Le réseau n’apprendra que cette famille. Avant de produire les données, demande-toi quelles entrées
+          viendront vraiment, et couvre-les.
+
+
+          Les règles de « Apprendre à partir de données scientifiques » restent les mêmes : on sépare des
+          simulations entières, jamais des points d’une même vague.
+      - motCle: d’abord une régression linéaire
+        phrases:
+          - L’erreur relative compare la taille typique de l’écart à celle de la vraie vague. Répondre « zéro
+            partout » donne 100 %.
+          - "Commence par la méthode la plus simple : chaque valeur d’arrivée est une somme pondérée des 64
+            valeurs de départ. Les moindres carrés trouvent ces poids en une seconde."
+          - "Si l’eau portait la vague à vitesse constante, l’opérateur serait linéaire : l’erreur médiane
+            tombe sous 0,01 %, et aucun de nos réseaux ne fait mieux. Sur notre vraie vague, elle vaut 35 %.
+            Il faut une méthode qui sache plier."
+        formule: "E = ‖û − u‖ / ‖u‖ ; û : réponse, u : vérité"
+        formuleTex: "\\begin{gathered} E = \\dfrac{\\|\\hat u - u\\|}{\\|u\\|} \\\\ \\hat u : \\text{réponse}, \\ u :
+          \\text{vérité} \\end{gathered}"
+        image:
+          fichier: 05-droite.webp
+          credit: originale
+          alt: "Barres de l’erreur médiane. Problème linéaire : régression linéaire moins de 0,01 %, FNO 0,15 %. Notre
+            vague : régression linéaire 35 %. Titre : essayer d’abord la méthode linéaire."
+        enSavoirPlus: >-
+          ## Le problème linéaire
+
+          Mêmes vagues de départ, mais l’eau avance partout à 3 cm/s, et la viscosité lisse. Erreur médiane
+          sur 400 vagues, cinq campagnes :
+
+
+          - régression linéaire: moins de 0,01 %
+
+          - FNO: de 0,12 à 0,23 %
+
+          - DeepONet: de 0,34 à 0,43 % quatre fois, et 56 % une fois, quand son entraînement a échoué
+
+
+          ## Une limite, même ici
+
+          La régression n’a vu que des modes 1 à 4. Sur des vagues de 8 modes, son erreur médiane monte à 2,1
+          % : rien ne lui a dit quoi faire des modes 5 à 8.
+
+
+          Batlle et ses collègues trouvent aussi qu’un modèle linéaire gagne sur un transport linéaire.
+    questions:
+      - question: "Lequel est un opérateur : « la température dehors à midi donne la puissance de chauffage à midi »,
+          ou « la courbe de température d’une journée donne la courbe de puissance de la journée » ?"
+        reponse: "Le second : une courbe entière entre, une courbe entière sort. Le premier relie un nombre à un
+          nombre. L’opérateur peut tenir compte du matin pour répondre l’après-midi."
+      - question: La vraie vague a une taille typique de 3 cm/s. L’écart typique de la réponse est de 0,06 cm/s. Que
+          vaut l’erreur relative ?
+        reponse: 0,06 / 3 = 0,02, donc 2 %.
+      - question: Un collègue entraîne un réseau pour apprendre une diffusion à coefficients constants. Que lui
+          proposes-tu d’essayer avant ?
+        reponse: "Une régression linéaire entre fonctions. Cet opérateur est linéaire : elle peut le retrouver presque
+          exactement, avec peu de données, sans tirage au hasard. Elle doit seulement avoir vu tous les modes
+          utiles."
+  - titre: DeepONet, branche et tronc
+    introduction: "Comment un réseau peut-il rendre une courbe entière, lisible en n’importe quel point ? Première
+      idée : fabriquer quelques formes, puis les mélanger."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: un théorème d’existence
+        phrases:
+          - "En 1995, Chen et Chen prouvent ceci, que nous admettons. Prends un opérateur continu : deux
+            départs voisins, deux arrivées voisines. Prends x dans un domaine fermé et borné."
+          - "Prends enfin une famille compacte de départs : en gros, un nombre fini d’entre eux suffit à
+            passer tout près de chacun. Alors un réseau assez grand, avec tanh par exemple, approche toutes
+            les réponses d’aussi près qu’on veut."
+          - Le théorème dit qu’un tel réseau existe. Il ne dit ni sa taille, ni combien d’exemples il faut, ni
+            que l’entraînement le trouvera.
+        image:
+          fichier: 06-theoreme.webp
+          credit: originale
+          alt: "À gauche, les conditions : opérateur continu, famille compacte, domaine fermé et borné. Une flèche mène
+            à « un réseau assez bon existe ». Dessous, barrés : « combien d’exemples ? », « l’entraînement le
+            trouvera ? ». Titre : il existe ; trouve-le."
+        enSavoirPlus: >-
+          ## L’énoncé complet
+
+          L’activation est continue et n’est pas un polynôme. Les départs forment un ensemble compact V de
+          fonctions continues sur un compact K₁. Les places x sont dans un compact K₂. L’opérateur G va de V
+          vers les fonctions continues sur K₂, et il est continu.
+
+
+          Alors, pour toute précision ε > 0, il existe des capteurs et un réseau de la forme de la carte «
+          deux réseaux » dont l’erreur est partout inférieure à ε.
+
+
+          ## Et notre famille ?
+
+          Des vagues de 4 modes au plus, entre 2 et 10 cm/s : huit doses bornées, bords compris. Elle est
+          compacte.
+
+
+          Toutes les vagues sous 10 cm/s, avec autant de modes qu’on veut, ne le sont pas : on peut toujours
+          en trouver une de plus, loin de toutes les précédentes.
+      - motCle: "DeepONet : deux réseaux"
+        phrases:
+          - DeepONet sépare deux questions. Le tronc (trunk) reçoit une place x et rend p nombres, t₁ à t_p.
+            Vus le long de l’anneau, ce sont p formes, toujours les mêmes.
+          - "La branche (branch) reçoit la vague de départ, lue à des places fixes appelées capteurs. Elle
+            rend p nombres, b₁ à b_p : la dose de chaque forme pour cette vague-là."
+          - La réponse û en x est la somme des doses multipliées par les formes. On peut la demander à
+            n’importe quelle place.
+        formule: û(x) = b₁ · t₁(x) + … + b_p · t_p(x)
+        formuleTex: \hat u(x) = \sum_{i=1}^{p} b_i(u_0)\, t_i(x)
+        image:
+          fichier: 07-deux-reseaux.webp
+          credit: originale
+          alt: "En haut, la vague de départ, lue aux capteurs, entre dans la boîte « branche », qui rend les doses b. En
+            bas, la place x entre dans la boîte « tronc », qui rend les formes t. Les deux flèches se
+            rejoignent : multiplier et additionner, puis û(x). Titre : doses fois formes."
+        enSavoirPlus: >-
+          ## Le nôtre
+
+          - capteurs: 64, réguliers sur l’anneau
+
+          - branche: trois couches cachées de 128 neurones, puis p = 64 doses
+
+          - tronc: trois couches cachées de 128 neurones, puis 64 formes
+
+          - réglages: 91 264 en tout
+
+
+          L’anneau se referme : le tronc reçoit donc cos(2πx) et sin(2πx) au lieu de x. Ses formes se
+          raccordent ainsi d’elles-mêmes.
+
+
+          ## Un air connu
+
+          « Des doses fois des formes » : c’est aussi une série de Fourier, ou une base en général. La
+          différence est que DeepONet apprend ses formes, et que les doses dépendent de l’entrée de façon non
+          linéaire.
+      - motCle: un DeepONet à la main
+        phrases:
+          - Un exemple minuscule, avec x en tours d’anneau. Quatre capteurs, en 0, ¼, ½ et ¾, lisent 3, 2, −1
+            et 0 cm/s.
+          - "Notre branche a des poids choisis à la main : b₁ = (3 − (−1)) / 2 = 2 et b₂ = (2 − 0) / 2 = 1.
+            Notre tronc rend deux formes : t₁ = cos(2πx) et t₂ = sin(2πx)."
+          - En x = ⅛, les deux formes valent 0,707. Donc û = 2 × 0,707 + 1 × 0,707 = 2,12 cm/s. Aucun capteur
+            ne s’y trouve ! Le programme 08-deeponet.py fait ce calcul en quatre places.
+        formule: û(⅛) = 2 × 0,707 + 1 × 0,707 = 2,12
+        formuleTex: \begin{gathered} \hat u(\tfrac18) = 2 \times 0{,}707 \\ {} + 1 \times 0{,}707 = 2{,}12 \end{gathered}
+        code: code/08-deeponet.py
+        image:
+          fichier: 08-a-la-main.webp
+          credit: originale
+          alt: "Quatre points, les capteurs : 3, 2, −1 et 0 cm/s. Une courbe douce, la réponse, qui monte à 2,24 puis
+            descend. Un point rouge à x = ⅛ : 2,12. À droite : b₁ = 2, b₂ = 1. Titre : 4 capteurs, réponse
+            partout."
+        enSavoirPlus: >-
+          ## Lire le programme
+
+          - branche @ u0: les deux doses, par un produit matrice-vecteur
+
+          - tronc(x): les deux formes, en une place
+
+          - b @ tronc(x): la somme des doses fois les formes
+
+
+          ## Ce que ce petit réseau fait
+
+          Il garde seulement le mode 1 de la vague, et jette la moyenne, qui vaut ici 1. C’est pourquoi la
+          courbe ne passe pas par les capteurs : ce n’est pas une interpolation, c’est une réponse à une autre
+          question.
+
+
+          ## Et un vrai
+
+          Ici, la branche est linéaire. Dans un vrai DeepONet, elle passe par des couches et des tanh : la
+          dose d’une forme peut alors dépendre de la hauteur de la vague.
+      - motCle: entraîner les deux ensemble
+        phrases:
+          - "La perte est la moyenne des erreurs relatives, au carré, sur les vagues connues. Le retour donne
+            la pente pour la branche et pour le tronc à la fois : les formes et les doses s’apprennent
+            ensemble."
+          - "Un coup de pouce : l’anneau est pareil partout. Si on fait tourner un départ, l’arrivée tourne
+            d’autant. À chaque tour d’entraînement, on fait donc tourner chaque vague au hasard. Cela ne coûte
+            aucune simulation."
+          - Sur cinq campagnes, l’erreur médiane va de 3,6 à 5,7 %. La régression linéaire restait à 35 %.
+        image:
+          fichier: 09-apprendre.webp
+          credit: originale
+          alt: "Axe de l’erreur médiane en %. Cinq points bleus, « DeepONet : de 3,6 à 5,7 % ». Loin à droite, cinq
+            points rouges, « régression linéaire : 35 % ». Titre : cinq campagnes, cinq réseaux."
+        enSavoirPlus: >-
+          ## Le réglage, sans tricher
+
+          Six essais permis, pour chaque méthode de la leçon. Ici : deux ou trois couches, et trois pas de
+          descente. On garde le meilleur sur les 50 vagues de choix d’une première campagne. Un des six essais
+          a échoué complètement, avec 97 % d’erreur. La largeur, les lots et le nombre de tours étaient fixés
+          avant, après quelques essais préparatoires sur d’autres vagues.
+
+
+          Puis cinq campagnes neuves, avec ce réglage : 10 000 tours, par lots de 100 vagues, une minute
+          environ chacune.
+
+
+          ## Les capteurs ne bougent pas
+
+          La branche attend ses 64 valeurs, aux mêmes places et dans le même ordre. Une vague lue ailleurs
+          doit d’abord être ramenée aux capteurs, par interpolation par exemple. En revanche, les places de
+          sortie sont libres, même à l’apprentissage.
+      - motCle: des formes qui ne bougent pas
+        phrases:
+          - Les p formes sont figées après l’apprentissage. Or notre front peut se trouver n’importe où sur
+            l’anneau. Pour dessiner partout une pente raide, il faut beaucoup de formes.
+          - "Mesurons-le avec les vraies arrivées. On les écrit avec des sinusoïdes, et on en garde peu : avec
+            9 formes, il reste 7,4 % d’erreur ; avec 17, 0,7 % ; avec 25, 0,06 %."
+          - "Notre DeepONet a 64 formes : sa limite n’est donc pas là. Il lui manque sans doute des exemples
+            ou de l’entraînement. Mais avec des fronts plus raides, le nombre de formes grandirait vite."
+        image:
+          fichier: 10-formes.webp
+          credit: originale
+          alt: "Erreur médiane selon le nombre de formes gardées, axe vertical logarithmique : 7 formes, 14 % ; 9, 7,4 %
+            ; 13, 2,1 % ; 17, 0,66 % ; 25, 0,06 %. Titre : combien de formes fixes ?"
+        enSavoirPlus: >-
+          ## Pourquoi des sinusoïdes ?
+
+          Sur un anneau où toutes les places se valent, et pour un nombre de formes donné, les sinusoïdes sont
+          en moyenne le meilleur choix de formes fixes (résultat admis ici). DeepONet ne peut donc pas faire
+          beaucoup mieux qu’elles avec le même nombre de formes.
+
+
+          9 formes, ce sont les modes 0 à 4 : une constante, puis un cosinus et un sinus par mode.
+
+
+          ## Le même obstacle ailleurs
+
+          Toute méthode qui mélange des formes fixes le rencontre dès que quelque chose se déplace. Une autre
+          leçon, sur la réduction de modèles, l’étudie pour elle-même.
+
+
+          FNO y échappe en partie : ses tanh fabriquent des formes nouvelles pour chaque vague.
+    questions:
+      - question: Un DeepONet a p = 2. Sa branche rend b = (2 ; −1), son tronc rend t(x) = (1 ; x). Que vaut û en x =
+          0,3 ? Et quelle famille de courbes peut-il dessiner ?
+        reponse: "û = 2 × 1 − 1 × 0,3 = 1,7. Il ne dessine que des droites : quelle que soit l’entrée, la réponse est
+          un mélange de 1 et de x."
+      - question: On veut la réponse d’un DeepONet sur 1 000 points au lieu de 64. Que faut-il recalculer ?
+        reponse: "Le tronc, aux 1 000 places, puis la somme des doses fois les formes. La branche ne dépend que des
+          capteurs : ses p doses restent les mêmes. Mais la réponse n’en devient pas plus juste."
+      - question: « Un théorème garantit que notre réseau apprendra l’opérateur. » Que corriges-tu ?
+        reponse: Le théorème dit qu’un réseau assez grand existe, si l’opérateur est continu et la famille d’entrées
+          compacte. Il ne garantit ni la taille choisie, ni le nombre d’exemples, ni la réussite de la
+          descente. L’un de nos six essais a d’ailleurs échoué.
+  - titre: Fourier Neural Operator
+    introduction: "DeepONet mélange des formes figées. Seconde idée : transformer la vague elle-même, plusieurs
+      fois, en agissant sur ses modes. Suivons une couche, pas à pas."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: une couche de Fourier (Fourier layer)
+        phrases:
+          - Une couche reçoit une vague v et la fait passer par deux chemins.
+          - "Le chemin lointain passe par la FFT : il change les doses des premiers modes, puis revient. Un
+            mode couvre tout l’anneau, donc chaque place y reçoit des nouvelles de toutes les autres."
+          - "Le chemin local multiplie v par W et ajoute b, place par place, sans regarder ailleurs. On
+            additionne les deux chemins : c’est z. Enfin, tanh courbe le tout. La sortie h est encore une
+            vague, prête pour la couche suivante."
+        formule: z = chemin lointain(v) + v · W + b ; h = tanh(z)
+        formuleTex: \begin{gathered} z = \text{lointain}(v) + v\,W + b \\ h = \tanh(z) \end{gathered}
+        image:
+          fichier: 11-deux-chemins.webp
+          credit: originale
+          alt: "Schéma d’une couche : v se sépare en deux. En haut, trois boîtes : FFT, « fois R », FFT inverse. En bas,
+            une boîte « fois W, plus b ». Les deux flèches se rejoignent dans un plus, puis passent par tanh,
+            et h sort. Titre : une couche, deux chemins."
+        enSavoirPlus: >-
+          ## À quoi sert chaque chemin
+
+          - lointain: il transporte, lisse et mélange à grande distance, mais ne voit que les modes gardés
+
+          - local: il laisse passer les détails, que le premier chemin jette
+
+          - tanh: elle rend la couche non linéaire ; sans elle, toutes les couches ensemble resteraient
+          linéaires
+
+
+          ## Dans l’article
+
+          Li et ses collègues écrivent la même formule, avec une activation ReLU, et empilent quatre couches.
+          Nous prenons tanh, comme dans « Apprendre à partir de données scientifiques ».
+
+
+          Ce b est un décalage, réglé par l’apprentissage. Il n’a rien à voir avec les doses b₁ à b_p de
+          DeepONet.
+      - motCle: garder K modes
+        phrases:
+          - "La FFT donne la dose Cₖ de chaque mode k, un nombre complexe : une hauteur et un décalage. Le
+            chemin lointain garde les K premiers, de k = 0 à K − 1, et met les autres à zéro."
+          - Chaque dose gardée est multipliée par un nombre appris, Rₖ. Il règle la hauteur du mode et le fait
+            tourner autour de l’anneau.
+          - Ces Rₖ appartiennent aux modes, pas aux points. Sur 64 ou 256 points, le mode 3 reste le mode 3,
+            et reçoit le même R₃.
+        formule: Cₖ devient Rₖ · Cₖ si k < K, sinon 0
+        formuleTex: C_k \to \begin{cases} R_k\, C_k & \text{si } k < K \\ 0 & \text{sinon} \end{cases}
+        image:
+          fichier: 12-modes.webp
+          credit: originale
+          alt: "Barres des doses des modes 1 à 15 d’une vraie vague d’arrivée, axe logarithmique. Jusqu’à 11, en bleu :
+            « gardés, fois Rₖ ». À partir de 12, en gris : « mis à 0 ». Titre : douze modes gardés."
+        enSavoirPlus: >-
+          ## C’est une convolution
+
+          Multiplier les doses revient à faire une convolution, comme dans « Fourier et la convolution ».
+          Chaque valeur devient une somme pondérée de toutes, avec des poids qui ne dépendent que du décalage
+          entre les deux places, sens compris.
+
+
+          L’apprentissage choisit donc une réponse impulsionnelle, décrite par ses K premiers modes.
+
+
+          ## Les fréquences négatives
+
+          Une vague réelle a des doses conjuguées en k et −k. On n’apprend que k ≥ 0, et le retour reconstruit
+          le reste.
+
+
+          ## Condition
+
+          La FFT demande des points réguliers. Sur une pièce percée, il faut changer de méthode ou se ramener
+          à une grille. Lu et ses collègues proposent de telles variantes.
+      - motCle: une couche à la main
+        phrases:
+          - "Prends 4 points et v = (3 ; 2 ; 1 ; 2). C’est 2, plus un cosinus d’un tour. On garde les modes 0
+            et 1, avec R₀ = 1 et R₁ = −i : un quart de tour."
+          - "Le cosinus devient un sinus. Chemin lointain : (2 ; 3 ; 2 ; 1). Chemin local, avec W = −1 et b =
+            0 : (−3 ; −2 ; −1 ; −2)."
+          - "La somme z vaut (−1 ; 1 ; 1 ; −1), et tanh donne h = (−0,76 ; 0,76 ; 0,76 ; −0,76). Le programme
+            13-couche.py refait le calcul avec 8 points : mêmes valeurs aux mêmes places."
+        formule: (2 ; 3 ; 2 ; 1) + (−3 ; −2 ; −1 ; −2) = (−1 ; 1 ; 1 ; −1)
+        formuleTex: \begin{gathered} (2;3;2;1) + (-3;-2;-1;-2) \\ = (-1;1;1;-1) \end{gathered}
+        code: code/13-couche.py
+        image:
+          fichier: 13-couche.webp
+          credit: originale
+          alt: "Tableau de cinq lignes et quatre colonnes. v : 3, 2, 1, 2. Lointain : 2, 3, 2, 1. Local : −3, −2, −1,
+            −2. z : −1, 1, 1, −1. h : −0,76, 0,76, 0,76, −0,76. Titre : une couche, 4 points."
+        enSavoirPlus: >-
+          ## La dose du mode 1
+
+          Pour chaque point j, de 0 à 3, on multiplie par (−i)^j, puis on prend la moyenne :
+
+
+          = C₁ = (3 − 2i − 1 + 2i)/4
+
+          C₁ = 0,5
+
+
+          La dose −1 vaut aussi 0,5 : ensemble, elles font le cosinus de hauteur 1. Après R₁, la dose devient
+          −0,5i : c’est un sinus de hauteur 1.
+
+
+          ## Lire le programme
+
+          - C: les doses, FFT divisée par N
+
+          - Y: les doses après R ; les autres restent à zéro
+
+          - loin: le chemin lointain, ramené aux points
+
+          - t[:: N // 4]: les quatre places communes aux deux grilles
+      - motCle: canaux (channels)
+        phrases:
+          - "On fait circuler w vagues à la fois : les canaux. Une montée les fabrique à partir de u₀, place
+            par place. Une descente les réunit à la fin."
+          - "Chaque Rₖ devient une matrice de w lignes et w colonnes : tous les canaux se mélangent, mode par
+            mode. W aussi est une telle matrice."
+          - "Notre petit FNO a w = 8 canaux, 12 modes et 4 couches : 6 457 réglages, quel que soit le nombre
+            de points. Notre DeepONet en a 91 264, et sa branche dépend du nombre de capteurs."
+        formule: "par couche : 2 · K · w² + w² + w = 1 608"
+        formuleTex: "\\begin{gathered} \\text{par couche} : \\\\ 2 K w^2 + w^2 + w = 1\\,608 \\end{gathered}"
+        image:
+          fichier: 14-canaux.webp
+          credit: originale
+          alt: "De gauche à droite : une vague u₀, une boîte « montée », 8 canaux dessinés comme 8 lignes, quatre boîtes
+            « couche », une boîte « descente », et la réponse û. En bas : 6 457 réglages, sur toute grille.
+            Titre : 8 canaux, 4 couches."
+        enSavoirPlus: >-
+          ## Le compte
+
+          Un nombre complexe compte pour deux réglages :
+
+
+          = R : 2 × 12 × 8² = 1 536
+
+          W : 8² = 64
+
+          b : 8
+
+          couche : 1 608
+
+
+          Quatre couches : 6 432. La montée en a 16, la descente 9. Total : 6 457.
+
+
+          La partie imaginaire de R₀ ne sert à rien, car le mode 0 est réel : 256 de ces réglages restent sans
+          effet.
+
+
+          ## Celui du duel
+
+          Les six essais du FNO croisent 8 ou 16 canaux avec 2, 3 ou 4 couches. Le meilleur en a 16 et 3 : 19
+          297 réglages. Le petit nous sert à regarder, car il tient dans le simulateur.
+      - motCle: tanh refait des détails
+        phrases:
+          - On ne garde que 12 modes dans le chemin lointain. Un front raide en demande davantage. D’où
+            viendront-ils ?
+          - "De tanh. Donne-lui une sinusoïde d’un tour, haute de 3 : elle l’écrase vers −1 et 1, avec des
+            flancs raides. Cette forme contient les modes 1, 3, 5, 7… Une activation fabrique donc des modes
+            nouveaux, à partir des premiers."
+          - Le chemin local les transmet ensuite à la couche suivante. C’est ainsi qu’un FNO peut dessiner un
+            front plus fin que ses modes gardés.
+        image:
+          fichier: 15-harmoniques.webp
+          credit: originale
+          alt: "À gauche, une sinusoïde de hauteur 3 en tirets et sa tanh, aplatie en haut et en bas, avec des flancs
+            raides. À droite, les doses de tanh : barres aux modes 1, 3, 5 et 7, de plus en plus petites, rien
+            aux modes pairs. Titre : un mode entre, plusieurs sortent."
+        enSavoirPlus: >-
+          ## Pourquoi seulement les modes impairs ?
+
+          tanh est impaire : retourner la sinusoïde retourne la sortie. Après un demi-tour d’anneau, notre
+          sinusoïde change de signe, donc sa tanh aussi. Seuls les modes impairs ont cette propriété.
+
+
+          Avec plusieurs modes mélangés, ou un décalage b, tous les modes peuvent apparaître.
+
+
+          ## Le revers
+
+          Le même effet a un prix. Si la grille est trop grossière pour porter ces nouveaux modes, ils se
+          replient sur les anciens, comme dans les produits de « Méthodes spectrales ». La carte « le
+          repliement » le montre.
+      - motCle: une symétrie gratuite
+        phrases:
+          - "Fais tourner la vague de départ de quelques points. La réponse du FNO tourne exactement d’autant.
+            C’est vrai avant même l’apprentissage : aucun de ses réglages ne connaît la place x."
+          - "Notre anneau a la même symétrie. Le réseau n’a donc pas à l’apprendre, et chaque simulation
+            compte davantage. Les autres méthodes l’ont reçue autrement : par des copies tournées de chaque
+            vague."
+          - "Cet avantage devient un défaut si les places ne se valent pas : un mur, une source fixe. Il faut
+            alors donner aussi x en entrée."
+        image:
+          fichier: 16-decaler.webp
+          credit: originale
+          alt: "Deux rangées. En haut, un départ et sa réponse. En bas, le même départ décalé de 25 cm vers la droite,
+            et la même réponse décalée de 25 cm. Titre : décale l’entrée, la réponse suit."
+        enSavoirPlus: >-
+          ## Pourquoi c’est exact
+
+          Décaler une vague multiplie la dose du mode k par un nombre qui ne dépend que de k. Multiplier
+          ensuite par Rₖ, ou avant, revient au même. Le chemin local et tanh agissent pareil en chaque place.
+          Toute la couche suit donc le décalage, et l’empilement aussi.
+
+
+          Condition : un décalage d’un nombre entier de points. Entre deux points, c’est vrai à un repliement
+          près.
+
+
+          ## Un duel équitable
+
+          Sans les copies tournées, la méthode à noyau du chapitre 5 passe de 1,6 à 10 % d’erreur médiane, sur
+          les cinq campagnes. Comparer un FNO à une rivale privée de cette information serait injuste.
+    questions:
+      - question: Un FNO a w = 4 canaux, K = 8 modes et 2 couches, avec la montée et la descente de la carte « canaux
+          ». Combien de réglages ?
+        reponse: "Par couche : 2 × 8 × 16 + 16 + 4 = 276, donc 552 pour deux. La montée a 2 × 4 = 8 réglages, la
+          descente 4 + 1 = 5. Total : 565."
+      - question: Dans l’exemple à la main, on prend R₁ = 0 au lieu de −i. Que valent le chemin lointain et z ?
+        reponse: "Il ne reste que la moyenne : (2 ; 2 ; 2 ; 2). Donc z = (2 − 3 ; 2 − 2 ; 2 − 1 ; 2 − 2) = (−1 ; 0 ; 1
+          ; 0)."
+      - question: On retire le chemin local et on garde 12 modes. Le réseau peut-il encore dessiner un front très
+          raide à la sortie de la dernière tanh ?
+        reponse: Oui, car la dernière tanh fabrique encore des modes élevés. Mais tout détail de l’entrée au-delà du
+          mode 11 est perdu dès la première couche, et rien ne passe d’une couche à l’autre au-delà de ce
+          mode.
+  - titre: Changer de maillage, changer de régime
+    introduction: Les réglages du FNO ne connaissent ni la grille ni la place. On peut donc l’appliquer partout.
+      Mais la réponse reste-t-elle bonne ? Testons une autre grille, puis d’autres vagues.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: la même réponse, pas une meilleure
+        phrases:
+          - Le petit FNO a appris sur 64 points. Donne-lui les mêmes vagues lues sur 128, puis 256 points,
+            sans rien réapprendre. Son erreur médiane reste à 0,9 %.
+          - Il a bien appris un passage entre fonctions, pas entre cases. Mais quatre fois plus de points
+            n’apportent aucun gain.
+          - "Un solveur, lui, devient plus juste quand on affine. L’erreur du réseau vient de l’apprentissage
+            : la grille n’y peut rien. Avec trop peu de points, en revanche, tout se dégrade : 11 % avec 8."
+        image:
+          fichier: 17-grille.webp
+          credit: originale
+          alt: "Erreur médiane selon le nombre de points, axes logarithmiques. Petit FNO : 11 % avec 8 points, 1,1 %
+            avec 16, puis une ligne plate à 0,9 % de 32 à 256. Titre : plus de points ne la corrige pas."
+        enSavoirPlus: >-
+          ## Les cinq campagnes
+
+          Erreur médiane du petit FNO, sur les 400 vagues de jugement, du meilleur au pire des cinq réseaux :
+
+
+          - 8 points: de 9,5 à 14,6 %
+
+          - 16 points: de 0,9 à 1,1 %
+
+          - 64 points: de 0,6 à 0,9 %
+
+          - 256 points: de 0,6 à 0,9 %
+
+
+          La leçon montre partout le réseau de la première campagne, sans choisir le meilleur.
+
+
+          ## Un bon contrôle
+
+          Donne la même entrée sur deux grilles. Si les réponses diffèrent, la plus grossière ne porte pas
+          assez de modes. Si elles sont égales, la grille suffit sans doute, sauf rides si fines qu’elles
+          trompent les deux. Tu ne sais pas encore si la réponse est juste.
+      - motCle: le repliement (aliasing)
+        phrases:
+          - "Une vague de 5 cm/s sur le mode 1 porte de fines rides : 2 cm/s sur le mode 15. Lis-la sur 16
+            points : le mode 15 y ressemble au mode −1. On croit voir une vague simple de 3 cm/s."
+          - "Le réseau répond donc pour cette autre vague : 41 % d’erreur, sans rien signaler. L’information a
+            disparu à la lecture. Un solveur sur 16 points tomberait dans le même piège."
+          - Le repliement naît aussi à l’intérieur, quand tanh fabrique des modes trop hauts pour la grille.
+            Le programme 18-replier.py le mesure.
+        formule: "mode 15 sur 16 points : 15 − 16 = −1"
+        formuleTex: "\\begin{gathered} \\text{mode } 15 \\text{ sur } 16 \\text{ points} : \\\\ 15 - 16 = -1
+          \\end{gathered}"
+        code: code/18-replier.py
+        image:
+          fichier: 18-repliement.webp
+          credit: originale
+          alt: "Une vague d’un tour, en gris : 5 cm/s, avec des rides. Seize points posés dessus tombent tous sur une
+            sinusoïde lisse de 3 cm/s, en rouge : ils cachent les rides. Titre : 16 points voient une autre
+            vague."
+        enSavoirPlus: >-
+          ## Lire le programme
+
+          Il reprend z = sin(2πx) − cos(2πx), de la carte « une couche à la main », puis mesure la dose du
+          mode 1 de tanh(z), sur des grilles de plus en plus fines.
+
+
+          Avec 4 points, 0,5385. Avec 16 et plus, 0,4924 : le mode 3, créé par tanh, ne se replie plus sur le
+          mode −1.
+
+
+          La couche suivante recevrait donc une dose fausse de 9 % sur la grille à 4 points.
+
+
+          ## Et sur 64 points ?
+
+          La vague à rides y est bien lue. Le réseau se trompe pourtant encore de 7 % : il n’a jamais vu de
+          mode 15. Une grille assez fine est nécessaire, elle ne suffit pas.
+      - motCle: "super-résolution : méfiance"
+        phrases:
+          - "Autre promesse : apprendre sur une grille grossière, puis répondre sur une fine. Un petit FNO
+            apprend sur 16 points, puis répond sur 64."
+          - "Sur nos vagues, cela marche assez bien : 0,8 % d’erreur, contre 1,5 % si l’on interpole sa
+            réponse sur 16 points. Mais sur les fronts raides, les détails ajoutés, modes 8 et plus, sont faux
+            de 20 à 30 %. Le même réseau, appris sur 64 points : de 14 à 20 %."
+          - "Il n’a jamais vu ces détails : il les devine. Sur d’autres équations, une étude trouve des échecs
+            nets."
+        image:
+          fichier: 19-finesse.webp
+          credit: originale
+          alt: "Deux groupes de barres horizontales, réseau appris sur 16 points. Vague entière : 0,8 % lue sur 64
+            points, 1,5 % interpolée. Détails des fronts, modes 8 et plus, même réseau : de 20 à 30 % appris
+            sur 16 points, de 14 à 20 % appris sur 64. Titre : les détails fins sont devinés."
+        enSavoirPlus: >-
+          ## Le détail de l’essai
+
+          Cinq campagnes, 8 canaux, 4 couches et les 8 premiers modes, car 16 points n’en portent pas plus.
+          Erreur médiane sur 64 points : de 0,7 à 1,0 % ; en interpolant : de 1,4 à 1,6 %.
+
+
+          Les « fronts raides » sont les 81 vagues, sur 400, dont les modes 8 et plus font au moins 3 % de la
+          taille.
+
+
+          ## La grille ou les modes ?
+
+          Un changement à la fois. Avec 8 modes, apprendre sur 64 points au lieu de 16 réduit l’erreur sur les
+          détails. Garder ensuite 12 modes : de 9 à 14 %. Les deux comptent.
+
+
+          ## Ce que dit la recherche
+
+          L’article du FNO annonce cette capacité. Sakarvadia et ses collègues l’ont testée sur plusieurs
+          équations : ils la jugent peu fiable et sujette au repliement. Leur remède : ajouter quelques
+          exemples fins à beaucoup de grossiers.
+      - motCle: "à toi : d’autres vagues"
+        phrases:
+          - "La grille ne bouge plus : 64 points, assez pour toutes les vagues de cet essai. Changeons
+            maintenant les vagues."
+          - Le simulateur applique le petit FNO, avec ses vrais réglages, et calcule aussi la vraie arrivée.
+            Tu choisis la plus grande vitesse au départ et le nombre de modes de la vague.
+          - Le réseau a appris de 2 à 10 cm/s, avec 4 modes au plus. Réponds d’abord à la question, puis
+            promène-toi dans la famille et au-dehors.
+        simulation: vagues-hors-du-domaine
+        image:
+          fichier: 20-essai.webp
+          credit: originale
+          alt: "Plan des vagues possibles : en abscisse la plus grande vitesse, de 0 à 20 cm/s ; en ordonnée le nombre
+            de modes, de 0 à 12. Un rectangle bleu, de 2 à 10 cm/s et jusqu’à 4 modes, est « la famille
+            apprise ». Autour, des points d’interrogation. Titre : que se passe-t-il dehors ?"
+        enSavoirPlus: >-
+          ## Ce que fait le simulateur
+
+          La forme de la vague vient de douze paires de doses, tirées une fois pour toutes. Choisir 4 modes
+          garde les quatre premières, puis la vague est étirée jusqu’à la vitesse voulue.
+
+
+          La vraie arrivée est calculée sur place, avec 128 points et 60 pas de temps. Le réseau tourne lui
+          aussi dans ton navigateur : ses 6 457 réglages y sont, arrondis. L’arrondi change son erreur médiane
+          de moins de 0,1 point.
+
+
+          ## Une seule vague à la fois
+
+          Le nombre affiché vaut pour cette vague-là. Les cartes suivantes donnent des médianes, sur beaucoup
+          de vagues et cinq réseaux.
+      - motCle: hors distribution (out of distribution)
+        phrases:
+          - "Une entrée est hors distribution si la famille apprise ne la contient pas. Erreur médiane de nos
+            cinq petits FNO, avec 4 modes : moins de 1 % à 5 cm/s, de 2 à 3 % à 10, mais de 14 à 18 % à 15, et
+            de 27 à 34 % à 20."
+          - "La vitesse n’est pas seule en cause. À 5 cm/s, une vitesse apprise, mais avec 8 modes : de 9 à 58
+            % selon le réseau."
+          - "Vagues neuves de la même famille : oui. Autre famille : aucune promesse, et la réponse garde
+            l’air normal."
+        image:
+          fichier: 21-dehors.webp
+          credit: originale
+          alt: "Erreur médiane des cinq petits FNO selon la plus grande vitesse, vagues de 4 modes, axe vertical
+            logarithmique. À 5 cm/s, de 0,5 à 0,8 % ; à 10, de 2,3 à 3,1 % ; à 15, de 14 à 18 % ; à 20, de 27
+            à 34 %. Une zone bleue, « appris », marque les vitesses jusqu’à 10. Titre : dehors, l’erreur
+            s’envole."
+        enSavoirPlus: >-
+          ## Personne n’est à l’abri
+
+          À 20 cm/s, avec 4 modes, les méthodes du chapitre 5 font, en médiane :
+
+
+          - FNO: de 31 à 35 %
+
+          - DeepONet: de 37 à 41 %
+
+          - noyau: de 55 à 58 %
+
+          - linéaire: de 79 à 81 %
+
+
+          Avec 8 modes, le noyau s’en sort mieux : 6 %, contre 14 à 30 % pour le FNO.
+
+
+          ## Même dedans, des coins rares
+
+          Une sinusoïde pure de 10 cm/s fait partie de la famille. Mais le hasard n’en tire presque jamais.
+          Sur elle, les cinq FNO du duel se trompent de 7 à 13 %. Une médiane cache ces coins. Sur 10 000
+          vagues neuves de la famille, la pire erreur va de 10 à 14 %, selon le réseau.
+      - motCle: se donner une alarme
+        phrases:
+          - En vrai, tu n’as pas la vérité à côté. Trois gardes-fous.
+          - "Contrôle l’entrée avant d’appeler : sa vitesse et ses modes sont-ils dans la famille ? Fais aussi
+            répondre les cinq réseaux. Dans la famille, à 5 cm/s, ils s’écartent de 0,5 % entre eux. À 20
+            cm/s, de 12 % : l’alarme sonne."
+          - "Mais l’erreur y est d’environ 30 %. Les réseaux se trompent en partie ensemble : leur désaccord
+            avertit, il ne mesure pas l’erreur. Enfin, relance de temps en temps le solveur, sur quelques
+            entrées tirées au hasard."
+        image:
+          fichier: 22-alerte.webp
+          credit: originale
+          alt: "Barres à quatre vitesses, 5, 10, 15 et 20 cm/s : désaccord des cinq réseaux, 0,5, 1,8, 6,9 et 12 % ;
+            erreur vraie, 0,6, 2,9, 17 et 33 %. Titre : le désaccord avertit, mais trop bas."
+        enSavoirPlus: >-
+          ## Le désaccord
+
+          En chaque place, on prend l’écart type des cinq réponses. Sa taille typique, divisée par celle de la
+          réponse moyenne, donne le désaccord. Les nombres de la carte sont des médianes sur 200 vagues de 4
+          modes.
+
+
+          ## Tracer la famille
+
+          Une limite par entrée ne suffit pas toujours. Une sinusoïde pure de 10 cm/s respecte nos deux
+          limites, et reste mal prédite. Nous avons essayé aussi la distance à la plus proche vague apprise :
+          elle ne la repère pas, elle est aussi courte que pour une vague ordinaire. Aucun de ces contrôles ne
+          remplace le solveur.
+
+
+          ## Un contrôle par la physique
+
+          Remettre la réponse dans l’équation est une autre alarme. Il faut pour cela apprendre aussi les
+          instants intermédiaires : c’est l’affaire d’une autre leçon, sur les réseaux informés par la
+          physique.
+    questions:
+      - question: Une vague contient un mode 20. On la lit sur 32 points. Quel mode le réseau croit-il voir ?
+        reponse: "20 − 32 = −12 : un mode de 12 tours, en sens contraire. Il faut plus de 40 points pour porter le
+          mode 20."
+      - question: Ton FNO donne la même réponse sur 64, 128 et 256 points. Un collègue conclut que le résultat a
+          convergé, donc qu’il est juste. Que réponds-tu ?
+        reponse: "Pour un solveur, affiner rapproche de l’équation. Pour un réseau, cela rapproche seulement de sa
+          propre réponse. Ces trois grilles montrent sans doute que la lecture est assez fine. L’erreur
+          d’apprentissage, elle, ne bouge pas : il faut comparer à quelques simulations fiables."
+      - question: Cinq réseaux donnent presque la même réponse à une entrée nouvelle. Peux-tu lui faire confiance ?
+        reponse: "C’est bon signe, pas une preuve. Ils ont appris la même famille avec la même architecture, et
+          peuvent se tromper ensemble : à 20 cm/s, leur désaccord était de 12 % pour une erreur de 30 %
+          environ. Vérifie que l’entrée est dans la famille."
+  - titre: Comparer à un bon solveur
+    introduction: "Nos réseaux répondent, et nous savons où ils échouent. Reste la question d’argent : valent-ils
+      leur coût ? Il faut un duel juste, puis un compte complet."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: quatre méthodes, mêmes données
+        phrases:
+          - "Même budget pour chacune : six essais de réglage, puis cinq campagnes neuves de 200 simulations.
+            Voici l’erreur médiane sur 400 vagues neuves de la famille, de la meilleure à la pire campagne."
+          - "Régression linéaire : de 34 à 35 %. DeepONet : de 3,6 à 5,7 %. Noyau, la méthode simple qui
+            compare chaque vague aux vagues connues : de 1,5 à 1,7 %. FNO : de 0,36 à 0,55 %."
+          - FNO gagne nettement, mais notre anneau régulier l’avantage. En médiane, le noyau bat DeepONet,
+            sans réseau ; mais ses pires erreurs sont plus grandes.
+        image:
+          fichier: 23-duel.webp
+          credit: originale
+          alt: "Quatre lignes, axe logarithmique de l’erreur médiane en %, cinq points par ligne. Linéaire vers 35 %,
+            DeepONet de 3,6 à 5,7 %, noyau de 1,5 à 1,7 %, FNO de 0,36 à 0,55 %. Titre : même budget, cinq
+            campagnes."
+        enSavoirPlus: >-
+          ## Le noyau
+
+          C’est la moyenne d’un processus gaussien, comme dans « Modèles de substitution et processus
+          gaussiens », avec un noyau de Matérn 5/2. Chaque vague apprise est copiée 16 fois, en tournant. Pas
+          d’entraînement : un seul système à résoudre, en quelques secondes.
+
+
+          ## Les vagues difficiles
+
+          Sur 10 000 autres vagues neuves, voici l’erreur que dépasse une vague sur cent, puis la pire :
+
+
+          - FNO: de 3,5 à 4,7 % ; pire, de 10 à 14 %
+
+          - noyau: 16 % ; pire, de 27 à 35 %
+
+          - DeepONet: de 13 à 18 % ; pire, de 20 à 24 %
+
+
+          ## Un classement qui dépend du problème
+
+          Sur 16 problèmes, Lu et ses collègues trouvent DeepONet et FNO comparables dans les cas simples. FNO
+          se dégrade beaucoup avec des géométries compliquées ou des données bruitées. Batlle et ses collègues
+          trouvent des noyaux aussi bons que les réseaux, ou meilleurs, sur la majorité de leurs essais.
+      - motCle: dégrader d’abord le solveur
+        phrases:
+          - "Un appel au FNO demande 50 fois moins d’opérations que notre solveur fin. Victoire ? Non : ce
+            solveur est bien plus précis, le duel n’est pas à erreur égale."
+          - "Dégrade alors le solveur : 32 points au lieu de 256, et 3 pas de temps au lieu de 300. Son erreur
+            médiane est de 0,11 %, quatre fois plus petite que celle du FNO. Et il demande 23 fois moins
+            d’opérations que lui."
+          - "Deux règles : comparer à erreur égale ou à coût égal, et choisir un solveur efficace pour ce
+            problème."
+        image:
+          fichier: 24-solveur.webp
+          credit: originale
+          alt: "Erreur médiane contre nombre d’opérations par appel, axes logarithmiques. FNO : 0,43 % pour 301 000
+            opérations. En vert, des solveurs grossiers : 1,67 % pour 5 500, 0,11 % pour 13 000 et 0,01 % pour
+            43 000, tous à gauche du FNO. Titre : dégrader d’abord le solveur."
+        enSavoirPlus: >-
+          ## Notre propre mise en garde
+
+          Nous avons choisi ces 3 pas en regardant les 400 vagues de jugement. Sur 1 000 vagues neuves, la
+          médiane est de 0,15 % et la pire erreur de 3,5 %. À 20 cm/s, ce solveur explose. Mais l’échec se
+          voit, et le remède est connu : avec 10 pas, l’erreur redescend à 2,1 %.
+
+
+          ## Un défaut répandu
+
+          Ces deux règles viennent de McGreivy et Hakim. Sur 76 articles de mécanique des fluides qui disent
+          battre une méthode classique, 60 ne respectent pas l’une ou l’autre.
+
+
+          Ils citent le premier article du FNO : il annonçait un gain de mille fois environ, face à un solveur
+          bien plus précis. Avec une méthode classique réglée à erreur égale, ils trouvent 7 fois, et le
+          réseau tournait sur une carte graphique, le solveur sur un ordinateur portable.
+      - motCle: seuil de rentabilité (break-even point)
+        phrases:
+          - Il faut d’abord payer les simulations d’apprentissage et tous les entraînements, essais compris.
+            Chaque appel rembourse ensuite l’écart entre un calcul du solveur et un calcul du réseau.
+          - Le seuil n* est le nombre d’appels qui rembourse tout. Il n’existe pas si le réseau coûte plus que
+            le solveur.
+          - "En nombre d’opérations, avec 25-seuil.py : environ 25 000 appels contre le solveur fin, jamais
+            contre le solveur dégradé. En temps, une vague à la fois dans NumPy, ce dernier est plus lent que
+            le réseau : n* ≈ 300 000."
+        formule: n* = (données + entraînements) / (solveur − réseau)
+        formuleTex: n^* = \dfrac{\text{données} + \text{entraînements}}{\text{solveur} - \text{réseau}}
+        code: code/25-seuil.py
+        image:
+          fichier: 25-seuil.webp
+          credit: originale
+          alt: "Coût total selon le nombre d’appels, axes logarithmiques. Le FNO part de 370 milliards d’opérations et
+            reste plat longtemps. Le solveur fin monte et le croise à 25 000 appels. Une troisième droite, «
+            solveur dégradé », plus précis que le réseau, reste toujours en dessous. Titre : quand
+            l’apprentissage est-il remboursé ?"
+        enSavoirPlus: >-
+          ## Nos hypothèses
+
+          Une tanh compte pour 10 opérations, une FFT réelle de N points pour 2,5 · N · log₂N. Un tour
+          d’entraînement compte trois appels par vague, retour compris : c’est approximatif. Avec 2 ou 4
+          appels, n* irait de 17 000 à 34 000 : retiens l’ordre de grandeur. On paie une campagne de 250
+          simulations, 1 % du total, et sept entraînements : six essais et le final.
+
+
+          ## En secondes
+
+          Un cœur d’un processeur Intel de 2021, NumPy, 400 vagues à la fois, sur un poste occupé. Par vague :
+          solveur fin 15 ms, FNO 0,13 ms, solveur dégradé 0,02 ms.
+
+
+          Pour une seule vague, l’ordre change : FNO 0,2 ms, solveur dégradé 0,6 ms. Avec environ 130 s de
+          préparation, n* irait de 260 000 à 350 000. Un temps dépend de la machine et de la façon d’appeler.
+      - motCle: quand cela devient rentable
+        phrases:
+          - "Notre anneau est trop facile : un bon solveur y répond en trois pas. Imagine une simulation qui
+            dure 1 h, déjà dégradée au plus juste. Prends 250 simulations d’apprentissage, 20 h
+            d’entraînement, et des réponses presque gratuites."
+          - Alors n* = (250 + 20) / 1 = 270 appels. Pour cent mille appels, le gain est énorme. Pour cent
+            appels, lance le solveur.
+          - "Retiens la borne : si les données sont faites avec ce solveur, n* dépasse toujours le nombre de
+            simulations d’apprentissage. Et le noyau, qui se passe d’entraînement, mérite le premier essai."
+        formule: n* = (250 h + 20 h) / 1 h = 270
+        formuleTex: n^* = \dfrac{250\ \text{h} + 20\ \text{h}}{1\ \text{h}} = 270
+        image:
+          fichier: 26-rentable.webp
+          credit: originale
+          alt: "Coût total en heures selon le nombre d’appels, de 0 à 600. Le solveur monte tout droit, 1 h par appel.
+            Le réseau part de 270 h et reste plat. Ils se croisent à 270 appels. À gauche : lancer le solveur
+            ; à droite : apprendre. Titre : simulation d’une heure : 270 appels."
+        enSavoirPlus: >-
+          ## Les usages qui appellent beaucoup
+
+          - optimiser: essayer mille formes ou mille réglages
+
+          - propager des incertitudes: relancer le calcul à chaque tirage
+
+          - chercher une cause: essayer des départs jusqu’à retrouver les mesures
+
+          - répondre en temps réel: le délai y compte plus que le total
+
+
+          ## Les coûts oubliés
+
+          - le contrôle: quelques simulations, tant que le réseau sert
+
+          - les sorties de famille: chacune renvoie au solveur
+
+          - un changement: autre géométrie, viscosité ou durée, et tout est à refaire
+
+
+          Ces nombres d’heures sont inventés. Avec une erreur admise plus grande, le solveur aussi se dégrade
+          davantage : refais le compte à chaque fois.
+      - motCle: toutes les solutions ? une famille
+        phrases:
+          - Toutes les solutions d’un coup ? Non. Une famille entière, oui, à peu près. Sur 10 000 vagues
+            neuves de sa famille, notre FNO fait environ 0,5 % d’erreur médiane. Une sur cent dépasse 4 %
+            environ, la pire atteint 14 %.
+          - "Conditions : anneau, grille régulière, 4 modes au plus, 2 à 10 cm/s, même durée, même viscosité.
+            À 20 cm/s, l’erreur dépasse 30 %."
+          - "Pour cent mille vagues sur notre anneau, garde le solveur dégradé : plus juste, en moins
+            d’opérations. L’opérateur appris sert si son erreur suffit, pour des simulations longues et plus
+            de n* appels."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Trois lignes. « Même famille : environ 0,5 % », cochée en vert. « Deux fois plus vite : plus de 30 % »,
+            croix rouge. « Vaut le coût ? si appels > n* », en bleu. Titre : une famille, pas toutes les
+            solutions."
+        enSavoirPlus: >-
+          ## Choisir, dans l’ordre
+
+          - le problème est linéaire: une régression linéaire, et tous les modes utiles dans les données
+
+          - peu d’appels: le solveur, dégradé jusqu’à l’erreur admise
+
+          - quelques centaines d’exemples: un noyau d’abord
+
+          - beaucoup d’appels: un FNO, si la grille est régulière
+
+          - sortie à toute place: un DeepONet, si les capteurs sont fixes
+
+
+          ## Avant d’annoncer un gain
+
+          Écris le rival et son réglage, l’erreur médiane, la pire et le nombre de vagues jugées, le nombre de
+          départs essayés, le coût des données et de tous les entraînements, puis n*. Et décris la famille :
+          c’est la seule chose que le réseau connaît.
+    questions:
+      - question: Une simulation dure 2 h. On en fait 100 pour apprendre, puis 10 h d’entraînement. Une réponse du
+          réseau prend 0,01 h. Que vaut n* ?
+        reponse: n* = (100 × 2 + 10) / (2 − 0,01) = 210 / 1,99 ≈ 105,5. Il faut donc 106 appels. C’est un peu plus que
+          les 100 simulations d’apprentissage, comme prévu.
+      - question: Dans l’exemple précédent, un collègue montre qu’un solveur plus grossier fait la même erreur que le
+          réseau en 0,005 h. Que devient le verdict ?
+        reponse: À erreur égale, le solveur coûte moins cher que le réseau, 0,005 h contre 0,01 h. Aucun nombre
+          d’appels ne rembourse l’apprentissage.
+      - question: "Un article annonce : « notre opérateur est 1 000 fois plus rapide que le solveur ». Quelles
+          questions poses-tu ?"
+        reponse: À quelle erreur chacun ? Le solveur a-t-il été dégradé jusqu’à la même erreur ? Est-il efficace pour
+          cette équation ? Les deux tournent-ils sur la même machine ? Combien coûtent les données et tous les
+          entraînements ? Et de quelle famille venaient les cas de jugement ?

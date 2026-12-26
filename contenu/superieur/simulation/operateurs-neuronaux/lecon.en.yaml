@@ -1,0 +1,1092 @@
+# Leçon en brouillon (vague 9, leçon X5).
+# Public : supérieur, spécialisation. Frontière : la réduction de modèles, les réseaux informés par la physique et le solveur dérivable sont dans d’autres leçons.
+# Exemple inventé : une vague sur un anneau de 1 m (Burgers, ν = 10⁻³ m²/s, 3 s), reprise de « Méthodes spectrales ».
+# Lettres : u₀ vague de départ, u arrivée, û réponse apprise, G opérateur, N points, x place, k mode, Cₖ dose, b et t branche et tronc, p formes,
+# v canaux, w leur nombre, Rₖ matrice du mode k, W matrice locale, b décalage (couche), K modes gardés, n* seuil.
+# Nombres : scripts/simulation/operateurs-neuronaux.py (réglages du petit FNO et relevé des entraînements dans operateurs-neuronaux-poids.json), code/, simulateur.
+titre: Neural operators, DeepONet and FNO
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 111
+langue: en
+statut: brouillon
+resume: "A simulation gives one solution. A neural operator learns a whole family of them: it takes a function
+  and returns a function. Follow DeepONet and the Fourier Neural Operator by hand, change the grid, leave the
+  learned domain, then count how many calls repay the training."
+sources:
+  - libelle: "Lu, Jin and Karniadakis · DeepONet: branch, trunk, fixed sensors, and the statement of Chen and
+      Chen’s theorem (open version of the article published in 2021 in Nature Machine Intelligence)"
+    url: https://arxiv.org/abs/1910.03193
+  - libelle: "Chen and Chen (1995) · Universal approximation to nonlinear operators: the original theorem (abstract)"
+    url: https://pubmed.ncbi.nlm.nih.gov/18263379/
+  - libelle: "Li et al. (2021) · Fourier Neural Operator: the layer, the modes kept, the test on the Burgers equation"
+    url: https://arxiv.org/abs/2010.08895
+  - libelle: "Lu et al. (2021) · A comprehensive and fair comparison of two neural operators: DeepONet and FNO on
+      16 problems"
+    url: https://arxiv.org/abs/2111.05512
+  - libelle: "Batlle, Darcy, Hosseini and Owhadi · Kernel Methods are Competitive for Operator Learning: kernels
+      and a linear model against networks"
+    url: https://arxiv.org/abs/2304.13202
+  - libelle: "Sakarvadia et al. (2026) · The False Promise of Zero-Shot Super-Resolution in Machine-Learned
+      Operators: changing the grid, aliasing"
+    url: https://arxiv.org/abs/2510.06646
+  - libelle: "McGreivy and Hakim · Weak baselines and reporting biases: two rules for comparing with a solver, 60
+      articles out of 76 too lenient"
+    url: https://arxiv.org/abs/2407.07218
+introduction: >-
+  A wave sets off around a ring of water. Where will it be in 3 seconds? A solver answers, then starts again
+  from scratch for the next wave. What if we asked it a hundred thousand times? Can we learn all the solutions
+  at once, then answer without a solver?
+
+
+  That is the promise of neural operators. It is half true, and this lesson measures which half. We will set
+  two famous networks against two simple methods and a well-tuned solver.
+
+
+  You need the networks and the judging from “Learning from scientific data”, the wave and the modes from
+  “Spectral methods”, and aliasing from “Sampling, the DFT and the FFT”. The four short programs use Python.
+  You can skip them.
+
+
+  By the end, you will be able to describe DeepONet and FNO, test another grid and another regime, and work
+  out how many calls repay the training. The wave is invented, and all the data come from a calculation: there
+  are no real measurements here.
+chapitres:
+  - titre: Learning a function of functions
+    introduction: An ordinary network takes a few numbers and returns one. Here the input is a whole wave, and so
+      is the output. What has to change?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: a hundred thousand waves
+        phrases:
+          - "Take the ring from “Spectral methods” again: 1 m around, and a wave of speed u, in cm/s. Fast
+            slices catch up with slow ones, a front steepens, viscosity softens it."
+          - We write u₀ for the wave at the start, and u for the wave 3 seconds later. A solver computes u
+            from u₀.
+          - An engineer has to try a hundred thousand starts, to choose one. Repeating it all looks like a
+            waste. Can we learn the step from u₀ to u, once and for all?
+        image:
+          fichier: 01-vague.webp
+          credit: originale
+          alt: "Speed along the ring, from 0 to 100 cm. Dashed, the starting wave, at most 10 cm/s; solid, the same wave
+            after 3 s: lower, with steep slopes. Title: one start, one arrival."
+        enSavoirPlus: >-
+          ## The equation
+
+          This is the Burgers equation, with a viscosity ν = 10⁻³ m²/s:
+
+
+          = ∂u/∂t + ∂(u²/2)/∂x
+            = ν · ∂²u/∂x²
+
+          The ring has no end: after 1 m, we are back at the start.
+
+
+          ## Our truth
+
+          A spectral solver with 256 points and 300 time steps, called the “fine solver”. We checked it: this
+          equation has an exact solution, the Cole–Hopf formula. Over 400 waves, the gap stays below 0.01%.
+
+
+          That formula would be enough to solve our problem. We set it aside from here on, because most
+          equations have none.
+      - motCle: operator
+        phrases:
+          - "A function turns a number into a number: at position x, the speed u(x)."
+          - "An operator turns a whole function into another function. Ours, written G, takes the whole
+            starting wave and returns the whole arriving wave. Differentiating is an operator too: it takes a
+            curve and returns its slope."
+          - "G already exists: the equation defines it. The solver gives one value of it at a time, for a
+            chosen start."
+        formule: u = G(u₀)
+        formuleTex: u = G(u_0)
+        image:
+          fichier: 02-operateur.webp
+          credit: originale
+          alt: "Two rows. Top, a function: a number, x = 0.3, enters the box u and a number comes out, 3.9. Bottom, an
+            operator: a whole curve enters a box G and another whole curve comes out. Title: a number, or a
+            whole curve?"
+        enSavoirPlus: >-
+          ## Linear or not
+
+          An operator is linear when the answer to a sum is the sum of the answers. Differentiating is linear.
+          So is diffusion alone.
+
+
+          Ours is not. Twice the speed at the start does not give an arrival twice as high: the front forms
+          earlier, and the wave wears down more.
+
+
+          ## Mind the letter
+
+          In other lessons, G is a matrix or an amplification factor. Here it is always the operator.
+      - motCle: a function read at N points
+        phrases:
+          - A computer never receives a function. It reads N values of it, here 64, evenly spaced around the
+            ring.
+          - "An ordinary network, with one hidden layer say, would link 64 cells to 64 cells. Each cell has
+            its weights. With 256 points, its matrices no longer have the right size: everything has to be
+            learned again."
+          - A neural operator is built differently. Its settings are not tied to the output cells. So we can
+            ask for the answer elsewhere, or on a finer grid, without changing a single setting.
+        image:
+          fichier: 03-points.webp
+          credit: originale
+          alt: "The same wave read twice: 16 points at the top, 64 points at the bottom. On the right, “ordinary
+            network: rebuild” and “neural operator: same settings”. Title: same wave, two grids."
+        enSavoirPlus: >-
+          ## What “independent of the grid” promises
+
+          - the form: the same settings apply to another grid
+
+          - the meaning: answers from two fine enough grids are alike
+
+
+          ## What it does not promise
+
+          - accuracy: an answer that is wrong at 64 points is still wrong at 256
+
+          - detail: a shape too fine for the data has not been learned
+
+
+          DeepONet and FNO do not keep the same promise, either. The first gives its answer anywhere, but
+          always reads the same sensors. The second can change grid at the input and at the output, if the
+          grid is regular. Chapter 4 measures all this.
+      - motCle: operator learning
+        phrases:
+          - "An example is now a pair of functions: a start u₀ and its arrival u. The fine solver makes these
+            pairs."
+          - "Our family: waves made of at most 4 modes, whose highest speed is drawn between 2 and 10 cm/s. A
+            mode is a sinusoid that makes a whole number of turns."
+          - "A first campaign is for tuning: 200 simulations for learning, 50 for choosing. Then five new
+            campaigns, of 200 simulations each, keep those settings. We always judge on 400 other waves from
+            the same family."
+        image:
+          fichier: 04-exemples.webp
+          credit: originale
+          alt: "Three pairs of curves: the start on the left, the arrival after 3 s on the right, joined by an arrow. At
+            the bottom: 200 to learn, 50 to choose, 400 to judge. Title: one example is a pair of curves."
+        enSavoirPlus: >-
+          ## Drawing a wave
+
+          For each mode k, from 1 to 4, we draw two doses at random from a normal distribution, divided by √k.
+          We add them up, then stretch the wave so that its highest speed is the one we want. The mean speed
+          is zero.
+
+
+          ## Why five campaigns?
+
+          Each has its own waves and its own starting weights. The spread between the five shows the part
+          played by chance.
+
+
+          ## A choice that decides everything
+
+          The network will learn only this family. Before producing the data, ask which inputs will really
+          come, and cover them.
+
+
+          The rules of “Learning from scientific data” still hold: we split whole simulations, never points of
+          the same wave.
+      - motCle: first, a linear regression
+        phrases:
+          - The relative error compares the typical size of the gap with that of the true wave. Answering
+            “zero everywhere” gives 100%.
+          - "Start with the simplest method: each arriving value is a weighted sum of the 64 starting values.
+            Least squares finds these weights in a second."
+          - "If the water carried the wave at a constant speed, the operator would be linear: the median error
+            falls below 0.01%, and none of our networks does better. On our real wave, it is 35%. We need a
+            method that can bend."
+        formule: "E = ‖û − u‖ / ‖u‖ ; û: answer, u: truth"
+        formuleTex: "\\begin{gathered} E = \\dfrac{\\|\\hat u - u\\|}{\\|u\\|} \\\\ \\hat u : \\text{answer}, \\ u :
+          \\text{truth} \\end{gathered}"
+        image:
+          fichier: 05-droite.webp
+          credit: originale
+          alt: "Bars of the median error. Linear problem: linear regression less than 0.01%, FNO 0.15%. Our wave: linear
+            regression 35%. Title: try the linear method first."
+        enSavoirPlus: >-
+          ## The linear problem
+
+          Same starting waves, but the water moves at 3 cm/s everywhere, and viscosity smooths. Median error
+          over 400 waves, five campaigns:
+
+
+          - linear regression: less than 0.01%
+
+          - FNO: from 0.12 to 0.23%
+
+          - DeepONet: from 0.34 to 0.43% four times, and 56% once, when its training failed
+
+
+          ## A limit, even here
+
+          The regression has seen only modes 1 to 4. On waves with 8 modes, its median error rises to 2.1%:
+          nothing told it what to do with modes 5 to 8.
+
+
+          Batlle and colleagues also find that a linear model wins on a linear transport problem.
+    questions:
+      - question: "Which one is an operator: “the outdoor temperature at noon gives the heating power at noon”, or
+          “the temperature curve of a day gives the power curve of the day”?"
+        reponse: "The second: a whole curve goes in, a whole curve comes out. The first links a number to a number.
+          The operator can take the morning into account when answering for the afternoon."
+      - question: The true wave has a typical size of 3 cm/s. The typical gap of the answer is 0.06 cm/s. What is the
+          relative error?
+        reponse: 0.06 / 3 = 0.02, so 2%.
+      - question: A colleague is training a network to learn a diffusion with constant coefficients. What do you
+          suggest trying first?
+        reponse: "A linear regression between functions. This operator is linear: the regression can recover it almost
+          exactly, with little data and no random draws. It only needs to have seen all the useful modes."
+  - titre: DeepONet, branch and trunk
+    introduction: "How can a network return a whole curve, readable at any point? First idea: make a few shapes,
+      then mix them."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: an existence theorem
+        phrases:
+          - "Chen and Chen proved this in 1995; we accept it without proof. Take a continuous operator:
+            neighbouring starts give neighbouring arrivals. Take positions x in a closed, bounded domain."
+          - "Take also a compact family of starts: roughly, a finite number of them is enough to come close to
+            every one. Then a large enough network, with tanh for instance, gets as close as we like to every
+            answer."
+          - So such a network exists. The theorem gives neither its size, nor the number of examples, nor a
+            way to find it.
+        image:
+          fichier: 06-theoreme.webp
+          credit: originale
+          alt: "On the left, the conditions: continuous operator, compact family, closed and bounded domain. An arrow
+            leads to “a good enough network exists”. Below, crossed out: “how many examples?”, “will training
+            find it?”. Title: it exists; now find it."
+        enSavoirPlus: >-
+          ## The full statement
+
+          The activation is continuous and is not a polynomial. The starts form a compact set V of continuous
+          functions on a compact K₁. The positions x lie in a compact K₂. The operator G goes from V to the
+          continuous functions on K₂, and it is continuous.
+
+
+          Then, for any precision ε > 0, there are sensors and a network of the form shown on the card “two
+          networks” whose error is below ε everywhere.
+
+
+          ## And our family?
+
+          Waves of at most 4 modes, between 2 and 10 cm/s: eight bounded doses, limits included. It is
+          compact.
+
+
+          All waves below 10 cm/s, with as many modes as we like, are not: we can always find one more, far
+          from all the previous ones.
+      - motCle: "DeepONet: two networks"
+        phrases:
+          - DeepONet separates two questions. The trunk receives a position x and returns p numbers, t₁ to
+            t_p. Seen along the ring, they are p shapes, always the same.
+          - "The branch receives the starting wave, read at fixed positions called sensors. It returns p
+            numbers, b₁ to b_p: the dose of each shape for that particular wave."
+          - The answer û at x is the sum of the doses multiplied by the shapes. We can ask for it at any
+            position.
+        formule: û(x) = b₁ · t₁(x) + … + b_p · t_p(x)
+        formuleTex: \hat u(x) = \sum_{i=1}^{p} b_i(u_0)\, t_i(x)
+        image:
+          fichier: 07-deux-reseaux.webp
+          credit: originale
+          alt: "Top, the starting wave, read at sensors, enters the box “branch”, which returns the doses b. Bottom, the
+            position x enters the box “trunk”, which returns the shapes t. The two arrows meet: multiply and
+            add, then û(x). Title: doses times shapes."
+        enSavoirPlus: >-
+          ## Ours
+
+          - sensors: 64, evenly spaced around the ring
+
+          - branch: three hidden layers of 128 neurons, then p = 64 doses
+
+          - trunk: three hidden layers of 128 neurons, then 64 shapes
+
+          - settings: 91,264 in all
+
+
+          The ring closes on itself, so the trunk receives cos(2πx) and sin(2πx) instead of x. Its shapes then
+          join up by themselves.
+
+
+          ## A familiar tune
+
+          “Doses times shapes” is also a Fourier series, or a basis in general. The difference is that
+          DeepONet learns its shapes, and that the doses depend on the input in a nonlinear way.
+      - motCle: a DeepONet by hand
+        phrases:
+          - A tiny example, with x in turns of the ring. Four sensors, at 0, ¼, ½ and ¾, read 3, 2, −1 and 0
+            cm/s.
+          - "Our branch has weights chosen by hand: b₁ = (3 − (−1)) / 2 = 2 and b₂ = (2 − 0) / 2 = 1. Our
+            trunk returns two shapes: t₁ = cos(2πx) and t₂ = sin(2πx)."
+          - At x = ⅛, both shapes are 0.707. So û = 2 × 0.707 + 1 × 0.707 = 2.12 cm/s. There is no sensor
+            there! The program 08-deeponet.py does this calculation at four positions.
+        formule: û(⅛) = 2 × 0.707 + 1 × 0.707 = 2.12
+        formuleTex: \begin{gathered} \hat u(\tfrac18) = 2 \times 0.707 \\ {} + 1 \times 0.707 = 2.12 \end{gathered}
+        code: code/08-deeponet.py
+        image:
+          fichier: 08-a-la-main.webp
+          credit: originale
+          alt: "Four points, the sensors: 3, 2, −1 and 0 cm/s. A smooth curve, the answer, which rises to 2.24 then
+            falls. A red point at x = ⅛: 2.12. On the right: b₁ = 2, b₂ = 1. Title: 4 sensors, answer
+            anywhere."
+        enSavoirPlus: >-
+          ## Reading the program
+
+          - branche @ u0: the two doses, by a matrix-vector product (branche: branch)
+
+          - tronc(x): the two shapes, at one position (tronc: trunk)
+
+          - b @ tronc(x): the sum of the doses times the shapes
+
+
+          The array capteurs holds the sensor positions.
+
+
+          ## What this small network does
+
+          It keeps only mode 1 of the wave, and throws away the mean, which is 1 here. That is why the curve
+          does not go through the sensors: this is not interpolation, it is the answer to another question.
+
+
+          ## And a real one
+
+          Here the branch is linear. In a real DeepONet, it goes through layers and tanh functions: the dose
+          of a shape can then depend on the height of the wave.
+      - motCle: training both together
+        phrases:
+          - "The loss is the mean of the squared relative errors over the known waves. The backward pass gives
+            the slope for the branch and the trunk at once: shapes and doses are learned together."
+          - "A helping hand: the ring is the same everywhere. If we turn a start around it, the arrival turns
+            by the same amount. So at each training step, we turn each wave at random. This costs no
+            simulation at all."
+          - Over five campaigns, the median error runs from 3.6 to 5.7%. Linear regression stayed at 35%.
+        image:
+          fichier: 09-apprendre.webp
+          credit: originale
+          alt: "Axis of the median error in %. Five blue points, “DeepONet: from 3.6 to 5.7%”. Far to the right, five
+            red points, “linear regression: 35%”. Title: five campaigns, five networks."
+        enSavoirPlus: >-
+          ## Tuning without cheating
+
+          Six tries allowed, for each method in the lesson. Here: two or three layers, and three descent
+          steps. We keep the best on the 50 choosing waves of a first campaign. One of the six tries failed
+          completely, with a 97% error. The width, the batches and the number of steps were fixed beforehand,
+          after a few preparatory tries on other waves.
+
+
+          Then five new campaigns, with that setting: 10,000 steps, in batches of 100 waves, about a minute
+          each.
+
+
+          ## The sensors do not move
+
+          The branch expects its 64 values, at the same positions and in the same order. A wave read elsewhere
+          must first be brought back to the sensors, by interpolation for instance. The output positions, on
+          the other hand, are free, even during learning.
+      - motCle: shapes that do not move
+        phrases:
+          - The p shapes are frozen after learning. But our front can sit anywhere on the ring. To draw a
+            steep slope everywhere, we need many shapes.
+          - "Let us measure it on the true arrivals. We write them with sinusoids and keep only a few: with 9
+            shapes, a 7.4% error remains; with 17, 0.7%; with 25, 0.06%."
+          - Our DeepONet has 64 shapes, so that is not its limit. It is more likely short of examples or
+            training. But with steeper fronts, the number of shapes would grow quickly.
+        image:
+          fichier: 10-formes.webp
+          credit: originale
+          alt: "Median error against the number of shapes kept, logarithmic vertical axis: 7 shapes, 14%; 9, 7.4%; 13,
+            2.1%; 17, 0.66%; 25, 0.06%. Title: how many fixed shapes?"
+        enSavoirPlus: >-
+          ## Why sinusoids?
+
+          On a ring where all positions are equivalent, and for a given number of shapes, sinusoids are on
+          average the best choice of fixed shapes (we accept this without proof). So DeepONet cannot do much
+          better than them with the same number of shapes.
+
+
+          9 shapes means modes 0 to 4: a constant, then a cosine and a sine for each mode.
+
+
+          ## The same obstacle elsewhere
+
+          Any method that mixes fixed shapes meets it as soon as something moves. Another lesson, on model
+          reduction, studies it for its own sake.
+
+
+          FNO partly escapes it: its tanh functions make new shapes for each wave.
+    questions:
+      - question: A DeepONet has p = 2. Its branch returns b = (2, −1), its trunk returns t(x) = (1, x). What is û at
+          x = 0.3? And what family of curves can it draw?
+        reponse: "û = 2 × 1 − 1 × 0.3 = 1.7. It can draw only straight lines: whatever the input, the answer is a mix
+          of 1 and x."
+      - question: We want a DeepONet’s answer at 1,000 points instead of 64. What has to be recomputed?
+        reponse: "The trunk, at the 1,000 positions, then the sum of doses times shapes. The branch depends only on
+          the sensors: its p doses stay the same. But the answer does not become more accurate."
+      - question: “A theorem guarantees that our network will learn the operator.” What do you correct?
+        reponse: The theorem says that a large enough network exists, if the operator is continuous and the family of
+          inputs compact. It guarantees neither the chosen size, nor the number of examples, nor that the
+          descent will succeed. One of our six tries did in fact fail.
+  - titre: Fourier Neural Operator
+    introduction: "DeepONet mixes frozen shapes. Second idea: transform the wave itself, several times, by acting
+      on its modes. Let us follow one layer, step by step."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: a Fourier layer
+        phrases:
+          - A layer receives a wave v and sends it down two paths.
+          - "The far path goes through the FFT: it changes the doses of the first modes, then comes back. A
+            mode covers the whole ring, so each position hears from all the others."
+          - "The local path multiplies v by W and adds b, position by position, without looking elsewhere. We
+            add the two paths: that is z. Finally, tanh bends the result. The output h is again a wave, ready
+            for the next layer."
+        formule: z = far path(v) + v · W + b ; h = tanh(z)
+        formuleTex: \begin{gathered} z = \text{far}(v) + v\,W + b \\ h = \tanh(z) \end{gathered}
+        image:
+          fichier: 11-deux-chemins.webp
+          credit: originale
+          alt: "Diagram of a layer: v splits in two. Top, three boxes: FFT, “times R”, inverse FFT. Bottom, one box
+            “times W, plus b”. The two arrows meet at a plus sign, then go through tanh, and h comes out.
+            Title: one layer, two paths."
+        enSavoirPlus: >-
+          ## What each path is for
+
+          - far: it carries, smooths and mixes over long distances, but sees only the modes kept
+
+          - local: it lets the details through, which the first path throws away
+
+          - tanh: it makes the layer nonlinear; without it, all the layers together would stay linear
+
+
+          ## In the article
+
+          Li and colleagues write the same formula, with a ReLU activation, and stack four layers. We use
+          tanh, as in “Learning from scientific data”.
+
+
+          This b is a shift, set by learning. It has nothing to do with the doses b₁ to b_p of DeepONet.
+      - motCle: keeping K modes
+        phrases:
+          - "The FFT gives the dose Cₖ of each mode k, a complex number: a height and a shift. The far path
+            keeps the first K, from k = 0 to K − 1, and sets the others to zero."
+          - Each dose kept is multiplied by a learned number, Rₖ. It sets the height of the mode and turns it
+            around the ring.
+          - These Rₖ belong to the modes, not to the points. At 64 or 256 points, mode 3 is still mode 3, and
+            gets the same R₃.
+        formule: Cₖ becomes Rₖ · Cₖ if k < K, otherwise 0
+        formuleTex: C_k \to \begin{cases} R_k\, C_k & \text{if } k < K \\ 0 & \text{otherwise} \end{cases}
+        image:
+          fichier: 12-modes.webp
+          credit: originale
+          alt: "Bars of the doses of modes 1 to 15 of a true arriving wave, logarithmic axis. Modes up to 11 are blue,
+            “kept, times Rₖ”. Modes 12 to 15 are grey, “set to 0”. Title: twelve modes kept."
+        enSavoirPlus: >-
+          ## It is a convolution
+
+          Multiplying the doses amounts to a convolution, as in “Fourier and convolution”. Each value becomes
+          a weighted sum of them all, with weights that depend only on the offset between the two positions,
+          direction included.
+
+
+          So learning chooses an impulse response, described by its first K modes.
+
+
+          ## Negative frequencies
+
+          A real wave has conjugate doses at k and −k. We learn only k ≥ 0, and the way back rebuilds the
+          rest.
+
+
+          ## Condition
+
+          The FFT needs evenly spaced points. On a part with a hole, we must change method or map onto a grid.
+          Lu and colleagues propose such variants.
+      - motCle: a layer by hand
+        phrases:
+          - "Take 4 points and v = (3, 2, 1, 2). It is 2, plus a one-turn cosine. We keep modes 0 and 1, with
+            R₀ = 1 and R₁ = −i: a quarter turn."
+          - "The cosine becomes a sine. Far path: (2, 3, 2, 1). Local path, with W = −1 and b = 0: (−3, −2,
+            −1, −2)."
+          - "The sum z is (−1, 1, 1, −1), and tanh gives h = (−0.76, 0.76, 0.76, −0.76). The program
+            13-couche.py repeats the calculation with 8 points: same values at the same positions."
+        formule: (2, 3, 2, 1) + (−3, −2, −1, −2) = (−1, 1, 1, −1)
+        formuleTex: \begin{gathered} (2, 3, 2, 1) + (-3, -2, -1, -2) \\ = (-1, 1, 1, -1) \end{gathered}
+        code: code/13-couche.py
+        image:
+          fichier: 13-couche.webp
+          credit: originale
+          alt: "Table of five rows and four columns. v: 3, 2, 1, 2. Far: 2, 3, 2, 1. Local: −3, −2, −1, −2. z: −1, 1, 1,
+            −1. h: −0.76, 0.76, 0.76, −0.76. Title: one layer, 4 points."
+        enSavoirPlus: >-
+          ## The dose of mode 1
+
+          For each point j, from 0 to 3, we multiply by (−i)^j, then take the mean:
+
+
+          = C₁ = (3 − 2i − 1 + 2i)/4
+
+          C₁ = 0.5
+
+
+          Dose −1 is also 0.5: together they make the cosine of height 1. After R₁, the dose becomes −0.5i: a
+          sine of height 1.
+
+
+          ## Reading the program
+
+          - couche: layer
+
+          - C: the doses, FFT divided by N
+
+          - Y: the doses after R; the others stay at zero
+
+          - loin: the far path, brought back to the points
+
+          - t[:: N // 4]: the four positions shared by the two grids
+      - motCle: channels
+        phrases:
+          - "We send w waves at once: the channels. A lift makes them from u₀, position by position. A
+            projection gathers them into a single answer at the end."
+          - "Each Rₖ becomes a matrix with w rows and w columns: all the channels mix, mode by mode. W is such
+            a matrix too."
+          - "Our small FNO has w = 8 channels, 12 modes and 4 layers: 6,457 settings, whatever the number of
+            points. Our DeepONet has 91,264, and its branch depends on the number of sensors."
+        formule: "per layer: 2 · K · w² + w² + w = 1,608"
+        formuleTex: "\\begin{gathered} \\text{per layer}: \\\\ 2 K w^2 + w^2 + w = 1{,}608 \\end{gathered}"
+        image:
+          fichier: 14-canaux.webp
+          credit: originale
+          alt: "From left to right: a wave u₀, a box “lift”, 8 channels drawn as 8 lines, four boxes “layer”, a box
+            “project”, and the answer û. At the bottom: 6,457 settings, on any grid. Title: 8 channels, 4
+            layers."
+        enSavoirPlus: >-
+          ## The count
+
+          A complex number counts as two settings:
+
+
+          = R: 2 × 12 × 8² = 1,536
+
+          W: 8² = 64
+
+          b: 8
+
+          layer: 1,608
+
+
+          Four layers: 6,432. The lift has 16, the projection 9. Total: 6,457.
+
+
+          The imaginary part of R₀ is useless, since mode 0 is real: 256 of these settings have no effect.
+
+
+          ## The one in the duel
+
+          The FNO’s six tries combine 8 or 16 channels with 2, 3 or 4 layers. The best has 16 and 3: 19,297
+          settings. The small one is for looking at, because it fits in the simulator.
+      - motCle: tanh makes details again
+        phrases:
+          - We keep only 12 modes in the far path. A steep front needs more. Where will they come from?
+          - "From tanh. Give it a one-turn sinusoid of height 3: it squashes it towards −1 and 1, with steep
+            sides. That shape contains modes 1, 3, 5, 7… So an activation makes new modes out of the first
+            ones."
+          - The local path then passes them on to the next layer. That is how an FNO can draw a front finer
+            than the modes it keeps.
+        image:
+          fichier: 15-harmoniques.webp
+          credit: originale
+          alt: "Left, a sinusoid of height 3 dashed, and its tanh, flattened at top and bottom, with steep sides. Right,
+            the doses of tanh: bars at modes 1, 3, 5 and 7, smaller and smaller, nothing at even modes. Title:
+            one mode in, many out."
+        enSavoirPlus: >-
+          ## Why only odd modes?
+
+          tanh is odd: flipping the sinusoid flips the output. After half a turn of the ring, our sinusoid
+          changes sign, so its tanh does too. Only odd modes have this property.
+
+
+          With several modes mixed, or a shift b, all modes can appear.
+
+
+          ## The downside
+
+          The same effect has a price. If the grid is too coarse to carry these new modes, they fold onto the
+          old ones, as in the products of “Spectral methods”. The card “aliasing” shows it.
+      - motCle: a symmetry for free
+        phrases:
+          - "Turn the starting wave around by a few points. The FNO’s answer turns by exactly the same amount.
+            This holds even before learning: none of its settings knows the position x."
+          - "Our ring has the same symmetry. So the network does not have to learn it, and each simulation
+            counts for more. The other methods were given it in another way: through turned copies of each
+            wave."
+          - "This becomes a weakness if positions are not equivalent: a wall, a fixed source. Then x must be
+            an input too."
+        image:
+          fichier: 16-decaler.webp
+          credit: originale
+          alt: "Two rows. Top, a start and its answer. Bottom, the same start shifted by 25 cm to the right, and the
+            same answer shifted by 25 cm. Title: shift the input, the answer follows."
+        enSavoirPlus: >-
+          ## Why it is exact
+
+          Shifting a wave multiplies the dose of mode k by a number that depends only on k. Multiplying by Rₖ
+          afterwards, or before, comes to the same. The local path and tanh act alike at every position. So
+          the whole layer follows the shift, and so does the stack.
+
+
+          Condition: a shift by a whole number of points. Between two points, it holds up to aliasing.
+
+
+          ## A fair duel
+
+          Without the turned copies, the kernel method of chapter 5 goes from a 1.6% to a 10% median error,
+          over the five campaigns. Comparing an FNO with a rival denied this information would be unfair.
+    questions:
+      - question: An FNO has w = 4 channels, K = 8 modes and 2 layers, with the lift and the projection of the card
+          “channels”. How many settings?
+        reponse: "Per layer: 2 × 8 × 16 + 16 + 4 = 276, so 552 for two. The lift has 2 × 4 = 8 settings, the
+          projection 4 + 1 = 5. Total: 565."
+      - question: In the example by hand, we take R₁ = 0 instead of −i. What are the far path and z?
+        reponse: "Only the mean remains: (2, 2, 2, 2). So z = (2 − 3, 2 − 2, 2 − 1, 2 − 2) = (−1, 0, 1, 0)."
+      - question: We remove the local path and keep 12 modes. Can the network still draw a very steep front at the
+          output of the last tanh?
+        reponse: Yes, because the last tanh still makes high modes. But any detail of the input beyond mode 11 is lost
+          at the first layer, and nothing passes from one layer to the next beyond that mode.
+  - titre: Changing grid, changing regime
+    introduction: The FNO’s settings know neither the grid nor the position. So we can apply it anywhere. But does
+      the answer stay good? Let us test another grid, then other waves.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the same answer, not a better one
+        phrases:
+          - The small FNO learned on 64 points. Give it the same waves read at 128, then 256 points, without
+            learning anything again. Its median error stays at 0.9%.
+          - It did learn a step between functions, not between cells. But four times as many points bring no
+            gain.
+          - "A solver becomes more accurate when we refine. The network’s error comes from learning: the grid
+            can do nothing about it. With too few points, on the other hand, everything gets worse: 11% with
+            8."
+        image:
+          fichier: 17-grille.webp
+          credit: originale
+          alt: "Median error against the number of points, logarithmic axes. Small FNO: 11% with 8 points, 1.1% with 16,
+            then a flat line at 0.9% from 32 to 256. Title: more points do not fix it."
+        enSavoirPlus: >-
+          ## The five campaigns
+
+          Median error of the small FNO, over the 400 judging waves, from the best to the worst of the five
+          networks:
+
+
+          - 8 points: from 9.5 to 14.6%
+
+          - 16 points: from 0.9 to 1.1%
+
+          - 64 points: from 0.6 to 0.9%
+
+          - 256 points: from 0.6 to 0.9%
+
+
+          The lesson always shows the network of the first campaign, without picking the best.
+
+
+          ## A useful check
+
+          Give the same input on two grids. If the answers differ, the coarser one does not carry enough
+          modes. If they agree, the grid is probably fine enough, unless ripples are so fine that they fool
+          both. You do not yet know whether the answer is right.
+      - motCle: aliasing
+        phrases:
+          - "A wave of 5 cm/s on mode 1 carries fine ripples: 2 cm/s on mode 15. Read it at 16 points: mode 15
+            looks like mode −1 there. We think we see a simple wave of 3 cm/s."
+          - "So the network answers for that other wave: a 41% error, with no warning. The information
+            vanished when the wave was read. A solver on 16 points would fall into the same trap."
+          - Aliasing also arises inside, when tanh makes modes that the grid cannot carry. The program
+            18-replier.py measures it.
+        formule: "mode 15 on 16 points: 15 − 16 = −1"
+        formuleTex: "\\begin{gathered} \\text{mode } 15 \\text{ on } 16 \\text{ points}: \\\\ 15 - 16 = -1
+          \\end{gathered}"
+        code: code/18-replier.py
+        image:
+          fichier: 18-repliement.webp
+          credit: originale
+          alt: "A one-turn wave, in grey: 5 cm/s, with ripples. Sixteen points placed on it all fall on a smooth
+            sinusoid of 3 cm/s, in red: they hide the ripples. Title: 16 points see another wave."
+        enSavoirPlus: >-
+          ## Reading the program
+
+          It takes z = sin(2πx) − cos(2πx) again, from the card “a layer by hand”, then measures the dose of
+          mode 1 in tanh(z), on finer and finer grids.
+
+
+          With 4 points, 0.5385. With 16 and more, 0.4924: mode 3, created by tanh, no longer folds onto mode
+          −1.
+
+
+          So the next layer would receive a dose that is wrong by 9% on the 4-point grid.
+
+
+          ## And on 64 points?
+
+          The rippled wave is read properly there. Yet the network is still wrong by 7%: it has never seen
+          mode 15. A fine enough grid is necessary, not sufficient.
+      - motCle: "super-resolution: beware"
+        phrases:
+          - "Another promise: learn on a coarse grid, then answer on a fine one. A small FNO learns on 16
+            points, then answers on 64."
+          - "On our waves, it works fairly well: a 0.8% error, against 1.5% if we interpolate its 16-point
+            answer. But on steep fronts, the added details, modes 8 and above, are wrong by 20 to 30%. The
+            same network, trained on 64 points: from 14 to 20%."
+          - "It has never seen these details: it guesses them. On other equations, a study finds clear
+            failures."
+        image:
+          fichier: 19-finesse.webp
+          credit: originale
+          alt: "Two groups of horizontal bars. Whole wave: 0.8% read at 64 points, 1.5% interpolated. Front details,
+            modes 8 and up, same network: 20 to 30% when learned on 16 points, 14 to 20% when learned on 64.
+            Title: fine details are guessed."
+        enSavoirPlus: >-
+          ## The details of the test
+
+          Five campaigns, 8 channels, 4 layers and the first 8 modes, because 16 points carry no more. Median
+          error at 64 points: from 0.7 to 1.0%; when interpolating: from 1.4 to 1.6%.
+
+
+          The “steep fronts” are the 81 waves, out of 400, whose modes 8 and above make up at least 3% of the
+          size.
+
+
+          ## The grid or the modes?
+
+          One change at a time. With 8 modes, learning on 64 points instead of 16 reduces the error on the
+          details. Then keeping 12 modes: from 9 to 14%. Both matter.
+
+
+          ## What research says
+
+          The FNO article claims this ability. Sakarvadia and colleagues tested it on several equations: they
+          find it unreliable and prone to aliasing. Their remedy: add a few fine examples to many coarse ones.
+      - motCle: "your turn: other waves"
+        phrases:
+          - "The grid no longer changes: 64 points, enough for all the waves in this test. Now let us change
+            the waves."
+          - The simulator applies the small FNO, with its real settings, and also computes the true arrival.
+            You choose the highest speed at the start and the number of modes in the wave.
+          - The network learned from 2 to 10 cm/s, with at most 4 modes. Answer the question first, then
+            wander inside the family and outside it.
+        simulation: vagues-hors-du-domaine
+        image:
+          fichier: 20-essai.webp
+          credit: originale
+          alt: "Map of possible waves: highest speed across, from 0 to 20 cm/s; number of modes up, from 0 to 12. A blue
+            rectangle, from 2 to 10 cm/s and up to 4 modes, is “the learned family”. Around it, question
+            marks. Title: what happens outside?"
+        enSavoirPlus: >-
+          ## What the simulator does
+
+          The shape of the wave comes from twelve pairs of doses, drawn once and for all. Choosing 4 modes
+          keeps the first four, then the wave is stretched to the chosen speed.
+
+
+          The true arrival is computed on the spot, with 128 points and 60 time steps. The network runs in
+          your browser too: its 6,457 settings are there, rounded. The rounding changes its median error by
+          less than 0.1 percentage points.
+
+
+          ## One wave at a time
+
+          The number shown holds for that wave only. The next cards give medians, over many waves and five
+          networks.
+      - motCle: out of distribution
+        phrases:
+          - "An input is out of distribution if the learned family does not contain it. Median error of our
+            five small FNOs, with 4 modes: less than 1% at 5 cm/s, 2 to 3% at 10, but 14 to 18% at 15, and 27
+            to 34% at 20."
+          - "Speed is not the only cause. At 5 cm/s, a learned speed, but with 8 modes: from 9 to 58%
+            depending on the network."
+          - "New waves from the same family: yes. Another family: no promise, and the answer still looks
+            normal."
+        image:
+          fichier: 21-dehors.webp
+          credit: originale
+          alt: "Median error of the five small FNOs against the highest speed, waves of 4 modes, logarithmic vertical
+            axis. At 5 cm/s, 0.5 to 0.8%; at 10, 2.3 to 3.1%; at 15, 14 to 18%; at 20, 27 to 34%. A blue zone,
+            “learned”, marks speeds up to 10. Title: outside, the error takes off."
+        enSavoirPlus: >-
+          ## No one is safe
+
+          At 20 cm/s, with 4 modes, the methods of chapter 5 have a median error of:
+
+
+          - FNO: from 31 to 35%
+
+          - DeepONet: from 37 to 41%
+
+          - kernel: from 55 to 58%
+
+          - linear: from 79 to 81%
+
+
+          With 8 modes, the kernel copes better: 6%, against 14 to 30% for the FNO.
+
+
+          ## Even inside, rare corners
+
+          A pure sinusoid of 10 cm/s belongs to the family. But chance almost never draws one. On it, the five
+          FNOs of the duel are wrong by 7 to 13%. A median hides these corners. Over 10,000 new waves from the
+          family, the worst error runs from 10 to 14%, depending on the network.
+      - motCle: giving yourself an alarm
+        phrases:
+          - In real life, you do not have the truth alongside. Three safeguards.
+          - "Check the input before calling: are its speed and its modes in the family? Also let all five
+            networks answer. Inside the family, at 5 cm/s, they differ from one another by 0.5%. At 20 cm/s,
+            by 12%: the alarm rings."
+          - "But the error there is about 30%. The networks are partly wrong together: their disagreement
+            warns, it does not measure the error. Finally, run the solver again now and then, on a few inputs
+            drawn at random."
+        image:
+          fichier: 22-alerte.webp
+          credit: originale
+          alt: "Bars at four speeds, 5, 10, 15 and 20 cm/s: disagreement of the five networks, 0.5, 1.8, 6.9 and 12%;
+            true error, 0.6, 2.9, 17 and 33%. Title: disagreement warns, but reads low."
+        enSavoirPlus: >-
+          ## The disagreement
+
+          At each position, we take the standard deviation of the five answers. Its typical size, divided by
+          that of the mean answer, gives the disagreement. The numbers on the card are medians over 200 waves
+          of 4 modes.
+
+
+          ## Drawing the family
+
+          One limit per input is not always enough. A pure sinusoid of 10 cm/s respects both our limits, and
+          is still poorly predicted. We also tried the distance to the nearest learned wave: it does not catch
+          it, being as short as for an ordinary wave. None of these checks replaces the solver.
+
+
+          ## A check through physics
+
+          Putting the answer back into the equation is another alarm. For that, the intermediate times must be
+          learned too: that belongs to another lesson, on physics-informed networks.
+    questions:
+      - question: A wave contains mode 20. We read it at 32 points. Which mode does the network think it sees?
+        reponse: "20 − 32 = −12: a mode of 12 turns, the other way round. It takes more than 40 points to carry mode
+          20."
+      - question: Your FNO gives the same answer at 64, 128 and 256 points. A colleague concludes that the result has
+          converged, so it is right. What do you reply?
+        reponse: "For a solver, refining brings us closer to the equation. For a network, it only brings us closer to
+          its own answer. These three grids suggest that the reading is fine enough. The learning error does
+          not move: we must compare with a few reliable simulations."
+      - question: Five networks give almost the same answer to a new input. Can you trust it?
+        reponse: "It is a good sign, not a proof. They learned the same family with the same architecture, and can be
+          wrong together: at 20 cm/s, their disagreement was 12% for an error of about 30%. Check that the
+          input is in the family."
+  - titre: Comparing with a good solver
+    introduction: "Our networks answer, and we know where they fail. The money question remains: are they worth
+      their cost? We need a fair duel, then a complete account."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: four methods, same data
+        phrases:
+          - "Same budget for each: six tuning tries, then five new campaigns of 200 simulations. Median error
+            over 400 new waves from the family, from the best to the worst campaign:"
+          - "Linear regression: from 34 to 35%. DeepONet: from 3.6 to 5.7%. Kernel, the simple method that
+            compares each wave with the known waves: from 1.5 to 1.7%. FNO: from 0.36 to 0.55%."
+          - FNO clearly wins, but our regular ring favours it. In the median, the kernel beats DeepONet, with
+            no network; but its worst errors are larger.
+        image:
+          fichier: 23-duel.webp
+          credit: originale
+          alt: "Four rows, logarithmic axis of the median error in %, five points per row. Linear near 35%, DeepONet
+            from 3.6 to 5.7%, kernel from 1.5 to 1.7%, FNO from 0.36 to 0.55%. Title: same budget, five
+            campaigns."
+        enSavoirPlus: >-
+          ## The kernel
+
+          It is the mean of a Gaussian process, as in “Surrogate models and Gaussian processes”, with a Matérn
+          5/2 kernel. Each learned wave is copied 16 times, turned around the ring. No training: a single
+          system to solve, in a few seconds.
+
+
+          ## The difficult waves
+
+          Over 10,000 other new waves, here is the error that one wave in a hundred exceeds, then the worst:
+
+
+          - FNO: from 3.5 to 4.7%; worst, from 10 to 14%
+
+          - kernel: 16%; worst, from 27 to 35%
+
+          - DeepONet: from 13 to 18%; worst, from 20 to 24%
+
+
+          ## A ranking that depends on the problem
+
+          Over 16 problems, Lu and colleagues find DeepONet and FNO comparable in simple cases. FNO gets much
+          worse with complicated geometries or noisy data. Batlle and colleagues find kernels as good as
+          networks, or better, on most of their tests.
+      - motCle: coarsen the solver first
+        phrases:
+          - "One call to the FNO takes 50 times fewer operations than our fine solver. Victory? No: that
+            solver is far more accurate. The duel is not at equal error."
+          - "So degrade the solver: 32 points instead of 256, and 3 time steps instead of 300. Its median
+            error is 0.11%, four times smaller than the FNO’s. And it takes 23 times fewer operations."
+          - "Two rules, then: compare at equal error or at equal cost, and choose a solver that is efficient
+            for this problem."
+        image:
+          fichier: 24-solveur.webp
+          credit: originale
+          alt: "Median error against the number of operations per call, logarithmic axes. FNO: 0.43% for 301,000
+            operations. In green, coarse solvers: 1.67% for 5,500, 0.11% for 13,000 and 0.01% for 43,000, all
+            to the left of the FNO. Title: coarsen the solver first."
+        enSavoirPlus: >-
+          ## Our own warning
+
+          We chose these 3 steps while looking at the 400 judging waves. Over 1,000 new waves, the median is
+          0.15% and the worst error 3.5%. At 20 cm/s, this solver blows up. But the failure is visible, and
+          the remedy is known: with 10 steps, the error comes back down to 2.1%.
+
+
+          ## A widespread flaw
+
+          These two rules come from McGreivy and Hakim. Of 76 fluid mechanics articles that claim to beat a
+          standard method, 60 break one or the other.
+
+
+          They discuss the first FNO article: it reported a gain of about a thousand times, against a far more
+          accurate solver. With a standard method tuned to equal error, they find 7 times, and the network was
+          running on a graphics card, the solver on a laptop.
+      - motCle: break-even point
+        phrases:
+          - We must first pay for the learning simulations and all the training runs, tries included. Each
+            call then repays the gap between one solver run and one network run.
+          - The break-even point n* is the number of calls that repays everything. If the network costs more
+            than the solver, there is none.
+          - "In number of operations, with 25-seuil.py: about 25,000 calls against the fine solver, never
+            against the coarsened solver. In time, one wave at a time in NumPy, the latter is slower than the
+            network: n* ≈ 300,000."
+        formule: n* = (data + training) / (solver − network)
+        formuleTex: n^* = \dfrac{\text{data} + \text{training}}{\text{solver} - \text{network}}
+        code: code/25-seuil.py
+        image:
+          fichier: 25-seuil.webp
+          credit: originale
+          alt: "Total cost against the number of calls, logarithmic axes. The FNO starts at 370 billion operations and
+            stays flat for a long time. The fine solver rises and crosses it at 25,000 calls. A third line,
+            “coarsened solver”, more accurate than the network, always stays below. Title: when is training
+            repaid?"
+        enSavoirPlus: >-
+          ## Our assumptions
+
+          One tanh counts as 10 operations, a real FFT of N points as 2.5 · N · log₂N. A training step counts
+          as three calls per wave, backward pass included: this is approximate. With 2 or 4 calls, n* would
+          run from 17,000 to 34,000: remember the order of magnitude. We pay for 250 simulations, 1% of the
+          total, and seven training runs: six tries and the final one.
+
+
+          In the program: fin, fine solver; juste, coarsened solver; reseau, network; jamais, never.
+
+
+          ## In seconds
+
+          One core of a 2021 Intel processor, NumPy, 400 waves at a time, on a busy machine. Per wave: fine
+          solver 15 ms, FNO 0.13 ms, coarsened solver 0.02 ms.
+
+
+          For a single wave, the order changes: FNO 0.2 ms, coarsened solver 0.6 ms. With 130 s of
+          preparation, n* is 260,000 to 350,000. A time depends on the machine and the way of calling.
+      - motCle: when it pays off
+        phrases:
+          - "Our ring is too easy: a good solver answers in three steps. Imagine a 1 h simulation, already
+            coarsened as far as possible. Take 250 learning simulations, 20 h of training, and answers that
+            are almost free."
+          - Then n* = (250 + 20) / 1 = 270 calls. For a hundred thousand, the gain is huge. For a hundred, run
+            the solver.
+          - If the data are made with this solver, n* is always larger than the number of learning
+            simulations. And the kernel, which needs no training, deserves the first try.
+        formule: n* = (250 h + 20 h) / 1 h = 270
+        formuleTex: n^* = \dfrac{250\ \text{h} + 20\ \text{h}}{1\ \text{h}} = 270
+        image:
+          fichier: 26-rentable.webp
+          credit: originale
+          alt: "Total cost in hours against the number of calls, from 0 to 600. The solver rises in a straight line, 1 h
+            per call. The network starts at 270 h and stays flat. They cross at 270 calls. Left: run the
+            solver; right: learn. Title: a one-hour simulation: 270 calls."
+        enSavoirPlus: >-
+          ## Uses that call a lot
+
+          - optimising: trying a thousand shapes or settings
+
+          - propagating uncertainties: running again for each draw
+
+          - searching for a cause: trying starts until the measurements are matched
+
+          - answering in real time: there, the delay matters more than the total
+
+
+          ## Forgotten costs
+
+          - checking: a few simulations, for as long as the network is in use
+
+          - leaving the family: each such input goes back to the solver
+
+          - a change: another geometry, viscosity or duration, and it all starts again
+
+
+          These numbers of hours are invented. With a larger allowed error, the solver can be coarsened
+          further too: redo the account each time.
+      - motCle: all the solutions? one family
+        phrases:
+          - All the solutions at once? No. A whole family, nearly. Over 10,000 new waves from its family, our
+            FNO has a median error of about 0.5%. One in a hundred exceeds about 4%; the worst reaches 14%.
+          - "Conditions: ring, regular grid, at most 4 modes, 2 to 10 cm/s, same duration, same viscosity. At
+            20 cm/s, the error exceeds 30%."
+          - "For a hundred thousand waves here, keep the coarsened solver: more accurate, in fewer operations.
+            A learned operator is useful if its error is acceptable, for long simulations and over n* calls."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Three rows. “Same family: about 0.5%”, ticked in green. “Twice the speed: over 30%”, a red cross. “Worth
+            the cost? if calls > n*”, in blue. Title: one family, not every solution."
+        enSavoirPlus: >-
+          ## Choosing, in order
+
+          - the problem is linear: a linear regression, with all the useful modes in the data
+
+          - few calls: the solver, coarsened down to the allowed error
+
+          - a few hundred simulations: a kernel first
+
+          - many calls: an FNO, if the grid is regular
+
+          - output at any position: a DeepONet, if the sensors are fixed
+
+
+          ## Before reporting a gain
+
+          Write down the rival and how it was tuned, the median error, the worst one and the number of waves
+          judged, the number of starts tried, the cost of the data and of all the training runs, then n*. And
+          describe the family: it is the only thing the network knows.
+    questions:
+      - question: A simulation takes 2 h. We run 100 of them for learning, then train for 10 h. An answer from the
+          network takes 0.01 h. What is n*?
+        reponse: n* = (100 × 2 + 10) / (2 − 0.01) = 210 / 1.99 ≈ 105.5. So it takes 106 calls. That is slightly more
+          than the 100 learning simulations, as expected.
+      - question: In the previous example, a colleague shows that a coarser solver makes the same error as the network
+          in 0.005 h. What happens to the verdict?
+        reponse: At equal error, the solver costs less than the network, 0.005 h against 0.01 h. No number of calls
+          repays the training.
+      - question: "An article reports: “our operator is 1,000 times faster than the solver”. What questions do you
+          ask?"
+        reponse: At what error for each? Was the solver coarsened to the same error? Is it efficient for this
+          equation? Do both run on the same machine? How much do the data and all the training runs cost? And
+          what family did the judging cases come from?
