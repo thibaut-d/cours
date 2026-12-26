@@ -1,0 +1,1329 @@
+# Leçon en brouillon (vague 9, leçon X3).
+# Public : supérieur, avancé. Frontière : réseaux informés par la physique, substituts d’EDP et découverte de lois sont dans d’autres leçons.
+# Exemple : l’oscillateur du parcours (1 kg, 100 N/m, 2 kg/s). Les forces manquantes, v / √(v² + 0,01) et v·|v|, en newtons, sont inventées ; mesures fabriquées, bruit 2 mm et 0,02 m/s (écarts types).
+# Lettres : θ réglages, L perte (sans unité), μ adjoint, A jacobienne, N réseau, F force de frottement (N), h pas, E énergie (J), ρ réglage de Lorenz.
+# Protocole du duel : au plus six variantes par méthode, choisies sur un quatrième lâcher bruité ; jugement sur des départs jamais vus ; 20 tirages (12 pour la seconde force). Table et seconde force ajoutées après un premier duel.
+# Nombres : scripts/simulation/simulation-differentiable.py ; réglages appris enregistrés dans simulation-differentiable-reseaux.json.
+titre: Simulation différentiable et Neural ODE
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 109
+langue: fr
+statut: brouillon
+resume: Il manque une force dans ton équation. Fais-la apprendre par un petit réseau, placé dans le solveur,
+  puis compare avec des ajustements plus simples et juge la prévision au-delà des mesures.
+sources:
+  - libelle: "Chen et al. (2018) · Neural Ordinary Differential Equations : adjoint continu, mémoire constante en
+      remontant le temps, réserve sur les trajectoires reconstruites"
+    url: https://arxiv.org/abs/1806.07366
+  - libelle: "Gholami, Keutzer et Biros (2019) · ANODE : retour instable, gradients qui diffèrent selon l’ordre «
+      dériver, découper », points de reprise"
+    url: https://arxiv.org/abs/1902.10298
+  - libelle: "Rackauckas et al. (2020) · Universal Differential Equations for Scientific Machine Learning :
+      équation connue et terme appris, puis recherche d’une formule"
+    url: https://arxiv.org/abs/2001.04385
+  - libelle: "Sapienza et al. (2024) · Differentiable Programming for Differential Equations, a Review : adjoint
+      discret ou continu, choix selon le nombre de réglages, chaos"
+    url: https://arxiv.org/abs/2406.09699
+  - libelle: "Turan et Jäschke (2021) · Multiple shooting for training neural differential equations : courbes
+      aplaties sur de longues oscillations, fenêtres courtes"
+    url: https://arxiv.org/abs/2109.06786
+  - libelle: "Metz et al. (2021) · Gradients are Not All You Need : gradients exacts mais énormes dans un système
+      chaotique"
+    url: https://arxiv.org/abs/2111.05803
+  - libelle: "JAX · Gradient checkpointing : points de reprise à plusieurs niveaux, mémoire et calcul"
+    url: https://docs.jax.dev/en/latest/gradient-checkpointing.html
+introduction: >-
+  Une masse oscille au bout d’un ressort. Ton équation prévoit son mouvement, mais la vraie masse s’arrête
+  plus tôt. Quelque chose la freine, et tu n’as pas la formule. Et si l’on entraînait un réseau à l’intérieur
+  du solveur ?
+
+
+  Le réseau donnerait la force qui manque, le solveur en tirerait une trajectoire, et l’on corrigerait le
+  réseau d’après les mesures. Pour cela, il faut dériver toute la simulation. Il faut aussi savoir si le
+  résultat prévoit quelque chose, ou s’il répète seulement les mesures.
+
+
+  Il te faut l’adjoint de « Différentiation automatique et méthode adjointe », le réseau et la façon de juger
+  de « Apprendre à partir de données scientifiques », et RK4 de « Simuler une équation différentielle ». La
+  raideur vient de « Systèmes raides et méthodes implicites », l’horizon de prévision de « Bifurcations et
+  chaos ». Trois des quatre programmes utilisent NumPy, et le dernier aussi SciPy. Tu peux les sauter.
+
+
+  À la fin, tu sauras apprendre un terme manquant, choisir la durée des fenêtres, et dire quand un ajustement
+  simple suffit. Les deux forces manquantes et toutes les mesures sont inventées : nous connaissons donc la
+  vérité, et nous pouvons juger.
+chapitres:
+  - titre: Dériver à travers un solveur
+    introduction: Il manque une force dans notre équation. Pour la régler sur des mesures, il faut savoir comment
+      la trajectoire change quand cette force change. Or la trajectoire sort d’un solveur, une boucle de
+      centaines de calculs. Peut-on dériver toute une boucle ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: terme manquant
+        phrases:
+          - Une masse de 1 kg est accrochée à un ressort de 100 N/m, avec un amortisseur de 2 kg/s. On la
+            tire, on la lâche, et on relève sa position x et sa vitesse v.
+          - "L’équation connue prévoit de grands allers-retours. La vraie masse s’arrête plus tôt : une force
+            g(v) la freine aussi, et notre équation l’oublie."
+          - "Ici, nous avons inventé g : un frottement d’environ 1 N, opposé à la vitesse. Nous le
+            connaissons, la personne qui mesure non."
+        formule: x″ = −100·x − 2·v − g(v)
+        formuleTex: x'' = -100\,x - 2\,v - g(v)
+        image:
+          fichier: 01-manque.webp
+          credit: originale
+          alt: "Titre : il manque quelque chose. Position en cm selon le temps, de 0 à 2 s, pour un lâcher à 20 cm.
+            Courbe grise en tirets, équation connue : elle oscille longtemps. Points bleus, mesures : ils
+            s’éteignent plus tôt. En bas : la vraie masse s’arrête plus tôt."
+        enSavoirPlus: >-
+          La force inventée est un frottement sec, adouci près de l’arrêt, en newtons, avec v en m/s :
+
+
+          = g(v) = v / √(v² + 0,01)
+
+
+          - à 1 m/s: 0,995 N
+
+          - à 0,1 m/s: 0,71 N
+
+          - à l’arrêt: 0 N
+
+
+          ## Les mesures
+
+
+          Trois lâchers, à 10, 15 et 20 cm, sans vitesse. On relève l’état toutes les 0,02 s pendant 2 s. Le
+          bruit est tiré au hasard : son écart type vaut 2 mm sur la position et 0,02 m/s sur la vitesse. Le
+          départ, lui, est exact, car une butée le fixe.
+
+
+          ## Combien coûte l’oubli ?
+
+
+          Sur quatre départs jamais mesurés, suivis 4 s, l’équation sans g se trompe de 14,9 mm. C’est
+          l’erreur typique sur la position. Toute la leçon cherche à faire baisser ce nombre.
+      - motCle: programmation différentiable (differentiable programming)
+        phrases:
+          - "Mets des réglages θ (thêta) dans l’équation. Le solveur calcule la trajectoire. On la compare aux
+            mesures : un seul nombre sort, la perte L. Plus L est petite, mieux la trajectoire colle."
+          - Chaque pas du solveur est fait d’opérations simples, que l’on sait dériver. Le programme entier se
+            dérive donc, de L jusqu’à θ.
+          - Écrire un programme pour qu’on puisse le dériver de bout en bout, puis régler ce qu’il contient,
+            c’est la programmation différentiable.
+        image:
+          fichier: 02-derivable.webp
+          credit: originale
+          alt: "Titre : une simulation que l’on peut dériver. Quatre cadres reliés par des flèches bleues : réglages θ,
+            solveur, trajectoire, perte L. Sous eux, une longue flèche violette revient de L vers θ : pente de
+            L. En bas : règle θ avec cette pente, puis recommence."
+        enSavoirPlus: >-
+          « Différentiation automatique et méthode adjointe » a donné les deux outils :
+
+
+          - mode direct: un passage par réglage, rien à garder
+
+          - mode inverse: un seul retour pour tous les réglages, mais il faut garder les états
+
+
+          La perte est un seul nombre. Dès que θ contient beaucoup de réglages, le retour est donc le bon
+          outil.
+
+
+          ## Et pour peu de réglages ?
+
+
+          Une revue de 2024, citée en source, conseille le mode direct tant que réglages et inconnues réunis
+          restent sous une cinquantaine ; ce seuil bouge avec les outils. Nos réseaux font 21 et 44 avec les
+          deux inconnues : ils sont dessous. Nous prenons quand même le retour, car c’est lui qui passe à
+          l’échelle.
+
+
+          ## Ce que θ peut être
+
+
+          Un coefficient, une table de valeurs, un polynôme ou les poids d’un réseau : le calcul du gradient
+          est le même.
+      - motCle: adjoint du programme (discrete adjoint)
+        phrases:
+          - "Commençons par un seul réglage : F, la force du frottement, en newtons. Question : de combien
+            bouge la position à 1 s si F augmente un peu ?"
+          - "Première route : dériver le programme. Un pas d’Euler de durée h fait passer de l’état uₖ,
+            position et vitesse, à uₖ₊₁. Le retour part de la fin et remonte pas à pas, avec l’adjoint μₖ :
+            l’effet, sur la position finale, d’un petit changement de uₖ."
+          - A est la jacobienne de l’équation, ses pentes selon x et v ; Aᵀ est sa transposée. Ici, on la
+            calcule au départ du pas, en uₖ, comme l’a fait l’aller.
+        formule: μₖ = μₖ₊₁ + h·A(uₖ)ᵀ·μₖ₊₁
+        formuleTex: \mu_k = \mu_{k+1} + h\,A(u_k)^{\mathsf T}\mu_{k+1}
+        image:
+          fichier: 03-programme.webp
+          credit: originale
+          alt: "Titre : dériver le programme. Trois cadres, u₀, u₁, u₂, reliés par des flèches bleues : l’aller.
+            Dessous, μ₀, μ₁, μ₂ reliés par des flèches violettes vers la gauche : le retour. Des flèches
+            grises descendent de u₀ et u₁ vers les pas du retour : A(u₀), A(u₁). En bas : A au départ de
+            chaque pas."
+        enSavoirPlus: >-
+          Le pas d’Euler s’écrit uₖ₊₁ = uₖ + h · f(uₖ ; F), où f donne les deux pentes, v et l’accélération.
+          Un petit changement de uₖ se transmet ainsi :
+
+
+          = δuₖ₊₁ = (I + h·A(uₖ)) · δuₖ
+
+
+          I est la matrice identité. Le retour utilise la transposée : c’est la formule de la carte.
+
+
+          ## La pente selon F
+
+
+          F agit à chaque pas, par la seule accélération : −F · v/√(v² + 0,01). On ajoute donc, pas après pas
+          :
+
+
+          = −h · μᵥ · vₖ/√(vₖ² + 0,01)
+
+
+          μᵥ est la seconde composante de μₖ₊₁, celle de la vitesse.
+
+
+          ## Le départ du retour
+
+
+          On mesure la position à 1 s. À la fin, μ vaut donc (1 ; 0) : la position compte pour 1, la vitesse
+          pour 0.
+      - motCle: adjoint continu (continuous adjoint)
+        phrases:
+          - "Seconde route : oublier le programme et dériver l’équation différentielle. On obtient une autre
+            équation, pour l’adjoint μ(t). Elle se résout en remontant le temps, avec n’importe quel solveur."
+          - "Prends Euler, encore. Le solveur part de l’instant tₖ₊₁ et recule d’un pas. Il lit donc A à cet
+            instant : en uₖ₊₁, et non en uₖ."
+          - "Une seule différence : un indice. La première route dérive ce que le programme a calculé. La
+            seconde approche la dérivée de la vraie solution."
+        formule: dμ/dt = −Aᵀ·μ ; μₖ = μₖ₊₁ + h·A(uₖ₊₁)ᵀ·μₖ₊₁
+        formuleTex: \begin{gathered} \dfrac{d\mu}{dt} = -A^{\mathsf T}\mu \\ \mu_k = \mu_{k+1} +
+          h\,A(u_{k+1})^{\mathsf T}\mu_{k+1} \end{gathered}
+        image:
+          fichier: 04-equation.webp
+          credit: originale
+          alt: "Titre : dériver l’équation. Les mêmes cadres, u₀, u₁, u₂ et μ₀, μ₁, μ₂. Cette fois, des flèches rouges
+            descendent de u₁ et u₂ : A(u₁), A(u₂). En bas : A à la fin de chaque pas."
+        enSavoirPlus: >-
+          Les noms varient selon les livres :
+
+
+          - adjoint du programme: adjoint discret, « discretise-then-differentiate » : on découpe en pas, puis
+          on dérive
+
+          - adjoint continu: adjoint de l’équation, « differentiate-then-discretise » : on dérive, puis on
+          découpe en pas
+
+
+          ## D’où vient l’équation de μ ?
+
+
+          Prends un petit écart δu entre deux solutions. Il suit dδu/dt = A·δu. On veut que le produit μ · δu
+          reste constant, car il mesure l’effet final de l’écart. Sa pente vaut :
+
+
+          = dμ/dt · δu + μ · (A·δu)
+
+
+          Elle est nulle pour tout δu si dμ/dt = −Aᵀ·μ.
+
+
+          ## L’avantage de la seconde route
+
+
+          Le solveur du retour peut choisir son pas, ou sa méthode. Il n’a pas besoin de connaître le détail
+          de l’aller. C’est la route choisie par l’article de 2018 sur les Neural ODE.
+      - motCle: deux gradients, un écart
+        phrases:
+          - Le programme calcule la pente de la position à 1 s, en millimètres par newton. La première colonne
+            est le contrôle, par différences finies. La deuxième dérive le programme, la troisième dérive
+            l’équation.
+          - "Avec h = 0,01 s : 40,08, puis 40,08, puis 37,21. La deuxième colonne est la vraie pente de ce
+            programme. La troisième s’en écarte de 2,9, puis de 1,2 et de 0,6 quand h est divisé par deux."
+          - "La pente de la vraie solution est 31,90. Aucune des deux ne l’atteint : Euler lui-même est trop
+            grossier. Un gradient exact du programme garde l’erreur du programme."
+        code: code/gradient.py
+        image:
+          fichier: 05-mesure.webp
+          credit: originale
+          alt: "Titre : deux routes, deux pentes. Pente en mm par newton selon le pas h, de 0,01 à 0,001 s. En violet,
+            le programme : 40,1, 35,5, 33,6, 32,6. En rouge, l’équation : 37,2, 34,2, 33,0, 32,3. Ligne verte
+            en tirets : vraie solution, 31,9. En bas : elles se rejoignent quand h diminue."
+        enSavoirPlus: >-
+          Ici, l’équation tombe même un peu plus près de la vraie pente. Ce n’est pas une règle : à 0,5 s au
+          lieu de 1 s, c’est le programme qui est plus près.
+
+
+          ## Lequel choisir pour régler θ ?
+
+
+          Une descente essaie de faire baisser le nombre que le programme calcule. Le gradient du programme
+          est la pente de ce nombre-là. L’autre est la pente d’un nombre voisin. Tout près du creux, la
+          différence peut faire hésiter la descente.
+
+
+          ## Le contrôle
+
+
+          Les différences finies refont l’aller avec F un peu plus grand et un peu plus petit. Elles
+          contrôlent le gradient du programme. Un adjoint continu juste échouera à ce contrôle, sauf si le pas
+          est très petit.
+
+
+          ## Lire le programme
+
+
+          - aller: les états d’Euler, gardés dans une liste
+
+          - decalage: 0 pour lire l’état au départ du pas, 1 à la fin
+    questions:
+      - question: Un collègue dérive l’équation, puis contrôle son gradient par différences finies. L’écart ne descend
+          pas sous 3 %, quel que soit le petit changement essayé. Son calcul est-il forcément faux ?
+        reponse: "Non. Les différences finies donnent la pente du programme, et lui approche celle de la vraie
+          solution. Pour trancher, qu’il divise le pas du solveur par deux : si l’écart diminue nettement, les
+          deux routes se rejoignent. S’il ne bouge pas, il y a une faute."
+      - question: Avec h = 0,005 s, le programme donne 35,47 et l’équation 34,24 mm par newton. Que prévois-tu pour
+          leur écart à h = 0,0025 s ?
+        reponse: "L’écart vaut 1,23. Euler est d’ordre 1 : pas divisé par deux, écart divisé par deux environ, soit
+          0,6. Le programme donne 33,58 et 33,03 : 0,55."
+      - question: Le gradient du programme est vérifié à 0,01 près. Peut-on dire que la force F trouvée sera juste ?
+        reponse: Pas à partir de cela seul. Le gradient décrit le programme, avec son pas trop grand et son équation
+          incomplète. Il aide à trouver le meilleur F pour ce programme. Il faut encore réduire le pas, puis
+          juger sur d’autres mesures.
+  - titre: Une dynamique apprise
+    introduction: "On sait dériver à travers le solveur. Allons au bout de l’idée : oublions le ressort,
+      l’amortisseur et le frottement, et laissons un réseau apprendre toute l’équation à partir des mesures."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: équation différentielle neuronale (Neural ODE)
+        phrases:
+          - "Un réseau ordinaire donne une réponse. Ici, il donne une pente. On lui montre l’état u, la
+            position et la vitesse. Il répond : « voici dans quelle direction et à quelle allure l’état change
+            »."
+          - Un solveur suit cette pente, pas après pas, et dessine la trajectoire. Une équation dont la pente
+            est un réseau s’appelle une équation différentielle neuronale, ou Neural ODE.
+          - "Le nôtre est petit : 8 neurones, 42 réglages. Il ne sait rien du ressort."
+        formule: du/dt = N(u ; θ)
+        formuleTex: \dfrac{du}{dt} = N(u\,;\theta)
+        image:
+          fichier: 06-neural.webp
+          credit: originale
+          alt: "Titre : le réseau donne la pente. Le plan de phase : position en cm, vitesse en m/s. Des flèches grises,
+            une par endroit, tournent autour du centre. Une courbe bleue part de 20 cm et s’enroule vers le
+            centre en les suivant. En bas : le solveur suit les flèches."
+        enSavoirPlus: >-
+          Le réseau a une couche cachée de 8 neurones, avec tanh, comme dans « Apprendre à partir de données
+          scientifiques ». Ses entrées sont 10·x et v, toutes deux en m/s : ainsi, elles ont la même taille.
+
+
+          = entrée : 2 × 8 + 8 = 24
+
+          sortie : 2 × 8 + 2 = 18
+
+          24 + 18 = 42
+
+
+          ## Pourquoi passer par un solveur ?
+
+
+          - dates libres: les mesures peuvent tomber à des instants irréguliers
+
+          - pas libre: on peut changer de solveur ou de pas après l’apprentissage, si le pas d’apprentissage
+          était assez fin
+
+
+          L’« Atlas des réseaux de neurones » présente d’autres familles de réseaux. Ici, un seul petit réseau
+          est appelé quatre fois par pas de RK4.
+
+
+          ## Une hypothèse cachée
+
+
+          L’état doit contenir tout ce qui décide de la suite. Avec la position seule, la même entrée aurait
+          deux suites possibles : aller et retour.
+      - motCle: entraîner dans le solveur
+        phrases:
+          - La perte L compare la trajectoire aux mesures, à chaque instant. C’est la moyenne des carrés des
+            écarts, sur 10·x et sur v.
+          - À l’aller, chaque pas de RK4 appelle le réseau quatre fois. Le retour refait ces quatre appels
+            dans l’ordre inverse. À chaque instant mesuré, il ajoute en passant l’écart avec la mesure.
+          - "Le programme contient cet aller et ce retour. Il marche pour toute équation : il lui faut une
+            fonction f et son retour. Sa sortie contrôle l’aller sur le ressort connu : il trouve la position
+            exacte à 0,01 mm près."
+        formule: L = moyenne des (10·Δx)² et (Δv)²
+        formuleTex: L = \text{moyenne de } (10\,\Delta x)^2 \text{ et } (\Delta v)^2
+        code: code/solveur.py
+        image:
+          fichier: 07-solveur.webp
+          credit: originale
+          alt: "Titre : quatre appels, dans les deux sens. Quatre cadres, a, b, c, d, reliés par des flèches bleues de
+            gauche à droite : aller. Dessous, des flèches violettes de droite à gauche : retour, d, c, b, a. À
+            droite, un point orange : écart avec la mesure. En bas : un pas de RK4, quatre appels au réseau."
+        enSavoirPlus: >-
+          Δx et Δv sont les écarts entre la trajectoire et la mesure. Le facteur 10 met la position à la
+          taille de la vitesse. Avec un bruit de 2 mm et de 0,02 m/s, chaque terme garde alors un bruit de
+          0,02 : même une équation parfaite laisse L vers :
+
+
+          = 0,02² = 0,0004
+
+
+          ## Régler θ
+
+
+          Nous utilisons L-BFGS, un quasi-Newton de « Newton, quasi-Newton et ajustement non linéaire ». Il
+          lui faut L et son gradient. Un gradient stochastique servirait si les lâchers se comptaient par
+          milliers.
+
+
+          ## Lire le programme
+
+
+          - H: le pas, 0,02 s
+
+          - etapes: les quatre états où le réseau est appelé, pour chaque pas
+
+          - dL: la pente de la perte selon chaque état calculé
+
+          - mu: l’adjoint ; g : le gradient selon θ
+
+          - f_adjoint: reçoit un adjoint, et rend sa part pour l’état et pour θ
+      - motCle: durée des fenêtres (window length)
+        phrases:
+          - "On peut comparer aux mesures la trajectoire entière, sur 2 s. On peut aussi la couper en fenêtres
+            : chacune repart d’une mesure."
+          - "Nous avons entraîné le réseau seul 10 fois, avec un autre bruit et un autre départ des réglages,
+            puis jugé sur des départs neufs. Avec des fenêtres de 0,04 s, l’erreur médiane vaut 2,3 mm. Avec
+            0,4 s : 0,97. Avec 2 s : 0,68."
+          - "Ici, plus long vaut donc mieux, en médiane. Mais 2 s ne bat 0,4 s que 7 fois sur 10. Et à 1 s
+            comme à 2 s, un des dix réseaux a raté : plus de 2 cm d’erreur. Un seul entraînement ne prouve
+            rien."
+        image:
+          fichier: 08-fenetres.webp
+          credit: originale
+          alt: "Titre : quelle durée de fenêtre ? Erreur en mm selon la durée des fenêtres, axes logarithmiques. Points
+            violets, la médiane, qui descend de 2,3 à 0,04 s jusqu’à 0,68 à 2 s. Un trait vertical va du
+            meilleur au pire entraînement ; il monte au-dessus de 20 à 1 s et à 2 s. En bas : réseau seul, 10
+            entraînements."
+        enSavoirPlus: >-
+          Une fenêtre très courte a deux défauts. Son départ est une mesure, avec ses 2 mm de bruit. Et en
+          0,04 s, la masse bouge peu : une erreur de pente se voit à peine derrière ce bruit.
+
+
+          ## Les deux ratés
+
+
+          Ils viennent du départ des réglages : avec le même bruit et un autre départ, l’erreur tombe à 0,79
+          et 1,1 mm. Avec la physique et un réseau, aucun raté, et 2 s bat 0,4 s 10 fois sur 10 : 0,34 contre
+          0,59 mm.
+
+
+          ## Pourquoi couper quand même ?
+
+
+          - moins de faux creux: c’est l’objet de la carte suivante
+
+          - calcul groupé: les fenêtres se calculent côte à côte, en même temps
+
+          - gradient sage: il ne traverse que quelques pas
+
+
+          ## Comment choisir
+
+
+          On essaie plusieurs durées, et un lâcher mis à part désigne la meilleure. On parle de « multiple
+          shooting » si chaque fenêtre doit aussi rejoindre la suivante ; nous ne l’imposons pas.
+      - motCle: faux creux (local minimum)
+        phrases:
+          - Pourquoi ne pas toujours prendre la fenêtre la plus longue ? Prends un ressort sans aucun
+            frottement, dont on cherche la raideur k. La vraie vaut 100 N/m.
+          - "Sur 1 s, l’erreur selon k n’a qu’un creux entre 20 et 300 N/m : une descente partie entre 40 et
+            200 le trouve. Sur 4 s, elle en a huit. Partie de 60 N/m, une descente s’arrête près de 65, dans
+            un faux creux."
+          - "Un ressort un peu trop mou finit par se décaler d’un tour entier : la courbe recolle par hasard.
+            Commence donc court, puis allonge. Pour la raideur de notre masse freinée, ce piège n’existe pas :
+            elle s’arrête trop vite."
+        image:
+          fichier: 09-creux.webp
+          credit: originale
+          alt: "Titre : une longue fenêtre a de faux creux. Erreur en cm selon la raideur k, de 20 à 300 N/m. Courbe
+            bleue, 1 s : un seul creux, à 100. Courbe rouge, 4 s : huit creux ; celui de 100 descend à zéro,
+            les autres restent hauts. En bas : commence court, puis allonge."
+        enSavoirPlus: >-
+          Le calcul : la position vaut 0,2 · cos(√k · t), lue toutes les 0,02 s, sans bruit. L’erreur est
+          l’écart typique avec la courbe de k = 100.
+
+
+          - 1 s: un creux, à 100
+
+          - 2 s: quatre creux, à 37, 100, 189 et 284
+
+          - 4 s: huit creux, à 22, 41, 65, 100, 143, 184, 230 et 280
+
+
+          ## Le même mal, avec un réseau
+
+
+          Turan et Jäschke, cités en source, montrent un réseau entraîné sur de longues oscillations : il
+          finit par une courbe plate, au milieu des mesures. Découper en fenêtres le remet en route.
+
+
+          ## Et sur notre masse ?
+
+
+          Nous avons fait le même tracé pour la masse freinée, de 10 à 400 N/m, sur 0,2, 0,5, 1 et 2 s : un
+          seul creux chaque fois. Le remède ne sert que si le mouvement dure plusieurs oscillations.
+      - motCle: réseau seul, après trois lâchers
+        phrases:
+          - On entraîne le réseau seul sur les trois lâchers de 2 s. Puis on le juge sur quatre départs jamais
+            mesurés, à la même hauteur ou plus bas, pendant 4 s.
+          - "Son erreur typique sur la position est de 0,8 mm, contre 14,9 pour l’équation sans g. On a refait
+            l’expérience avec 20 tirages du bruit : elle va de 0,4 à 1,5 mm. Sans une ligne de physique, c’est
+            remarquable."
+          - "Mais lâche la masse à 40 cm, deux fois plus haut que les mesures : l’erreur typique passe à 32
+            mm, et monte jusqu’à 56. Là-haut, le réseau n’a rien vu."
+        image:
+          fichier: 10-seul.webp
+          credit: originale
+          alt: "Titre : bon là où il a vu. Le plan de phase : position en cm, vitesse en m/s. Une zone bleu clair au
+            centre : pas plus d’énergie que le lâcher de 20 cm. Quatre points verts à l’intérieur, les départs
+            du jugement : 0,8 mm. Un point rouge à 40 cm, dehors : 32 mm. En bas : 20 tirages du bruit, erreur
+            médiane."
+        enSavoirPlus: >-
+          Les quatre départs du jugement, position puis vitesse :
+
+
+          - 1: 13 cm, sans vitesse
+
+          - 2: 0 cm, 1,2 m/s
+
+          - 3: −8 cm, −1 m/s
+
+          - 4: 17 cm, 0,5 m/s
+
+
+          Tous ont moins d’énergie que le lâcher de 20 cm : c’est ce que nous appelons « la zone mesurée ».
+          Ils passent pourtant par des états jamais vus : le deuxième part à +1,2 m/s, alors que nos lâchers
+          ne dépassent pas 1,0 m/s dans ce sens.
+
+
+          ## Comment lire « 0,8 mm »
+
+
+          Pour chaque tirage, on prend l’écart typique avec la vraie trajectoire, sur quatre départs et 4 s.
+          0,8 est la médiane des 20 tirages. La masse s’arrête presque en 2 s : la fin, facile, fait baisser
+          l’erreur de toutes les méthodes.
+
+
+          ## Le choix des réglages
+
+
+          Six variantes, trois durées de fenêtre et deux façons de freiner les poids. Un autre lâcher bruité,
+          à 17 cm, choisit la variante, et ne sert à rien d’autre.
+    questions:
+      - question: Un réseau reçoit deux entrées, a 5 neurones cachés et rend deux pentes. Combien de réglages ?
+          Combien d’appels au réseau pour simuler 3 s avec RK4 et un pas de 0,02 s ?
+        reponse: "Entrée : 2 × 5 + 5 = 15. Sortie : 2 × 5 + 2 = 12. En tout, 27 réglages. Il faut 3/0,02 = 150 pas, à
+          quatre appels chacun : 600 appels."
+      - question: On entraîne un réseau sur un pendule presque sans frottement, avec des fenêtres de vingt
+          oscillations. Il finit par dessiner une ligne plate. Que proposes-tu ?
+        reponse: Des fenêtres d’une fraction d’oscillation d’abord, puis de plus en plus longues. Sur vingt
+          oscillations, une petite erreur de rythme décale tout, et la courbe plate est un faux creux.
+      - question: Le réseau seul se trompe de 0,8 mm sur des départs jamais vus. Pourquoi ne pas en conclure qu’il a
+          appris la loi du ressort ?
+        reponse: "Ces départs sont neufs, mais dans la zone mesurée. Une loi vaudrait aussi à 40 cm : là, il se trompe
+          de 32 mm. Il a appris une bonne carte de la zone visitée."
+  - titre: Garder la physique connue
+    introduction: "Le réseau seul a tout réappris, même le ressort que nous connaissions déjà. Changeons de
+      partage : l’équation garde ce que l’on sait, et le réseau n’apprend que la force manquante. Puis
+      comparons avec des méthodes bien plus simples."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: équation différentielle universelle (universal differential equation)
+        phrases:
+          - "On écrit tout ce que l’on sait : le ressort et l’amortisseur. À la place de la force inconnue, on
+            met un petit réseau N, qui reçoit la vitesse v et rend une force en newtons."
+          - Une équation connue avec un réseau dans le trou s’appelle une équation différentielle universelle.
+          - "Il ne reste que 19 réglages, contre 42 pour le réseau seul. Le programme décrit ce réseau,
+            l’équation, puis son retour. Sa sortie contrôle quatre réglages : la pente par l’adjoint, puis par
+            différences finies. Elles sont égales."
+        formule: x″ = −100·x − 2·v − N(v ; θ)
+        formuleTex: x'' = -100\,x - 2\,v - N(v\,;\theta)
+        code: code/reseau.py
+        image:
+          fichier: 11-universelle.webp
+          credit: originale
+          alt: "Titre : garde ce que tu connais. À gauche, deux cadres bleus : ressort, amortisseur. Dessous, un cadre
+            violet : réseau, 19 réglages. Trois flèches vont vers un cadre : accélération. En bas : le réseau
+            n’apprend que le trou."
+        enSavoirPlus: >-
+          Le compte des réglages, pour 6 neurones :
+
+
+          = 6 poids + 6 seuils = 12
+
+          6 poids de sortie + 1 = 7
+
+          12 + 7 = 19
+
+
+          ## Un choix qui compte
+
+
+          Donner v seule au réseau est déjà une hypothèse : la force manquante ne dépend pas de la position.
+          Si elle est fausse, il faut aussi donner x.
+
+
+          ## Lire le programme
+
+
+          - reseau(t, v): la force, et les sorties h des neurones
+
+          - f: la pente de l’état, avec la physique connue
+
+          - f_adjoint: le même calcul remonté, pour un adjoint m
+
+
+          La sortie donne l’effet de chaque réglage sur la position à 0,4 s, en mm par unité, pour un réseau
+          pris au hasard.
+
+
+          La lettre N désigne ici le réseau. Au chapitre 2, il rendait toute la pente ; ici, une seule force.
+          Elle ne se confond pas avec l’unité N, le newton.
+      - motCle: quinze fenêtres, 19 réglages
+        phrases:
+          - Ce programme fabrique les trois lâchers bruités, les coupe en fenêtres de 0,4 s, puis règle les 19
+            nombres. Cela fait quinze fenêtres, chacune repartant d’une mesure.
+          - "Il affiche la force apprise : 0,7 N à 0,2 m/s, 1,1 N à 0,5 m/s, 1,0 N à 1 m/s. La vraie force
+            vaut 0,9, puis 1,0 et 1,0 N."
+          - "Dernière ligne : sur un départ neuf, à 17 cm, l’erreur typique est de 0,6 mm pendant 4 s. Les
+            capteurs, eux, ont un bruit de 2 mm."
+        code: code/entrainer.py
+        image:
+          fichier: 12-entrainer.webp
+          credit: originale
+          alt: "Titre : trois lâchers, quinze fenêtres. Position en cm selon le temps, de 0 à 2 s, pour des lâchers à
+            10, 15 et 20 cm. Des traits verticaux coupent le temps toutes les 0,4 s. Au début de chaque
+            fenêtre, un gros point orange. En bas : chaque fenêtre repart d’une mesure."
+        enSavoirPlus: >-
+          Comment faire mieux que le capteur ? Le réseau n’a que 19 nombres pour 600 valeurs mesurées. Le
+          bruit se compense en partie d’une mesure à l’autre.
+
+
+          La force est pourtant moins bien connue que la trajectoire : 0,7 au lieu de 0,9 N à 0,2 m/s. La
+          position la ressent à peine.
+
+
+          Avec dix tirages, des fenêtres de 0,4 s donnent 0,59 mm en médiane, et 2 s donnent 0,34.
+
+
+          ## Lire le programme
+
+
+          - vrai: la vraie équation ; elle ne sert qu’à fabriquer les mesures, puis à juger
+
+          - poids: 10 et 1, pour mettre x et v à la même taille
+
+          - mesures: les quinze fenêtres, rangées côte à côte
+
+          - perte: rend L et son gradient, en un aller et un retour
+
+
+          Les bilans des cartes suivantes comparent jusqu’à six variantes par méthode, sur 20 tirages.
+      - motCle: force apprise
+        phrases:
+          - "Le réseau rend une force pour n’importe quelle vitesse. On peut donc la tracer et la regarder.
+            C’est l’avantage d’un terme placé au bon endroit : il a une unité et un sens."
+          - "Nos lâchers partent tous du même côté : leurs vitesses vont de −1,6 à 1,0 m/s. À 1 m/s, les 20
+            tirages donnent de 0,9 à 1,1 N, pour une vraie force de 1,0 N. Le réseau a trouvé seul un
+            frottement presque constant."
+          - À 3 m/s, vitesse jamais mesurée, ils donnent de −2,1 à 1,4 N. Le même réseau, la même formule,
+            mais plus aucune mesure pour le tenir.
+        image:
+          fichier: 13-terme.webp
+          credit: originale
+          alt: "Titre : la force que le réseau a trouvée. Force en N selon la vitesse, de −3 à 3 m/s. Bande bleu clair
+            entre −1,6 et 1,0 : vitesses mesurées. Vingt courbes violettes y restent serrées autour de la
+            vraie force, en tirets verts. Au-delà, elles s’écartent en éventail. En bas : serrées dedans,
+            dispersées dehors."
+        enSavoirPlus: >-
+          Les 20 courbes viennent de 20 tirages du bruit, donc de 20 entraînements. En vrai, on n’a qu’un
+          tirage. On peut quand même entraîner plusieurs réseaux, avec d’autres départs ou une partie des
+          lâchers, et regarder où ils se séparent. S’ils se séparent, méfie-toi. S’ils sont d’accord, ce n’est
+          pas une preuve : ils peuvent se tromper ensemble.
+
+
+          ## Lire une force apprise
+
+
+          - signe: elle s’oppose bien à la vitesse, des deux côtés
+
+          - forme: elle monte vite, puis reste presque plate
+
+          - à l’arrêt: la vraie vaut 0 ; un petit reste décale la position de repos
+
+
+          Rackauckas et ses collègues, cités en source, vont plus loin : ils cherchent ensuite une formule
+          courte qui passe par le terme appris.
+      - motCle: rivaux simples
+        phrases:
+          - Un réseau doit battre ce que l’on ferait sans lui. Voici quatre rivaux, réglés sur les mêmes
+            mesures.
+          - "Le premier retouche la raideur et l’amortisseur. Le deuxième remplace le réseau par un petit
+            polynôme de v. Le troisième prend une table : une force par vitesse, reliées par des segments."
+          - "Le dernier triche un peu : on lui souffle la bonne formule, F·v/√(v² + v₀²), et il ne cherche que
+            F et v₀. C’est ce que ferait quelqu’un qui reconnaît un frottement sec."
+        image:
+          fichier: 14-rivaux.webp
+          credit: originale
+          alt: "Titre : qui doit-il battre ? Quatre cadres. Ressort et amortisseur retouchés : 2 réglages. Polynôme de v
+            : 4 à 8. Table : 9 à 33. Bonne formule : 2. En bas : mêmes mesures pour tous."
+        enSavoirPlus: >-
+          F est la force du frottement (N), et v₀ la vitesse où il s’adoucit (m/s).
+
+
+          ## Les règles du duel
+
+
+          - mesures: les trois mêmes lâchers, bruités
+
+          - essais: au plus six variantes par méthode
+
+          - choix: un quatrième lâcher, à 17 cm, désigne la variante
+
+          - jugement: quatre départs jamais vus, 4 s, contre la vraie trajectoire
+
+          - répétition: 20 tirages du bruit ; les réglages de départ du réseau changent aussi
+
+          - table: ses vitesses vont de la plus petite à la plus grande mesurées
+
+
+          La table et la seconde force ont été ajoutées après un premier duel, avec les mêmes règles. Un
+          polynôme sans physique, ajusté sur l’accélération, a aussi été essayé : 2,8 mm, moins bien que le
+          réseau seul.
+
+
+          ## Sans passer par le solveur
+
+
+          On peut aussi ajuster l’accélération, calculée par différences entre mesures. Mais la différence
+          amplifie le bruit. Polynôme : 1,5 mm, contre 1,4 à travers le solveur. Table : 1,2 contre 0,6. La
+          suite garde le solveur, le meilleur.
+      - motCle: résultat dans la zone mesurée
+        phrases:
+          - "Départs jamais vus, mais pas plus hauts que les mesures. Erreur médiane sur 20 tirages : 14,9 mm
+            sans rien ajouter, 3,8 en retouchant le ressort et l’amortisseur, 1,4 avec le polynôme."
+          - La table fait 0,6 mm, le réseau seul 0,8. L’équation avec un réseau dans le trou descend à 0,27
+            mm. Garder la physique a donc divisé l’erreur par trois environ.
+          - Mais la bonne formule, avec deux réglages, fait 0,08 mm. Quand on connaît la forme de la loi, le
+            réseau ne sert à rien.
+        image:
+          fichier: 15-duel.webp
+          credit: originale
+          alt: "Titre : erreur là où l’on a mesuré. Barres horizontales, en mm, sept lignes : rien ajouté 14,9 ; ressort
+            retouché 3,8 ; polynôme 1,4 ; table 0,6 ; réseau seul 0,8 ; équation et réseau 0,27 ; bonne
+            formule 0,08. En bas : médiane de 20 tirages du bruit."
+        enSavoirPlus: >-
+          Du meilleur au pire tirage, en mm :
+
+
+          - ressort retouché: de 3,8 à 3,9
+
+          - polynôme: de 1,2 à 1,5
+
+          - table: de 0,43 à 1,1
+
+          - réseau seul: de 0,4 à 1,5
+
+          - équation et réseau: de 0,12 à 0,46
+
+          - bonne formule: de 0,02 à 0,35
+
+
+          La table ne bat le réseau seul que dans 14 tirages sur 20 : l’ordre entre ces deux-là n’est pas sûr.
+          L’équation avec réseau, elle, bat la table dans les 20 tirages.
+
+
+          ## Des dixièmes de millimètre, avec un capteur de 2 mm ?
+
+
+          On juge contre la vraie trajectoire, que nous connaissons parce que nous l’avons inventée. Avec de
+          vraies mesures, le bruit cacherait presque toutes ces différences.
+
+
+          ## Un cas favorable au réseau
+
+
+          Une somme de tanh sait bien dessiner un frottement qui monte puis plafonne. Un polynôme, non. Avec
+          une autre force, l’écart peut fondre : c’est l’essai de la dernière carte du chapitre.
+      - motCle: résultat hors de la zone mesurée
+        phrases:
+          - Lâchons maintenant à 40 cm. La masse passe à plus de 3 m/s, le double de ce qui a été mesuré.
+          - Le réseau seul se trompe de 32 mm. C’est plus que l’équation sans rien ajouter, 23, dans 15
+            tirages sur 20. Le polynôme part à plus d’un mètre dans 18 tirages.
+          - "L’équation avec réseau tient : 0,8 mm, et 4,6 au pire. La table suit : 1,2. C’est un cas
+            favorable : le frottement est plat, et ces deux-là plafonnent aussi. La carte suivante montre le
+            contraire. La bonne formule fait 0,2 mm."
+        image:
+          fichier: 16-loin.webp
+          credit: originale
+          alt: "Titre : lâcher à 40 cm, jamais mesuré. Barres horizontales, en mm, sept lignes : rien ajouté 23 ;
+            ressort retouché 19 ; polynôme plus de 1 m ; table 1,2 ; réseau seul 32 ; équation et réseau 0,8 ;
+            bonne formule 0,2. En bas : médiane de 20 tirages du bruit."
+        enSavoirPlus: >-
+          Du meilleur au pire tirage, en mm :
+
+
+          - ressort retouché: de 18 à 19
+
+          - polynôme: de 46 à plus de 1 m
+
+          - table: de 0,7 à 2,3
+
+          - réseau seul: de 4,6 à 56
+
+          - équation et réseau: de 0,2 à 4,6
+
+          - bonne formule: de 0,1 à 0,4
+
+
+          ## Pourquoi le polynôme s’envole
+
+
+          Hors des mesures, son terme de plus haut degré domine. S’il pousse dans le sens de la vitesse, tout
+          s’emballe.
+
+
+          ## Pourquoi la table tient
+
+
+          Hors des vitesses mesurées, elle garde sa dernière valeur : une règle proche de notre frottement
+          plat. L’équation avec réseau ne la bat que dans 13 tirages sur 20. Mais avec v·|v|, elle se trompe
+          de 18 mm.
+
+
+          ## Garder la physique ne suffit pas toujours
+
+
+          Ici, le ressort vaut 40 N au départ, et la force manquante 1 N environ. Si elle était aussi grande
+          que le ressort, l’erreur se verrait aussi.
+      - motCle: une autre force manquante
+        phrases:
+          - "Un seul exemple ne suffit pas. Recommençons avec une autre force inventée, qui grandit comme le
+            carré de la vitesse : v·|v|, en newtons. Nous avons fait 12 tirages du bruit."
+          - "Dans la zone mesurée, l’équation avec réseau fait 0,24 mm, et le polynôme 0,33 : l’écart est
+            petit, mais le réseau gagne 11 fois sur 12. Le réseau seul fait 0,57."
+          - "À 40 cm, l’équation avec réseau se trompe cette fois de 10 mm : le plus souvent, sa force
+            plafonne, et la vraie continue de monter. Un réglage de la bonne formule, lui, donne 0,1 mm."
+        image:
+          fichier: 17-air.webp
+          credit: originale
+          alt: "Titre : une force qui continue de monter. Taille de la force, en N, pour une vitesse négative, de 0 à −3
+            m/s. Bande bleu clair jusqu’à −1,6 : vitesses mesurées. Courbe verte en tirets, vraie force : elle
+            monte jusqu’à 9 N. Courbes violettes, 12 réseaux : proches de la verte dedans ; dehors, onze trop
+            basses et une trop haute. En bas : dehors, la plupart des réseaux plafonnent."
+        enSavoirPlus: >-
+          Sans rien ajouter, l’erreur vaut 6,7 mm dans la zone, et 38 mm pour le lâcher à 40 cm.
+
+
+          - polynôme à 40 cm: 6 tirages sur 12 finissent à plus d’un mètre d’erreur
+
+          - table à 40 cm: 18 mm
+
+          - mauvaise formule: régler un frottement sec sur cette force-là donne 2,2 mm dans la zone, bien plus
+          qu’un terme souple
+
+
+          ## Ce que les deux essais ont en commun
+
+
+          - dedans: un terme souple, réseau, table ou polynôme, marche bien
+
+          - dehors: tout dépend de la forme que la méthode prolonge, et les mesures n’en disent rien
+
+          - formule juste: la plus petite erreur médiane, dedans et dehors
+
+
+          Une formule fausse, elle, ne prévient pas. Il faut la comparer à un terme souple : si le terme
+          souple fait nettement mieux, la formule est à revoir.
+    questions:
+      - question: Un réseau à 10 neurones reçoit la vitesse et la position, et rend une force. Combien de réglages ?
+        reponse: 2 × 10 poids et 10 seuils à l’entrée, soit 30. Puis 10 poids et 1 constante à la sortie, soit 11. En
+          tout, 41.
+      - question: Un réseau ajouté à l’équation fait 0,3 mm, une formule à deux réglages 0,1 mm. Les capteurs ont 2 mm
+          de bruit. Que choisis-tu, et que vérifies-tu ?
+        reponse: "La formule : moins de réglages, un sens, et une meilleure tenue hors des mesures si sa forme est
+          juste. Je vérifie cette forme sur des lâchers plus hauts. Et je ne me fie pas à 0,2 mm d’écart sans
+          beaucoup d’essais."
+      - question: "Avec la force v·|v|, que vaut la vraie force à 3 m/s ? Le réseau a vu des vitesses de −1,6 à 1,0
+          m/s : quelle était la plus grande force vue, sans compter le signe ?"
+        reponse: 3 × 3 = 9 N, contre 1,6 × 1,6 = 2,6 N au plus dans les mesures. Rien, dans ces mesures, ne dit au
+          réseau que la force va plus que tripler.
+  - titre: Mémoire, raideur et chaos
+    introduction: "Notre masse est un cas facile : deux nombres, cent pas, un mouvement qui s’éteint. Une vraie
+      simulation peut suivre des millions de nombres, ou un système instable. Le retour coûte alors de la
+      mémoire, et son gradient peut devenir énorme."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: mémoire du retour
+        phrases:
+          - "Le retour a besoin de ce que l’aller a calculé. Comptons, pour un lâcher de 2 s : 100 pas de RK4,
+            quatre appels par pas. À chaque appel, il faut 2 nombres d’état et les 6 sorties des neurones."
+          - "Tout garder : 100 × 4 × 8 = 3 200 nombres. On peut aussi ne garder que les 101 états, soit 202
+            nombres, et refaire les quatre appels de chaque pas pendant le retour."
+          - Ici, c’est minuscule. Mais dix millions de nombres par état, pendant 10 000 pas, font 800
+            gigaoctets, même en ne gardant que les états.
+        formule: mémoire = pas × appels × nombres par appel
+        formuleTex: \begin{gathered} \text{mémoire} = \text{pas} \\ {} \times \text{appels} \times \text{nombres}
+          \end{gathered}
+        image:
+          fichier: 18-memoire.webp
+          credit: originale
+          alt: "Titre : ce que le retour doit retrouver. Deux barres horizontales. Tout garder : 3 200 nombres, longue
+            barre rouge. États seuls : 202 nombres, courte barre verte. Dessous : 100 pas × 4 appels × 8
+            nombres. En bas : les états seuls, puis on refait chaque pas."
+        enSavoirPlus: >-
+          Le compte vaut pour le réseau de la force manquante, qui a 6 neurones. L’adjoint lui-même tient en 2
+          nombres, et le gradient en 19 : ils ne dépendent pas du nombre de pas.
+
+
+          ## Le grand cas
+
+
+          = 10⁷ nombres × 8 octets = 80 Mo
+
+          80 Mo × 10 000 pas = 800 Go
+
+
+          ## Et le mode direct ?
+
+
+          Il ne garde rien du passé. Mais il transporte une copie de l’état par réglage. Avec 19 réglages,
+          cela fait 38 nombres de plus. Avec un million de réglages, un million de copies de l’état.
+
+
+          ## Et notre programme ?
+
+
+          « solveur.py » garde les 101 états et les quatre états d’appel de chaque pas, puis recalcule les
+          sorties des neurones. Il est entre les deux solutions.
+      - motCle: points de reprise (checkpointing)
+        phrases:
+          - Et si même les états ne tiennent pas ? On en garde quelques-uns, les points de reprise. Pour
+            retrouver un état manquant, on repart du point de reprise précédent et on recalcule.
+          - "Le compte exact existe, si l’on place les points au mieux. Pour remonter 100 pas : 100 états
+            gardés demandent 99 pas de solveur. Avec 10 états : 222 pas. Avec 5 : 316. Avec 1 : 4 950."
+          - Dix fois moins de mémoire coûte donc à peine plus de deux fois le calcul. Et le gradient reste
+            exactement celui du programme.
+        image:
+          fichier: 19-reprises.webp
+          credit: originale
+          alt: "Titre : moins de mémoire, plus de calcul. Pas de solveur pour remonter 100 pas, selon le nombre d’états
+            gardés, axes logarithmiques. Points violets : 1 état, 4 950 ; 2 états, 845 ; 5 états, 316 ; 10
+            états, 222 ; 100 états, 99. En bas : 10 fois moins d’états, 2,2 fois plus de pas."
+        enSavoirPlus: >-
+          « Pas de solveur » compte ici tous les pas d’avancée, premier aller compris.
+
+
+          ## D’où vient le compte
+
+
+          Notons P(n, s) le nombre de pas pour remonter n pas avec s états, départ compris. Avance de m pas et
+          pose un point. Remonte la fin avec s − 1 états, puis le début avec s états :
+
+
+          = m + P(n−m, s−1) + P(m, s)
+
+
+          On garde le m qui donne le plus petit total, en partant de P(1, s) = 0. Avec un seul état, on repart
+          du début chaque fois :
+
+
+          = 99 + 98 + … + 1 = 4 950
+
+
+          ## Dans les bibliothèques
+
+
+          La documentation de JAX montre un placement à plusieurs niveaux : la mémoire suit alors le
+          logarithme du nombre de pas, et le calcul est multiplié par ce même logarithme, à peu près.
+      - motCle: refaire l’aller à l’envers
+        phrases:
+          - "Une idée tentante : ne rien garder du tout. On part de l’état final, et on fait reculer le
+            solveur, avec un pas négatif. C’est le choix de l’article de 2018 sur les Neural ODE."
+          - "Avec notre frottement, 2 s dans un sens puis dans l’autre ramènent bien à 200,0 mm. Mais rends ce
+            frottement dix fois plus brusque près de l’arrêt : on revient à −311 mm au lieu de 200."
+          - Un frottement efface les différences entre deux trajectoires. À l’envers, il les amplifie, erreurs
+            de calcul comprises. Un gradient calculé sur ces états-là serait faux, sans avertissement.
+        image:
+          fichier: 20-envers.webp
+          credit: originale
+          alt: "Titre : peut-on rembobiner ? Position en mm selon le temps, de 0 à 2 s. Courbe bleue : l’aller, de 200
+            mm jusqu’au repos. Courbe rouge en tirets : le retour, frottement brusque ; elle quitte la bleue
+            et finit à −311 mm. En bas : le frottement efface, le retour amplifie."
+        enSavoirPlus: >-
+          Frottement doux : F · v/√(v² + 0,1²). Frottement brusque : F · v/√(v² + 0,01²). F vaut 1 N dans les
+          deux cas, et le pas 0,02 s.
+
+
+          Un pas dix fois plus fin ne sauve pas le second : on revient à 67 mm.
+
+
+          ## Une question discutée
+
+
+          L’article de 2018 signale le risque, propose des points de reprise, et dit ne pas l’avoir rencontré
+          en pratique. Gholami, Keutzer et Biros montrent ensuite des cas où le retour diverge. Les deux sont
+          vrais : tout dépend de ce que l’équation efface.
+
+
+          ## Un signe simple
+
+
+          On compare une fois le point retrouvé par l’aller-retour avec le vrai départ. Un grand écart
+          condamne la méthode pour ces réglages. Un petit écart ne vaut que pour eux : θ change pendant
+          l’apprentissage.
+      - motCle: terme appris raide
+        phrases:
+          - "Un réseau peut apprendre une pente très forte. Près de l’arrêt, plus le frottement est brusque,
+            plus la vitesse s’éteint vite : l’équation devient raide."
+          - "RK4 a une limite : son pas h (s), multiplié par cette rapidité λ (par seconde), doit rester sous
+            2,79. Ici, m est la masse (kg), c l’amortisseur (kg/s), F la force du frottement (N), et v₀ la
+            vitesse sous laquelle il s’adoucit (m/s). Notre frottement donne 0,24. Un frottement vingt fois
+            plus brusque donne 4,04."
+          - "Ici, le calcul n’explose pas, il ment : à 4 s, la masse revient vers le repos à 1,0 mm/s ; il dit
+            3,2. Il faut un pas plus court, ou une méthode implicite."
+        formule: h·λ ≤ 2,79, avec λ = (c + F/v₀)/m
+        formuleTex: \begin{gathered} h\,\lambda \le 2{,}79 \\ \lambda = (c + F/v_0)/m \end{gathered}
+        image:
+          fichier: 21-raideur.webp
+          credit: originale
+          alt: "Titre : trop brusque pour ce pas. Force de frottement en N selon la vitesse, de −0,3 à 0,3 m/s. Courbe
+            bleue douce, v₀ = 0,1 : h·λ = 0,24. Courbe rouge presque en marche d’escalier, v₀ = 0,005 : h·λ =
+            4,04. En bas : limite de RK4, 2,79."
+        enSavoirPlus: >-
+          Dans la formule, c = 2 kg/s, F = 1 N, m = 1 kg, et v₀ est la largeur de la zone douce : le
+          frottement vaut F · v/√(v² + v₀²). λ est en « par seconde ».
+
+
+          - v₀ = 0,1 m/s: λ = 12, h·λ = 0,24
+
+          - v₀ = 0,005 m/s: λ = 202, h·λ = 4,04
+
+
+          La limite 2,79 vient de « Systèmes raides et méthodes implicites ». Elle vaut pour une part réelle
+          qui s’éteint.
+
+
+          ## Pourquoi pas d’explosion ?
+
+
+          Dès que la vitesse sort de la zone douce, le frottement plafonne à 1 N. L’erreur reste donc bornée.
+          Une borne n’est pas une preuve de justesse : contrôle avec un pas divisé par deux.
+
+
+          ## Dériver une méthode implicite
+
+
+          Chaque pas résout une équation. On dérive l’équation résolue, et non les tours de la méthode de
+          Newton : c’est la règle vue avec √a dans « Différentiation automatique et méthode adjointe ».
+      - motCle: gradient qui explose
+        phrases:
+          - "Dernier piège : le chaos. Prends le modèle de Lorenz, et sa hauteur moyenne z. Quand le chauffage
+            ρ augmente de 1, cette moyenne monte de 1,0 environ. Voilà la pente utile."
+          - "On dérive maintenant le calcul de cette moyenne, exactement, et on regarde la taille du résultat.
+            Sur une durée de 10 : environ 100. Sur 20 : environ un million. Sur 40 : environ dix mille
+            milliards."
+          - "Ce gradient n’a pas de faute : il décrit une trajectoire dont le moindre écart double sans cesse.
+            Il est exact, et inutile pour régler ρ. Avec du chaos, garde des fenêtres courtes, sous l’horizon
+            de prévision."
+        image:
+          fichier: 22-chaos.webp
+          credit: originale
+          alt: "Titre : exact, et inutile. Taille du gradient selon la durée, de 5 à 40, axe vertical logarithmique.
+            Points violets qui montent presque en ligne droite : environ 10, 100, 10⁶, 10⁹ et 10¹³. Ligne
+            verte en tirets à 1 : pente utile. En bas : modèle de Lorenz, médiane de 200 départs."
+        enSavoirPlus: >-
+          Les tailles sont des médianes sur 200 départs, au facteur 10 près.
+
+
+          Le modèle et ses réglages viennent de « Bifurcations et chaos » : ρ = 28, tout est sans unité, temps
+          compris. Deux trajectoires voisines s’y écartent en moyenne comme e^(0,906·t).
+
+
+          = e^(0,906 × 20) ≈ 7 × 10⁷
+
+          e^(0,906 × 40) ≈ 5 × 10¹⁵
+
+
+          La moyenne sur la durée adoucit un peu cette croissance, mais ne l’arrête pas.
+
+
+          ## La pente utile
+
+
+          On simule 200 départs avec ρ = 30, puis avec ρ = 26, assez longtemps, et on divise la différence des
+          moyennes par 4. Des moyennes de beaucoup de départs restent stables.
+
+
+          ## Que faire ?
+
+
+          - couper: des fenêtres courtes, qui repartent des mesures
+
+          - comparer: la pente obtenue par différences entre longues moyennes
+
+          - se méfier: un raccourci coupe aussi l’effet lointain des réglages, et peut fausser la pente
+
+
+          Metz et ses collègues, cités en source, décrivent ce problème dans plusieurs domaines.
+    questions:
+      - question: Une simulation a 2 millions de nombres par état et 5 000 pas. Combien de mémoire pour garder tous
+          les états, à 8 octets par nombre ?
+        reponse: "2 000 000 × 8 = 16 Mo par état. Fois 5 000 : 80 Go. Si c’est trop, on pose des points de reprise."
+      - question: Avec deux états gardés, départ compris, quel est le nombre de pas pour remonter 3 pas ? Essaie les
+          deux places possibles du second point.
+        reponse: "Point après 1 pas : 1 pas pour y aller, puis 1 pas pour remonter les deux derniers depuis ce point :
+          2 en tout. Point après 2 pas : 2 pas, le dernier se remonte tout de suite, puis 1 pas depuis le
+          départ : 3. Le mieux est 2."
+      - question: Le gradient d’une simulation passe toutes les vérifications, mais il vaut un milliard et change de
+          signe quand on allonge un peu la durée. Où cherches-tu ?
+        reponse: "Du côté du système : un chaos ou une instabilité amplifie les petits écarts. Le gradient peut être
+          exact et inutile. On compare avec la pente entre deux longues moyennes, et on raccourcit les
+          fenêtres."
+  - titre: Vérifier la trajectoire
+    introduction: "Un entraînement réussi s’arrête sur une petite erreur. Elle dit que le modèle suit les mesures,
+      pas qu’il prévoit. Il faut le laisser continuer seul : plus longtemps, d’ailleurs, et en regardant aussi
+      l’énergie."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: au-delà des mesures
+        phrases:
+          - Dans ce simulateur, un seul lâcher, à 20 cm, a été mesuré. Tu choisis combien de temps, de 0,3 à 2
+            s, et ce que l’équation contient de physique.
+          - Les points sont les mesures. Une courbe est l’équation apprise, qui continue seule jusqu’à 4 s.
+            L’autre est la vraie masse.
+          - Fais ta prévision, puis va jusqu’à la fin. Les réseaux ont été entraînés d’avance ; le simulateur
+            ne fait que les suivre avec RK4.
+        simulation: au-dela-des-mesures
+        image:
+          fichier: 23-apres.webp
+          credit: originale
+          alt: "Titre : que se passe-t-il ensuite ? Position en cm selon le temps, de 0 à 4 s. Points orange de 0 à 0,6
+            s : mesures. Après, une grande zone grise avec un point d’interrogation. En bas : mesuré 0,6 s,
+            prévu jusqu’à 4 s."
+        enSavoirPlus: >-
+          Le plan de phase met la position en travers et la vitesse vers le haut. Une masse qui oscille et
+          s’éteint y dessine une spirale vers le centre.
+
+
+          ## Les trois parts de physique
+
+
+          - aucune: le réseau de 42 réglages donne toute la pente
+
+          - physique et réseau: 19 réglages pour la force manquante
+
+          - physique réglée: ressort et amortisseur, 2 réglages
+
+
+          Le départ et le bruit sont les mêmes pour les trois. Le tirage du bruit a la graine 2026, fixée
+          d’avance. Un autre tirage donnerait d’autres courbes ; la carte suivante en compare vingt.
+
+
+          Une durée de 0,6 s contient presque une oscillation complète. À 2 s, la masse est quasiment arrêtée.
+      - motCle: durée jamais vue
+        phrases:
+          - "Refaisons l’essai avec 20 tirages du bruit, de 0 à 4 s. Après 0,3 s de mesures, le réseau seul se
+            trompe de 45 mm en médiane, et de plus de 1 m dans 4 cas, dont celui du simulateur. Avec la
+            physique et un réseau : 16. Avec la physique réglée, sans réseau : 8."
+          - "Quand les mesures manquent, le plus simple gagne donc. À partir de 0,6 s, l’équation avec réseau
+            passe devant : 4,2 mm, contre 7,1, dans 17 tirages sur 20."
+          - "Après 2 s : 1,1 mm pour le réseau seul, 0,8 avec la physique. La physique réglée reste à 5,6 : il
+            lui manque toujours une force."
+        image:
+          fichier: 24-juger.webp
+          credit: originale
+          alt: "Titre : erreur jusqu’à 4 s. Erreur en mm selon la durée mesurée, 0,3, 0,6, 1 et 2 s, axes
+            logarithmiques. Rouge, réseau seul : 45, 17, 4,3, 1,1. Violet, physique et réseau : 16, 4,2, 1,9,
+            0,8. Bleu, physique réglée : 8,1, 7,1, 6,0, 5,6. Des traits verticaux vont du meilleur au pire
+            tirage ; l’un sort du cadre. En bas : selon la durée mesurée ; 20 tirages."
+        enSavoirPlus: >-
+          Avec 0,3 s de mesures et le réseau seul, l’erreur va de 16 mm à 2,5 m selon le tirage. Elle dépasse
+          10 cm dans 7 cas sur 20. Regarde aussi la fin : vers 4 s, 4 réseaux sur 20 sont à plus de 1 m du
+          repos, et 16 à moins de 15 cm.
+
+
+          ## L’erreur d’entraînement ne prévient pas
+
+
+          Sur les trois lâchers du chapitre 3, l’écart avec les mesures apprises vaut 2,2 mm pour le réseau
+          seul, et 2,0 avec la physique. C’est le niveau du bruit : les deux ont l’air parfaits. À 40 cm, l’un
+          se trompe de 32 mm, l’autre de 0,8.
+
+
+          ## Trois jugements à séparer
+
+
+          - autre départ: même zone, autre chemin
+
+          - durée plus longue: on continue après la dernière mesure
+
+          - autre zone: plus haut, plus vite ; le plus dur
+
+
+          Dis toujours lequel tu as fait.
+      - motCle: contrôle par l’énergie
+        phrases:
+          - "Notre masse perd de l’énergie, sans jamais en gagner : aucun moteur ne la pousse. L’énergie
+            mécanique, ressort plus mouvement, doit donc toujours descendre."
+          - On vérifie cela sans connaître la vraie trajectoire. Sur les quatre départs du jugement, 13
+            réseaux seuls sur 20 font remonter l’énergie de plus de 1 mJ, et l’un d’eux de 116 mJ.
+          - "Avec la physique gardée, aucun des 20 ne dépasse 1 mJ. Le réseau seul ne sait pas qu’une masse
+            libre ne peut pas se pousser elle-même : les mesures ne l’ont pas assez dit."
+        formule: E = ½·m·v² + ½·k·x²
+        formuleTex: E = \tfrac12\,m\,v^2 + \tfrac12\,k\,x^2
+        image:
+          fichier: 25-energie.webp
+          credit: originale
+          alt: "Titre : l’énergie doit descendre. Énergie en J selon le temps, de 0 à 1 s, pour un départ à 17 cm et 0,5
+            m/s. Courbe verte : équation avec réseau, elle descend. Courbe rouge : réseau seul, elle remonte
+            par endroits. En bas : le pire des 20 tirages."
+        enSavoirPlus: >-
+          E est l’énergie, en joules, m = 1 kg et k = 100 N/m. Au lâcher de 20 cm, elle vaut 2 J.
+
+
+          ## Où cherche-t-on ?
+
+
+          On peut aussi regarder la pente apprise, sans simuler. En chaque état, elle fait monter ou descendre
+          E. Dans le disque où E reste sous 2 J, 18 réseaux seuls sur 20 ont une zone où l’énergie monte. Chez
+          l’un d’eux, elle couvre 13 % du disque. Avec la physique gardée, aucune zone.
+
+
+          ## D’autres contrôles du même genre
+
+
+          - repos: la masse finit-elle à 0 ?
+
+          - symétrie: lâcher à −20 cm donne-t-il l’image miroir ?
+
+          - pas: la courbe change-t-elle si on le divise par deux ?
+
+
+          ## Une limite
+
+
+          Une énergie qui descend ne prouve pas que la trajectoire est juste. L’équation sans la force
+          manquante passe ce contrôle, et se trompe de 14,9 mm.
+      - motCle: terme identifiable ou non
+        phrases:
+          - Et si l’on se trompait sur la physique « connue » ? Entraînons trois fois, en supposant un
+            amortisseur c de 0, de 2, puis de 4 kg/s. Le vrai vaut 2.
+          - Les trois trajectoires se ressemblent à moins de 1 mm. Mais la force apprise à 1 m/s vaut 3,2 N,
+            puis 1,2, puis −0,8 N. Le réseau a comblé notre erreur, sans rien dire.
+          - "Seule la somme est connue : 3,2 N chaque fois. Les mesures voient la force totale liée à la
+            vitesse, pas son partage. Pour séparer l’amortisseur du frottement, il faut une autre
+            information."
+        formule: "N(v) + c·v : seule somme connue"
+        formuleTex: \begin{gathered} N(v) + c\,v \\ \text{seule somme connue} \end{gathered}
+        image:
+          fichier: 26-sens.webp
+          credit: originale
+          alt: "Titre : trois réponses, une seule trajectoire. Force à 1 m/s, en N, pour trois amortisseurs supposés.
+            Barres en deux morceaux, amortisseur en bleu et réseau en violet. c = 0 : 0 et 3,2. c = 2 : 2 et
+            1,2. c = 4 : 4 et −0,8. Ligne verte en tirets à 3,2 : la somme. En bas : seule la somme est
+            mesurée."
+        enSavoirPlus: >-
+          N est la force du réseau, en newtons, c l’amortisseur supposé, en kg/s, et v la vitesse, en m/s. La
+          vraie somme à 1 m/s vaut 2 × 1 + 0,995 = 3,0 N ; ce tirage du bruit donne 3,2.
+
+
+          C’est la confusion vue dans « Calibrer un modèle avec son défaut » : un paramètre et un terme
+          d’écart qui peuvent faire le même travail.
+
+
+          ## Comment séparer ?
+
+
+          - mesurer à part: l’amortisseur seul, sur un banc
+
+          - imposer une forme: un frottement qui plafonne ne peut pas imiter une droite à grande vitesse
+
+          - freiner le réseau: lui demander d’être petit, ce qui choisit un partage, sans prouver qu’il est
+          vrai
+
+
+          ## Et pour prévoir ?
+
+
+          Si l’on reste dans la zone mesurée, le partage ne change presque rien à la prévision. Il compte si
+          l’on change l’amortisseur, ou si l’on veut donner un sens à la force apprise.
+      - motCle: un réseau dans le solveur ?
+        phrases:
+          - "Oui, et cela aide dans un cas précis : on connaît une partie de l’équation, pas la forme du
+            reste."
+          - "Ici, sur des départs neufs dans la zone mesurée, l’erreur est passée de 14,9 à 0,27 mm, contre
+            0,8 sans physique. Si l’on devine la formule, un ajustement à deux réglages suffit : 0,08 mm."
+          - "À 40 cm, rien n’est garanti : 0,8 mm avec un frottement, 10 avec l’autre force. Et avec 0,3 s de
+            mesures seulement, retoucher le ressort et l’amortisseur fait mieux que le réseau. Tout cela vaut
+            pour deux inconnues, un bruit de 2 mm et des forces inventées."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Titre : quel outil, et quand ? Trois lignes. Formule connue : un ajustement simple. Une partie connue :
+            équation et réseau. Rien de connu : réseau seul, près des mesures. En bas : dans tous les cas,
+            juge sur des départs neufs."
+        enSavoirPlus: >-
+          ## Dans l’ordre
+
+
+          - écris la physique sûre: chaque terme connu est un terme que le réseau n’a pas à apprendre
+
+          - essaie d’abord simple: retoucher les paramètres, puis une formule, un polynôme ou une table
+
+          - ajoute un réseau: si le terme simple laisse une erreur nette, et si les mesures couvrent la zone
+          utile
+
+          - commence court: allonge ensuite les fenêtres, avec un gradient vérifié
+
+          - juge ailleurs: départs, durées et énergie, jamais la seule erreur d’entraînement
+
+
+          ## Ce qui changerait la réponse
+
+
+          Avec beaucoup d’inconnues, un polynôme ou une table deviennent vite trop gros, et un réseau peut
+          reprendre l’avantage. Avec un système chaotique, même un bon modèle ne prévoit la trajectoire que
+          sur un temps court.
+
+
+          Une autre leçon, sur la découverte de lois, cherche à remplacer le réseau par une formule lisible.
+    questions:
+      - question: Sur les mesures apprises, le réseau seul laisse 2,2 mm d’écart et l’équation avec réseau 2,0 mm. Le
+          bruit vaut 2 mm. Peut-on choisir entre les deux ?
+        reponse: "Presque pas : les deux suivent les mesures au niveau du bruit. Il faut les juger ailleurs. À 40 cm,
+          l’un se trompe de 32 mm et l’autre de 0,8."
+      - question: La masse est à 10 cm avec une vitesse de 1 m/s. Quelle est son énergie ? Un modèle la fait passer
+          ensuite à 11 cm avec 1 m/s, sans rien pousser. Qu’en dis-tu ?
+        reponse: "½ × 1 × 1² + ½ × 100 × 0,1² = 1 J. Puis 0,5 + 0,605 = 1,105 J : l’énergie a monté de 0,1 J. Une
+          masse libre ne peut pas le faire ; le modèle est à rejeter ici."
+      - question: Avec un amortisseur supposé de 3 kg/s, quelle force apprise attends-tu à 1 m/s, si la somme mesurée
+          vaut 3,2 N ?
+        reponse: "3,2 − 3 × 1 = 0,2 N. La trajectoire serait à peu près la même : cette petite force ne prouve pas que
+          le frottement est faible."
+      - question: Une machine a une loi de frottement connue du fabricant, à deux coefficients. On te propose un
+          réseau de 10 000 réglages dans le solveur. Que réponds-tu ?
+        reponse: Je règle d’abord les deux coefficients, et je juge sur des essais neufs. Si l’erreur qui reste
+          dépasse nettement le bruit, j’ajoute un terme souple, et je compare.

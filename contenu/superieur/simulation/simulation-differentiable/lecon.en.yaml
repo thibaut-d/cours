@@ -1,0 +1,1330 @@
+# Leçon en brouillon (vague 9, leçon X3).
+# Public : supérieur, avancé. Frontière : réseaux informés par la physique, substituts d’EDP et découverte de lois sont dans d’autres leçons.
+# Exemple : l’oscillateur du parcours (1 kg, 100 N/m, 2 kg/s). Les forces manquantes, v / √(v² + 0,01) et v·|v|, en newtons, sont inventées ; mesures fabriquées, bruit 2 mm et 0,02 m/s (écarts types).
+# Lettres : θ réglages, L perte (sans unité), μ adjoint, A jacobienne, N réseau, F force de frottement (N), h pas, E énergie (J), ρ réglage de Lorenz.
+# Protocole du duel : au plus six variantes par méthode, choisies sur un quatrième lâcher bruité ; jugement sur des départs jamais vus ; 20 tirages (12 pour la seconde force). Table et seconde force ajoutées après un premier duel.
+# Nombres : scripts/simulation/simulation-differentiable.py ; réglages appris enregistrés dans simulation-differentiable-reseaux.json.
+titre: Differentiable simulation and Neural ODEs
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 109
+langue: en
+statut: brouillon
+resume: A force is missing from your equation. Let a small network learn it inside the solver, then compare
+  with simpler fits and judge the prediction beyond the measurements.
+sources:
+  - libelle: "Chen et al. (2018) · Neural Ordinary Differential Equations: continuous adjoint, constant memory by
+      going back in time, caveat on reconstructed trajectories"
+    url: https://arxiv.org/abs/1806.07366
+  - libelle: "Gholami, Keutzer and Biros (2019) · ANODE: unstable rewind, gradients that differ with the order
+      “differentiate, discretise”, checkpoints"
+    url: https://arxiv.org/abs/1902.10298
+  - libelle: "Rackauckas et al. (2020) · Universal Differential Equations for Scientific Machine Learning: known
+      equation and learned term, then search for a formula"
+    url: https://arxiv.org/abs/2001.04385
+  - libelle: "Sapienza et al. (2024) · Differentiable Programming for Differential Equations, a Review: discrete
+      or continuous adjoint, choice by number of settings, chaos"
+    url: https://arxiv.org/abs/2406.09699
+  - libelle: "Turan and Jäschke (2021) · Multiple shooting for training neural differential equations: flattened
+      curves on long oscillations, short windows"
+    url: https://arxiv.org/abs/2109.06786
+  - libelle: "Metz et al. (2021) · Gradients are Not All You Need: exact but enormous gradients in a chaotic system"
+    url: https://arxiv.org/abs/2111.05803
+  - libelle: "JAX · Gradient checkpointing: checkpoints on several levels, memory and computation"
+    url: https://docs.jax.dev/en/latest/gradient-checkpointing.html
+introduction: >-
+  A mass swings on the end of a spring. Your equation predicts its motion, but the real mass stops sooner.
+  Something is slowing it down, and you do not have the formula. What if we trained a network inside the
+  solver?
+
+
+  The network would give the missing force, the solver would turn it into a trajectory, and we would correct
+  the network from the measurements. For that, the whole simulation must be differentiated. We must also find
+  out whether the result predicts anything, or only repeats the measurements.
+
+
+  You need the adjoint from “Automatic differentiation and the adjoint method”, the network and the way of
+  judging from “Learning from scientific data”, and RK4 from “Simulating a differential equation”. Stiffness
+  comes from “Stiff systems and implicit methods”, the predictability horizon from “Bifurcations and chaos”.
+  Three of the four programs use NumPy, and the last one SciPy as well. You can skip them.
+
+
+  By the end, you will be able to learn a missing term, choose the length of the windows, and say when a
+  simple fit is enough. The two missing forces and all the measurements are invented: so we know the truth,
+  and we can judge.
+chapitres:
+  - titre: Differentiating through a solver
+    introduction: A force is missing from our equation. To tune it on measurements, we need to know how the
+      trajectory changes when that force changes. But the trajectory comes out of a solver, a loop of hundreds
+      of calculations. Can we differentiate a whole loop?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: missing term
+        phrases:
+          - A 1 kg mass hangs on a 100 N/m spring, with a 2 kg/s damper. We pull it, let it go, and record its
+            position x and its velocity v.
+          - "The known equation predicts wide swings. The real mass stops sooner: a force g(v) slows it down
+            too, and our equation leaves it out."
+          - "Here we invented g: a friction of about 1 N, opposing the velocity. We know it; the person
+            measuring does not."
+        formule: x″ = −100·x − 2·v − g(v)
+        formuleTex: x'' = -100\,x - 2\,v - g(v)
+        image:
+          fichier: 01-manque.webp
+          credit: originale
+          alt: "Title: something is missing. Position in cm against time, from 0 to 2 s, for a release at 20 cm. Grey
+            dashed curve, known equation: it swings for a long time. Blue dots, measurements: they die out
+            sooner. At the bottom: the real mass stops sooner."
+        enSavoirPlus: >-
+          The invented force is a dry friction, smoothed near rest, in newtons, with v in m/s:
+
+
+          = g(v) = v / √(v² + 0.01)
+
+
+          - at 1 m/s: 0.995 N
+
+          - at 0.1 m/s: 0.71 N
+
+          - at rest: 0 N
+
+
+          ## The measurements
+
+
+          Three releases, from 10, 15 and 20 cm, with no initial velocity. The state is recorded every 0.02 s
+          for 2 s. The noise is drawn at random: its standard deviation is 2 mm on position and 0.02 m/s on
+          velocity. The start itself is exact, because a stop sets it.
+
+
+          ## What does the omission cost?
+
+
+          On four starts never measured, followed for 4 s, the equation without g is off by 14.9 mm. That is
+          the typical error on position. The whole lesson tries to bring this number down.
+      - motCle: differentiable programming
+        phrases:
+          - "Put settings θ (theta) into the equation. The solver computes the trajectory. We compare it with
+            the measurements: a single number comes out, the loss L. The smaller L is, the better the
+            trajectory fits."
+          - Each solver step is made of simple operations that we know how to differentiate. So the whole
+            program can be differentiated, from L back to θ.
+          - Writing a program so that it can be differentiated from end to end, then tuning what is inside it,
+            is differentiable programming.
+        image:
+          fichier: 02-derivable.webp
+          credit: originale
+          alt: "Title: a simulation you can differentiate. Four boxes linked by blue arrows: settings θ, solver,
+            trajectory, loss L. Below them, a long purple arrow goes back from L to θ: slope of L. At the
+            bottom: adjust θ with this slope, then repeat."
+        enSavoirPlus: >-
+          “Automatic differentiation and the adjoint method” gave the two tools:
+
+
+          - forward mode: one pass per setting, nothing to keep
+
+          - reverse mode: a single return trip for all the settings, but the states must be kept
+
+
+          The loss is a single number. As soon as θ holds many settings, the return trip is therefore the
+          right tool.
+
+
+          ## And with few settings?
+
+
+          A 2024 review, listed in the sources, recommends forward mode while settings and unknowns together
+          stay below about fifty; this threshold moves with the tools. Our networks give 21 and 44 with the
+          two unknowns: they are below it. We use the return trip anyway, because it is the one that scales
+          up.
+
+
+          ## What θ can be
+
+
+          A coefficient, a table of values, a polynomial or the weights of a network: the gradient is computed
+          the same way.
+      - motCle: discrete adjoint
+        phrases:
+          - "Let us start with a single setting: F, the friction force, in newtons. The question: how much
+            does the position at 1 s move if F grows a little?"
+          - "First route: differentiate the program. One Euler step of length h goes from state uₖ, position
+            and velocity, to uₖ₊₁. The return trip starts from the end and walks back step by step, with the
+            adjoint μₖ: the effect, on the final position, of a small change in uₖ."
+          - A is the Jacobian of the equation, its slopes with respect to x and v; Aᵀ is its transpose. Here
+            it is computed at the start of the step, at uₖ, just as the forward run did.
+        formule: μₖ = μₖ₊₁ + h·A(uₖ)ᵀ·μₖ₊₁
+        formuleTex: \mu_k = \mu_{k+1} + h\,A(u_k)^{\mathsf T}\mu_{k+1}
+        image:
+          fichier: 03-programme.webp
+          credit: originale
+          alt: "Title: differentiate the program. Three boxes, u₀, u₁, u₂, linked by blue arrows: the forward run.
+            Below, μ₀, μ₁, μ₂ linked by purple arrows to the left: the way back. Grey arrows go down from u₀
+            and u₁ to the backward steps: A(u₀), A(u₁). At the bottom: A at the start of each step."
+        enSavoirPlus: >-
+          The Euler step reads uₖ₊₁ = uₖ + h · f(uₖ; F), where f gives the two slopes, v and the acceleration.
+          A small change in uₖ is passed on like this:
+
+
+          = δuₖ₊₁ = (I + h·A(uₖ)) · δuₖ
+
+
+          I is the identity matrix. The way back uses the transpose: that is the formula on the card.
+
+
+          ## The slope with respect to F
+
+
+          F acts at every step, through the acceleration alone: −F · v/√(v² + 0.01). So we add up, step after
+          step:
+
+
+          = −h · μᵥ · vₖ/√(vₖ² + 0.01)
+
+
+          μᵥ is the second component of μₖ₊₁, the one for velocity.
+
+
+          ## Where the way back starts
+
+
+          We measure the position at 1 s. So at the end, μ equals (1, 0): the position counts for 1, the
+          velocity for 0.
+      - motCle: continuous adjoint
+        phrases:
+          - "Second route: forget the program and differentiate the differential equation. This gives another
+            equation, for the adjoint μ(t). It is solved by going back in time, with any solver."
+          - "Take Euler again. The solver starts from time tₖ₊₁ and steps backwards. So it reads A at that
+            time: at uₖ₊₁, not at uₖ."
+          - "A single difference: one index. The first route differentiates what the program computed. The
+            second approximates the derivative of the true solution."
+        formule: dμ/dt = −Aᵀ·μ; μₖ = μₖ₊₁ + h·A(uₖ₊₁)ᵀ·μₖ₊₁
+        formuleTex: \begin{gathered} \dfrac{d\mu}{dt} = -A^{\mathsf T}\mu \\ \mu_k = \mu_{k+1} +
+          h\,A(u_{k+1})^{\mathsf T}\mu_{k+1} \end{gathered}
+        image:
+          fichier: 04-equation.webp
+          credit: originale
+          alt: "Title: differentiate the equation. The same boxes, u₀, u₁, u₂ and μ₀, μ₁, μ₂. This time, red arrows go
+            down from u₁ and u₂: A(u₁), A(u₂). At the bottom: A at the end of each step."
+        enSavoirPlus: >-
+          The names vary from book to book:
+
+
+          - program’s adjoint: discrete adjoint, “discretise-then-differentiate”: cut into steps, then
+          differentiate
+
+          - continuous adjoint: adjoint of the equation, “differentiate-then-discretise”: differentiate, then
+          cut into steps
+
+
+          ## Where does the equation for μ come from?
+
+
+          Take a small gap δu between two solutions. It follows dδu/dt = A·δu. We want the product μ · δu to
+          stay constant, because it measures the final effect of the gap. Its slope is:
+
+
+          = dμ/dt · δu + μ · (A·δu)
+
+
+          It is zero for every δu if dμ/dt = −Aᵀ·μ.
+
+
+          ## The advantage of the second route
+
+
+          The backward solver can choose its own step, or its own method. It does not need to know the details
+          of the forward run. This is the route taken by the 2018 paper on Neural ODEs.
+      - motCle: two gradients, one gap
+        phrases:
+          - The program computes the slope of the position at 1 s, in millimetres per newton. The first column
+            is the check, by finite differences. The second differentiates the program, the third
+            differentiates the equation.
+          - "With h = 0.01 s: 40.08, then 40.08, then 37.21. The second column is the true slope of this
+            program. The third is 2.9 away from it, then 1.2 and 0.6 as h is halved."
+          - "The slope of the true solution is 31.90. Neither reaches it: Euler itself is too coarse. An exact
+            gradient of the program keeps the program’s error."
+        code: code/gradient.py
+        image:
+          fichier: 05-mesure.webp
+          credit: originale
+          alt: "Title: two routes, two slopes. Slope in mm per newton against the step h, from 0.01 to 0.001 s. In
+            purple, the program: 40.1, 35.5, 33.6, 32.6. In red, the equation: 37.2, 34.2, 33.0, 32.3. Green
+            dashed line: true solution, 31.9. At the bottom: they meet as h shrinks."
+        enSavoirPlus: >-
+          Here the equation even lands a little closer to the true slope. That is not a rule: at 0.5 s instead
+          of 1 s, the program is closer.
+
+
+          ## Which one should tune θ?
+
+
+          A descent tries to lower the number that the program computes. The program’s gradient is the slope
+          of that very number. The other is the slope of a neighbouring number. Very close to the bottom, the
+          difference can make the descent hesitate.
+
+
+          ## The check
+
+
+          Finite differences redo the forward run with F slightly larger and slightly smaller. They check the
+          program’s gradient. A correct continuous adjoint will fail this check unless the step is very small.
+
+
+          ## Reading the program
+
+
+          The names are French:
+
+
+          - aller: the forward run; the Euler states, kept in a list
+
+          - retour: the way back
+
+          - decalage: the shift; 0 reads the state at the start of the step, 1 at the end
+    questions:
+      - question: A colleague differentiates the equation, then checks the gradient by finite differences. The gap
+          never drops below 3%, whatever small change is tried. Is the calculation necessarily wrong?
+        reponse: "No. Finite differences give the slope of the program, while the colleague approximates that of the
+          true solution. To decide, halve the solver step: if the gap shrinks clearly, the two routes are
+          converging. If it does not move, there is a mistake."
+      - question: With h = 0.005 s, the program gives 35.47 and the equation 34.24 mm per newton. What gap do you
+          predict at h = 0.0025 s?
+        reponse: "The gap is 1.23. Euler is of order 1: halving the step roughly halves the gap, to about 0.6. The
+          program gives 33.58 and 33.03: 0.55."
+      - question: The program’s gradient is checked to within 0.01. Can we say that the force F found will be right?
+        reponse: Not from that alone. The gradient describes the program, with its overly long step and its incomplete
+          equation. It helps to find the best F for this program. We still have to shorten the step, then
+          judge on other measurements.
+  - titre: A learned dynamics
+    introduction: "We can differentiate through the solver. Let us take the idea all the way: forget the spring,
+      the damper and the friction, and let a network learn the whole equation from the measurements."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: Neural ODE
+        phrases:
+          - "An ordinary network gives an answer. Here it gives a slope. We show it the state u, position and
+            velocity. It answers: “this is the direction and the pace at which the state changes”."
+          - A solver follows that slope, step after step, and draws the trajectory. An equation whose slope is
+            a network is called a neural ordinary differential equation, or Neural ODE.
+          - "Ours is small: 8 neurons, 42 settings. It knows nothing about the spring."
+        formule: du/dt = N(u; θ)
+        formuleTex: \dfrac{du}{dt} = N(u\,;\theta)
+        image:
+          fichier: 06-neural.webp
+          credit: originale
+          alt: "Title: the network gives the slope. The phase plane: position in cm, velocity in m/s. Grey arrows, one
+            per place, turn around the centre. A blue curve starts at 20 cm and spirals into the centre,
+            following them. At the bottom: the solver follows the arrows."
+        enSavoirPlus: >-
+          The network has one hidden layer of 8 neurons, with tanh, as in “Learning from scientific data”. Its
+          inputs are 10·x and v, both in m/s, so that they have the same size.
+
+
+          = input: 2 × 8 + 8 = 24
+
+          output: 2 × 8 + 2 = 18
+
+          24 + 18 = 42
+
+
+          ## Why go through a solver?
+
+
+          - free dates: the measurements may fall at irregular times
+
+          - free step: the solver or the step can change after training, if the training step was fine enough
+
+
+          The “Neural network atlas” presents other families of networks. Here, one small network is called
+          four times per RK4 step.
+
+
+          ## A hidden assumption
+
+
+          The state must contain everything that decides what comes next. With position alone, the same input
+          would have two possible futures: on the way out and on the way back.
+      - motCle: training inside the solver
+        phrases:
+          - The loss L compares the trajectory with the measurements, at every time. It is the mean of the
+            squared gaps, on 10·x and on v.
+          - On the way out, each RK4 step calls the network four times. The way back redoes these four calls
+            in reverse order. At each measured time, it adds the gap with the measurement as it passes.
+          - "The program holds this forward run and this way back. It works for any equation: it needs a
+            function f and its backward version. Its output checks the forward run on the known spring: it
+            finds the exact position to within 0.01 mm."
+        formule: L = mean of (10·Δx)² and (Δv)²
+        formuleTex: L = \text{mean of } (10\,\Delta x)^2 \text{ and } (\Delta v)^2
+        code: code/solveur.py
+        image:
+          fichier: 07-solveur.webp
+          credit: originale
+          alt: "Title: four calls, both ways. Four boxes, a, b, c, d, linked by blue arrows from left to right: out.
+            Below, purple arrows from right to left: back, d, c, b, a. On the right, an orange dot: gap with
+            the data. At the bottom: one RK4 step, four network calls."
+        enSavoirPlus: >-
+          Δx and Δv are the gaps between the trajectory and the measurement. The factor 10 brings the position
+          to the size of the velocity. With a noise of 2 mm and of 0.02 m/s, each term then keeps a noise of
+          0.02: even a perfect equation leaves L near:
+
+
+          = 0.02² = 0.0004
+
+
+          ## Tuning θ
+
+
+          We use L-BFGS, a quasi-Newton method from “Newton, quasi-Newton and nonlinear fitting”. It needs L
+          and its gradient. A stochastic gradient would be useful if there were thousands of releases.
+
+
+          ## Reading the program
+
+
+          The names are French:
+
+
+          - H: the step, 0.02 s
+
+          - aller, retour: the forward run and the way back
+
+          - etapes: the four states where the network is called, for each step
+
+          - dL: the slope of the loss with respect to each computed state
+
+          - mu: the adjoint; g: the gradient with respect to θ
+
+          - f_adjoint: receives an adjoint, and returns its share for the state and for θ
+      - motCle: window length
+        phrases:
+          - "We can compare the whole trajectory with the measurements, over 2 s. We can also cut it into
+            windows: each one starts again from a measurement."
+          - "We trained the network alone 10 times, with a different noise and different starting settings
+            each time, then judged it on new starts. With 0.04 s windows, the median error is 2.3 mm. With 0.4
+            s: 0.97. With 2 s: 0.68."
+          - "So here, longer is better at the median. But 2 s beats 0.4 s only 7 times out of 10. And at 1 s
+            and at 2 s, one of the ten networks failed: more than 2 cm of error. A single training proves
+            nothing."
+        image:
+          fichier: 08-fenetres.webp
+          credit: originale
+          alt: "Title: how long should a window be? Error in mm against window length, logarithmic axes. Purple dots,
+            the median, going down from 2.3 at 0.04 s to 0.68 at 2 s. A vertical line runs from the best to
+            the worst training; it rises above 20 at 1 s and at 2 s. At the bottom: network alone, 10
+            trainings."
+        enSavoirPlus: >-
+          A very short window has two defects. Its start is a measurement, with its 2 mm of noise. And in 0.04
+          s the mass moves little: an error in the slope hardly shows behind that noise.
+
+
+          ## The two failures
+
+
+          They come from the starting settings: with the same noise and another start, the error drops to 0.79
+          and 1.1 mm. With the physics and a network, there is no failure, and 2 s beats 0.4 s 10 times out of
+          10: 0.34 against 0.59 mm.
+
+
+          ## Why cut at all?
+
+
+          - fewer false troughs: this is the subject of the next card
+
+          - grouped computation: the windows are computed side by side, at the same time
+
+          - well-behaved gradient: it only goes through a few steps
+
+
+          ## How to choose
+
+
+          We try several lengths, and a release kept aside picks the best. It is called “multiple shooting” if
+          each window must also meet the next; we do not require it.
+      - motCle: local minimum
+        phrases:
+          - Why not always take the longest window? Take a spring with no friction at all, whose stiffness k
+            we are looking for. The true value is 100 N/m.
+          - "Over 1 s, the error against k has a single trough between 20 and 300 N/m: a descent starting
+            between 40 and 200 finds it. Over 4 s, it has eight. Starting from 60 N/m, a descent stops near
+            65, in a false trough."
+          - "A spring that is slightly too soft ends up a whole swing behind: the curve matches again by
+            chance. So start short, then lengthen. For the stiffness of our damped mass, this trap does not
+            exist: it stops too soon."
+        image:
+          fichier: 09-creux.webp
+          credit: originale
+          alt: "Title: a long window has false troughs. Error in cm against the stiffness k, from 20 to 300 N/m. Blue
+            curve, 1 s: a single trough, at 100. Red curve, 4 s: eight troughs; the one at 100 goes down to
+            zero, the others stay high. At the bottom: start short, then lengthen."
+        enSavoirPlus: >-
+          The calculation: the position is 0.2 · cos(√k · t), read every 0.02 s, without noise. The error is
+          the typical gap with the curve for k = 100.
+
+
+          - 1 s: one trough, at 100
+
+          - 2 s: four troughs, at 37, 100, 189 and 284
+
+          - 4 s: eight troughs, at 22, 41, 65, 100, 143, 184, 230 and 280
+
+
+          ## The same trouble, with a network
+
+
+          Turan and Jäschke, listed in the sources, show a network trained on long oscillations: it ends up
+          with a flat curve through the middle of the data. Cutting into windows gets it going again.
+
+
+          ## And with our mass?
+
+
+          We drew the same plot for the damped mass, from 10 to 400 N/m, over 0.2, 0.5, 1 and 2 s: a single
+          trough each time. The remedy is only needed if the motion lasts several oscillations.
+      - motCle: network alone, after three releases
+        phrases:
+          - We train the network alone on the three 2 s releases. Then we judge it on four starts never
+            measured, from the same height or lower, for 4 s.
+          - "Its typical error on position is 0.8 mm, against 14.9 for the equation without g. We repeated the
+            experiment with 20 draws of the noise: it ranges from 0.4 to 1.5 mm. Without a line of physics,
+            that is remarkable."
+          - "But release the mass from 40 cm, twice as high as the measurements: the typical error rises to 32
+            mm, and goes up to 56. Up there, the network has seen nothing."
+        image:
+          fichier: 10-seul.webp
+          credit: originale
+          alt: "Title: good where it has looked. The phase plane: position in cm, velocity in m/s. A light blue zone in
+            the centre: no more energy than the 20 cm release. Four green dots inside, the judging starts: 0.8
+            mm. A red dot at 40 cm, outside: 32 mm. At the bottom: 20 noise draws, median error."
+        enSavoirPlus: >-
+          The four judging starts, position then velocity:
+
+
+          - 1: 13 cm, no velocity
+
+          - 2: 0 cm, 1.2 m/s
+
+          - 3: −8 cm, −1 m/s
+
+          - 4: 17 cm, 0.5 m/s
+
+
+          All of them have less energy than the 20 cm release: this is what we call “the measured zone”. Yet
+          they go through states never seen: the second starts at +1.2 m/s, while our releases never exceed
+          1.0 m/s in that direction.
+
+
+          ## How to read “0.8 mm”
+
+
+          For each draw, we take the typical gap with the true trajectory, over four starts and 4 s. 0.8 is
+          the median of the 20 draws. The mass almost stops within 2 s: the easy ending brings the error down
+          for every method.
+
+
+          ## Choosing the settings
+
+
+          Six variants: three window lengths and two ways of holding the weights back. Another release, from
+          17 cm, with noise, picks the variant. It is used for nothing else.
+    questions:
+      - question: A network takes two inputs, has 5 hidden neurons and returns two slopes. How many settings? How many
+          network calls to simulate 3 s with RK4 and a step of 0.02 s?
+        reponse: "Input: 2 × 5 + 5 = 15. Output: 2 × 5 + 2 = 12. In all, 27 settings. We need 3/0.02 = 150 steps, with
+          four calls each: 600 calls."
+      - question: A network is trained on an almost frictionless pendulum, with windows of twenty oscillations. It
+          ends up drawing a flat line. What do you suggest?
+        reponse: Windows of a fraction of an oscillation first, then longer and longer ones. Over twenty oscillations,
+          a small error in rhythm shifts everything, and the flat curve is a false trough.
+      - question: The network alone is off by 0.8 mm on starts it never saw. Why not conclude that it has learned the
+          law of the spring?
+        reponse: "These starts are new, but inside the measured zone. A law would also hold at 40 cm: there it is off
+          by 32 mm. It has learned a good map of the zone visited."
+  - titre: Keeping the known physics
+    introduction: "The network alone relearned everything, even the spring we already knew. Let us share the work
+      differently: the equation keeps what we know, and the network learns only the missing force. Then we
+      compare with much simpler methods."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: universal differential equation
+        phrases:
+          - "We write down everything we know: the spring and the damper. In place of the unknown force, we
+            put a small network N, which receives the velocity v and returns a force in newtons."
+          - A known equation with a network filling the gap is called a universal differential equation.
+          - "Only 19 settings remain, against 42 for the network alone. The program describes this network,
+            the equation, then its backward version. Its output checks four settings: the slope from the
+            adjoint, then from finite differences. They are equal."
+        formule: x″ = −100·x − 2·v − N(v; θ)
+        formuleTex: x'' = -100\,x - 2\,v - N(v\,;\theta)
+        code: code/reseau.py
+        image:
+          fichier: 11-universelle.webp
+          credit: originale
+          alt: "Title: keep what you know. On the left, two blue boxes: spring, damper. Below them, a purple box:
+            network, 19 settings. Three arrows go to one box: acceleration. At the bottom: the network learns
+            only the gap."
+        enSavoirPlus: >-
+          Counting the settings, for 6 neurons:
+
+
+          = 6 weights + 6 biases = 12
+
+          6 output weights + 1 = 7
+
+          12 + 7 = 19
+
+
+          ## A choice that matters
+
+
+          Giving the network v alone is already an assumption: the missing force does not depend on position.
+          If that is false, x must be given too.
+
+
+          ## Reading the program
+
+
+          - reseau(t, v): the network; the force, and the neuron outputs h
+
+          - f: the slope of the state, with the known physics
+
+          - f_adjoint: the same calculation run backwards, for an adjoint m
+
+
+          The output gives the effect of each setting (réglage) on the position at 0.4 s, in mm per unit, for
+          an arbitrary network.
+
+
+          The letter N stands here for the network. In chapter 2 it returned the whole slope; here, a single
+          force. It is not to be confused with the unit N, the newton.
+      - motCle: fifteen windows, 19 settings
+        phrases:
+          - This program makes the three noisy releases, cuts them into 0.4 s windows, then tunes the 19
+            numbers. That gives fifteen windows, each starting again from a measurement.
+          - "It prints the learned force: 0.7 N at 0.2 m/s, 1.1 N at 0.5 m/s, 1.0 N at 1 m/s. The true force
+            is 0.9, then 1.0 and 1.0 N."
+          - "Last line: on a new start, from 17 cm, the typical error is 0.6 mm over 4 s. The sensors
+            themselves have a noise of 2 mm."
+        code: code/entrainer.py
+        image:
+          fichier: 12-entrainer.webp
+          credit: originale
+          alt: "Title: three releases, fifteen windows. Position in cm against time, from 0 to 2 s, for releases from
+            10, 15 and 20 cm. Vertical lines cut the time every 0.4 s. At the start of each window, a large
+            orange dot. At the bottom: each window starts from a measurement."
+        enSavoirPlus: >-
+          How can we do better than the sensor? The network has only 19 numbers for 600 measured values. The
+          random noise partly cancels out from one measurement to the next.
+
+
+          Yet the force is less well known than the trajectory: 0.7 instead of 0.9 N at 0.2 m/s. The position
+          hardly feels it.
+
+
+          With ten draws, 0.4 s windows give a median of 0.59 mm, and 2 s windows 0.34.
+
+
+          ## Reading the program
+
+
+          The names are French:
+
+
+          - vrai: the true equation; it is only used to make the measurements, then to judge
+
+          - poids: weights, 10 and 1, to bring x and v to the same size
+
+          - mesures: the fifteen windows, side by side
+
+          - perte: the loss; returns L and its gradient, with one trip out and one back
+
+          - depart neuf: new start
+
+
+          The results on the next cards compare up to six variants per method, over 20 draws.
+      - motCle: learned force
+        phrases:
+          - "The network returns a force for any velocity. So we can plot it and look at it. That is the
+            advantage of a term put in the right place: it has a unit and a meaning."
+          - "Our releases all start from the same side: their velocities run from −1.6 to 1.0 m/s. At 1 m/s,
+            the 20 draws give from 0.9 to 1.1 N, for a true force of 1.0 N. The network found an almost
+            constant friction by itself."
+          - At 3 m/s, a velocity never measured, they give from −2.1 to 1.4 N. The same network, the same
+            formula, but no measurements left to hold it.
+        image:
+          fichier: 13-terme.webp
+          credit: originale
+          alt: "Title: the force the network found. Force in N against velocity, from −3 to 3 m/s. Light blue band
+            between −1.6 and 1.0: velocities measured. Twenty purple curves stay close to the true force
+            there, in green dashes. Beyond it, they fan out. At the bottom: tight inside, scattered outside."
+        enSavoirPlus: >-
+          The 20 curves come from 20 draws of the noise, so from 20 trainings. In real life there is only one
+          draw. We can still train several networks, with other starting values or part of the releases, and
+          look at where they separate. If they separate, beware. If they agree, that is no proof: they may be
+          wrong together.
+
+
+          ## Reading a learned force
+
+
+          - sign: it does oppose the velocity, on both sides
+
+          - shape: it rises quickly, then stays almost flat
+
+          - at rest: the true one is 0; a small remainder shifts the resting position
+
+
+          Rackauckas and colleagues, listed in the sources, go further: they then look for a short formula
+          that passes through the learned term.
+      - motCle: simple rivals
+        phrases:
+          - A network must beat what we would do without it. Here are four rivals, tuned on the same
+            measurements.
+          - "The first retunes the stiffness and the damper. The second replaces the network with a small
+            polynomial in v. The third uses a table: one force per velocity, joined by straight segments."
+          - "The last one cheats a little: it is told the right formula, F·v/√(v² + v₀²), and only looks for F
+            and v₀. That is what someone who recognises dry friction would do."
+        image:
+          fichier: 14-rivaux.webp
+          credit: originale
+          alt: "Title: who must it beat? Four boxes. Spring and damper retuned: 2 settings. Polynomial in v: 4 to 8.
+            Table: 9 to 33. Right formula: 2. At the bottom: same measurements for all."
+        enSavoirPlus: >-
+          F is the friction force (N), and v₀ the velocity at which it softens (m/s).
+
+
+          ## The rules of the contest
+
+
+          - data: the same three noisy releases
+
+          - trials: at most six variants per method
+
+          - choice: a fourth release, from 17 cm, picks the variant
+
+          - judging: four starts never seen, 4 s, against the true trajectory
+
+          - repetition: 20 draws of the noise; the network’s starting settings change too
+
+          - table: its velocities run from the smallest to the largest measured
+
+
+          The table and the second force were added after a first contest, under the same rules. A polynomial
+          without physics, fitted on the acceleration, was tried too: 2.8 mm, worse than the network alone.
+
+
+          ## Without going through the solver
+
+
+          We can also fit the acceleration, computed from differences between measurements. But differencing
+          amplifies the noise. Polynomial: 1.5 mm, against 1.4 through the solver. Table: 1.2 against 0.6.
+          From here on we keep the solver, the better one.
+      - motCle: result inside the measured zone
+        phrases:
+          - "Starts never seen, but no higher than the measurements. Median error over 20 draws: 14.9 mm with
+            nothing added, 3.8 when the spring and damper are retuned, 1.4 with the polynomial."
+          - The table reaches 0.6 mm, the network alone 0.8. The equation with a network in the gap goes down
+            to 0.27 mm. So keeping the physics divided the error by about three.
+          - But the right formula, with two settings, reaches 0.08 mm. When you know the form of the law, the
+            network is useless.
+        image:
+          fichier: 15-duel.webp
+          credit: originale
+          alt: "Title: error where we measured. Horizontal bars, in mm, seven rows: nothing added 14.9; spring retuned
+            3.8; polynomial 1.4; table 0.6; network alone 0.8; equation + network 0.27; right formula 0.08. At
+            the bottom: median of 20 noise draws."
+        enSavoirPlus: >-
+          From the best to the worst draw, in mm:
+
+
+          - spring retuned: from 3.8 to 3.9
+
+          - polynomial: from 1.2 to 1.5
+
+          - table: from 0.43 to 1.1
+
+          - network alone: from 0.4 to 1.5
+
+          - equation + network: from 0.12 to 0.46
+
+          - right formula: from 0.02 to 0.35
+
+
+          The table beats the network alone in only 14 draws out of 20: the order between those two is not
+          certain. The equation with a network beats the table in all 20 draws.
+
+
+          ## Tenths of a millimetre, with a 2 mm sensor?
+
+
+          We judge against the true trajectory, which we know because we invented it. With real measurements,
+          the noise would hide almost all these differences.
+
+
+          ## A case that suits the network
+
+
+          A sum of tanh is good at drawing a friction that rises and then levels off. A polynomial is not.
+          With another force, the gap may shrink: that is the test on the last card of the chapter.
+      - motCle: result outside the measured zone
+        phrases:
+          - Now let us release from 40 cm. The mass goes past 3 m/s, twice what was measured.
+          - The network alone is off by 32 mm. That is more than the equation with nothing added, 23, in 15
+            draws out of 20. The polynomial ends up more than a metre away in 18 draws.
+          - "The equation with a network holds: 0.8 mm, and 4.6 at worst. The table follows: 1.2. This is a
+            favourable case: the friction is flat, and both of these level off too. The next card shows the
+            opposite. The right formula reaches 0.2 mm."
+        image:
+          fichier: 16-loin.webp
+          credit: originale
+          alt: "Title: release from 40 cm, never measured. Horizontal bars, in mm, seven rows: nothing added 23; spring
+            retuned 19; polynomial over 1 m; table 1.2; network alone 32; equation + network 0.8; right
+            formula 0.2. At the bottom: median of 20 noise draws."
+        enSavoirPlus: >-
+          From the best to the worst draw, in mm:
+
+
+          - spring retuned: from 18 to 19
+
+          - polynomial: from 46 to over 1 m
+
+          - table: from 0.7 to 2.3
+
+          - network alone: from 4.6 to 56
+
+          - equation + network: from 0.2 to 4.6
+
+          - right formula: from 0.1 to 0.4
+
+
+          ## Why the polynomial flies off
+
+
+          Outside the measurements, its highest-degree term dominates. If it pushes in the direction of the
+          velocity, everything runs away.
+
+
+          ## Why the table holds
+
+
+          Outside the velocities measured, it keeps its last value: a rule close to our flat friction. The
+          equation with a network beats it in only 13 draws out of 20. But with v·|v|, it is off by 18 mm.
+
+
+          ## Keeping the physics is not always enough
+
+
+          Here the spring pulls with 40 N at the start, and the missing force is about 1 N. If it were as
+          large as the spring, the error would show too.
+      - motCle: another missing force
+        phrases:
+          - "One example is not enough. Let us start again with another invented force, which grows like the
+            square of the velocity: v·|v|, in newtons. We made 12 draws of the noise."
+          - "Inside the measured zone, the equation with a network reaches 0.24 mm, and the polynomial 0.33:
+            the gap is small, but the network wins 11 times out of 12. The network alone gives 0.57."
+          - "From 40 cm, the equation with a network is this time off by 10 mm: most often, its force levels
+            off, while the true one keeps rising. Tuning the right formula gives 0.1 mm."
+        image:
+          fichier: 17-air.webp
+          credit: originale
+          alt: "Title: a force that keeps rising. Size of the force, in N, for a negative velocity, from 0 to −3 m/s.
+            Light blue band up to −1.6: velocities measured. Green dashed curve, true force: it rises to 9 N.
+            Purple curves, 12 networks: close to the green one inside; outside, eleven too low and one too
+            high. At the bottom: outside, most networks level off."
+        enSavoirPlus: >-
+          With nothing added, the error is 6.7 mm inside the zone, and 38 mm for the release from 40 cm.
+
+
+          - polynomial from 40 cm: 6 draws out of 12 end up more than a metre off
+
+          - table from 40 cm: 18 mm
+
+          - wrong formula: tuning a dry friction on this force gives 2.2 mm inside the zone, far more than a
+          flexible term
+
+
+          ## What the two tests have in common
+
+
+          - inside: a flexible term, network, table or polynomial, works well
+
+          - outside: everything depends on the shape the method extends, and the measurements say nothing
+          about it
+
+          - right formula: the smallest median error, inside and outside
+
+
+          A wrong formula gives no warning. Compare it with a flexible term: if the flexible term does clearly
+          better, the formula needs another look.
+    questions:
+      - question: A network with 10 neurons receives velocity and position, and returns a force. How many settings?
+        reponse: 2 × 10 weights and 10 biases at the input, or 30. Then 10 weights and 1 constant at the output, or
+          11. In all, 41.
+      - question: A network added to the equation reaches 0.3 mm, a formula with two settings 0.1 mm. The sensors have
+          2 mm of noise. What do you choose, and what do you check?
+        reponse: "The formula: fewer settings, a meaning, and better behaviour outside the measurements if its form is
+          right. I check that form on higher releases. And I do not rely on a 0.2 mm gap without many trials."
+      - question: "With the force v·|v|, what is the true force at 3 m/s? The network saw velocities from −1.6 to 1.0
+          m/s: what was the largest force seen, ignoring the sign?"
+        reponse: 3 × 3 = 9 N, against 1.6 × 1.6 = 2.6 N at most in the measurements. Nothing in them tells the network
+          that the force will more than triple.
+  - titre: Memory, stiffness and chaos
+    introduction: "Our mass is an easy case: two numbers, a hundred steps, a motion that dies out. A real
+      simulation may follow millions of numbers, or an unstable system. The way back then costs memory, and
+      its gradient can become enormous."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: memory of the way back
+        phrases:
+          - "The way back needs what the forward run computed. Let us count, for a 2 s release: 100 RK4 steps,
+            four calls per step. For each call, we need 2 state numbers and the 6 neuron outputs."
+          - "Keep everything: 100 × 4 × 8 = 3,200 numbers. We can also keep only the 101 states, or 202
+            numbers, and redo the four calls of each step on the way back."
+          - Here it is tiny. But ten million numbers per state, over 10,000 steps, make 800 gigabytes, even
+            when only the states are kept.
+        formule: memory = steps × calls × numbers per call
+        formuleTex: \begin{gathered} \text{memory} = \text{steps} \\ {} \times \text{calls} \times \text{numbers}
+          \end{gathered}
+        image:
+          fichier: 18-memoire.webp
+          credit: originale
+          alt: "Title: what the way back must find. Two horizontal bars. Keep everything: 3,200 numbers, long red bar.
+            States only: 202 numbers, short green bar. Below: 100 steps × 4 calls × 8 numbers. At the bottom:
+            states only, then redo each step."
+        enSavoirPlus: >-
+          The count is for the network of the missing force, which has 6 neurons. The adjoint itself fits in 2
+          numbers, and the gradient in 19: they do not depend on the number of steps.
+
+
+          ## The large case
+
+
+          = 10⁷ numbers × 8 bytes = 80 MB
+
+          80 MB × 10,000 steps = 800 GB
+
+
+          ## And forward mode?
+
+
+          It keeps nothing from the past. But it carries one copy of the state per setting. With 19 settings,
+          that is 38 more numbers. With a million settings, a million copies of the state.
+
+
+          ## And our program?
+
+
+          “solveur.py” keeps the 101 states and the four call states of each step, then recomputes the neuron
+          outputs. It sits between the two solutions.
+      - motCle: checkpointing
+        phrases:
+          - And what if even the states do not fit? We keep a few of them, the checkpoints. To find a missing
+            state, we start again from the previous checkpoint and recompute.
+          - "The exact count is known, if the checkpoints are placed in the best way. To go back over 100
+            steps: 100 states kept take 99 solver steps. With 10 states: 222 steps. With 5: 316. With 1:
+            4,950."
+          - Ten times less memory therefore costs little more than twice the computation. And the gradient is
+            still exactly the program’s own.
+        image:
+          fichier: 19-reprises.webp
+          credit: originale
+          alt: "Title: less memory, more computation. Solver steps needed to go back over 100 steps, against the number
+            of states kept, logarithmic axes. Purple dots: 1 state, 4,950; 2 states, 845; 5 states, 316; 10
+            states, 222; 100 states, 99. At the bottom: 10 times fewer states, 2.2 times more steps."
+        enSavoirPlus: >-
+          “Solver steps” here counts every forward step, including the first run.
+
+
+          ## Where the count comes from
+
+
+          Write P(n, s) for the number of steps needed to go back over n steps with s states, start included.
+          Move forward m steps and place a checkpoint. Go back over the end with s − 1 states, then over the
+          beginning with s states:
+
+
+          = m + P(n−m, s−1) + P(m, s)
+
+
+          We keep the m that gives the smallest total, starting from P(1, s) = 0. With a single state, we go
+          back to the start every time:
+
+
+          = 99 + 98 + … + 1 = 4,950
+
+
+          ## In the libraries
+
+
+          The JAX documentation shows a placement on several levels: memory then follows the logarithm of the
+          number of steps, and the computation is multiplied by roughly the same logarithm.
+      - motCle: running the forward pass backwards
+        phrases:
+          - "A tempting idea: keep nothing at all. Start from the final state and run the solver backwards,
+            with a negative step. This is the choice made by the 2018 paper on Neural ODEs."
+          - "With our friction, 2 s one way and then the other does bring us back to 200.0 mm. But make this
+            friction ten times more abrupt near rest: we come back to −311 mm instead of 200."
+          - Friction erases the differences between two trajectories. Backwards, it amplifies them, numerical
+            errors included. A gradient computed on those states would be wrong, without any warning.
+        image:
+          fichier: 20-envers.webp
+          credit: originale
+          alt: "Title: can we rewind? Position in mm against time, from 0 to 2 s. Blue curve: the forward run, from 200
+            mm to rest. Red dashed curve: the rewind, abrupt friction; it leaves the blue one and ends at −311
+            mm. At the bottom: friction erases, rewinding amplifies."
+        enSavoirPlus: >-
+          Gentle friction: F · v/√(v² + 0.1²). Abrupt friction: F · v/√(v² + 0.01²). F is 1 N in both cases,
+          and the step 0.02 s.
+
+
+          A step ten times finer does not save the second one: we come back to 67 mm.
+
+
+          ## A debated question
+
+
+          The 2018 paper mentions the risk, suggests checkpoints, and says it did not meet the problem in
+          practice. Gholami, Keutzer and Biros then show cases where the rewind diverges. Both are true: it
+          all depends on what the equation erases.
+
+
+          ## A simple sign
+
+
+          The state found by one round trip is compared with the true start. A large gap rules the method out
+          for those settings. A small gap only holds for them: θ changes during training.
+      - motCle: stiff learned term
+        phrases:
+          - A network can learn a very steep slope. Near rest, the more abrupt the friction, the faster the
+            velocity dies out, and the equation becomes stiff.
+          - "RK4 has a limit: its step h (s), multiplied by this rate λ (per second), must stay below 2.79.
+            Here m is the mass (kg), c the damper (kg/s), F the friction force (N), and v₀ the velocity below
+            which it softens (m/s). Our friction gives 0.24. A friction twenty times more abrupt gives 4.04."
+          - "Here the calculation does not blow up; it lies: at 4 s, the mass is creeping back to rest at 1.0
+            mm/s; it says 3.2. We need a shorter step, or an implicit method."
+        formule: h·λ ≤ 2.79, with λ = (c + F/v₀)/m
+        formuleTex: \begin{gathered} h\,\lambda \le 2.79 \\ \lambda = (c + F/v_0)/m \end{gathered}
+        image:
+          fichier: 21-raideur.webp
+          credit: originale
+          alt: "Title: too abrupt for this step. Friction force in N against velocity, from −0.3 to 0.3 m/s. Gentle blue
+            curve, v₀ = 0.1: h·λ = 0.24. Red curve, almost a staircase step, v₀ = 0.005: h·λ = 4.04. At the
+            bottom: RK4 limit, 2.79."
+        enSavoirPlus: >-
+          In the formula, c = 2 kg/s, F = 1 N, m = 1 kg, and v₀ is the width of the gentle zone: the friction
+          is F · v/√(v² + v₀²). λ is in “per second”.
+
+
+          - v₀ = 0.1 m/s: λ = 12, h·λ = 0.24
+
+          - v₀ = 0.005 m/s: λ = 202, h·λ = 4.04
+
+
+          The limit 2.79 comes from “Stiff systems and implicit methods”. It holds for a real part that dies
+          out.
+
+
+          ## Why no blow-up?
+
+
+          As soon as the velocity leaves the gentle zone, the friction levels off at 1 N. So the error stays
+          bounded. A bound is not a proof of accuracy: check with half the step.
+
+
+          ## Differentiating an implicit method
+
+
+          Each step solves an equation. We differentiate the equation solved, not the turns of Newton’s
+          method: this is the rule seen with √a in “Automatic differentiation and the adjoint method”.
+      - motCle: exploding gradient
+        phrases:
+          - "One last trap: chaos. Take the Lorenz model and its mean height z. When the heating ρ rises by 1,
+            this mean goes up by about 1.0. That is the useful slope."
+          - "Now differentiate the computation of this mean, exactly, and look at the size of the result. Over
+            a duration of 10: about 100. Over 20: about a million. Over 40: about ten trillion."
+          - "This gradient holds no mistake: it describes a trajectory in which the slightest gap keeps
+            doubling. It is exact, and useless for tuning ρ. With chaos, keep windows short, below the
+            predictability horizon."
+        image:
+          fichier: 22-chaos.webp
+          credit: originale
+          alt: "Title: exact, and useless. Size of the gradient against duration, from 5 to 40, logarithmic vertical
+            axis. Purple dots rising almost in a straight line: about 10, 100, 10⁶, 10⁹ and 10¹³. Green dashed
+            line at 1: useful slope. At the bottom: Lorenz model, median of 200 starts."
+        enSavoirPlus: >-
+          The sizes are medians over 200 starts, to the nearest power of ten.
+
+
+          The model and its settings come from “Bifurcations and chaos”: ρ = 28, everything is without units,
+          time included. Two neighbouring trajectories drift apart on average like e^(0.906·t).
+
+
+          = e^(0.906 × 20) ≈ 7 × 10⁷
+
+          e^(0.906 × 40) ≈ 5 × 10¹⁵
+
+
+          Averaging over the duration softens this growth a little, but does not stop it.
+
+
+          ## The useful slope
+
+
+          We simulate 200 starts with ρ = 30, then with ρ = 26, for long enough, and divide the difference of
+          the means by 4. Means over many starts stay stable.
+
+
+          ## What can be done?
+
+
+          - cut: short windows, which start again from the measurements
+
+          - compare: the slope obtained from differences between long averages
+
+          - beware: a cut also removes the distant effect of the settings, and can bias the slope
+
+
+          Metz and colleagues, listed in the sources, describe this problem in several fields.
+    questions:
+      - question: A simulation has 2 million numbers per state and 5,000 steps. How much memory to keep all the
+          states, at 8 bytes per number?
+        reponse: "2,000,000 × 8 = 16 MB per state. Times 5,000: 80 GB. If that is too much, we place checkpoints."
+      - question: With two states kept, start included, how many steps does it take to go back over 3 steps? Try both
+          possible places for the second checkpoint.
+        reponse: "Checkpoint after 1 step: 1 step to get there, then 1 step to go back over the last two from that
+          point: 2 in all. Checkpoint after 2 steps: 2 steps, the last one is reversed at once, then 1 step
+          from the start: 3. The best is 2."
+      - question: The gradient of a simulation passes every check, but it is a billion and changes sign when the
+          duration is slightly longer. Where do you look?
+        reponse: "At the system itself: chaos or an instability amplifies small gaps. The gradient can be exact and
+          useless. Compare with the slope between two long averages, and shorten the windows."
+  - titre: Checking the trajectory
+    introduction: "Successful training ends on a small error. It says that the model follows the measurements, not
+      that it can predict. We have to let it run on by itself: for longer, from elsewhere, and watching the
+      energy too."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: beyond the measurements
+        phrases:
+          - In this simulator, a single release, from 20 cm, was measured. You choose for how long, from 0.3
+            to 2 s, and how much physics the equation contains.
+          - The dots are the measurements. One curve is the learned equation, which carries on alone up to 4
+            s. The other is the real mass.
+          - Make your prediction, then go to the end. The networks were trained in advance; the simulator only
+            follows them with RK4.
+        simulation: au-dela-des-mesures
+        image:
+          fichier: 23-apres.webp
+          credit: originale
+          alt: "Title: what happens next? Position in cm against time, from 0 to 4 s. Orange dots from 0 to 0.6 s:
+            measurements. After that, a large grey zone with a question mark. At the bottom: measured 0.6 s,
+            predicted up to 4 s."
+        enSavoirPlus: >-
+          The phase plane puts position across and velocity upwards. A mass that swings and dies out draws a
+          spiral into the centre there.
+
+
+          ## The three shares of physics
+
+
+          - none: the network with 42 settings gives the whole slope
+
+          - physics and network: 19 settings for the missing force
+
+          - physics tuned: spring and damper, 2 settings
+
+
+          The start and the noise are the same for all three. The noise draw has seed 2026, fixed in advance.
+          Another draw would give other curves; the next card compares twenty.
+
+
+          A duration of 0.6 s holds almost one full swing. At 2 s, the mass has practically stopped.
+      - motCle: duration never seen
+        phrases:
+          - "Let us repeat the trial with 20 draws of the noise, from 0 to 4 s. After 0.3 s of measurements,
+            the network alone is off by 45 mm at the median, and by more than 1 m in 4 cases, including the
+            simulator’s. With the physics and a network: 16. With the physics tuned, no network: 8."
+          - "So when measurements are scarce, the simplest wins. From 0.6 s on, the equation with a network
+            takes the lead: 4.2 mm, against 7.1, in 17 draws out of 20."
+          - "After 2 s: 1.1 mm for the network alone, 0.8 with the physics. The tuned physics stays at 5.6: it
+            is still missing a force."
+        image:
+          fichier: 24-juger.webp
+          credit: originale
+          alt: "Title: error up to 4 s. Error in mm against the time measured, 0.3, 0.6, 1 and 2 s, logarithmic axes.
+            Red, network alone: 45, 17, 4.3, 1.1. Purple, physics and network: 16, 4.2, 1.9, 0.8. Blue, tuned
+            physics: 8.1, 7.1, 6.0, 5.6. Vertical lines run from the best to the worst draw; one leaves the
+            frame. At the bottom: against the time measured; 20 draws."
+        enSavoirPlus: >-
+          With 0.3 s of measurements and the network alone, the error ranges from 16 mm to 2.5 m depending on
+          the draw. It exceeds 10 cm in 7 cases out of 20. Look at the ending too: near 4 s, 4 networks out of
+          20 are more than 1 m from rest, and 16 less than 15 cm.
+
+
+          ## The training error gives no warning
+
+
+          On the three releases of chapter 3, the gap with the training measurements is 2.2 mm for the network
+          alone, and 2.0 with the physics. That is the noise level: both look perfect. From 40 cm, one is off
+          by 32 mm, the other by 0.8.
+
+
+          ## Three judgements to keep apart
+
+
+          - other start: same zone, another path
+
+          - longer duration: carry on after the last measurement
+
+          - other zone: higher, faster; the hardest
+
+
+          Always say which one you did.
+      - motCle: energy check
+        phrases:
+          - "Our mass loses energy and never gains any: no motor pushes it. So the mechanical energy, spring
+            plus motion, must always go down."
+          - We can check this without knowing the true trajectory. On the four judging starts, 13 networks
+            alone out of 20 make the energy climb by more than 1 mJ, and one of them by 116 mJ.
+          - "With the physics kept, none of the 20 goes beyond 1 mJ. The network alone does not know that a
+            free mass cannot push itself: the measurements did not say so clearly enough."
+        formule: E = ½·m·v² + ½·k·x²
+        formuleTex: E = \tfrac12\,m\,v^2 + \tfrac12\,k\,x^2
+        image:
+          fichier: 25-energie.webp
+          credit: originale
+          alt: "Title: energy must go down. Energy in J against time, from 0 to 1 s, for a start at 17 cm, 0.5 m/s.
+            Green curve: equation with a network, it goes down. Red curve: network alone, it climbs in places.
+            At the bottom: the worst of 20 draws."
+        enSavoirPlus: >-
+          E is the energy, in joules, m = 1 kg and k = 100 N/m. At the 20 cm release, it is 2 J.
+
+
+          ## Where do we look?
+
+
+          We can also look at the learned slope, without simulating. At each state, it makes E go up or down.
+          In the disc where E stays below 2 J, 18 networks alone out of 20 have a zone where the energy rises.
+          For one of them, it covers 13% of the disc. With the physics kept, there is no such zone.
+
+
+          ## Other checks of the same kind
+
+
+          - rest: does the mass end at 0?
+
+          - symmetry: does a release from −20 cm give the mirror image?
+
+          - step: does the curve change if it is halved?
+
+
+          ## A limit
+
+
+          Energy that goes down does not prove that the trajectory is right. The equation without the missing
+          force passes this check, and is off by 14.9 mm.
+      - motCle: identifiable term or not
+        phrases:
+          - What if we were wrong about the “known” physics? Let us train three times, assuming a damper c of
+            0, 2, then 4 kg/s. The true value is 2.
+          - The three trajectories agree to within 1 mm. But the learned force at 1 m/s is 3.2 N, then 1.2,
+            then −0.8 N. The network made up for our mistake, without a word.
+          - "Only the sum is known: 3.2 N each time. The measurements see the total force linked to velocity,
+            not how it is shared out. To separate the damper from the friction, we need some other
+            information."
+        formule: "N(v) + c·v: only the sum is known"
+        formuleTex: \begin{gathered} N(v) + c\,v \\ \text{only the sum is known} \end{gathered}
+        image:
+          fichier: 26-sens.webp
+          credit: originale
+          alt: "Title: three answers, one trajectory. Force at 1 m/s, in N, for three assumed dampers. Bars in two
+            parts, damper in blue and network in purple. c = 0: 0 and 3.2. c = 2: 2 and 1.2. c = 4: 4 and
+            −0.8. Green dashed line at 3.2: the sum. At the bottom: only the sum is measured."
+        enSavoirPlus: >-
+          N is the network’s force, in newtons, c the assumed damper, in kg/s, and v the velocity, in m/s. The
+          true sum at 1 m/s is 2 × 1 + 0.995 = 3.0 N; this draw of the noise gives 3.2.
+
+
+          This is the confusion seen in “Calibrating a model with its defect”: a parameter and a discrepancy
+          term that can do the same job.
+
+
+          ## How can we separate them?
+
+
+          - measure separately: the damper alone, on a test bench
+
+          - impose a form: a friction that levels off cannot imitate a straight line at high velocity
+
+          - hold the network back: ask it to be small, which picks one way of sharing without proving it is
+          true
+
+
+          ## And for prediction?
+
+
+          Inside the measured zone, the sharing changes almost nothing in the prediction. It matters if we
+          change the damper, or if we want to give a meaning to the learned force.
+      - motCle: a network inside the solver?
+        phrases:
+          - "Yes, and it helps in one precise case: we know part of the equation, but not the form of the
+            rest."
+          - "Here, on new starts inside the measured zone, the error went from 14.9 to 0.27 mm, against 0.8
+            without physics. If we can guess the formula, a fit with two settings is enough: 0.08 mm."
+          - "From 40 cm, nothing is guaranteed: 0.8 mm with a friction, 10 with the other force. And with only
+            0.3 s of measurements, retuning the spring and damper does better than the network. All this holds
+            for two unknowns, a noise of 2 mm and invented forces."
+        image:
+          fichier: 27-reponse.webp
+          credit: originale
+          alt: "Title: which tool, and when? Three rows. Formula known: a simple fit. Part known: equation plus network.
+            Nothing known: network alone, near the data. At the bottom: in every case, judge on new starts."
+        enSavoirPlus: >-
+          ## In order
+
+
+          - write down the sure physics: each known term is one the network does not have to learn
+
+          - try something simple first: retune the parameters, then a formula, a polynomial or a table
+
+          - add a network: if the simple term leaves a clear error, and if the measurements cover the useful
+          zone
+
+          - start short: then lengthen the windows, with a checked gradient
+
+          - judge elsewhere: starts, durations and energy, never the training error alone
+
+
+          ## What would change the answer
+
+
+          With many unknowns, a polynomial or a table soon becomes too big, and a network may regain the
+          advantage. With a chaotic system, even a good model predicts the trajectory only for a short time.
+
+
+          Another lesson, on discovering laws, tries to replace the network with a readable formula.
+    questions:
+      - question: On the training measurements, the network alone leaves a 2.2 mm gap and the equation with a network
+          2.0 mm. The noise is 2 mm. Can we choose between them?
+        reponse: "Hardly: both follow the measurements down to the noise level. They have to be judged elsewhere. From
+          40 cm, one is off by 32 mm and the other by 0.8."
+      - question: The mass is at 10 cm with a velocity of 1 m/s. What is its energy? A model then takes it to 11 cm
+          with 1 m/s, with nothing pushing. What do you say?
+        reponse: "½ × 1 × 1² + ½ × 100 × 0.1² = 1 J. Then 0.5 + 0.605 = 1.105 J: the energy went up by 0.1 J. A free
+          mass cannot do that; the model must be rejected here."
+      - question: With an assumed damper of 3 kg/s, what learned force do you expect at 1 m/s, if the measured sum is
+          3.2 N?
+        reponse: "3.2 − 3 × 1 = 0.2 N. The trajectory would be about the same: this small force does not prove that
+          the friction is weak."
+      - question: A machine has a friction law known from its manufacturer, with two coefficients. Someone offers you
+          a network with 10,000 settings inside the solver. What is your answer?
+        reponse: I first tune the two coefficients, and judge on new trials. If the remaining error is clearly above
+          the noise, I add a flexible term, and compare.
