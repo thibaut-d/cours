@@ -296,6 +296,7 @@ final dont la raison n’était pas dite alors qu’une autre méthode fait auss
 | 4 | E10, multigrille et sous-domaines | 27 | 4 | 1 | 17 |
 | 4 | J11, projet : astronomie | 28 | 5 | 1 | 13 |
 | 5 | H2, C++ pour le calcul | 28 | 6 | 1 | 14 |
+| 6 | H3, code compilé, SIMD et Numba | 28 | 6 | 1 | 8 |
 
 Lot 1 : un schéma où une bosse de voitures semblait grossir (E4), une comparaison flattée par un maillage taillé pour la solution (E5).
 
@@ -321,6 +322,7 @@ montrée au-delà de la limite où la règle cesse de valoir (J11).
 | 1 | A6, événements discrets et files d’attente | 28 | 5 | 1 | 15 |
 | 2 | T6, optimisation combinatoire et globale | 28 | 4 | 1 | 11 |
 | 2 | J10, projet : trafic et files d’attente | 28 | 6 | 1 | 10 |
+| 3 | T7, commande optimale et prédictive | 28 | 4 | 1 | 10 |
 
 Lot 1 : une promesse de moins de 1 °C qui tenait à l’heure favorable du froid, et un duel perdu faute d’avoir essayé une bonne valeur
 (S6), une médiane tirée d’une seule graine (T5), une zone à 95 % valable à un instant, lue comme valable tout le temps (A5), une réponse
@@ -328,15 +330,23 @@ laissée dans un volet fermé (A6).
 
 Lot 2 : un feu recommandé au-delà du débit qu’il supporte vraiment, et un gain annoncé sans la durée de la pointe dont il dépend (J10).
 
+Lot 3 : une heure de départ et un seuil de prix qui venaient du pas d’une heure, présentés comme des propriétés de la pièce (T7).
+
 ### Mesures de la vague 9
 
 | Lot | Leçon | Cartes | Programmes | Simulateurs | Points relevés |
 | --- | --- | --- | --- | --- | --- |
 | 1 | X2, réduire un modèle | 27 | 4 | 1 | 14 |
 | 1 | X5, opérateurs neuronaux | 27 | 4 | 1 | 15 |
+| 2 | X3, simulation différentiable | 27 | 4 | 1 | 14 |
+| 2 | X4, réseaux informés par la physique | 28 | 4 | 1 | 11 |
+| 2 | X7, jumeaux numériques scientifiques | 28 | 3 | 1 | 17 |
 
 Lot 1 : une « pire erreur » jugée sur trop peu de cas (X2, X5), un gain de temps mesuré contre un rival trop lent (X2). Même défaut
 dans H2 (vague 7, lot 5) : C++ comparé à une version NumPy qui n’était pas la meilleure.
+
+Lot 2 : 120 entraînements faits avec un amortisseur deux fois trop fort (X3), une alarme réglée dans un monde plus simple que celui
+du duel, et un rival simple mal réglé, qui égale le filtre une fois corrigé (X7).
 
 ## Circuit d’une leçon
 

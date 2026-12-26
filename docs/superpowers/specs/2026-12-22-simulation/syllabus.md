@@ -434,17 +434,17 @@ Chapitres et objectifs :
 
 **mise à niveau, 4 h**, `python-pour-calculer`. Comment faire refaire mille fois le même calcul sans erreur ?
 
-- **Objectif** : Écrire et corriger un programme court qui avance un calcul pas à pas.
+- **Objectif** : Lire un programme court qui avance un calcul pas à pas, prévoir ce qu’il affiche et trouver sa ligne fautive.
 - **Prérequis** : M1, D1
 - **Notions enseignées** : variable informatique, fonction Python, boucle, condition, liste, bibliothèque, message d’erreur, environnement Python
 - **À manipuler** (comparateur) : régler la ligne modifiée ; prédire la valeur affichée
 
 Chapitres et objectifs :
 
-1. **Installer et lancer** : Lancer un programme dans un environnement propre
-2. **Variables et fonctions** : Écrire une fonction et l’appeler
-3. **Répéter et choisir** : Répéter un calcul et poser une condition
-4. **Ranger des valeurs** : Garder une suite de résultats dans une liste
+1. **Comprendre ce qui se passe** : Dire ce que Python fait d’un programme et à quoi sert un environnement
+2. **Variables et fonctions** : Lire une fonction et son appel
+3. **Répéter et choisir** : Suivre une boucle et une condition
+4. **Ranger des valeurs** : Suivre une suite de résultats rangée dans une liste
 5. **Lire un message d’erreur** : Trouver la ligne fautive d’après le message
 
 ### I2 · Tableaux NumPy et figures scientifiques

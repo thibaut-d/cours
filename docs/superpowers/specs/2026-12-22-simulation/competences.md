@@ -315,7 +315,7 @@
 | P6 Électricité et circuits | Mettre un circuit en équations et utiliser l’analogie avec la chaleur et la mécanique. |
 | P7 Électromagnétisme | Lire les équations de Maxwell et en tirer une onde qui se propage. |
 | P8 Optique, du rayon à l’onde | Placer une image avec le modèle de la caméra et choisir entre optique géométrique et ondulatoire. |
-| I1 Python pour calculer | Écrire et corriger un programme court qui avance un calcul pas à pas. |
+| I1 Python pour calculer | Lire un programme court qui avance un calcul pas à pas, prévoir ce qu’il affiche et trouver sa ligne fautive. |
 | I2 Tableaux NumPy et figures scientifiques | Vectoriser un calcul et produire une figure avec axes, unités et légende. |
 | I3 Les nombres de la machine | Prévoir une perte de chiffres et réécrire le calcul pour l’éviter. |
 | I4 Algorithmes, structures et coût | Prévoir la croissance du temps de calcul et la vérifier par une mesure. |
