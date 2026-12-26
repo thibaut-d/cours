@@ -190,6 +190,9 @@ Une leçon = un dossier `contenu/<public>/<matiere>/<lecon>/` avec `lecon.yaml` 
   montrer les contrôles, une panne et son diagnostic, puis proposer un exercice avec un résultat vérifiable.
   Les cartes et schémas restent lisibles sur téléphone. Les approfondissements accueillent variantes, calculs
   détaillés et références. Les objectifs chiffrés du collège restent propres à son public.
+- **Une carte longue s’éclate d’abord en plusieurs cartes** (règle de l’auteur, 2026-12-26) : une idée, un mot-clé
+  et une image pour chacune. Raccourcir seulement si le lecteur comprend plus vite. Un raisonnement qu’une coupure
+  casserait reste entier. L’une des cartes garde le mot-clé d’origine, car l’adresse de la carte en dépend.
 - **Chaque carte se suffit, le « en savoir plus » approfondit** (règle de l'auteur pour tout le site,
   2026-12-03).
   - **L'image apporte du sens**, jamais seulement esthétique : elle montre l'idée. Les **schémas** sont

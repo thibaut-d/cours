@@ -273,7 +273,7 @@ posé sur la base mobile, dans tout le parcours.
   celles du cours 26), pas le pire cas (20,3 ou 30,3 mm). Un dépassement rare est accepté ; elle protège le matériel, pas les personnes.
 - [x] Cours 23, décision de l’auteur : le bras s’arrête pour la mesure, repart aussitôt, et l’image est datée à sa réception. L’horodatage suffit.
 - [x] Cours 32, décision de l’auteur : seuil de prise, borne basse de Wilson d’au moins 90 % sur 300 prises ; mesuré 91,9 %, conforme.
-- [ ] Cartes encore longues (92 à 112 mots, nombres compris), surtout aux cours 1, 2, 5, 8, 18, 19, 21 et 29.
+- [x] Cartes longues éclatées le 26 décembre 2026 (voir la dernière partie).
 
 ## Trois cours complémentaires (demande de l’auteur, 23 décembre 2026)
 
@@ -297,3 +297,15 @@ toutes réécrites. En ligne en brouillon. Reste à faire :
 - [ ] Cours 30 : Ferrari et Canny (1992) lu en partie, Ayral (2026) en résumé.
 - [x] Formules visibles des 35 cours relues : une lettre qui n’est pas expliquée dans la carte ou plus tôt dans le cours est remplacée par des mots (79 cartes
   dans 21 cours, en plus des cours 30, 32 et 34). Les formules dont chaque lettre est expliquée restent en symboles.
+
+## Cartes longues et formules restantes (demande de l’auteur, 26 décembre 2026)
+
+- [x] Règle de l’auteur : « Raccourcis les cartes uniquement si c’est pertinent pour comprendre plus vite, le plus souvent une carte longue est
+  surtout à éclater en plusieurs cartes ». Inscrite dans AGENTS.md § 6.
+- [x] 34 cours repris, de 772 à 988 cartes pour le parcours : une carte à deux idées, ou une règle suivie d’un long calcul, devient deux cartes ou plus.
+  Les mots-clés d’origine et les réponses des exercices sont gardés. 98 schémas neufs ou refaits, les autres venaient des compléments. Le cours 11,
+  déjà publié, garde ses cartes.
+- [x] Formules des compléments et des exercices relues dans les 35 cours : chaque lettre est expliquée sur place, dans la carte ou plus tôt dans le cours.
+- [ ] Une douzaine de cartes gardent de 86 à 94 mots : un seul raisonnement, ou les phrases de fin de cours.
+- [ ] Le chapitre 3 du cours 29 compte 16 cartes : le couper en deux si l’auteur le trouve long. Textes anglais des cartes éclatées : structure et
+  nombres contrôlés, pas de seconde lecture complète.
