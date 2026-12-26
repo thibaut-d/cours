@@ -203,7 +203,7 @@ parcours a son schéma. Deux leçons bilingues ajoutées en brouillon, relues pa
 - [x] Rangs sans doublon (23 décembre) : la vision occupe 41 à 70, dans l’ordre image, réseaux, tâches, caméra et 3D,
   mesure, poste. Le rang 68 est réservé à la leçon sur la vie privée et la sécurité. Les anciens rangs 61 à 77 passent à
   71 à 87. Les cinq leçons citées nulle part ont chacune un renvoi.
-- [x] Leçon « Protéger les personnes et le modèle » (68, brouillon, 13 cartes), relue par un agent distinct. Droit au
+- [x] Leçon « Protéger les personnes et le modèle » (68, 13 cartes), relue par un agent distinct et publiée le 23 décembre. Droit au
   23 décembre 2026 : à revérifier quand le calendrier du règlement sur l’IA change.
 - [x] Chapitre « action dans une vidéo » et suivi d’un seul objet dans « Suivre un défaut dans une vidéo ».
 - [x] Schémas de volet : quatre leçons sur les transformers, « Choisir une méthode de vision », puis les sept brouillons.
@@ -214,6 +214,18 @@ Columbia, d2l et d’autres. [Synthèse](docs/relectures/2026-12-22-vision-cours
 
 - [x] Ordre du parcours, décidé par l’auteur (22 décembre) : après « De la caméra à la carte » (55) viennent la géométrie de la caméra (56), la profondeur et la 3D (57), la vision sans réseau (58), le contrôle visuel (59), puis la synthèse (60). Tout le § 6 est fait. Les points mineurs du § 1 sont corrigés.
 - [x] Décision de l’auteur (22 décembre) : la leçon « Après le ViT » reste entière, rangée en quatre blocs (grandes images, sans étiquettes, image et texte, détecter à la demande). Fait en FR et EN.
+
+**Relecture pédagogique et publication (23 décembre)** : 27 leçons relues en français et en anglais. Mots expliqués avant
+leur emploi, étapes de calcul ajoutées, schémas peu lisibles refaits, exercices placés après la notion. Les huit leçons
+de vision encore en brouillon sont publiées : tout le parcours l’est.
+
+**Chiffres et date vérifiés à la source (26 décembre)** :
+
+- Règlement machines : application au 20 janvier 2027, confirmée par le rectificatif du 4 juillet 2023 et par la
+  version consolidée du 27 juillet 2026. Le texte d’origine disait le 14 janvier.
+- Les principaux scores et réglages tirés d’articles ont été comparés aux articles. Une erreur corrigée, dans
+  « Contrôle visuel incrémental » : les 98,8 % de PaDiM viennent de sa grande version, pas de la petite.
+- Reste possible, sans urgence : raccourcir les « en savoir plus » les plus longs, proches de 300 mots.
 
 ## Parcours « Robotique intelligente » (2026-12-19)
 
