@@ -32,6 +32,8 @@ et la [recette générale](creer-une-lecon.md), qui priment. Modèle à égaler 
 - Dire quand la méthode ne marche pas. Vérifier les hypothèses d’un théorème avant de l’appliquer, les unités de chaque
   formule.
 - Un nom par objet, le même dans le texte, la figure, le programme et le simulateur.
+- Aucun TP de code (demande de l’auteur du 26 décembre 2026). Un programme se montre, s’explique et se lit avec son résultat ;
+  ni la leçon ni ses questions ne demandent au lecteur d’écrire, de compléter, d’installer ou de lancer du code.
 
 ## Pièges relevés au pilote
 

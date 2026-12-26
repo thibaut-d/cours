@@ -152,6 +152,7 @@ serveur. Si elle est abîmée ou si des commentaires ont été effacés par erre
 - Sur toute la plateforme et à tous les niveaux, il est formellement interdit à tout modèle ChatGPT de créer un TP, sauf adaptation d’une source externe validée par l’auteur, d’un article de l’auteur ou de l’un de ses propres TP. Identifier précisément la source avant toute adaptation. Une simple référence bibliographique ne suffit pas à justifier un TP inventé.
 - Astra doit en outre obtenir l’autorisation explicite de l’auteur avant de créer ou d’adapter un TP, même en brouillon. Une demande de poursuivre les cours ne vaut pas autorisation. En l’absence de support admissible, s’abstenir.
 - Un cas d’usage qui sert de fil rouge illustratif dans un cours (un incident suivi de chapitre en chapitre, par exemple) n’est pas un TP (précision de l’auteur du 17 décembre 2026).
+- Aucun TP de code dans les cours (demande de l’auteur du 26 décembre 2026).
 
 À la relecture d’une leçon, d’un cas d’usage, d’un exemple, d’un TP ou d’un article du blog, appliquer le skill
 [Relire pour comprendre](.agents/skills/relire-pour-comprendre/SKILL.md) au support que le lecteur aura en main, y compris les fichiers distribués.
