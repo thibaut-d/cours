@@ -1,0 +1,1311 @@
+# Leçon en brouillon (vague 8, leçon T7).
+# Public : supérieur, spécialisation. Frontière : batterie, plusieurs sources et prix de marché sont dans J9 ; l’estimation de l’état est dans K3.
+# Pièce A : 40 W/K, 1,44 MJ/K. Pas d’Euler d’une heure, comme T4 : 0,9 et 2,5 °C par kW. Pièce B : air et mur, comme S6. Radiateur 0 à 1,2 kW.
+# Duel : protocole écrit dans scripts/simulation ; règles de S6 ; 24 réglages par méthode, choisis sur d’autres jours ; graine 2026, non choisie. Prix, note et météo inventés.
+# Lettres : x écart (°C), u correction en kW (ch. 1 et 2) puis puissance totale (ch. 3 à 5), a, b, Q et R prix, P coût restant, K gain, N horizon, T air, G effet des puissances, p prix, s manque.
+# Conflits signalés : u, Q, R, P (Kalman), N (gain de consigne), G (pertes).
+# Nombres : scripts/simulation/commande-optimale-et-predictive.py, code/ et le simulateur.
+titre: Optimal control and model predictive control
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 103
+langue: en
+statut: brouillon
+resume: "The cold arrives tonight: heat now or wait? Put a price on error and effort, calculate an LQR
+  controller, then one that looks ahead, and compare it with simple rules."
+sources:
+  - libelle: "Rawlings, Mayne and Diehl · Model Predictive Control, 2nd edition (authors’ PDF): LQR convergence
+      (1.3), stability conditions, terminal cost and set (2.4 and 2.6)"
+    url: https://sites.engineering.ucsb.edu/~jbraw/mpc/MPC-book-2nd-edition-3rd-printing.pdf
+  - libelle: "Harvard · Heng Yang, Optimal Control and Estimation, chapter 2: dynamic programming, Riccati
+      recursion, infinite horizon"
+    url: https://hankyang.seas.harvard.edu/OptimalControlEstimation/exactdp.html
+  - libelle: "University of Washington · Discrete-time Linear Quadratic Optimal Control (PDF): stabilisable,
+      detectable, convergence of P"
+    url: https://faculty.washington.edu/chx/teaching/advcontrol2/2_DT_LQ.pdf
+  - libelle: "Åström and Murray · Feedback Systems, chapter 6 (PDF): LQR, choice of weights, web server example"
+    url: https://www.cds.caltech.edu/~murray/books/AM08/pdf/am08-statefbk_28Sep12.pdf
+  - libelle: "Khabbazi and colleagues · review of field trials of predictive or learning-based control in real
+      buildings, 2025: unreliable trials, average savings, costs rarely given"
+    url: https://arxiv.org/abs/2503.05022
+  - libelle: "SciPy · solve_discrete_are: the Riccati equation solved and its limitations"
+    url: https://docs.scipy.org/doc/scipy/reference/generated/scipy.linalg.solve_discrete_are.html
+  - libelle: "SciPy · linprog: expected form, bounds, infeasible problem"
+    url: https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.linprog.html
+introduction: >-
+  Should we heat right now if the cold arrives tonight?
+
+
+  A thermostat does not ask itself the question: it waits to be cold. You have the forecast and the
+  electricity tariff. This lesson builds a controller that uses them: it tries plans on paper, keeps the
+  cheapest, takes one step, then starts again.
+
+
+  You need “Controlling a system”, whose two rooms and PI controller we use again, and Bellman’s principle,
+  seen in the lesson on combinatorial optimisation. The lesson on linear and quadratic programs is useful in
+  chapters 3 and 4. Four short programs are shown with their results; you can skip them.
+
+
+  At the end, you will know how to write a predictive controller, choose its horizon, and say when a simple
+  rule is enough. The rooms, the weather and the prices are invented.
+chapitres:
+  - titre: Putting a price on error and effort
+    introduction: To say “the best way to heat”, we must first say best for what. A room that is too cold is
+      unpleasant, and a radiator pushed hard costs something too. How can we weigh both on the same scales?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: react or plan ahead
+        phrases:
+          - It is noon. Outside it is 5 °C, but the forecast gives cold weather from 18:00. The room is at 19
+            °C. Should we heat more right now?
+          - "The PI controller of “Controlling a system” does not ask itself that question. It reads today’s
+            error and the sum of past errors: it reacts."
+          - This lesson builds a controller that looks ahead. It compares several sequences of powers and
+            keeps the cheapest. So it needs a price for everything.
+        image:
+          fichier: 01-ce-soir.webp
+          credit: originale
+          alt: "Title: the cold arrives tonight. Outside, in °C, from 06:00 to midnight: a line at 5, then a step down
+            at 18:00. A vertical line marks noon, with the words “noon: heat now?”. At the bottom: the room is
+            at 19 °C."
+        enSavoirPlus: >-
+          ## The room
+
+
+          It is room A of the course, with a single temperature: it loses 40 W per degree of difference with
+          the outside, and its time constant is 10 h. Its radiator gives 0 to 1,200 W.
+
+
+          Room B, with a wall, returns in chapters 2 and 5.
+
+
+          ## Letters to watch
+
+
+          - u: here a correction in kilowatts; it was in watts in “Controlling a system”
+
+          - Q, R and P: prices here; in “Observability and the Kalman filter”, they are variances
+
+          - N: a number of hours here, not the setpoint gain
+      - motCle: cost of the error
+        phrases:
+          - Call x the error between the air and the wanted temperature, in °C. Each hour, we count x² points.
+          - An error of 1 °C costs 1 point, an error of 2 °C costs 4. Too warm or too cold, the price is the
+            same.
+          - "The square says what we want: two hours with a 1 °C error, 2 points, are better than a single
+            hour at 2 °C, 4 points. It is a choice, not a law of physics."
+        formule: cost of the error for one hour = x²
+        formuleTex: \text{cost of one hour} = x^2
+        image:
+          fichier: 02-ecart.webp
+          credit: originale
+          alt: "Title: a big error costs a lot. A parabola: the cost in points against the error x, from −3 to 3 °C.
+            Marked points: 1 point for 1 °C, 4 points for 2 °C, 9 points for 3 °C."
+        enSavoirPlus: >-
+          ## Why a square?
+
+
+          The slope of a square is simple: 2x. So we will find the best setting by solving a linear equation,
+          by hand.
+
+
+          ## With several temperatures
+
+
+          If the state holds the air and the wall, x becomes a vector. The cost is written xᵀ·Q·x, where the
+          matrix Q gives a price to each error. It is a quadratic form. With Q = [1 0 ; 0 0], only the air
+          counts. With a single temperature, as here, Q = 1.
+
+
+          ## Another choice
+
+
+          The lesson on automatic differentiation counted 4 cents per °C² and per hour. In chapter 4 we will
+          change the rule: no price at all between 19 and 21 °C.
+      - motCle: cost of the effort
+        phrases:
+          - Correcting takes effort. Call u the power added to the 600 W that hold the room, in kW. Each hour,
+            we count R·u² points.
+          - "R is the price of effort. Take R = 6.25 points per kW²: correcting by 1 kW for one hour costs as
+            much as a 2.5 °C error."
+          - The total cost J adds both, hour after hour. It punishes bursts of heating; it is not the
+            electricity bill yet.
+        formule: J = sum, hour by hour, of x² + R·u²
+        formuleTex: J = \sum_{\text{hours}} \left( x^2 + R\,u^2 \right)
+        image:
+          fichier: 03-effort.webp
+          credit: originale
+          alt: "Title: two prices, one scale. A pair of scales: on the left, the error, x²; on the right, the effort, R
+            u². At the bottom: 1 kW for 1 h weighs like 2.5 °C for 1 h."
+        enSavoirPlus: >-
+          ## Where 6.25 comes from
+
+
+          A correction of 1 kW for one hour warms our room by 2.5 °C. Here we give it the same price as that
+          error:
+
+
+          = R = 2.5² = 6.25
+
+
+          This choice also makes the calculations of chapter 2 easy. The points themselves are an invented
+          currency.
+
+
+          ## The units
+
+
+          x² is in °C², u² in kW². So R must be in points per kW² for the sum to make sense. Changing the
+          unit, from kW to W, changes R: 6.25 becomes 0.00000625 points per W².
+
+
+          ## And the bill?
+
+
+          For a radiator, it is proportional to the power, not to its square, and the 600 W are paid for too.
+          Chapter 3 will move to cents.
+      - motCle: comparing three ways to correct
+        phrases:
+          - "The room is 1 °C below what we want: x = −1. From one hour to the next, the error keeps 90% of
+            its value, and each kW adds 2.5 °C."
+          - "Doing nothing costs 5.26 points in total. Correcting everything in one hour takes 0.36 kW: 1
+            point of error and 0.81 of effort, that is 1.81."
+          - Correcting by 215 W per degree, every hour, costs 1.48 points. Neither laziness nor haste wins.
+            Where does this 215 come from? That is chapter 2.
+        formule: next x = 0.9 · x + 2.5 · u
+        formuleTex: x_{\text{next}} = 0.9\,x + 2.5\,u
+        image:
+          fichier: 04-trois.webp
+          credit: originale
+          alt: "Title: not too little, not too fast. The error, starting at −1 °C, over 8 h. Do nothing: it fades
+            slowly, 5.26 points. All at once: zero after one hour, 1.81 points. 215 W per degree: almost zero
+            after 3 h, 1.48 points."
+        enSavoirPlus: >-
+          ## Checking the three numbers
+
+
+          Doing nothing: the error is 1, then 0.9, then 0.81… and we add up the squares, without end:
+
+
+          = 1 / (1 − 0.81) = 5.26
+
+
+          Correcting everything: we need 2.5·u = 0.9, so u = 0.36 kW.
+
+
+          = 1 + 6.25 × 0.36² = 1.81
+
+
+          With K kW per degree, the error keeps 0.9 − 2.5·K of its value. For K = 0.215, it keeps 0.3625, and
+          each hour costs 1 + 6.25·K² times the square of the error:
+
+
+          = 1.289 / (1 − 0.131) = 1.48
+
+
+          ## Where 0.9 and 2.5 come from
+
+
+          They are those of the lesson on automatic differentiation: one Euler step of one hour. The exact
+          calculation would give 0.905 and 2.38.
+      - motCle: optimal, but for what?
+        phrases:
+          - "Divide the price R of effort by ten: the best correction becomes 329 W per degree, and only 8% of
+            the error is left after one hour. Multiply it by ten: 78 W per degree, and 71% is left."
+          - All three settings are optimal, each for its own price. The calculation does not choose R for you.
+          - "So optimal means: the cheapest for this model and for this cost. If either is wrong, the promise
+            falls."
+        image:
+          fichier: 05-poids.webp
+          credit: originale
+          alt: "Title: change the price, change the answer. A table with three rows. R = 0.625: 329 W per degree, 8%
+            left after 1 h. R = 6.25: 215 W, 36%. R = 62.5: 78 W, 71%."
+        enSavoirPlus: >-
+          ## Choosing a price in practice
+
+
+          Ask which error and which effort bother you equally. If 0.5 °C bothers you as much as a 0.2 kW
+          correction:
+
+
+          = 0.5² = R × 0.2²
+
+          R = 0.25 / 0.04 = 6.25
+
+
+          We find our value again. Then we simulate, look, and adjust R. Åström and Murray set the weights of
+          a web server in the same way: they put two settings with different units on an equal footing.
+
+
+          ## Only the ratio counts
+
+
+          Multiply both prices by 100: J is multiplied by 100 for every strategy. The best one stays the same.
+    questions:
+      - question: The room stays 2 °C below the wanted temperature for 3 hours, with a correction of 0.4 kW all that
+          time. What is the cost, with R = 6.25?
+        reponse: "Each hour costs 2² + 6.25 × 0.4² = 4 + 1 = 5 points. Over three hours: 15 points. The error weighs
+          four times as much as the effort."
+      - question: A salesperson offers an “optimal controller”. Which two questions do you ask?
+        reponse: Optimal for which cost, and with which model of my room? Without these two answers, the word says
+          nothing. Another price of effort would give another controller, optimal too.
+  - titre: The LQR controller
+    introduction: There are infinitely many possible sequences of powers. Fortunately, we can start from the end,
+      as with the van’s tours, and have only one small equation to solve for each hour.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the last hour
+        phrases:
+          - Stand one hour before the end, with an error x. You have a single decision left, u. You will pay
+            x² now, 6.25·u² for the effort, then the square of the final error.
+          - "Only the last two depend on u. Their sum is a bowl: at the bottom, its slope is zero."
+          - "We find u = −0.18·x: 180 W per degree, against the error. The total cost of this last hour is
+            then 1.405·x²."
+        formule: "to minimise: 6.25·u² + (0.9·x + 2.5·u)²"
+        formuleTex: \min_u\ 6.25\,u^2 + (0.9\,x + 2.5\,u)^2
+        image:
+          fichier: 06-derniere.webp
+          credit: originale
+          alt: "Title: one decision, one bowl. The cost that depends on u, for x = −1, against u from −0.2 to 0.6 kW.
+            The bottom, marked in green, is at u = 0.18 kW, at 0.405 points. At u = 0, 0.81 points."
+        enSavoirPlus: >-
+          ## The full calculation
+
+
+          The slope along u must be zero:
+
+
+          = 12.5·u + 4.5·x + 12.5·u = 0
+
+          25·u = −4.5·x
+
+          u = −0.18·x
+
+
+          The final error is 0.9·x − 0.45·x = 0.45·x. We add up the three prices:
+
+
+          - now: 1·x²
+
+          - effort: 6.25 × 0.18² = 0.2025, so 0.2025·x²
+
+          - arrival: 0.45² = 0.2025, so 0.2025·x²
+
+
+          The total is 1.405·x².
+
+
+          ## A useful remark
+
+
+          The decision is proportional to x, and the cost stays a number multiplied by x². That is what lets
+          us start again.
+      - motCle: Riccati recursion
+        phrases:
+          - "Go back one more hour. It does not matter how we reach the next error: the cheapest continuation
+            will cost 1.405 times its square. This is Bellman’s principle."
+          - So we repeat the same calculation, with P = 1.405 instead of 1. We find 210 W per degree, then
+            214, then 215. The gain K freezes after a few hours, and so does P, near 1.484.
+          - In the formula, a = 0.9 and b = 2.5. K is in kW per degree.
+        formule: K = a·b·P / (R + b²·P); new P = 1 + a²·P·R / (R + b²·P)
+        formuleTex: \begin{gathered} K = \dfrac{a\,b\,P}{R + b^2 P} \\ P_{\text{new}} = 1 + \dfrac{a^2 P R}{R + b^2 P}
+          \end{gathered}
+        code: code/01-bellman.py
+        image:
+          fichier: 07-remonter.webp
+          credit: originale
+          alt: "Title: start at the end, go back. Four bars, the gain K in W per degree against the hours left: 1 h,
+            180; 2 h, 210; 3 h, 214; 4 h, 215. An arrow goes from the end towards the past. At the bottom: far
+            from the end, K stops moving."
+        enSavoirPlus: >-
+          ## One line by hand
+
+
+          With R = b² = 6.25, everything simplifies. P’ is the new P:
+
+
+          = K = 0.36·P / (1 + P)
+
+          P’ = 1 + 0.81·P / (1 + P)
+
+
+          For P = 1.405:
+
+
+          = K = 0.506 / 2.405 = 0.210
+
+          P’ = 1 + 1.138 / 2.405
+
+          P’ = 1.473
+
+
+          ## Reading the program
+
+
+          The loop goes back hour by hour. The last line asks SciPy directly for the frozen value:
+          solve_discrete_are solves the equation in which P no longer changes, called the Riccati equation. In
+          the output, “h” counts the hours left before the end.
+
+
+          ## P is also a price
+
+
+          The slope of the remaining cost, 2·P·x, says what one more degree of error costs at that hour. It is
+          the adjoint of the lesson on automatic differentiation, which also went back in time.
+      - motCle: LQR (linear quadratic regulator)
+        phrases:
+          - "The frozen gain K is the LQR controller: u = −K·x, at every hour. It gives the smallest J over an
+            endless duration, and brings the error back to zero, under conditions."
+          - The model is linear, exact, without limits; no error has a negative price, and R is strictly
+            positive.
+          - Moreover, any motion that does not die out by itself must be within reach of u (stabilisable) and
+            count in the cost (detectable). Otherwise, the optimum may let the system run away.
+        formule: u = −K·x
+        formuleTex: u = -K\,x
+        image:
+          fichier: 08-conditions.webp
+          credit: originale
+          alt: "Title: free, so ignored. An error that grows by 20% per hour, over 10 h, starting at 0.1. Error without
+            a price, in red: the optimal control does nothing and the error climbs to 0.62. Error with a
+            price, in green: it dies out."
+        enSavoirPlus: >-
+          ## The example in the picture
+
+
+          An error follows next x = 1.2·x + u. On its own, it grows by 20% per hour. Give it a price of zero:
+          paying only for effort means doing nothing. J = 0, unbeatable, and the error explodes. It was not
+          detectable.
+
+
+          The green curve counts 1 point per unit of squared error and R = 10: the error keeps 71% of its
+          value at each hour.
+
+
+          ## The statement, with matrices
+
+
+          We accept it without proof. If (A, B) is stabilisable, if Q is positive semidefinite and R positive
+          definite, and if (A, Q) is detectable, the Riccati equation has a single positive semidefinite
+          solution P. The recursion leads to it from any positive semidefinite final cost, and A − B·K is
+          stable.
+
+
+          Over a finite duration, the optimum exists without the conditions on (A, B) and (A, Q), but K
+          changes with the hour.
+      - motCle: LQR with two states
+        phrases:
+          - In room B, the state gathers the air and the wall. “Controlling a system” chose the poles, then
+            deduced K = [23 402] W/°C. But which poles should we want?
+          - "Here we choose prices: 1 point per °C² for the air, nothing for the wall, and R = 6.25. From
+            them, SciPy gives K = [108 146] W/°C, and the slow motion lasts 2.2 h."
+          - "The wall has no price, and yet K looks at it: a cold wall will cool the air later."
+        code: code/02-lqr.py
+        image:
+          fichier: 09-deux-etats.webp
+          credit: originale
+          alt: "Title: choose prices, not poles. On the left, the prices: air 1, wall 0, effort 6.25. An arrow named
+            Riccati leads, on the right, to the gains: air 108 W per degree, wall 146 W per degree. At the
+            bottom: the wall is free, but watched."
+        enSavoirPlus: >-
+          ## Reading the output
+
+
+          Each line gives the price R, the two gains (“et” means “and”), then the duration of the slow motion:
+          the time after which it is divided by 2.7. The cheaper the effort, the higher the gains.
+
+
+          The program reads the air every 5 minutes. The prices are counted per hour, so they are multiplied
+          by 1/12.
+
+
+          ## With a 15-minute delay
+
+
+          LQR knows nothing about it. For R = 6.25, we compute afterwards a phase margin of 110° and a gain
+          margin of 3.0: that is fine. For R = 0.625, the gain margin falls to 1.6. So an optimal controller
+          must be checked like any other.
+
+
+          ## The state must be known
+
+
+          The wall is not measured. A Kalman filter estimates it; its gain comes, in fact, from a twin Riccati
+          equation.
+      - motCle: what LQR forgets
+        phrases:
+          - Back to room A and its 215 W per degree. With a single temperature, LQR is just a P controller
+            whose gain has been calculated.
+          - It keeps the same flaw. If the outside drops by 10 °C for good, 400 W are missing, and the air
+            settles 1.57 °C too low.
+          - It also ignores the limits. With 600 W as a base and 1,200 W at most, it hits the limit from a 2.8
+            °C error. And it waits for the air to fall, even if the forecast gave a warning.
+        formule: final error = 400 / (40 + 215) = 1.57 °C
+        formuleTex: \text{final error} = \dfrac{400}{40 + 215} = 1.57\ \text{°C}
+        image:
+          fichier: 10-oublis.webp
+          credit: originale
+          alt: "Title: three things LQR does not see. Three boxes: a lasting cold, 1.57 °C missing; the power limit,
+            reached at a 2.8 °C error; the forecast, never read."
+        enSavoirPlus: >-
+          ## The same calculation as for P
+
+
+          “Controlling a system” gave the steady-state error of a P controller: 400 / (40 + Kp). With Kp = 215
+          W/°C, we find 1.57 °C again. LQR does not contradict that lesson: it suggests a value for Kp.
+
+
+          ## Can LQR be repaired?
+
+
+          In part. We can add the disturbance to the model, or a state that adds up the error, like the I
+          term: the final error disappears.
+
+
+          For the limit, u is often clipped at 0 and 1,200 W. But the clipped control is no longer the best in
+          general: LQR was counting on a power it will not get.
+
+
+          ## What comes next
+
+
+          Let us write the limits and the forecast into the problem itself. There will be no formula for K any
+          more: we will have to solve a linear or quadratic program.
+    questions:
+      - question: "One hour before the end, effort is free: R = 0. Which power does LQR choose for x = −1 °C? Is it
+          reasonable?"
+        reponse: "It cancels the final error: 0.9·x + 2.5·u = 0, so u = 0.36 kW. That is allowed for 1 °C. For 3 °C,
+          it would ask for 1.08 kW on top of the 600 W base: the radiator cannot do it."
+      - question: Room B is at +1 °C in the air and −1 °C in the wall. What does K = [108 146] W/°C ask for?
+        reponse: "u = −(108 × 1 − 146 × 1) = +38 W. The air is too warm, and yet we must heat a little more: the cold
+          wall will soon cool the air."
+      - question: An engineer gives a price of zero to a temperature that runs away by itself. The calculation returns
+          K = 0 and J = 0. Where is the mistake?
+        reponse: "In the cost, not in the calculation. An unstable motion that costs nothing is not detectable: doing
+          nothing really is optimal for this cost. That temperature must be given a price."
+  - titre: Looking a few hours ahead
+    introduction: LQR assumes that tomorrow will look like today. Yet the weather is forecast, and the evening
+      tariff is known. To use them, we must first be able to predict the room temperature, hour by hour, for
+      any heating plan.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: predicting hour by hour
+        phrases:
+          - We leave errors behind. T is the air temperature in °C, u the total power of the radiator in kW.
+          - In one hour, the room keeps 90% of its temperature, takes 10% of the outside one, and gains 2.5 °C
+            per kW.
+          - "It is 19 °C inside, −5 °C outside, and we leave 0.6 kW on. One hour later: 17.1 − 0.5 + 1.5 =
+            18.1 °C. Then 17.3 and 16.6 °C. We know what comes next without waiting."
+        formule: next T = 0.9 · T + 0.1 · outside + 2.5 · u
+        formuleTex: \begin{gathered} T_{\text{next}} = 0.9\,T \\ {} + 0.1\,T_{\text{outside}} + 2.5\,u \end{gathered}
+        image:
+          fichier: 11-prevoir.webp
+          credit: originale
+          alt: "Title: one rule, repeated. Four linked points: 19 °C now, 18.1 after 1 h, 17.3 after 2 h, 16.6 after 3
+            h. At the bottom: outside −5 °C, radiator at 0.6 kW."
+        enSavoirPlus: >-
+          ## Where the rule comes from
+
+
+          The room gains 1 / 0.4 = 2.5 °C per kWh and loses 0.04 kW per degree of difference with the outside.
+          Over one hour, with one Euler step, and “out” for the outside, the air gains:
+
+
+          = 2.5·(u − 0.04·(T − out))
+
+          = 2.5·u − 0.1·T + 0.1·out
+
+
+          Add T, and the rule is there.
+
+
+          ## What the rule assumes
+
+
+          - during the hour: the power and the outside stay fixed
+
+          - one temperature: this is room A
+
+          - an Euler step: the exact calculation would give 0.905 and 2.38 instead of 0.9 and 2.5
+
+
+          In chapter 5, the final comparison uses the exact calculation, every 5 minutes.
+
+
+          ## The power that holds
+
+
+          To stay at T, we need 0.04 kW per degree of difference. At 19 °C, with 5 °C outside:
+
+
+          = 0.04 × 14 = 0.56 kW
+      - motCle: prediction horizon
+        phrases:
+          - "Apply the rule three times in a row: each temperature depends only on the start, the forecast
+            weather and the three powers. So we can write everything at once."
+          - "T gathers the three temperatures. T_free is what would happen with the radiator off. G says what
+            each kW adds: 2.5 °C after one hour, 2.25 after two, 2.025 after three."
+          - The number of hours we look at, here N = 3, is called the horizon.
+        formule: T = T_free + G·u; G = [2.5 0 0; 2.25 2.5 0; 2.025 2.25 2.5]
+        formuleTex: \begin{gathered} T = T_{\text{free}} + G\,u \\ G = \begin{pmatrix} 2.5 & 0 & 0 \\ 2.25 & 2.5 & 0
+          \\ 2.025 & 2.25 & 2.5 \end{pmatrix} \end{gathered}
+        image:
+          fichier: 12-horizon.webp
+          credit: originale
+          alt: "Title: one hour of heating, long after. Bars: what is left of one kW given during the first hour. After
+            1 h, 2.5 °C; 2 h, 2.25; 3 h, 2.03; then less and less, down to 0.97 after 10 h."
+        enSavoirPlus: >-
+          ## Checking with the previous numbers
+
+
+          With the radiator off and −5 °C outside, the room would go from 19 to 16.6, then 14.44, then 12.50
+          °C. With 0.6 kW each hour, we add:
+
+
+          = 0.6 × 2.5 = 1.5
+
+          0.6 × (2.25 + 2.5) = 2.85
+
+          0.6 × 6.775 = 4.07
+
+
+          We find 18.1, then 17.3, then 16.6 °C again.
+
+
+          ## Why there are zeros
+
+
+          A power changes nothing in the past. So above the diagonal, G is zero.
+
+
+          ## With several states
+
+
+          The same idea works: the numbers 0.9 and 2.5 become the matrices A and B, and 0.9 × 2.5 becomes A·B.
+          In “Controlling a system”, G was a heat loss; here it is a matrix.
+      - motCle: what the plan must achieve
+        phrases:
+          - "Now let us write what the occupant wants. Between 19 and 21 °C, they are comfortable: no price.
+            Outside that range, it is forbidden."
+          - "The radiator gives 0 to 1.2 kW. Among all allowed plans, we want the smallest bill: the sum, hour
+            by hour, of the price p of a kWh multiplied by u."
+          - Everything is linear. It is a linear program, with one unknown per hour, as in the workshop of
+            chairs and tables.
+        formule: "smallest: sum of p·u; 19 ≤ T_free + G·u ≤ 21; 0 ≤ u ≤ 1.2"
+        formuleTex: \begin{gathered} \min_u\ \sum p\,u \\ 19 \le T_{\text{free}} + G\,u \le 21 \\ 0 \le u \le 1.2
+          \end{gathered}
+        image:
+          fichier: 13-facture.webp
+          credit: originale
+          alt: "Title: one goal, two limits. Three boxes. Goal: the lowest bill. Limit 1: air between 19 and 21 °C.
+            Limit 2: radiator between 0 and 1.2 kW. At the bottom: one unknown per hour."
+        enSavoirPlus: >-
+          ## Linear or quadratic?
+
+
+          - bill and limits: linear program; the radiator readily jumps from one limit to the other
+
+          - x² + R·u² and limits: quadratic program; the powers are smoother
+
+
+          Both are convex if the prices of the squares are not negative: a local minimum is then the best, as
+          in the lesson on linear and quadratic programs.
+
+
+          ## Prices of limits
+
+
+          Each limit gets a multiplier, zero if it is not touched. The one for 19 °C says what it would cost
+          to be slightly more demanding at that hour. This is how “Optimising under constraints” read it.
+
+
+          ## A real radiator
+
+
+          It turns 1 kWh of electricity into 1 kWh of heat. The heat pump of “Optimising under constraints”
+          followed another law, in x²: so its answers are not the ones found here.
+      - motCle: when should heating start?
+        phrases:
+          - Here is the room, from 06:00 to 06:00 the next day. The cold lasts from 18:00 to midnight, and it
+            is forecast. Electricity costs 10 cents per kWh, and the evening price is up to you.
+          - At each hour, the controller calculates a plan over the chosen horizon, then follows only its
+            first hour. The dashes show this plan.
+          - Holding 19 °C takes 0.56 kW during the day. When will it heat more? Make your prediction, then
+            change the price, the horizon and the cold.
+        simulation: chauffer-avant-le-froid
+        image:
+          fichier: 14-essai.webp
+          credit: originale
+          alt: "Title: when to heat more? A time line from 06:00 to 06:00. A blue area from 18:00 to midnight: cold, and
+            evening price. Before it, a big question mark. At the bottom: your turn to predict."
+        enSavoirPlus: >-
+          ## Useful trials
+
+
+          - evening price, 10 to 40: note the hour when the air leaves 19 °C
+
+          - 10, then 11 cents: compare the two days
+
+          - −13 °C, horizon 12, then 1 h: watch the air in the evening
+
+
+          ## What the simulator assumes
+
+
+          The forecast is right, and the model of the room is exact. The thermometer makes no mistakes, and
+          the power stays fixed for one hour. Chapter 5 takes these gifts away one by one.
+
+
+          If no plan holds 19 °C, the controller heats as much as it can. Chapter 4 says how.
+    questions:
+      - question: The air is at 20 °C, the outside at 0 °C. What temperature in one hour with 1 kW? And in two hours,
+          if we then switch off?
+        reponse: 0.9 × 20 + 0 + 2.5 = 20.5 °C. Then 0.9 × 20.5 = 18.45 °C.
+      - question: With a horizon of 4 h, what is the first row of G, and its last number at the bottom left?
+        reponse: "The first row is [2.5 0 0 0]: only the first power acts on the first hour. At the bottom left: 2.5 ×
+          0.9³ = 1.82 °C per kW, what is left three hours later."
+  - titre: Respecting the limits
+    introduction: "The simulator gave very different answers depending on the price and the cold. Let us see why:
+      two numbers are enough, the leak of the room and the limit of the radiator."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: a room is a leaky tank
+        phrases:
+          - At equal prices, and if the radiator is strong enough during the cold, heating ahead gains
+            nothing. A warmer room leaks more.
+          - Of the heat added now, 90% is left in one hour, 53% in six hours.
+          - "With −5 °C in the evening and 10 cents all day, waiting until 18:00 costs 158.4 cents per day.
+            Going up to 21 °C from noon costs 163.0: 4.6 more. The extra degrees of the afternoon have leaked
+            outside."
+        formule: left after h hours = 0.9^h
+        formuleTex: \text{left after } h \text{ hours} = 0.9^{\,h}
+        image:
+          fichier: 15-fuite.webp
+          credit: originale
+          alt: "Title: early heat leaks away. A curve falls from 100% to 28% in 12 hours; marked points: 90% after 1 h,
+            53% after 6 h. At the bottom: waiting, 158.4 cents; heating from noon, 163.0."
+        enSavoirPlus: >-
+          ## Finding the 4.6 cents again
+
+
+          The room loses 0.04 kW per degree. Above 19 °C, the air had in excess: 1.6 °C at 13:00, then 2 °C at
+          14:00, 15:00, 16:00, 17:00 and 18:00.
+
+
+          = 1.6 + 5 × 2 = 11.6 °C·h
+
+          11.6 × 0.04 = 0.46 kWh
+
+
+          At 10 cents per kWh, that makes 4.6 cents.
+
+
+          ## What if heating worked better in mild weather?
+
+
+          A heat pump gives less heat per kWh when it is cold outside. Heating in the afternoon can then pay,
+          even at equal prices. Here, the radiator always has the same efficiency.
+
+
+          ## The sun
+
+
+          It is not in the model. If it warms the room in the afternoon, heating ahead is even less useful.
+      - motCle: when storing pays
+        phrases:
+          - The evening costs more? Heating h hours earlier is worth it if the price now is lower than the
+            evening price multiplied by 0.9^h.
+          - "At 11 cents in the evening, a full hour ahead loses: 11 × 0.9 = 9.9, less than 10. At 20 cents,
+            we gain up to 6 hours ahead."
+          - "But the room is a small tank. A little over one hour flat out takes it to 21 °C, and the limit
+            stops everything. Gain: 216.0 − 209.8 = 6.2 cents per day."
+        formule: "heat h hours earlier if: price now < evening price × 0.9^h"
+        formuleTex: p_{\text{now}} < p_{\text{evening}} \times 0.9^{\,h}
+        image:
+          fichier: 16-prix.webp
+          credit: originale
+          alt: "Title: what is a lead of h hours worth? The evening price times 0.9 to the power h, from 0 to 9 h.
+            Starting from 20 cents, the curve goes below the 10-cent line between 6 and 7 h. Starting from 11
+            cents, it is below from 1 h on. At the bottom: above the line, heating ahead pays."
+        enSavoirPlus: >-
+          ## The numbers
+
+
+          = 20 × 0.9⁶ = 10.6
+
+          20 × 0.9⁷ = 9.6
+
+
+          So six hours ahead still gain a little, seven lose. With the exact calculation, 0.905 instead of
+          0.9, we would reach 6.9 hours.
+
+
+          ## And a shorter lead?
+
+
+          Our plans move hour by hour. With 5-minute steps, at 11 cents, the plan would start around 17:25, to
+          gain 0.2 cents per day. So as soon as the evening costs more, a small lead pays a little.
+
+
+          The rule holds as long as the air stays below 21 °C and the radiator has some reserve.
+
+
+          ## A modest gain
+
+
+          Between 19 and 21 °C, the room stores only 0.8 kWh. With the evening at 40 cents, the gain rises to
+          20.6 cents per day out of 331.2, that is 6%. A thick wall would store much more.
+      - motCle: when power runs short
+        phrases:
+          - Flat out, the radiator keeps the air 30 °C above the outside, no more. So below −11 °C, it can no
+            longer hold 19 °C.
+          - "The evening forecast is −13 °C for six hours. Go back in time from midnight: to end at 19 °C, we
+            needed 19.22 °C one hour earlier, then 19.47… and 20.76 °C at 18:00."
+          - This time, heating ahead is compulsory, even at equal prices. It takes a little over one hour flat
+            out, so our hour-by-hour plan starts at 16:00.
+        formule: T before = (T after + 1.3 − 3) / 0.9
+        formuleTex: T_{\text{before}} = \dfrac{T_{\text{after}} + 1.3 - 3}{0.9}
+        image:
+          fichier: 17-puissance.webp
+          credit: originale
+          alt: "Title: go back from midnight. The air from 15:00 to midnight. The plan, in green: 19 °C, a rise from
+            16:00, 20.76 °C at 18:00, then a fall to 19 °C at midnight. Without a head start, in red: the air
+            falls to 18.06 °C. At the bottom: outside −13 °C, radiator flat out."
+        enSavoirPlus: >-
+          ## Where the formula comes from
+
+
+          It is the prediction rule, turned round. Outside counts for 0.1 × (−13) = −1.3, the radiator flat
+          out for 2.5 × 1.2 = 3:
+
+
+          = after = 0.9·before − 1.3 + 3
+
+
+          ## The six steps
+
+
+          From midnight back to 18:00, in °C:
+
+
+          = 19 ; 19.22 ; 19.47 ; 19.74
+
+          20.05 ; 20.39 ; 20.76
+
+
+          ## Without the one-hour step
+
+
+          The exact calculation asks for 20.64 °C at 18:00. Flat out, at 5 °C outside, the air heads for 35
+          °C, with a 10 h time constant:
+
+
+          = 10 × ln(16 / 14.36) = 1.08 h
+
+
+          So starting around 16:55 is enough. At 16:00, our plan adds only 0.07 kW.
+
+
+          ## Where −11 °C comes from
+
+
+          Flat out, 1,200 W for 40 W per degree give a 30 °C difference: 19 − 30 = −11 °C.
+      - motCle: the plan from linprog
+        phrases:
+          - The program writes T_free and G for 24 hours, then lets linprog find the plan. Each line gives the
+            evening price, the cold, the powers from 15:00 to 18:00, the air at 18:00 and the bill.
+          - "At 10 cents and −5 °C, nothing before 18:00. At 20 cents, 0.74 kW at 16:00 and 1.2 kW at 17:00.
+            With −13 °C, it is almost the same, but for another reason: there, we save money; here, we hold
+            the temperature."
+        code: code/03-plan.py
+        image:
+          fichier: 18-plan.webp
+          credit: originale
+          alt: "Title: three evenings, three plans. Power bars from 13:00 to 20:00 for three cases. 10 cents, −5 °C:
+            0.56 kW until 18:00, then 0.96. 20 cents, −5 °C: peak at 1.2 kW at 17:00, then 0.24 at 18:00. 10
+            cents, −13 °C: 1.2 kW from 17:00."
+        enSavoirPlus: >-
+          ## Reading the program
+
+
+          - libre: the air if the radiator stays off (“free”)
+
+          - np.vstack([-G, G]): the two limits, 19 and 21 °C, written as “less than”
+
+          - bounds: the radiator, from 0 to 1.2 kW
+
+          - r.x and r.fun: the powers and the bill, in cents
+
+
+          “soir”, “prix”, “dehors” and “cout” mean evening, price, outside and cost. The plan runs from 06:00
+          to 06:00, so it sees the whole day.
+
+
+          ## Reading the powers
+
+
+          Each power lasts one hour: “18:00” means from 18:00 to 19:00. The 0.96 kW of the first line holds 19
+          °C when it is −5 °C outside:
+
+
+          = 0.04 × 24 = 0.96 kW
+
+
+          The 0.24 of the second line is lower: the room goes from 21 down to 19 °C and gives back the stored
+          heat.
+      - motCle: infeasible problem, soft limit
+        phrases:
+          - "The cold at −13 °C now lasts eight hours. We would need 21.65 °C at 18:00, more than the 21
+            allowed. No plan respects everything: the problem is infeasible, and linprog returns no powers."
+          - "A real controller cannot stay silent on a very cold evening. So we make the lower limit soft:
+            going below 19 °C is allowed, but very expensive."
+          - "The radiator’s limit stays hard: no price will make it give more."
+        formule: T_free + G·u ≥ 19 − s; s ≥ 0; we also pay 1,000 · s
+        formuleTex: "\\begin{gathered} T_{\\text{free}} + G\\,u \\ge 19 - s \\\\ s \\ge 0, \\quad \\text{extra cost: }
+          1{,}000\\,s \\end{gathered}"
+        image:
+          fichier: 19-impossible.webp
+          credit: originale
+          alt: "Title: too cold, for too long. The air needed at 18:00, in °C, against how long the −13 °C cold lasts:
+            19.22 for 1 h, then more and more, 20.76 for 6 h, 21.65 for 8 h. The 21 °C line is crossed from 7
+            h on."
+        enSavoirPlus: >-
+          ## The meaning of s
+
+
+          s is the shortfall, in °C: there is one per hour. If 0.3 °C is missing for one hour, the cost rises
+          by 300 cents. As long as a plan without shortfall exists, it is much cheaper, and s stays at 0.
+
+
+          ## Which price?
+
+
+          Too low, and the controller lets the room cool down to save money. High enough, and the soft limit
+          behaves like a hard one as long as possible. Here, heating by one degree costs a few cents: 1,000 is
+          more than enough.
+
+
+          ## So what does it do?
+
+
+          It fills the room up to 21 °C before 18:00, then heats flat out. At the end of the eight hours, what
+          is missing is:
+
+
+          = 17 + 4 × 0.9⁸ = 18.72 °C
+
+          19 − 18.72 = 0.28 °C
+
+
+          17 °C is the temperature the room would reach, flat out, at −13 °C.
+    questions:
+      - question: The evening costs 15 cents, the day 10. How many hours ahead can pay?
+        reponse: 15 × 0.9³ = 10.9 and 15 × 0.9⁴ = 9.8. Three hours still gain, four lose. In practice, the 21 °C limit
+          stops the controller earlier.
+      - question: It will be −13 °C for two hours only. What temperature is needed when the cold starts, to end at 19
+          °C?
+        reponse: "We go back twice: (19 − 1.7) / 0.9 = 19.22, then (19.22 − 1.7) / 0.9 = 19.47 °C. A small head start
+          is enough."
+      - question: A colleague also softens the 1.2 kW limit, “so that the calculation always succeeds”. What do you
+          say?
+        reponse: The plan would ask for a power the radiator will not give. The prediction would be wrong, and the
+          room colder than expected. We soften a wish, not a physical limit.
+  - titre: Redoing the calculation at every reading
+    introduction: A 24-hour plan rests on a forecast and on a model. Both make mistakes. Should we follow it to
+      the end? And once everything is put together, does this controller really beat a good PI controller?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: model predictive control (MPC)
+        phrases:
+          - Measure the air. Calculate the best plan over the next N hours. Apply only its first power. One
+            hour later, measure again and start over, with a horizon shifted by one hour.
+          - This is model predictive control, with a receding horizon. It throws away almost all of its plan,
+            because in one hour it will know more.
+          - "Example: the forecast says 5 °C, and it is −13. Followed blindly, the plan ends at 10.6 °C.
+            Recalculated every hour, with the same wrong forecast, it only falls to 17.1 °C."
+        image:
+          fichier: 20-glissant.webp
+          credit: originale
+          alt: "Title: plan far, act once. Three rows, each shifted one hour to the right. On each, a first solid box,
+            “do”, then five empty boxes, “plan only”. On the left: 15:00, 16:00, 17:00. At the bottom:
+            measure, plan, one step, repeat."
+        enSavoirPlus: >-
+          ## Where is the feedback?
+
+
+          In the measurement. Each plan starts from the real air, not from the air predicted one hour earlier.
+          So an error in the model or the forecast shows up at the next turn.
+
+
+          ## The numbers of the example
+
+
+          The plan believes it is 5 °C outside, and keeps 0.56 kW from 18:00 to midnight. At −13 °C, this
+          power would lead the room towards −13 + 14 = 1 °C:
+
+
+          = 1 + 18 × 0.9⁶ = 10.6 °C
+
+
+          By recalculating, the controller sees the air fall and pushes. But it still believes it is 5 °C
+          outside: it keeps an error, like a P controller.
+
+
+          ## Correcting the forecast
+
+
+          An unknown offset, estimated from the measurements, is often added to the model. It plays the role
+          of the I term. The controllers of the final comparison have one.
+      - motCle: choosing the horizon
+        phrases:
+          - "Six hours at −13 °C are coming, at equal prices. With a horizon of 1 h, the controller sees
+            nothing coming: the air falls to 18.06 °C. With 3 h, to 18.31. With 6 h, still to 18.80."
+          - "At 8 hours, the air holds 19 °C: it must see the 6 hours of cold and the head start, a little
+            over one hour, so two steps of the plan. Beyond that, nothing changes."
+          - "Rule: the horizon covers the preparation and the hard period. Longer, it trusts a distant
+            forecast."
+        code: code/04-glissant.py
+        image:
+          fichier: 21-horizon.webp
+          credit: originale
+          alt: "Title: a short horizon sees too late. The coldest air of the night against the horizon, from 1 to 12 h:
+            18.06 °C for 1 h, 18.31 for 3 h, 18.80 for 6 h, then 19 °C from 8 h on. The 19 °C line is dashed."
+        enSavoirPlus: >-
+          ## Why 6 hours are not enough
+
+
+          At 16:00, a 6 h horizon stops at 22:00. So the plan believes in only four hours of cold, and finds
+          it can wait until 17:00. At 17:00, it sees one more hour, and heats almost flat out: too late. The
+          air is only at 20.39 °C at 18:00, instead of 20.76.
+
+
+          ## Reading the program
+
+
+          The function “premiere” (“first”) writes the plan for the next N hours, with the soft limit of
+          chapter 4, and returns only its first power. The last loop runs the room for one day. In the output,
+          “au plus froid” means the coldest air.
+
+
+          ## A price at the end
+
+
+          The horizon can be shortened if we give a value to the heat left at the end of the plan, like the P
+          of LQR. But a fixed price does not replace a cold spell that was not seen.
+      - motCle: terminal cost, terminal constraint
+        phrases:
+          - "Good plans do not always make a good controller. Take an error that grows by itself by 20% per
+            hour, with R = 10, and leave the final error free. Horizon of 2 steps: the error grows, × 1.091 at
+            each step. With 3 steps: × 0.975."
+          - "Add the cost P of LQR at the end of the plan, here 6.86 times the squared error: × 0.71, whatever
+            the horizon."
+          - With limits, the usual guarantee needs such a cost, an arrival zone where we know how to stay, an
+            exact model and a feasible first plan.
+        image:
+          fichier: 22-stabilite.webp
+          credit: originale
+          alt: "Title: short plans can end badly. The error over 12 h, starting at 0.1. Final error free, horizon of 2
+            steps, in red: it climbs to 0.28. Horizon of 3 steps: it barely falls. With a terminal cost, in
+            green: it dies out quickly."
+        enSavoirPlus: >-
+          ## Why the terminal cost helps
+
+
+          Without it, the plan believes the world stops at the horizon. In chapter 2, the final error already
+          cost 1 point per °C²; here, it is free. With P, it pays exactly what the rest would cost. Without
+          limits, model predictive control then becomes LQR.
+
+
+          ## The statement, accepted without proof
+
+
+          The arrival zone must be such that an allowed control keeps the state inside it, and that the
+          terminal cost falls there by at least the price of each step. Then, if the first plan exists, all
+          the next ones exist, and the error tends to zero. Rawlings, Mayne and Diehl prove it in chapter 2 of
+          their book.
+
+
+          ## And our room?
+
+
+          It returns to equilibrium by itself: that danger does not threaten it. But it can become infeasible,
+          as we have seen. We have neither an arrival zone nor an exact model: we promise nothing, we test.
+      - motCle: separating forecast from calculation
+        phrases:
+          - "A predictive controller receives the tariff and the forecast. A PI does not. If it loses, is it
+            for lack of calculation or of information? So we add a simple rule: raise the setpoint a few hours
+            before 18:00."
+          - "Same limits as in “Controlling a system”: 15 min delay, readings within 0.2 °C (standard
+            deviation). Invented prices: 10 cents, 40 in the evening."
+          - "Score: the bill, plus 50 cents, invented too, per °C and per hour outside 19 to 21 °C. Each
+            method tries 24 settings, on other days than those of the final test."
+        image:
+          fichier: 23-protocole.webp
+          credit: originale
+          alt: "Title: who knows what? A table. Columns: tariff, forecast, plan. Fixed PI: no, no, no. Rule: yes, no,
+            no. Predictive: yes, no, yes. Rule + forecast: yes, yes, no. Predictive + forecast: yes, yes,
+            yes."
+        enSavoirPlus: >-
+          ## The chosen settings
+
+
+          - fixed PI: setpoint at 19.25 °C
+
+          - rule: 19.3 °C, and 21 °C for 3 h before 18:00
+
+          - predictive: at least 19.15 °C, horizon 3 h
+
+          - rule + forecast: 19.3 °C, 20.5 °C for 4 h before 18:00, 20.7 °C if −10 °C threatens within 4 h
+
+          - predictive + forecast: at least 19.1 °C, horizon 3 h
+
+
+          The PI keeps its gains, 130 and 60. All of them also read an outdoor thermometer.
+
+
+          ## The days
+
+
+          Tuning in room A, on two weathers of two days. Final test: three days, twelve starting hours of the
+          cold, 40 draws of reading errors.
+
+
+          The predictive one knows room A exactly and redoes its plan every 30 minutes. Without a forecast, it
+          assumes the outside will not change.
+
+
+          The heat left at the end is deducted, at 10 cents per kWh.
+      - motCle: results on ordinary days
+        phrases:
+          - "Outside drops by 8 °C in 12 hours, without going below −6 °C. Mean score for three days, in
+            cents, room A: fixed PI, 909. Rule, 873. Predictive, 850."
+          - So knowing the tariff and using it simply gains 36 cents, that is 4%. Calculating a real plan
+            gains 23 more.
+          - "And the forecast? Almost nothing: 870 for the rule, 846 for the predictive one. The radiator is
+            strong enough on those days: knowing the cold in advance hardly changes the decision."
+        image:
+          fichier: 24-ordinaire.webp
+          credit: originale
+          alt: "Title: ordinary days: the tariff matters. Bars of the score, in cents for three days, axis starting at
+            800. Fixed PI 909, rule 873, predictive 850, rule + forecast 870, predictive + forecast 846. At
+            the bottom: shorter is better; room A."
+        enSavoirPlus: >-
+          ## Is it solid?
+
+
+          These differences keep their sign for each of the twelve starting hours:
+
+
+          - PI minus rule: 33 to 38 cents
+
+          - rule minus predictive: 20 to 26
+
+          - forecast, for the predictive: 3 to 5
+
+
+          Horizons tried: 1, 3 and 8 h. In tuning, 3 h and 8 h were level, so we kept 3 h. In severe cold,
+          with the forecast, 8 h would have given 718 instead of 725.
+
+
+          ## Comfort
+
+
+          The PI and the predictive one without forecast spend less than 0.5% of the time outside 19 to 21 °C;
+          the rule, 8%, but only slightly.
+
+
+          ## And in real life?
+
+
+          A review of 104 papers on field trials, of predictive or learning-based control, judges that 71%
+          follow a protocol that may give unreliable savings. The others give an average cost saving of 16% in
+          homes.
+      - motCle: results in severe cold
+        phrases:
+          - "Outside now drops by 15 °C for six hours, touching −13 °C at worst. Mean scores, room A: fixed
+            PI, 813. Rule, 792. Predictive, 777."
+          - "With the forecast: rule 748, predictive 725. Here the information is worth 44 to 52 cents, the
+            calculation 15 to 23. With comfort priced four times higher, the information is worth even more,
+            the calculation almost nothing."
+          - "But if the cold comes 3 hours later or earlier than forecast, our predictive controller rises to
+            823 or 874: worse than with no forecast. The rule, only to 756 or 765."
+        image:
+          fichier: 25-grand-froid.webp
+          credit: originale
+          alt: "Title: severe cold: the forecast matters. Bars of the score, axis starting at 650. No forecast: PI 813,
+            rule 792, predictive 777. Right forecast: rule 748, predictive 725. Forecast 3 h off, worst case:
+            rule 765, predictive 874. At the bottom: shorter is better; room A."
+        enSavoirPlus: >-
+          ## Why ours suffers so much
+
+
+          It believes the forecast, even when the outdoor thermometer contradicts it. The rule calculates its
+          power from the temperature measured outside, and uses the forecast only to decide when to raise the
+          setpoint. Correcting the forecast by the difference read right now might help; we have not tried it.
+
+
+          ## Depending on the hour of the cold
+
+
+          With a right forecast, the predictive one beats the rule for all twelve starting hours, by 5 to 42
+          cents. Without a forecast, this is not true at every hour: from 31 cents worse to 63 better. The
+          same goes for the rule against the PI: from 45 worse to 61 better.
+
+
+          ## The price of comfort decides too
+
+
+          At 200 cents instead of 50, with settings chosen again, the predictive one without forecast loses to
+          the rule: 908 against 894, and 905 for the PI. With the forecast: 746 and 751.
+      - motCle: a wrong model
+        phrases:
+          - "Take these settings to room B, where a wall hides behind the air. Ordinary days, scores: fixed
+            PI, 909. Rule, 893."
+          - The predictive controller, with the model of room A, climbs to 3,359. The air spends 56% of the
+            time outside 19 to 21 °C. It thinks it is heating a slow mass, and jolts a light air.
+          - "Give it the model with two temperatures: 870. So it is only worth what its model is worth, and
+            the PI does not ask for one."
+        image:
+          fichier: 26-modele-faux.webp
+          credit: originale
+          alt: "Title: in room B, the model decides. Four bars: fixed PI 909, rule 893, predictive with room A’s model
+            3,359, predictive with the right model 870. At the bottom: cents for three ordinary days."
+        enSavoirPlus: >-
+          ## What happens
+
+
+          In B, one kW too much warms the air by several degrees within minutes, then the wall cools it just
+          as fast. The model of A blames these jumps on an imaginary outside, and answers with bursts of the
+          radiator, every 30 minutes.
+
+
+          This is the lesson of “Controlling a system”, only stronger: a lively controller tuned on a wrong
+          model oscillates. A linear program is lively by nature, because it goes from one limit to the other.
+
+
+          ## How to get the model
+
+
+          “Identifying a system” draws it from measurements, and “Observability and the Kalman filter”
+          estimates the hidden wall. This is a large part of the work in a real installation.
+
+
+          ## A reservation
+
+
+          The result 870 comes from a single draw of the reading errors, over the twelve starting hours, with
+          a horizon of 3 h. The other scores average 40 draws.
+      - motCle: choosing the simplest that is enough
+        phrases:
+          - "Nothing to anticipate, neither a tariff nor a limit being reached: keep the PI. A regular tariff:
+            first try a rule, which gave more than half of the gain here."
+          - "Model predictive control is justified when several things mix: limits reached, changing prices, a
+            large heat store, several rooms. It needs a checked model and an honest forecast."
+          - In every case, keep a backup PI, ready if the calculation fails or if the air drifts too far from
+            the plan.
+        image:
+          fichier: 27-choisir.webp
+          credit: originale
+          alt: "Title: the simplest one that is enough. Three rows. Nothing to foresee: PI. A regular tariff: PI + rule.
+            Limits, prices, storage: predictive. At the bottom: always keep a backup PI."
+        enSavoirPlus: >-
+          ## More than half of the gain
+
+
+          Ordinary days, without forecast: from the fixed PI to the predictive one, we gain 59 cents. The rule
+          alone gains 36:
+
+
+          = 36 / 59 = 61%
+
+
+          This split holds for these days, this tariff and this small heat store.
+
+
+          ## What a wrong forecast costs
+
+
+          In the hour-by-hour model, at equal prices, with a 12 h horizon:
+
+
+          - false alarm: 141.1 cents instead of 134.4, that is 6.7 too many
+
+          - cold at −13 °C not forecast: the air falls to 17.12 °C
+
+
+          Here, preparing for nothing costs a few cents; not preparing costs comfort.
+
+
+          ## Do not forget the installation
+
+
+          Sensors, identification, maintenance: in the review cited at the bottom of the page, only 13 papers
+          out of 104 give their cost or discuss the difficulties.
+      - motCle: should we heat right now?
+        phrases:
+          - "No, at equal prices, if the radiator is strong enough during the cold: a head start feeds the
+            leaks. And at noon, in all our cases, we still wait."
+          - "Yes, if power will run short, as during six hours at −13 °C: we start a little over one hour
+            before 18:00. Yes too if the evening costs clearly more: we fill the room just before, without
+            going above 21 °C."
+          - "Conditions: this room without sun, 1,200 W, at least 19 °C, an accurate model and forecast. At
+            −13 °C, we are on the edge of the possible: with 5% more leakage, 19 °C no longer holds; with 100
+            W more, the head start is useless."
+        formule: "h hours ahead pay if: price now < evening price × 0.9^h"
+        formuleTex: p_{\text{now}} < p_{\text{evening}} \times 0.9^{\,h}
+        image:
+          fichier: 28-reponse.webp
+          credit: originale
+          alt: "Title: heat ahead? It depends. Three air curves from noon to midnight. Same price, −5 °C: 19 °C all the
+            time, wait. Evening price doubled: rise from 16:40 up to 21 °C, then a quick return to 19. −13 °C:
+            rise from 16:55 up to 20.64 °C, then a slow fall. At the bottom: at noon, wait in all three
+            cases."
+        enSavoirPlus: >-
+          ## What would change the answer
+
+
+          - a longer cold spell: from seven hours at −13 °C, no start is early enough without going above 21
+          °C
+
+          - leaks of 42 W per degree: even 21 °C at 18:00 is no longer enough; at 38, about ten minutes ahead
+
+          - a stronger radiator: at 1,250 W, about twenty minutes ahead; at 1,300 W, none
+
+          - a heat pump: it works better when it is mild outside, so earlier
+
+          - a thick wall: it stores more heat, but takes it in slowly
+
+          - a doubtful forecast: prepare a little more, for a few cents
+
+
+          ## The answer in one sentence
+
+
+          Look as far as the hard period lasts, plus the time to prepare for it. Calculate, take the first
+          step, measure, and start again.
+
+
+          ## What comes next
+
+
+          With several stores or several sources, the same calculation is written with more unknowns per hour.
+    questions:
+      - question: The −13 °C cold will last four hours, and one hour flat out is enough to prepare. Which horizon do
+          you choose, at least?
+        reponse: "One hour to prepare plus four hours of cold: 5 hours. With 3 hours, the plan would believe in only
+          two hours of cold at the moment of decision."
+      - question: "An advertisement says: “Our predictive controller with forecast beats an ordinary thermostat by
+          15%, so our calculation is excellent.” What is missing?"
+        reponse: "A simple rule that receives the same forecast and the same tariff. Without it, we cannot tell
+          whether the gain comes from the information or from the calculation. The conditions of the trial are
+          needed too: duration, season, thermostat setting."
+      - question: Why not apply the first three hours of the plan before recalculating?
+        reponse: We can, but we would stay deaf to the measurements for three hours. An error in the forecast or the
+          model would grow all that time. We do it only if the calculation takes too long.

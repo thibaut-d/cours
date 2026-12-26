@@ -1,0 +1,1321 @@
+# Leçon en brouillon (vague 8, leçon T7).
+# Public : supérieur, spécialisation. Frontière : batterie, plusieurs sources et prix de marché sont dans J9 ; l’estimation de l’état est dans K3.
+# Pièce A : 40 W/K, 1,44 MJ/K. Pas d’Euler d’une heure, comme T4 : 0,9 et 2,5 °C par kW. Pièce B : air et mur, comme S6. Radiateur 0 à 1,2 kW.
+# Duel : protocole écrit dans scripts/simulation ; règles de S6 ; 24 réglages par méthode, choisis sur d’autres jours ; graine 2026, non choisie. Prix, note et météo inventés.
+# Lettres : x écart (°C), u correction en kW (ch. 1 et 2) puis puissance totale (ch. 3 à 5), a, b, Q et R prix, P coût restant, K gain, N horizon, T air, G effet des puissances, p prix, s manque.
+# Conflits signalés : u, Q, R, P (Kalman), N (gain de consigne), G (pertes).
+# Nombres : scripts/simulation/commande-optimale-et-predictive.py, code/ et le simulateur.
+titre: Commande optimale et commande prédictive
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 103
+langue: fr
+statut: brouillon
+resume: "Le froid arrive ce soir : chauffer maintenant ou attendre ? Donne un prix à l’écart et à l’effort,
+  calcule un régulateur LQR, puis une commande qui prévoit, et compare-la à des règles simples."
+sources:
+  - libelle: "Rawlings, Mayne et Diehl · Model Predictive Control, 2ᵉ édition (PDF des auteurs) : convergence de
+      LQR (1.3), conditions de stabilité, coût et zone d’arrivée (2.4 et 2.6)"
+    url: https://sites.engineering.ucsb.edu/~jbraw/mpc/MPC-book-2nd-edition-3rd-printing.pdf
+  - libelle: "Harvard · Heng Yang, Optimal Control and Estimation, chapitre 2 : programmation dynamique,
+      récurrence de Riccati, durée sans fin"
+    url: https://hankyang.seas.harvard.edu/OptimalControlEstimation/exactdp.html
+  - libelle: "Université de Washington · Discrete-time Linear Quadratic Optimal Control (PDF) : stabilisable,
+      détectable, convergence de P"
+    url: https://faculty.washington.edu/chx/teaching/advcontrol2/2_DT_LQ.pdf
+  - libelle: "Åström et Murray · Feedback Systems, chapitre 6 (PDF) : LQR, choix des poids, exemple du serveur web"
+    url: https://www.cds.caltech.edu/~murray/books/AM08/pdf/am08-statefbk_28Sep12.pdf
+  - libelle: "Khabbazi et collègues · revue d’essais de commandes prédictives ou par apprentissage dans de vrais
+      bâtiments, 2025 : essais peu fiables, économies moyennes, coûts rarement donnés"
+    url: https://arxiv.org/abs/2503.05022
+  - libelle: "SciPy · solve_discrete_are : équation de Riccati résolue et ses limites"
+    url: https://docs.scipy.org/doc/scipy/reference/generated/scipy.linalg.solve_discrete_are.html
+  - libelle: "SciPy · linprog : forme attendue, bornes, problème infaisable"
+    url: https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.linprog.html
+introduction: >-
+  Faut-il chauffer dès maintenant si le froid arrive ce soir ?
+
+
+  Un thermostat ne se pose pas la question : il attend d’avoir froid. Toi, tu as la météo et le tarif de
+  l’électricité. Cette leçon construit une commande qui s’en sert : elle essaie des plans sur le papier, garde
+  le moins cher, fait un pas, puis recommence.
+
+
+  Il te faut « Commander un système », dont on reprend les deux pièces et le correcteur PI, et le principe de
+  Bellman vu dans « Optimisation combinatoire, évolutionnaire et multiobjectif ». « Programmes linéaires et
+  quadratiques » sert aux chapitres 3 et 4. Quatre programmes courts sont montrés avec leur résultat ; tu peux
+  les sauter.
+
+
+  À la fin, tu sauras écrire une commande prédictive, choisir son horizon, et dire quand une règle simple
+  suffit. Les pièces, la météo et les prix sont inventés.
+chapitres:
+  - titre: Donner un prix à l’écart et à l’effort
+    introduction: Pour dire « la meilleure façon de chauffer », il faut d’abord dire meilleure pour quoi. Une
+      pièce trop froide est désagréable, et pousser un radiateur à fond coûte aussi quelque chose. Comment
+      peser les deux sur la même balance ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: réagir ou prévoir
+        phrases:
+          - Il est midi. Dehors, il fait 5 °C, mais la météo annonce du froid dès 18 h. La pièce est à 19 °C.
+            Faut-il chauffer davantage dès maintenant ?
+          - "Le correcteur PI de « Commander un système » ne se pose pas la question. Il lit l’écart
+            d’aujourd’hui et la somme des écarts passés : il réagit."
+          - Cette leçon construit une commande qui regarde devant. Elle compare plusieurs suites de puissances
+            et garde la moins chère. Il lui faut donc un prix pour chaque chose.
+        image:
+          fichier: 01-ce-soir.webp
+          credit: originale
+          alt: "Titre : le froid arrive ce soir. Dehors, en °C, de 6 h à minuit : une ligne à 5, puis une marche vers le
+            bas à 18 h. Un trait vertical marque midi, avec les mots « noon: heat now? ». En bas : la pièce
+            est à 19 °C."
+        enSavoirPlus: >-
+          ## La pièce
+
+
+          C’est la pièce A du parcours, à une seule température : elle perd 40 W par degré d’écart avec
+          dehors, et sa constante de temps est de 10 h. Son radiateur donne de 0 à 1 200 W.
+
+
+          La pièce B, avec un mur, revient aux chapitres 2 et 5.
+
+
+          ## Des lettres à surveiller
+
+
+          - u: ici une correction en kilowatts ; elle était en watts dans « Commander un système »
+
+          - Q, R et P: des prix ici ; dans « Observabilité et filtre de Kalman », ce sont des variances
+
+          - N: un nombre d’heures ici, et non le gain de la consigne
+      - motCle: coût de l’écart
+        phrases:
+          - Note x l’écart entre l’air et la température voulue, en °C. Chaque heure, on compte x² points.
+          - Un écart de 1 °C coûte 1 point, un écart de 2 °C en coûte 4. Trop chaud ou trop froid, le prix est
+            le même.
+          - "Le carré dit ce que l’on veut : mieux vaut deux heures à 1 °C d’écart, 2 points, qu’une seule
+            heure à 2 °C, 4 points. C’est un choix, pas une loi de la physique."
+        formule: coût de l’écart pendant une heure = x²
+        formuleTex: \text{coût d’une heure} = x^2
+        image:
+          fichier: 02-ecart.webp
+          credit: originale
+          alt: "Titre : une grosse erreur coûte cher. Une parabole : le coût en points selon l’écart x, de −3 à 3 °C.
+            Points marqués : 1 point pour 1 °C, 4 points pour 2 °C, 9 points pour 3 °C."
+        enSavoirPlus: >-
+          ## Pourquoi un carré ?
+
+
+          La pente d’un carré est simple : 2x. On trouvera donc le meilleur réglage en résolvant une équation
+          du premier degré, à la main.
+
+
+          ## Avec plusieurs températures
+
+
+          Si l’état contient l’air et le mur, x devient un vecteur. Le coût s’écrit xᵀ·Q·x, où la matrice Q
+          donne un prix à chaque écart. C’est une forme quadratique. Avec Q = [1 0 ; 0 0], seul l’air compte.
+          Avec une seule température, comme ici, Q = 1.
+
+
+          ## Un autre choix
+
+
+          « Différentiation automatique et méthode adjointe » comptait 4 centimes par °C² et par heure. Au
+          chapitre 4, on changera de règle : aucun prix entre 19 et 21 °C.
+      - motCle: coût de l’effort
+        phrases:
+          - Corriger demande un effort. Note u la puissance ajoutée aux 600 W qui tiennent la pièce, en kW.
+            Chaque heure, on compte R·u² points.
+          - "R est le prix de l’effort. Prenons R = 6,25 points par kW² : corriger de 1 kW pendant une heure
+            coûte autant que 2,5 °C d’écart."
+          - Le coût total J additionne les deux, heure après heure. Il punit les coups de chauffage ; ce n’est
+            pas encore la facture d’électricité.
+        formule: J = somme, heure par heure, de x² + R·u²
+        formuleTex: J = \sum_{\text{heures}} \left( x^2 + R\,u^2 \right)
+        image:
+          fichier: 03-effort.webp
+          credit: originale
+          alt: "Titre : deux prix, une seule balance. Une balance : à gauche, l’écart, x² ; à droite, l’effort, R u². En
+            bas : 1 kW pendant 1 h pèse comme 2,5 °C pendant 1 h."
+        enSavoirPlus: >-
+          ## D’où vient 6,25
+
+
+          Une correction de 1 kW pendant une heure réchauffe notre pièce de 2,5 °C. On lui donne ici le même
+          prix que cet écart :
+
+
+          = R = 2,5² = 6,25
+
+
+          Ce choix rend aussi les calculs du chapitre 2 faciles. Les points, eux, sont une monnaie inventée.
+
+
+          ## Les unités
+
+
+          x² est en °C², u² en kW². R doit donc être en points par kW² pour que la somme ait un sens. Changer
+          d’unité, de kW à W, change R : 6,25 devient 0,00000625 point par W².
+
+
+          ## Et la facture ?
+
+
+          Pour un radiateur, elle est proportionnelle à la puissance, pas à son carré, et 600 W se paient
+          aussi. Le chapitre 3 passera aux centimes.
+      - motCle: comparer trois façons de corriger
+        phrases:
+          - "La pièce a 1 °C de moins que voulu : x = −1. D’une heure à la suivante, l’écart garde 90 % de sa
+            valeur, et chaque kW ajoute 2,5 °C."
+          - "Ne rien faire coûte 5,26 points au total. Tout corriger en une heure demande 0,36 kW : 1 point
+            d’écart et 0,81 d’effort, soit 1,81."
+          - Corriger de 215 W par degré, à chaque heure, coûte 1,48 point. Ni la paresse ni la hâte ne
+            gagnent. D’où sort ce 215 ? C’est le chapitre 2.
+        formule: x suivant = 0,9 · x + 2,5 · u
+        formuleTex: x_{\text{suivant}} = 0{,}9\,x + 2{,}5\,u
+        image:
+          fichier: 04-trois.webp
+          credit: originale
+          alt: "Titre : ni trop peu, ni trop vite. L’écart, au départ de −1 °C, pendant 8 h. Ne rien faire : il s’éteint
+            lentement, 5,26 points. Tout de suite : zéro après une heure, 1,81 point. 215 W par degré :
+            presque zéro après 3 h, 1,48 point."
+        enSavoirPlus: >-
+          ## Vérifier les trois nombres
+
+
+          Ne rien faire : l’écart vaut 1, puis 0,9, puis 0,81… et l’on additionne les carrés, sans fin :
+
+
+          = 1 / (1 − 0,81) = 5,26
+
+
+          Tout corriger : il faut 2,5·u = 0,9, donc u = 0,36 kW.
+
+
+          = 1 + 6,25 × 0,36² = 1,81
+
+
+          Avec K kW par degré, l’écart garde 0,9 − 2,5·K de sa valeur. Pour K = 0,215, il en garde 0,3625, et
+          chaque heure coûte 1 + 6,25·K² fois le carré de l’écart :
+
+
+          = 1,289 / (1 − 0,131) = 1,48
+
+
+          ## D’où viennent 0,9 et 2,5
+
+
+          Ce sont ceux de « Différentiation automatique et méthode adjointe » : un pas d’Euler d’une heure. Le
+          calcul exact donnerait 0,905 et 2,38.
+      - motCle: optimal, mais pour quoi ?
+        phrases:
+          - "Divise le prix R de l’effort par dix : la meilleure correction passe à 329 W par degré, et il ne
+            reste que 8 % de l’écart après une heure. Multiplie-le par dix : 78 W par degré, et il en reste 71
+            %."
+          - Les trois réglages sont optimaux, chacun pour son prix. Le calcul ne choisit pas R à ta place.
+          - "Optimal veut donc dire : le moins cher pour ce modèle et pour ce coût. Si l’un des deux est faux,
+            la promesse tombe."
+        image:
+          fichier: 05-poids.webp
+          credit: originale
+          alt: "Titre : change le prix, change la réponse. Tableau à trois lignes. R = 0,625 : 329 W par degré, il reste
+            8 % après 1 h. R = 6,25 : 215 W, 36 %. R = 62,5 : 78 W, 71 %."
+        enSavoirPlus: >-
+          ## Choisir un prix en pratique
+
+
+          Demande quel écart et quel effort te gênent autant l’un que l’autre. Si 0,5 °C te gêne autant que
+          0,2 kW de correction :
+
+
+          = 0,5² = R × 0,2²
+
+          R = 0,25 / 0,04 = 6,25
+
+
+          On retrouve notre valeur. Ensuite, on simule, on regarde, et on corrige R. Åström et Murray règlent
+          de la même façon les poids d’un serveur web : ils mettent sur le même pied deux réglages d’unités
+          différentes.
+
+
+          ## Seul le rapport compte
+
+
+          Multiplie les deux prix par 100 : J est multiplié par 100 pour toutes les stratégies. La meilleure
+          reste la même.
+    questions:
+      - question: La pièce reste à 2 °C sous la température voulue pendant 3 heures, avec une correction de 0,4 kW
+          tout ce temps. Quel est le coût, avec R = 6,25 ?
+        reponse: "Chaque heure coûte 2² + 6,25 × 0,4² = 4 + 1 = 5 points. En trois heures : 15 points. L’écart pèse
+          quatre fois plus que l’effort."
+      - question: Un vendeur annonce un « régulateur optimal ». Quelles deux questions lui poses-tu ?
+        reponse: Optimal pour quel coût, et avec quel modèle de ma pièce ? Sans ces deux réponses, le mot ne dit rien.
+          Un autre prix de l’effort donnerait un autre régulateur, optimal lui aussi.
+  - titre: Le régulateur LQR
+    introduction: Il y a une infinité de suites de puissances possibles. Heureusement, on peut partir de la fin,
+      comme pour les tournées du camion, et n’avoir à chaque heure qu’une petite équation à résoudre.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: la dernière heure
+        phrases:
+          - Place-toi une heure avant la fin, avec un écart x. Il te reste une seule décision, u. Tu paieras
+            x² maintenant, 6,25·u² pour l’effort, puis le carré de l’écart d’arrivée.
+          - "Seuls les deux derniers dépendent de u. Leur somme est une cuvette : au fond, sa pente est nulle."
+          - "On trouve u = −0,18·x : 180 W par degré, dans le sens opposé à l’écart. Le coût total de cette
+            dernière heure est alors 1,405·x²."
+        formule: "à minimiser : 6,25·u² + (0,9·x + 2,5·u)²"
+        formuleTex: \min_u\ 6{,}25\,u^2 + (0{,}9\,x + 2{,}5\,u)^2
+        image:
+          fichier: 06-derniere.webp
+          credit: originale
+          alt: "Titre : une décision, une cuvette. Le coût qui dépend de u, pour x = −1, selon u de −0,2 à 0,6 kW. Le
+            fond, marqué en vert, est à u = 0,18 kW, à 0,405 point. À u = 0, 0,81 point."
+        enSavoirPlus: >-
+          ## Le calcul complet
+
+
+          La pente selon u doit être nulle :
+
+
+          = 12,5·u + 4,5·x + 12,5·u = 0
+
+          25·u = −4,5·x
+
+          u = −0,18·x
+
+
+          L’écart d’arrivée vaut 0,9·x − 0,45·x = 0,45·x. On additionne les trois prix :
+
+
+          - maintenant: 1·x²
+
+          - effort: 6,25 × 0,18² = 0,2025, donc 0,2025·x²
+
+          - arrivée: 0,45² = 0,2025, donc 0,2025·x²
+
+
+          Le total est 1,405·x².
+
+
+          ## Une remarque utile
+
+
+          La décision est proportionnelle à x, et le coût reste un nombre multiplié par x². C’est ce qui
+          permet de recommencer.
+      - motCle: récurrence de Riccati
+        phrases:
+          - "Recule encore d’une heure. Peu importe comment on arrivera à l’écart suivant : la suite la moins
+            chère coûtera 1,405 fois son carré. C’est le principe de Bellman."
+          - On refait donc le même calcul, avec P = 1,405 à la place de 1. On trouve 210 W par degré, puis
+            214, puis 215. Le gain K se fige après quelques heures, et P aussi, vers 1,484.
+          - Dans la formule, a = 0,9 et b = 2,5. K est en kW par degré.
+        formule: K = a·b·P / (R + b²·P) ; nouveau P = 1 + a²·P·R / (R + b²·P)
+        formuleTex: \begin{gathered} K = \dfrac{a\,b\,P}{R + b^2 P} \\ P_{\text{nouveau}} = 1 + \dfrac{a^2 P R}{R +
+          b^2 P} \end{gathered}
+        code: code/01-bellman.py
+        image:
+          fichier: 07-remonter.webp
+          credit: originale
+          alt: "Titre : pars de la fin, et recule. Quatre barres, le gain K en W par degré selon les heures qui restent
+            : 1 h, 180 ; 2 h, 210 ; 3 h, 214 ; 4 h, 215. Une flèche va de la fin vers le passé. En bas : loin
+            de la fin, K ne bouge plus."
+        enSavoirPlus: >-
+          ## Une ligne à la main
+
+
+          Avec R = b² = 6,25, tout se simplifie. P’ est le nouveau P :
+
+
+          = K = 0,36·P / (1 + P)
+
+          P’ = 1 + 0,81·P / (1 + P)
+
+
+          Pour P = 1,405 :
+
+
+          = K = 0,506 / 2,405 = 0,210
+
+          P’ = 1 + 1,138 / 2,405
+
+          P’ = 1,473
+
+
+          ## Lire le programme
+
+
+          La boucle recule heure par heure. La dernière ligne demande directement la valeur figée à SciPy :
+          solve_discrete_are résout l’équation où P ne change plus, dite équation de Riccati.
+
+
+          ## P est aussi un prix
+
+
+          La pente du coût restant, 2·P·x, dit ce que coûte un degré d’écart de plus à cette heure-là. C’est
+          l’adjoint de « Différentiation automatique et méthode adjointe », qui remontait lui aussi le temps.
+      - motCle: LQR (linear quadratic regulator)
+        phrases:
+          - "Le gain figé K est le régulateur LQR : u = −K·x, à toute heure. Il donne le plus petit J sur une
+            durée sans fin, et ramène l’écart à zéro, sous des conditions."
+          - Le modèle est linéaire, exact, sans limite ; aucun écart n’a un prix négatif, et R est strictement
+            positif.
+          - De plus, tout mouvement qui ne s’éteint pas seul doit être à portée de u (stabilisable) et compter
+            dans le coût (détectable). Sinon, l’optimum peut laisser le système s’échapper.
+        formule: u = −K·x
+        formuleTex: u = -K\,x
+        image:
+          fichier: 08-conditions.webp
+          credit: originale
+          alt: "Titre : gratuit, donc ignoré. Un écart qui grandit de 20 % par heure, pendant 10 h, au départ de 0,1.
+            Écart sans prix, en rouge : la commande optimale ne fait rien et l’écart monte à 0,62. Écart avec
+            un prix, en vert : il s’éteint."
+        enSavoirPlus: >-
+          ## L’exemple de l’image
+
+
+          Un écart suit x suivant = 1,2·x + u. Seul, il grandit de 20 % par heure. Donne-lui un prix nul : ne
+          payer que l’effort, c’est ne rien faire. J = 0, imbattable, et l’écart explose. Il n’était pas
+          détectable.
+
+
+          La courbe verte compte 1 point par unité d’écart au carré et R = 10 : l’écart garde 71 % de sa
+          valeur à chaque heure.
+
+
+          ## L’énoncé, avec des matrices
+
+
+          On l’admet. Si (A, B) est stabilisable, si Q est semi-définie positive et R définie positive, et si
+          (A, Q) est détectable, l’équation de Riccati a une seule solution P semi-définie positive. La
+          récurrence y mène depuis tout coût final semi-défini positif, et A − B·K est stable.
+
+
+          Sur une durée finie, l’optimum existe même si (A, B) n’est pas stabilisable ou (A, Q) pas
+          détectable, mais K change avec l’heure.
+      - motCle: LQR à deux états
+        phrases:
+          - Dans la pièce B, l’état réunit l’air et le mur. « Commander un système » choisissait les pôles,
+            puis en tirait K = [23 402] W/°C. Mais quels pôles vouloir ?
+          - "Ici, on choisit des prix : 1 point par °C² pour l’air, rien pour le mur, et R = 6,25. SciPy en
+            tire K = [108 146] W/°C, et le mouvement lent dure 2,2 h."
+          - "Le mur n’a pas de prix, et pourtant K le regarde : un mur froid refroidira l’air plus tard."
+        code: code/02-lqr.py
+        image:
+          fichier: 09-deux-etats.webp
+          credit: originale
+          alt: "Titre : choisis des prix, pas des pôles. À gauche, les prix : air 1, mur 0, effort 6,25. Une flèche
+            nommée Riccati mène, à droite, aux gains : air 108 W par degré, mur 146 W par degré. En bas : mur
+            gratuit, mais surveillé."
+        enSavoirPlus: >-
+          ## Lire la sortie
+
+
+          Chaque ligne donne le prix R, les deux gains, puis la durée du mouvement lent : le temps au bout
+          duquel il est divisé par 2,7. Moins l’effort est cher, plus les gains montent.
+
+
+          Le programme lit l’air toutes les 5 minutes. Les prix sont comptés par heure, donc multipliés par
+          1/12.
+
+
+          ## Avec un retard de 15 minutes
+
+
+          LQR n’en sait rien. Pour R = 6,25, on calcule après coup une marge de phase de 110° et une marge de
+          gain de 3,0 : c’est bon. Pour R = 0,625, la marge de gain tombe à 1,6. Un régulateur optimal se
+          vérifie donc comme un autre.
+
+
+          ## L’état doit être connu
+
+
+          Le mur n’est pas mesuré. Un filtre de Kalman l’estime ; son gain vient d’ailleurs d’une équation de
+          Riccati jumelle.
+      - motCle: ce que LQR oublie
+        phrases:
+          - Revenons à la pièce A et à ses 215 W par degré. Avec une seule température, LQR n’est qu’un
+            correcteur P dont le gain a été calculé.
+          - Il en garde le défaut. Si dehors perd 10 °C pour de bon, il manque 400 W, et l’air se pose 1,57 °C
+            trop bas.
+          - Il ignore aussi les limites. Avec 600 W de base et 1 200 W au plus, il bute dès 2,8 °C d’écart. Et
+            il attend que l’air baisse, même si la météo a prévenu.
+        formule: écart final = 400 / (40 + 215) = 1,57 °C
+        formuleTex: \text{écart final} = \dfrac{400}{40 + 215} = 1{,}57\ \text{°C}
+        image:
+          fichier: 10-oublis.webp
+          credit: originale
+          alt: "Titre : trois choses que LQR ne voit pas. Trois cadres : un froid qui dure, 1,57 °C manquent ; la limite
+            de puissance, atteinte à 2,8 °C d’écart ; la météo, jamais lue."
+        enSavoirPlus: >-
+          ## Le même calcul que pour P
+
+
+          « Commander un système » donnait l’écart final d’un correcteur P : 400 / (40 + Kp). Avec Kp = 215
+          W/°C, on retrouve 1,57 °C. LQR ne contredit pas cette leçon : il propose une valeur de Kp.
+
+
+          ## Peut-on réparer LQR ?
+
+
+          En partie. On peut ajouter la perturbation au modèle, ou un état qui additionne l’écart, comme le
+          terme I : l’écart final disparaît.
+
+
+          Pour la limite, on coupe souvent u à 0 et à 1 200 W. Mais la commande coupée n’est plus, en général,
+          la meilleure : LQR avait compté sur une puissance qu’il n’aura pas.
+
+
+          ## La suite
+
+
+          Écrivons les limites et la météo dans le problème lui-même. Il n’y aura plus de formule pour K : il
+          faudra résoudre un programme linéaire ou quadratique.
+    questions:
+      - question: "Une heure avant la fin, l’effort est gratuit : R = 0. Quelle puissance LQR choisit-il pour x = −1
+          °C ? Est-ce raisonnable ?"
+        reponse: "Il annule l’écart d’arrivée : 0,9·x + 2,5·u = 0, donc u = 0,36 kW. C’est permis pour 1 °C. Pour 3
+          °C, il demanderait 1,08 kW de plus que les 600 W de base : le radiateur ne peut pas."
+      - question: La pièce B a +1 °C dans l’air et −1 °C dans le mur. Que demande K = [108 146] W/°C ?
+        reponse: "u = −(108 × 1 − 146 × 1) = +38 W. L’air est trop chaud, et pourtant il faut chauffer un peu plus :
+          le mur froid va bientôt refroidir l’air."
+      - question: Un ingénieur donne un prix nul à une température qui s’emballe toute seule. Le calcul rend K = 0 et
+          J = 0. Où est la faute ?
+        reponse: "Dans le coût, pas dans le calcul. Un mouvement instable qui ne coûte rien n’est pas détectable : ne
+          rien faire est vraiment optimal pour ce coût. Il faut donner un prix à cette température."
+  - titre: Regarder quelques heures devant
+    introduction: LQR suppose que demain ressemblera à aujourd’hui. Or la météo est annoncée, et le tarif du soir
+      aussi. Pour s’en servir, il faut d’abord savoir prédire la température de la pièce, heure par heure,
+      pour n’importe quel plan de chauffage.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: prédire heure par heure
+        phrases:
+          - On quitte les écarts. T est la température de l’air en °C, u la puissance totale du radiateur en
+            kW.
+          - En une heure, la pièce garde 90 % de sa température, prend 10 % de celle de dehors, et gagne 2,5
+            °C par kW.
+          - "Il fait 19 °C dedans, −5 °C dehors, et l’on laisse 0,6 kW. Une heure plus tard : 17,1 − 0,5 + 1,5
+            = 18,1 °C. Puis 17,3 et 16,6 °C. On connaît la suite sans attendre."
+        formule: T suivant = 0,9 · T + 0,1 · dehors + 2,5 · u
+        formuleTex: \begin{gathered} T_{\text{suivant}} = 0{,}9\,T \\ {} + 0{,}1\,T_{\text{dehors}} + 2{,}5\,u
+          \end{gathered}
+        image:
+          fichier: 11-prevoir.webp
+          credit: originale
+          alt: "Titre : une règle, répétée. Quatre points reliés : 19 °C maintenant, 18,1 après 1 h, 17,3 après 2 h,
+            16,6 après 3 h. En bas : dehors −5 °C, radiateur à 0,6 kW."
+        enSavoirPlus: >-
+          ## D’où vient la règle
+
+
+          La pièce gagne 1 / 0,4 = 2,5 °C par kWh et perd 0,04 kW par degré d’écart avec dehors. En une heure,
+          avec un pas d’Euler, l’air gagne :
+
+
+          = 2,5·(u − 0,04·(T − dehors))
+
+          = 2,5·u − 0,1·T + 0,1·dehors
+
+
+          On ajoute T, et l’on retrouve la règle.
+
+
+          ## Ce que la règle suppose
+
+
+          - pendant l’heure: la puissance et dehors restent fixes
+
+          - une température: c’est la pièce A
+
+          - un pas d’Euler: le calcul exact donnerait 0,905 et 2,38 au lieu de 0,9 et 2,5
+
+
+          Au chapitre 5, la comparaison finale utilise le calcul exact, toutes les 5 minutes.
+
+
+          ## La puissance qui tient
+
+
+          Pour rester à T, il faut 0,04 kW par degré d’écart. À 19 °C, avec 5 °C dehors :
+
+
+          = 0,04 × 14 = 0,56 kW
+      - motCle: horizon de prévision
+        phrases:
+          - "Applique la règle trois fois de suite : chaque température ne dépend que du départ, de la météo
+            prévue et des trois puissances. On peut donc tout écrire d’un coup."
+          - "T réunit les trois températures. T_libre est ce qui arriverait radiateur éteint. G dit ce
+            qu’ajoute chaque kW : 2,5 °C après une heure, 2,25 après deux, 2,025 après trois."
+          - Le nombre d’heures regardées, ici N = 3, s’appelle l’horizon.
+        formule: T = T_libre + G·u ; G = [2,5 0 0 ; 2,25 2,5 0 ; 2,025 2,25 2,5]
+        formuleTex: \begin{gathered} T = T_{\text{libre}} + G\,u \\ G = \begin{pmatrix} 2{,}5 & 0 & 0 \\ 2{,}25 &
+          2{,}5 & 0 \\ 2{,}025 & 2{,}25 & 2{,}5 \end{pmatrix} \end{gathered}
+        image:
+          fichier: 12-horizon.webp
+          credit: originale
+          alt: "Titre : une heure de chauffage, longtemps après. Des barres : ce qu’il reste d’un kW donné pendant la
+            première heure. Après 1 h, 2,5 °C ; 2 h, 2,25 ; 3 h, 2,03 ; puis de moins en moins, jusqu’à 0,97
+            après 10 h."
+        enSavoirPlus: >-
+          ## Vérifier avec les nombres précédents
+
+
+          Radiateur éteint, à −5 °C dehors, la pièce passerait de 19 à 16,6, puis 14,44, puis 12,50 °C. Avec
+          0,6 kW chaque heure, on ajoute :
+
+
+          = 0,6 × 2,5 = 1,5
+
+          0,6 × (2,25 + 2,5) = 2,85
+
+          0,6 × 6,775 = 4,07
+
+
+          On retrouve 18,1, puis 17,3, puis 16,6 °C.
+
+
+          ## Pourquoi des zéros
+
+
+          Une puissance ne change rien au passé. Au-dessus de la diagonale, G est donc nulle.
+
+
+          ## Avec plusieurs états
+
+
+          La même idée marche : les nombres 0,9 et 2,5 deviennent les matrices A et B, et 0,9 × 2,5 devient
+          A·B. Dans « Commander un système », G était une perte de chaleur ; ici, c’est une matrice.
+      - motCle: ce que le plan doit réussir
+        phrases:
+          - "Écrivons maintenant ce que veut l’habitant. Entre 19 et 21 °C, il est bien : aucun prix. En
+            dehors, c’est interdit."
+          - "Le radiateur donne de 0 à 1,2 kW. Parmi tous les plans permis, on veut la plus petite facture :
+            la somme, heure par heure, du prix p du kWh multiplié par u."
+          - Tout est linéaire. C’est un programme linéaire, avec une inconnue par heure, comme dans l’atelier
+            de chaises et de tables.
+        formule: "le plus petit : somme de p·u ; 19 ≤ T_libre + G·u ≤ 21 ; 0 ≤ u ≤ 1,2"
+        formuleTex: \begin{gathered} \min_u\ \sum p\,u \\ 19 \le T_{\text{libre}} + G\,u \le 21 \\ 0 \le u \le 1{,}2
+          \end{gathered}
+        image:
+          fichier: 13-facture.webp
+          credit: originale
+          alt: "Titre : un but, deux limites. Trois cadres. Le but : la facture la plus basse. Limite 1 : l’air entre 19
+            et 21 °C. Limite 2 : le radiateur entre 0 et 1,2 kW. En bas : une inconnue par heure."
+        enSavoirPlus: >-
+          ## Linéaire ou quadratique ?
+
+
+          - facture et limites: programme linéaire ; le radiateur saute volontiers d’une limite à l’autre
+
+          - x² + R·u² et limites: programme quadratique ; les puissances sont plus douces
+
+
+          Les deux sont convexes si les prix des carrés ne sont pas négatifs : un minimum local est alors le
+          meilleur, comme dans « Programmes linéaires et quadratiques ».
+
+
+          ## Des prix de limites
+
+
+          Chaque limite reçoit un multiplicateur, nul si elle n’est pas touchée. Celui des 19 °C dit combien
+          coûterait d’être un peu plus exigeant à cette heure-là. C’est la lecture d’« Optimiser sous
+          contraintes ».
+
+
+          ## Un vrai radiateur
+
+
+          Il transforme 1 kWh d’électricité en 1 kWh de chaleur. La pompe à chaleur d’« Optimiser sous
+          contraintes » suivait une autre loi, en x² : ses réponses ne sont donc pas celles d’ici.
+      - motCle: quand commencer à chauffer ?
+        phrases:
+          - Voici la pièce, de 6 h à 6 h le lendemain. Le froid dure de 18 h à minuit, et il est annoncé.
+            L’électricité coûte 10 centimes par kWh, et le prix du soir est à toi.
+          - À chaque heure, la commande calcule un plan sur l’horizon choisi, puis n’en suit que la première
+            heure. Les tirets montrent ce plan.
+          - Tenir 19 °C demande 0,56 kW en journée. Quand va-t-elle chauffer plus ? Fais ta prédiction, puis
+            change le prix, l’horizon et le froid.
+        simulation: chauffer-avant-le-froid
+        image:
+          fichier: 14-essai.webp
+          credit: originale
+          alt: "Titre : quand chauffer davantage ? Une ligne du temps de 6 h à 6 h. Une zone bleue de 18 h à minuit :
+            froid, et prix du soir. Avant elle, un grand point d’interrogation. En bas : à toi de prévoir."
+        enSavoirPlus: >-
+          ## Des essais utiles
+
+
+          - prix du soir, de 10 à 40: note l’heure où l’air quitte 19 °C
+
+          - 10, puis 11 centimes: compare les deux journées
+
+          - −13 °C, horizon 12 puis 1 h: regarde l’air le soir
+
+
+          ## Ce que le simulateur suppose
+
+
+          La météo annoncée est la bonne, et le modèle de la pièce est exact. Le thermomètre ne se trompe pas,
+          et la puissance reste fixe pendant une heure. Le chapitre 5 enlève ces cadeaux un par un.
+
+
+          Si aucun plan ne tient 19 °C, la commande chauffe autant qu’elle peut. Le chapitre 4 dit comment.
+    questions:
+      - question: L’air est à 20 °C, dehors à 0 °C. Quelle température dans une heure avec 1 kW ? Et dans deux heures,
+          si l’on coupe ensuite ?
+        reponse: 0,9 × 20 + 0 + 2,5 = 20,5 °C. Puis 0,9 × 20,5 = 18,45 °C.
+      - question: Avec un horizon de 4 h, quelle est la première ligne de G, et son dernier nombre en bas à gauche ?
+        reponse: "La première ligne est [2,5 0 0 0] : seule la première puissance agit sur la première heure. En bas à
+          gauche : 2,5 × 0,9³ = 1,82 °C par kW, ce qu’il reste trois heures plus tard."
+  - titre: Respecter les limites
+    introduction: "Le simulateur a donné des réponses très différentes selon le prix et le froid. Voyons pourquoi
+      : deux nombres suffisent, la fuite de la pièce et la limite du radiateur."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: une pièce est un réservoir percé
+        phrases:
+          - À prix égal, et si le radiateur suffit pendant le froid, chauffer d’avance ne rapporte rien. Une
+            pièce plus chaude fuit davantage.
+          - De la chaleur ajoutée maintenant, il reste 90 % dans une heure, 53 % dans six heures.
+          - "Avec −5 °C le soir et 10 centimes partout, attendre 18 h coûte 158,4 centimes par jour. Monter à
+            21 °C dès midi en coûte 163,0 : 4,6 de plus. Les degrés de trop de l’après-midi sont partis
+            dehors."
+        formule: reste après h heures = 0,9^h
+        formuleTex: \text{reste après } h \text{ heures} = 0{,}9^{\,h}
+        image:
+          fichier: 15-fuite.webp
+          credit: originale
+          alt: "Titre : la chaleur d’avance s’échappe. Une courbe descend de 100 % à 28 % en 12 heures ; points marqués
+            : 90 % après 1 h, 53 % après 6 h. En bas : attendre, 158,4 centimes ; chauffer dès midi, 163,0."
+        enSavoirPlus: >-
+          ## Retrouver les 4,6 centimes
+
+
+          La pièce perd 0,04 kW par degré. Au-dessus de 19 °C, l’air a eu en trop : 1,6 °C à 13 h, puis 2 °C à
+          14, 15, 16, 17 et 18 h.
+
+
+          = 1,6 + 5 × 2 = 11,6 °C·h
+
+          11,6 × 0,04 = 0,46 kWh
+
+
+          À 10 centimes par kWh, cela fait 4,6 centimes.
+
+
+          ## Et si le radiateur chauffait mieux par temps doux ?
+
+
+          Une pompe à chaleur donne moins de chaleur par kWh quand il fait froid dehors. Chauffer l’après-midi
+          peut alors rapporter, même à prix égal. Ici, le radiateur a toujours le même rendement.
+
+
+          ## Le soleil
+
+
+          Il n’est pas dans le modèle. S’il réchauffe la pièce l’après-midi, chauffer d’avance est encore
+          moins utile.
+      - motCle: quand stocker rapporte
+        phrases:
+          - Le soir coûte plus cher ? Chauffer h heures plus tôt vaut la peine si le prix du moment est plus
+            bas que le prix du soir multiplié par 0,9^h.
+          - "À 11 centimes le soir, une heure entière d’avance perd : 11 × 0,9 = 9,9, moins que 10. À 20
+            centimes, on gagne jusqu’à 6 heures d’avance."
+          - "Mais la pièce est petite. Un peu plus d’une heure à fond la mène à 21 °C, et la limite arrête
+            tout. Gain : 216,0 − 209,8 = 6,2 centimes par jour."
+        formule: "chauffer h heures plus tôt si : prix maintenant < prix du soir × 0,9^h"
+        formuleTex: p_{\text{maintenant}} < p_{\text{soir}} \times 0{,}9^{\,h}
+        image:
+          fichier: 16-prix.webp
+          credit: originale
+          alt: "Titre : que vaut une avance de h heures ? Le prix du soir multiplié par 0,9 puissance h, de 0 à 9 h. À
+            partir de 20 centimes, la courbe passe sous la ligne de 10 centimes entre 6 et 7 h. À partir de 11
+            centimes, elle est dessous dès 1 h. En bas : au-dessus de la ligne, chauffer d’avance rapporte."
+        enSavoirPlus: >-
+          ## Les nombres
+
+
+          = 20 × 0,9⁶ = 10,6
+
+          20 × 0,9⁷ = 9,6
+
+
+          Six heures d’avance gagnent donc encore un peu, sept perdent. Avec le calcul exact, 0,905 au lieu de
+          0,9, on irait à 6,9 heures.
+
+
+          ## Et une avance plus courte ?
+
+
+          Nos plans avancent heure par heure. Avec des pas de 5 minutes, à 11 centimes, le plan partirait vers
+          17 h 25, pour gagner 0,2 centime par jour. Dès que le soir est plus cher, une petite avance rapporte
+          donc un peu.
+
+
+          La règle vaut tant que l’air reste sous 21 °C et que le radiateur a de la réserve.
+
+
+          ## Un gain modeste
+
+
+          Entre 19 et 21 °C, la pièce ne garde que 0,8 kWh. Avec le soir à 40 centimes, le gain monte à 20,6
+          centimes par jour sur 331,2, soit 6 %. Un mur épais stockerait bien plus.
+      - motCle: quand la puissance manque
+        phrases:
+          - À fond, le radiateur garde l’air 30 °C au-dessus de dehors, pas plus. Sous −11 °C, il ne peut donc
+            plus tenir 19 °C.
+          - "Le soir annonce −13 °C pendant six heures. Remonte le temps depuis minuit : pour finir à 19 °C,
+            il fallait 19,22 °C une heure avant, puis 19,47… et 20,76 °C à 18 h."
+          - "Cette fois, chauffer d’avance est obligatoire, même à prix égal. Il faut un peu plus d’une heure
+            à fond : notre plan, heure par heure, commence donc dès 16 h."
+        formule: T avant = (T après + 1,3 − 3) / 0,9
+        formuleTex: T_{\text{avant}} = \dfrac{T_{\text{après}} + 1{,}3 - 3}{0{,}9}
+        image:
+          fichier: 17-puissance.webp
+          credit: originale
+          alt: "Titre : remonte depuis minuit. L’air de 15 h à minuit. Le plan, en vert : 19 °C, montée à partir de 16
+            h, 20,76 °C à 18 h, puis descente jusqu’à 19 °C à minuit. Sans avance, en rouge : l’air tombe à
+            18,06 °C. En bas : dehors −13 °C, radiateur à fond."
+        enSavoirPlus: >-
+          ## D’où vient la formule
+
+
+          C’est la règle de prédiction, retournée. Dehors compte pour 0,1 × (−13) = −1,3, le radiateur à fond
+          pour 2,5 × 1,2 = 3 :
+
+
+          = après = 0,9·avant − 1,3 + 3
+
+
+          ## Les six étapes
+
+
+          De minuit vers 18 h, en °C :
+
+
+          = 19 ; 19,22 ; 19,47 ; 19,74
+
+          20,05 ; 20,39 ; 20,76
+
+
+          ## Sans le pas d’une heure
+
+
+          Le calcul exact demande 20,64 °C à 18 h. À fond, par 5 °C, l’air va vers 35 °C, avec 10 h de
+          constante de temps :
+
+
+          = 10 × ln(16 / 14,36) = 1,08 h
+
+
+          Il suffit donc de partir vers 16 h 55. À 16 h, notre plan n’ajoute que 0,07 kW.
+
+
+          ## D’où viennent les −11 °C
+
+
+          À fond, 1 200 W pour 40 W par degré donnent 30 °C d’écart : 19 − 30 = −11 °C.
+      - motCle: le plan par linprog
+        phrases:
+          - Le programme écrit T_libre et G pour 24 heures, puis laisse linprog trouver le plan. Chaque ligne
+            donne le prix du soir, le froid, les puissances de 15 à 18 h, l’air à 18 h et la facture.
+          - "À 10 centimes et −5 °C, rien avant 18 h. À 20 centimes, 0,74 kW à 16 h et 1,2 kW à 17 h. Avec −13
+            °C, presque pareil, mais pour une autre raison : là, on économise ; ici, on tient."
+        code: code/03-plan.py
+        image:
+          fichier: 18-plan.webp
+          credit: originale
+          alt: "Titre : trois soirs, trois plans. Barres de puissance de 13 à 20 h pour trois cas. 10 centimes, −5 °C :
+            0,56 kW jusqu’à 18 h, puis 0,96. 20 centimes, −5 °C : pointe à 1,2 kW à 17 h, puis 0,24 à 18 h. 10
+            centimes, −13 °C : 1,2 kW à partir de 17 h."
+        enSavoirPlus: >-
+          ## Lire le programme
+
+
+          - libre: l’air si le radiateur reste éteint
+
+          - np.vstack([-G, G]): les deux limites, 19 et 21 °C, écrites « plus petit que »
+
+          - bounds: le radiateur, de 0 à 1,2 kW
+
+          - r.x et r.fun: les puissances et la facture, en centimes
+
+
+          Les prix sont comptés de 6 h à 6 h. Le plan voit donc la journée entière.
+
+
+          ## Lire les puissances
+
+
+          Chaque puissance dure une heure : « 18 h » veut dire de 18 à 19 h. Le 0,96 kW de la première ligne
+          tient 19 °C quand il fait −5 °C dehors :
+
+
+          = 0,04 × 24 = 0,96 kW
+
+
+          Le 0,24 de la deuxième ligne est plus bas : la pièce descend de 21 à 19 °C et rend la chaleur
+          gardée.
+      - motCle: problème infaisable, limite souple
+        phrases:
+          - "Le froid à −13 °C dure maintenant huit heures. Il faudrait 21,65 °C à 18 h, plus que les 21
+            permis. Aucun plan ne respecte tout : le problème est infaisable, et linprog ne rend aucune
+            puissance."
+          - "Une vraie commande ne peut pas rester muette un soir de grand froid. On rend donc la limite basse
+            souple : passer sous 19 °C est permis, mais très cher."
+          - "La limite du radiateur, elle, reste dure : aucun prix ne lui fera donner plus."
+        formule: T_libre + G·u ≥ 19 − s ; s ≥ 0 ; on paie en plus 1 000 · s
+        formuleTex: "\\begin{gathered} T_{\\text{libre}} + G\\,u \\ge 19 - s \\\\ s \\ge 0, \\quad \\text{en plus : }
+          1\\,000\\,s \\end{gathered}"
+        image:
+          fichier: 19-impossible.webp
+          credit: originale
+          alt: "Titre : trop froid, trop longtemps. L’air qu’il faut à 18 h, en °C, selon la durée du froid à −13 °C :
+            19,22 pour 1 h, puis de plus en plus, 20,76 pour 6 h, 21,65 pour 8 h. La ligne de 21 °C est
+            franchie à partir de 7 h."
+        enSavoirPlus: >-
+          ## Le sens de s
+
+
+          s est le manque, en °C : il y en a un par heure. S’il manque 0,3 °C pendant une heure, la note monte
+          de 300 centimes. Tant qu’un plan sans manque existe, il coûte bien moins cher, et s reste à 0.
+
+
+          ## Quel prix ?
+
+
+          Trop bas, la commande laisse la pièce refroidir pour économiser. Assez haut, la limite souple se
+          comporte comme une limite dure tant que c’est possible. Ici, chauffer d’un degré coûte quelques
+          centimes : 1 000 est largement assez.
+
+
+          ## Que fait-elle alors ?
+
+
+          Elle remplit la pièce jusqu’à 21 °C avant 18 h, puis chauffe à fond. À la fin des huit heures, il
+          manque :
+
+
+          = 17 + 4 × 0,9⁸ = 18,72 °C
+
+          19 − 18,72 = 0,28 °C
+
+
+          17 °C est la température où la pièce irait, à fond, par −13 °C.
+    questions:
+      - question: Le soir coûte 15 centimes, la journée 10. Combien d’heures d’avance peuvent rapporter ?
+        reponse: 15 × 0,9³ = 10,9 et 15 × 0,9⁴ = 9,8. Trois heures gagnent encore, quatre perdent. En pratique, la
+          limite de 21 °C arrête la commande avant.
+      - question: Il fera −13 °C pendant deux heures seulement. Quelle température faut-il au début du froid pour
+          finir à 19 °C ?
+        reponse: "On remonte deux fois : (19 − 1,7) / 0,9 = 19,22, puis (19,22 − 1,7) / 0,9 = 19,47 °C. Une petite
+          avance suffit."
+      - question: Un collègue rend aussi souple la limite de 1,2 kW, « pour que le calcul réussisse toujours ». Qu’en
+          dis-tu ?
+        reponse: Le plan demanderait une puissance que le radiateur ne donnera pas. La prédiction serait fausse, et la
+          pièce plus froide que prévu. On assouplit un souhait, pas une limite physique.
+  - titre: Refaire le calcul à chaque mesure
+    introduction: Un plan de 24 heures repose sur une météo annoncée et sur un modèle. Les deux se trompent.
+      Faut-il le suivre jusqu’au bout ? Et une fois tout réuni, cette commande bat-elle vraiment un bon
+      correcteur PI ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: commande prédictive (MPC)
+        phrases:
+          - Mesure l’air. Calcule le meilleur plan sur les N heures à venir. N’applique que sa première
+            puissance. Une heure plus tard, mesure de nouveau et recommence, avec un horizon décalé d’une
+            heure.
+          - C’est la commande prédictive, à horizon glissant. Elle jette presque tout son plan, car dans une
+            heure elle en saura plus.
+          - "Exemple : la météo annonce 5 °C, et il en fait −13. Le plan suivi les yeux fermés finit à 10,6
+            °C. Recalculé chaque heure, avec la même fausse météo, il ne descend qu’à 17,1 °C."
+        image:
+          fichier: 20-glissant.webp
+          credit: originale
+          alt: "Titre : planifier loin, agir une fois. Trois lignes décalées d’une heure vers la droite. Sur chacune,
+            une première case pleine, « do », puis cinq cases vides, « plan only ». À gauche : 15 h, 16 h, 17
+            h. En bas : mesurer, planifier, une étape, recommencer."
+        enSavoirPlus: >-
+          ## Où est la rétroaction ?
+
+
+          Dans la mesure. Chaque plan part de l’air réel, pas de l’air prévu une heure plus tôt. Une erreur de
+          modèle ou de météo se voit donc au tour suivant.
+
+
+          ## Les nombres de l’exemple
+
+
+          Le plan croit à 5 °C dehors, et garde 0,56 kW de 18 h à minuit. À −13 °C, cette puissance mènerait
+          la pièce vers −13 + 14 = 1 °C :
+
+
+          = 1 + 18 × 0,9⁶ = 10,6 °C
+
+
+          En recalculant, la commande voit l’air baisser et force. Mais elle croit toujours qu’il fait 5 °C :
+          elle garde un écart, comme un correcteur P.
+
+
+          ## Corriger la météo
+
+
+          On ajoute souvent au modèle un décalage inconnu, estimé avec les mesures. Il joue le rôle du terme
+          I. Les commandes de la comparaison finale l’ont.
+      - motCle: choisir l’horizon
+        phrases:
+          - "Six heures à −13 °C approchent, à prix égal. Avec un horizon de 1 h, la commande ne voit rien
+            venir : l’air tombe à 18,06 °C. Avec 3 h, à 18,31. Avec 6 h, encore à 18,80."
+          - "À 8 heures, l’air tient 19 °C : il faut voir les 6 heures de froid et l’avance, un peu plus d’une
+            heure, donc deux pas du plan. Au-delà, rien ne change."
+          - "Règle : l’horizon couvre la préparation et l’épreuve. Plus long, il croit une météo lointaine."
+        code: code/04-glissant.py
+        image:
+          fichier: 21-horizon.webp
+          credit: originale
+          alt: "Titre : un horizon court voit trop tard. L’air le plus froid de la nuit selon l’horizon, de 1 à 12 h :
+            18,06 °C pour 1 h, 18,31 pour 3 h, 18,80 pour 6 h, puis 19 °C à partir de 8 h. La ligne de 19 °C
+            est en tirets."
+        enSavoirPlus: >-
+          ## Pourquoi 6 heures ne suffisent pas
+
+
+          À 16 h, un horizon de 6 h s’arrête à 22 h. Le plan croit donc à quatre heures de froid seulement, et
+          trouve qu’il peut attendre 17 h. À 17 h, il voit une heure de plus, et chauffe presque à fond : trop
+          tard. L’air n’est qu’à 20,39 °C à 18 h, au lieu de 20,76.
+
+
+          ## Lire le programme
+
+
+          La fonction « premiere » écrit le plan des N heures à venir, avec la limite souple du chapitre 4, et
+          ne rend que sa première puissance. La dernière boucle fait vivre la pièce une journée.
+
+
+          ## Un prix à la fin
+
+
+          On peut raccourcir l’horizon si l’on donne une valeur à la chaleur qui reste au bout du plan, comme
+          le P de LQR. Mais un prix fixe ne remplace pas une vague de froid que l’on n’a pas vue.
+      - motCle: coût final, contrainte finale
+        phrases:
+          - "De bons plans ne font pas toujours une bonne commande. Prends un écart qui grandit seul de 20 %
+            par heure, avec R = 10, et laisse l’écart d’arrivée gratuit. Horizon de 2 pas : l’écart grandit, ×
+            1,091 à chaque pas. Avec 3 pas : × 0,975."
+          - "Ajoute au bout du plan le coût P de LQR, ici 6,86 fois l’écart au carré : × 0,71, quel que soit
+            l’horizon."
+          - Avec des limites, la garantie habituelle demande un tel coût, une zone d’arrivée où l’on sait
+            rester, un modèle exact et un premier plan faisable.
+        image:
+          fichier: 22-stabilite.webp
+          credit: originale
+          alt: "Titre : des plans courts peuvent mal finir. L’écart pendant 12 h, au départ de 0,1. Écart d’arrivée
+            gratuit, horizon de 2 pas, en rouge : il monte à 0,28. Horizon de 3 pas : il baisse à peine. Avec
+            un coût final, en vert : il s’éteint vite."
+        enSavoirPlus: >-
+          ## Pourquoi le coût final aide
+
+
+          Sans lui, le plan croit que le monde s’arrête à l’horizon. Au chapitre 2, l’écart d’arrivée comptait
+          déjà 1 point par °C² ; ici, il est gratuit. Avec P, il paie exactement ce que coûterait la suite.
+          Sans limite, la commande prédictive devient alors LQR.
+
+
+          ## L’énoncé, admis
+
+
+          La zone d’arrivée doit être telle qu’une commande permise y garde l’état, et que le coût final y
+          baisse au moins du prix de chaque pas. Alors, si le premier plan existe, tous les suivants existent,
+          et l’écart tend vers zéro. Rawlings, Mayne et Diehl le démontrent au chapitre 2 de leur livre.
+
+
+          ## Et notre pièce ?
+
+
+          Elle revient seule à l’équilibre : ce danger-là ne la menace pas. Mais elle peut devenir infaisable,
+          on l’a vu. Nous n’avons ni zone d’arrivée ni modèle exact : nous ne promettons rien, nous essayons.
+      - motCle: séparer prévision et calcul
+        phrases:
+          - "Une commande prédictive reçoit le tarif et la météo. Un PI, non. S’il perd, est-ce faute de
+            calcul ou d’information ? On ajoute donc une règle simple : monter la consigne quelques heures
+            avant 18 h."
+          - "Mêmes limites que dans « Commander un système » : retard de 15 min, lectures à 0,2 °C près (écart
+            type). Prix inventés : 10 centimes, 40 le soir."
+          - "Note : la facture, plus 50 centimes, inventés aussi, par °C et par heure hors de 19 à 21 °C.
+            Chaque méthode essaie 24 réglages, sur d’autres jours que ceux du bilan."
+        image:
+          fichier: 23-protocole.webp
+          credit: originale
+          alt: "Titre : qui sait quoi ? Tableau. Colonnes : tarif, météo à venir, calcul d’un plan. PI fixe : non, non,
+            non. Règle : oui, non, non. Prédictive : oui, non, oui. Règle avec météo : oui, oui, non.
+            Prédictive avec météo : oui, oui, oui."
+        enSavoirPlus: >-
+          ## Les réglages retenus
+
+
+          - PI fixe: consigne à 19,25 °C
+
+          - règle: 19,3 °C, et 21 °C pendant 3 h avant 18 h
+
+          - prédictive: 19,15 °C au moins, horizon 3 h
+
+          - règle avec météo: 19,3 °C, 20,5 °C pendant 4 h avant 18 h, 20,7 °C si −10 °C menace dans les 4 h
+
+          - prédictive avec météo: 19,1 °C au moins, horizon 3 h
+
+
+          Le PI garde ses gains, 130 et 60. Tous lisent un thermomètre dehors.
+
+
+          ## Les jours
+
+
+          Réglage dans la pièce A, sur deux météos de deux jours. Bilan : trois jours, douze heures de début
+          du froid, 40 tirages d’erreurs de lecture.
+
+
+          La prédictive connaît exactement la pièce A et refait son plan toutes les 30 minutes. Sans météo,
+          elle suppose que dehors ne bougera pas.
+
+
+          La chaleur restante est déduite, à 10 centimes par kWh.
+      - motCle: bilan des jours ordinaires
+        phrases:
+          - "Dehors perd 8 °C en 12 heures, sans passer sous −6 °C. Note moyenne pour trois jours, en
+            centimes, pièce A : PI fixe, 909. Règle, 873. Prédictive, 850."
+          - Connaître le tarif et s’en servir simplement rapporte donc 36 centimes, soit 4 %. Calculer un vrai
+            plan en rapporte 23 de plus.
+          - "Et la météo à venir ? Presque rien : 870 pour la règle, 846 pour la prédictive. Le radiateur
+            suffit ces jours-là : prévoir le froid n’y change guère la décision."
+        image:
+          fichier: 24-ordinaire.webp
+          credit: originale
+          alt: "Titre : jours ordinaires : le tarif compte. Barres de la note, en centimes pour trois jours, axe à
+            partir de 800. PI fixe 909, règle 873, prédictive 850, règle avec météo 870, prédictive avec météo
+            846. En bas : plus court, c’est mieux ; pièce A."
+        enSavoirPlus: >-
+          ## Est-ce solide ?
+
+
+          Ces écarts gardent leur signe pour les douze heures de début :
+
+
+          - PI moins règle: de 33 à 38 centimes
+
+          - règle moins prédictive: de 20 à 26
+
+          - météo, pour la prédictive: de 3 à 5
+
+
+          Horizons essayés : 1, 3 et 8 h. Au réglage, 3 h et 8 h sont à égalité : nous avons gardé 3 h. Par
+          grand froid, avec météo, 8 h aurait donné 718 au lieu de 725.
+
+
+          ## Le confort
+
+
+          Hors de 19 à 21 °C : moins de 0,5 % du temps pour le PI et la prédictive sans météo ; 8 % pour la
+          règle, de peu.
+
+
+          ## Et dans la réalité ?
+
+
+          Une revue de 104 articles d’essais sur le terrain, en commande prédictive ou par apprentissage, juge
+          que 71 % suivent un protocole qui peut donner des gains peu fiables. Les autres donnent en moyenne
+          16 % d’économie en logement.
+      - motCle: bilan du grand froid
+        phrases:
+          - "Dehors perd maintenant 15 °C pendant six heures, et touche −13 °C au pire. Notes moyennes, pièce
+            A : PI fixe, 813. Règle, 792. Prédictive, 777."
+          - "Avec la météo : règle 748, prédictive 725. L’information vaut ici 44 à 52 centimes, le calcul 15
+            à 23. Avec un confort quatre fois plus cher, l’information vaut encore plus, le calcul presque
+            rien."
+          - "Mais si le froid vient 3 heures plus tard ou plus tôt que prévu, notre prédictive monte à 823 ou
+            874 : pire que sans météo. La règle, à 756 ou 765 seulement."
+        image:
+          fichier: 25-grand-froid.webp
+          credit: originale
+          alt: "Titre : grand froid : la météo compte. Barres de la note, axe à partir de 650. Sans météo : PI 813,
+            règle 792, prédictive 777. Bonne météo : règle 748, prédictive 725. Météo fausse de 3 h, au pire :
+            règle 765, prédictive 874. En bas : plus court, c’est mieux ; pièce A."
+        enSavoirPlus: >-
+          ## Pourquoi la nôtre souffre tant
+
+
+          Elle croit la météo annoncée, même quand le thermomètre de dehors la contredit. La règle calcule sa
+          puissance avec la température mesurée dehors ; la météo ne sert qu’à monter la consigne. Corriger la
+          prévision par l’écart lu en ce moment aiderait peut-être ; nous ne l’avons pas essayé.
+
+
+          ## Selon l’heure du froid
+
+
+          Avec une bonne météo, la prédictive bat la règle pour les douze heures de début, de 5 à 42 centimes.
+          Sans météo, cela dépend de l’heure : de 31 centimes de moins bien à 63 de mieux. Entre le PI et la
+          règle aussi : de 45 de moins bien pour la règle à 61 de mieux.
+
+
+          ## Le prix du confort décide aussi
+
+
+          À 200 centimes au lieu de 50, réglages refaits, la prédictive sans météo perd contre la règle : 908
+          contre 894, et 905 pour le PI. Avec météo : 746 et 751.
+      - motCle: un modèle faux
+        phrases:
+          - "Emporte ces réglages dans la pièce B, où un mur se cache derrière l’air. Jours ordinaires, notes
+            : PI fixe, 909. Règle, 893."
+          - La commande prédictive, avec le modèle de la pièce A, monte à 3 359. L’air passe 56 % du temps
+            hors de 19 à 21 °C. Elle croit chauffer une masse lente, et bouscule un air léger.
+          - "Donne-lui le modèle à deux températures : 870. Elle ne vaut donc que ce que vaut son modèle, et
+            le PI, lui, n’en demande pas."
+        image:
+          fichier: 26-modele-faux.webp
+          credit: originale
+          alt: "Titre : dans la pièce B, le modèle décide. Quatre barres : PI fixe 909, règle 893, prédictive avec le
+            modèle de A 3 359, prédictive avec le bon modèle 870. En bas : centimes pour trois jours
+            ordinaires."
+        enSavoirPlus: >-
+          ## Ce qui se passe
+
+
+          Dans B, un kW de trop réchauffe l’air de plusieurs degrés en quelques minutes, puis le mur le
+          refroidit aussi vite. Le modèle de A attribue ces sauts à un dehors imaginaire, et répond par des
+          coups de radiateur, toutes les 30 minutes.
+
+
+          C’est la leçon de « Commander un système », en plus fort : un correcteur vif réglé sur un modèle
+          faux oscille. Un programme linéaire est vif par nature, car il va d’une limite à l’autre.
+
+
+          ## Comment obtenir le modèle
+
+
+          « Identifier un système » le tire de mesures, et « Observabilité et filtre de Kalman » estime le mur
+          caché. C’est une grande part du travail d’une vraie installation.
+
+
+          ## Une réserve
+
+
+          Le résultat 870 vient d’un seul tirage des erreurs de lecture, sur les douze heures de début, avec
+          un horizon de 3 h. Les autres notes en moyennent 40.
+      - motCle: choisir la plus simple qui suffit
+        phrases:
+          - "Rien à anticiper, ni tarif ni limite atteinte : garde le PI. Un tarif régulier : essaie d’abord
+            une règle, qui a donné ici plus de la moitié du gain."
+          - "La commande prédictive se justifie quand plusieurs choses se mêlent : limites atteintes, prix
+            changeants, gros stock de chaleur, plusieurs pièces. Il lui faut un modèle vérifié et une météo
+            honnête."
+          - Dans tous les cas, garde un PI de secours, prêt si le calcul échoue ou si l’air s’éloigne trop du
+            plan.
+        image:
+          fichier: 27-choisir.webp
+          credit: originale
+          alt: "Titre : la plus simple qui suffit. Trois lignes. Rien à prévoir : PI. Un tarif régulier : PI et une
+            règle. Limites, prix et stock mêlés : prédictive. En bas : garde toujours un PI de secours."
+        enSavoirPlus: >-
+          ## Plus de la moitié du gain
+
+
+          Jours ordinaires, sans météo : du PI fixe à la prédictive, on gagne 59 centimes. La règle seule en
+          gagne 36 :
+
+
+          = 36 / 59 = 61 %
+
+
+          Ce partage vaut pour ces jours, ce tarif et cette petite réserve de chaleur.
+
+
+          ## Ce que coûte une erreur de météo
+
+
+          Dans le modèle heure par heure, à prix égal, avec 12 h d’horizon :
+
+
+          - alerte pour rien: 141,1 centimes au lieu de 134,4, soit 6,7 de trop
+
+          - froid à −13 °C non annoncé: l’air tombe à 17,12 °C
+
+
+          Ici, se préparer pour rien coûte quelques centimes ; ne pas se préparer coûte du confort.
+
+
+          ## Ne pas oublier l’installation
+
+
+          Capteurs, identification, entretien : dans la revue citée en bas de page, 13 articles sur 104
+          seulement en donnent le coût ou en discutent les difficultés.
+      - motCle: faut-il chauffer dès maintenant ?
+        phrases:
+          - "Non, à prix égal, si le radiateur suffit pendant le froid : l’avance nourrit les fuites. Et à
+            midi, dans tous nos cas, on attend encore."
+          - "Oui, si la puissance manquera, comme pendant six heures à −13 °C : on part un peu plus d’une
+            heure avant 18 h. Oui aussi si le soir coûte nettement plus cher : on remplit la pièce juste
+            avant, à 21 °C au plus."
+          - "Conditions : cette pièce sans soleil, 1 200 W, 19 °C au moins, modèle et météo justes. À −13 °C,
+            on est au bord du possible : avec 5 % de fuites en plus, 19 °C ne tient plus ; avec 100 W de plus,
+            l’avance est inutile."
+        formule: "h heures d’avance rapportent si : prix maintenant < prix du soir × 0,9^h"
+        formuleTex: p_{\text{maintenant}} < p_{\text{soir}} \times 0{,}9^{\,h}
+        image:
+          fichier: 28-reponse.webp
+          credit: originale
+          alt: "Titre : chauffer d’avance ? Cela dépend. Trois courbes d’air de midi à minuit. Même prix, −5 °C : 19 °C
+            tout le temps, attendre. Soir deux fois plus cher : montée à partir de 16 h 40 jusqu’à 21 °C, puis
+            retour rapide à 19. −13 °C : montée à partir de 16 h 55 jusqu’à 20,64 °C, puis lente descente. En
+            bas : à midi, attendre dans les trois cas."
+        enSavoirPlus: >-
+          ## Ce qui changerait la réponse
+
+
+          - un froid plus long: dès sept heures à −13 °C, aucun départ ne suffit sans dépasser 21 °C
+
+          - des fuites à 42 W par degré: même 21 °C à 18 h ne suffit plus ; à 38, une dizaine de minutes
+          d’avance
+
+          - un radiateur plus fort: à 1 250 W, une vingtaine de minutes d’avance ; à 1 300 W, plus aucune
+
+          - une pompe à chaleur: elle travaille mieux quand il fait doux dehors, donc plus tôt
+
+          - un mur épais: il garde plus de chaleur, mais la prend lentement
+
+          - une météo douteuse: on se prépare un peu plus, pour quelques centimes
+
+
+          ## La réponse d’une phrase
+
+
+          Regarde aussi loin que dure l’épreuve, plus le temps de s’y préparer. Calcule, fais le premier pas,
+          mesure, et recommence.
+
+
+          ## Et ensuite
+
+
+          Avec plusieurs réserves ou plusieurs sources, le même calcul s’écrit avec plus d’inconnues par
+          heure.
+    questions:
+      - question: Le froid à −13 °C durera quatre heures, et une heure à fond suffit pour s’y préparer. Quel horizon
+          choisis-tu, au moins ?
+        reponse: "Une heure de préparation plus quatre heures de froid : 5 heures. Avec 3 heures, le plan croirait à
+          deux heures de froid au moment où il faut décider."
+      - question: "Une publicité dit : « Notre commande prédictive avec météo bat un thermostat ordinaire de 15 %,
+          donc notre calcul est excellent. » Que manque-t-il ?"
+        reponse: "Une règle simple qui reçoit la même météo et le même tarif. Sans elle, on ne sait pas si le gain
+          vient de l’information ou du calcul. Il faut aussi les conditions de l’essai : durée, saison,
+          réglage du thermostat."
+      - question: Pourquoi ne pas appliquer les trois premières heures du plan avant de recalculer ?
+        reponse: On le peut, mais on resterait sourd aux mesures pendant trois heures. Une erreur de météo ou de
+          modèle grandirait tout ce temps. On ne le fait que si le calcul est trop long.
