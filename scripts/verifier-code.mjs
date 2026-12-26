@@ -4,7 +4,7 @@
 // Un mot de plus limite aux programmes dont le chemin le contient : node scripts/verifier-code.mjs --ecrire taylor-et-series
 // Un programme `contenu/<…>/code/NN-mot.py` ou `.cpp` a sa sortie dans `NN-mot.txt`. Les valeurs de référence des
 // simulateurs du site suivent le même contrôle. Python : variable PYTHON (avec NumPy, SciPy et Numba), sinon `uv`.
-// C++ : variable CXX (g++ sur le serveur), sinon le paquet `ziglang` par `uv`. Avertissements traités comme des erreurs.
+// C++ : variable CXX (g++ sur le serveur), sinon le paquet `ziglang` par `uv`, pour un processeur courant et non celui du poste. Avertissements traités comme des erreurs.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,7 +19,7 @@ const OPTIONS_CPP = ['-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror', '-ffp-c
 /** Compile un programme C++ dans un dossier temporaire, l’exécute et rend sa sortie. */
 function executerCpp(programme) {
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'cpp-')), binaire = path.join(dossier, 'programme.exe');
-  const [commande, args] = cxx ? [cxx, []] : ['uv', ['run', '-q', '--no-project', '--python', '3.13', '--with', 'ziglang==0.17.1', 'python', '-m', 'ziglang', 'c++']];
+  const [commande, args] = cxx ? [cxx, []] : ['uv', ['run', '-q', '--no-project', '--python', '3.13', '--with', 'ziglang==0.17.1', 'python', '-m', 'ziglang', 'c++', '-mcpu=baseline']];
   try {
     execFileSync(commande, [...args, ...OPTIONS_CPP, programme, '-o', binaire], { stdio: 'inherit' });
     return execFileSync(binaire, { encoding: 'utf8' }).replaceAll('\r\n', '\n');
