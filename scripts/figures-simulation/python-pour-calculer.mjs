@@ -35,21 +35,21 @@ A['01-programme'] = T(400, 62, 'one line after the other', { s: 40 }) + Prog(140
   Fl(90, 140, 90, 390, bleu, 9) + T(90, 440, 'top to bottom', { c: bleu, a: 'start' }) + Fl(490, 339, 560, 339, vert) + Bx(570, 270, 190, 130, menthe, vert) + C(665, 350, '7.66', { c: vert, s: 44, a: 'middle' }) +
   T(665, 245, 'screen', { c: vert }) + T(400, 540, 'a thousand times? no slip', { s: 36, c: gris });
 
-const os = (y, nom, commande) => Bx(40, y, 720, 96, papier, clair) + T(70, y + 60, nom, { a: 'start', s: 36 }) + C(735, y + 60, commande, { a: 'end', c: bleu, s: 34 });
-A['02-installer'] = T(400, 62, 'is Python there? ask the terminal', { s: 38 }) + os(100, 'Windows', 'python --version') + os(212, 'macOS', 'python3 --version') + os(324, 'Linux', 'python3 --version') +
-  Fl(400, 432, 400, 484, vert) + Bx(200, 494, 400, 80, menthe, vert) + C(400, 546, 'Python 3.x.x', { a: 'middle', c: vert, s: 38 });
+A['02-lire'] = T(400, 62, 'what Python does with the file', { s: 40 }) + T(195, 125, 'ballon.py', { c: bleu, s: 36 }) + `<path d="M40 150H300L350 200V420H40Z" fill="${ciel}" stroke="${bleu}" stroke-width="4"/>` +
+  ['x = 0.0', 'x = x + 7.66', 'print(x)'].map((t, i) => C(66, 240 + i * 70, t, { s: 34 })).join('') + Fl(362, 200, 432, 200) + boite(445, 150, 325, 100, '1 read it all', bleu, ciel, 38) + Fl(607, 256, 607, 292) +
+  boite(445, 300, 325, 100, '2 run each line', violet, lilas, 38) + Fl(607, 406, 607, 442) + boite(445, 450, 325, 100, '3 stop', gris, papier, 38) + T(195, 500, 'the file stays', { c: gris, s: 36 });
 
-A['03-lancer'] = T(195, 70, '1 write', { c: bleu, s: 38 }) + T(195, 330, 'ballon.py', { c: bleu, s: 36 }) + `<path d="M30 100H310L360 150V280H30Z" fill="${ciel}" stroke="${bleu}" stroke-width="4"/>` +
-  C(50, 202, 'print(19.15 * 0.4)', { s: 30 }) + Fl(372, 190, 432, 190) + T(600, 70, '2 run', { c: violet, s: 38 }) + Bx(440, 100, 330, 180, lilas, violet) +
-  C(605, 202, 'python ballon.py', { c: violet, a: 'middle', s: 34 }) + Fl(605, 296, 605, 396) + Bx(440, 410, 330, 120, menthe, vert) + C(605, 485, '7.66', { c: vert, s: 48, a: 'middle' }) + T(420, 484, '3 read', { c: vert, s: 38, a: 'end' });
+const montre = (y, code, vu) => Bx(30, y, 430, 100, papier, clair) + C(52, y + 62, code, { s: 34, c: vu ? encre : gris }) + (vu ? Fl(474, y + 50, 560, y + 50, vert) + C(670, y + 66, vu, { c: vert, s: 48, a: 'middle' }) : Lg(474, y + 50, 560, y + 50, clair, 6, '4 14') + T(670, y + 62, 'nothing', { c: gris, s: 36 }));
+A['03-ecran'] = Bx(575, 110, 195, 400, menthe, vert) + T(245, 80, 'program', { c: bleu, s: 40 }) + T(672, 80, 'screen', { c: vert, s: 40 }) + montre(130, 'print(19.15 * 0.4)', '7.66') + montre(260, 'print(7.66 + 7.66)', '15.32') + montre(390, '7.66 + 7.66', '') +
+  T(400, 570, 'no print, nothing shown', { s: 38 });
+
+const outil = (y, ligne, nom, d, c, f) => Bx(30, y, 330, 110, papier, clair) + C(195, y + 67, ligne, { s: 36, a: 'middle', c }) + Fl(450, y + 55, 374, y + 55, c, 9) + Bx(465, y, 305, 110, f, c) + T(617, y + 48, nom, { c, s: 38 }) + T(617, y + 90, d, { s: 30 });
+A['04-bibliotheque'] = T(400, 62, 'borrow tools already written', { s: 42 }) + T(195, 135, 'program', { c: bleu, s: 38 }) + T(617, 135, 'libraries', { c: violet, s: 38 }) + outil(165, 'import math', 'math', 'comes with Python', violet, lilas) + outil(315, 'import numpy', 'numpy', 'added separately', bleu, ciel) +
+  T(400, 530, 'import says which tools are used', { s: 38 });
 
 const projet = (x, t, v, c, f) => Bx(x, 110, 350, 230, f, c) + T(x + 175, 165, t, { c, s: 36 }) + Bx(x + 35, 200, 280, 100, '#ffffff', c) + T(x + 175, 262, v, { s: 34 });
-A['04-environnement'] = T(400, 62, 'one project, one box', { s: 42 }) + projet(30, 'ball project', 'tool, version 2', bleu, ciel) + projet(420, 'old project', 'tool, version 1', violet, lilas) +
+A['05-environnement'] = T(400, 62, 'one project, one box', { s: 42 }) + projet(30, 'ball project', 'tool, version 2', bleu, ciel) + projet(420, 'old project', 'tool, version 1', violet, lilas) +
   Fl(205, 440, 205, 354, gris) + Fl(595, 440, 595, 354, gris) + Bx(30, 450, 740, 100, papier, gris) + T(400, 512, 'the same Python underneath', { s: 38 });
-
-A['05-pip'] = Bx(30, 110, 270, 330, lilas, violet) + T(165, 80, 'PyPI', { c: violet, s: 42 }) + ['numpy', 'scipy', 'matplotlib'].map((t, i) => Bx(55, 140 + i * 95, 220, 76, '#ffffff', violet) + T(165, 190 + i * 95, t, { c: violet, s: 34 })).join('') +
-  Fl(310, 178, 480, 178, vert, 10) + T(395, 150, 'pip', { c: vert, s: 38 }) + Bx(490, 110, 280, 330, ciel, bleu) + T(630, 80, '.venv', { c: bleu, s: 42 }) + Bx(520, 140, 220, 76, '#ffffff', bleu) + T(630, 190, 'numpy', { c: bleu, s: 34 }) +
-  T(400, 530, 'pip brings in what you ask for', { s: 38 });
 
 const etiquette = (y, nom, valeur) => `<path d="M60 ${y}H250L300 ${y + 50}L250 ${y + 100}H60Z" fill="${ciel}" stroke="${bleu}" stroke-width="4"/>` + C(150, y + 64, nom, { c: bleu, s: 46, a: 'middle' }) +
   Fl(316, y + 50, 430, y + 50) + Bx(450, y, 280, 100, menthe, vert) + C(590, y + 64, valeur, { c: vert, s: 46, a: 'middle' });
