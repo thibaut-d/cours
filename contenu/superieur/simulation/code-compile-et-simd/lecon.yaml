@@ -1,0 +1,1349 @@
+# Leçon en brouillon (vague 7, leçon H3, spécialisation).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : supérieur. Le lecteur lit des programmes et leurs résultats, il n’en écrit ni n’en lance aucun (aucun TP de code).
+# Frontière : C++ dans H2 ; cache, profil et modèle du toit dans H1 ; fils d’exécution et OpenMP dans H4 ; GPU et précision mixte dans H5.
+# Cas suivi : la plaque de H2, r = 0,24, mêmes lettres (T, N, r, m, n, k). K nombre de pas, M plus grande température, ε epsilon machine.
+# Durées : i7-11800H, décembre 2026, poste occupé, minimum de nombreux essais en ordre tiré au hasard ; jamais dans une sortie de programme.
+# C++ mesuré par ctypes, -O2 -ffp-contract=off : sans SIMD (-fno-vectorize), -mcpu=baseline (128 bits), x86_64_v3 (AVX2), x86_64_v4 avec
+# -mprefer-vector-width=512 (AVX-512). Essais faits à part, non rejoués par verifier-code : ctypes avec la bibliothèque, rapports de Clang, fastmath, boundscheck.
+# Nombres : programmes de code/ et scripts/simulation/code-compile-et-simd.py. Schémas : scripts/figures-simulation.
+titre: Code compilé, SIMD et Numba
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 97
+langue: fr
+statut: brouillon
+resume: Ta boucle Python est claire, mais lente. Comprends où passe son temps, ce que fait un compilateur à la
+  volée, ce que gagnent vraiment les instructions SIMD, comment Python appelle du C++, et comment prouver que
+  le résultat n’a pas changé.
+sources:
+  - libelle: "Python · dis : le bytecode, ses instructions, et l’avertissement qu’elles changent selon la version"
+    url: https://docs.python.org/3/library/dis.html
+  - libelle: "Python 3.13 · FAQ de conception : une liste est un tableau de références vers des objets"
+    url: https://docs.python.org/3.13/faq/design.html
+  - libelle: "PEP 659 · Specializing Adaptive Interpreter : instructions spécialisées, gains de 10 à 60 %"
+    url: https://peps.python.org/pep-0659/
+  - libelle: "NumPy · What is NumPy? : coût d’une boucle interprétée, boucles précompilées en C"
+    url: https://numpy.org/doc/stable/user/whatisnumpy.html
+  - libelle: "NumPy · CPU/SIMD optimizations : choix, au chargement, de la version adaptée au processeur"
+    url: https://numpy.org/doc/stable/reference/simd/index.html
+  - libelle: "Numba · A ~5 minute guide : bytecode, types, LLVM, premier appel, versions gardées"
+    url: https://numba.readthedocs.io/en/stable/user/5minguide.html
+  - libelle: "Numba · Just-in-Time compilation : options nopython, boundscheck, cache et fastmath, valeurs par défaut"
+    url: https://numba.readthedocs.io/en/stable/reference/jit-compilation.html
+  - libelle: "Numba · Performance Tips : boucles et NumPy, fastmath, somme vectorisée"
+    url: https://numba.readthedocs.io/en/stable/user/performance-tips.html
+  - libelle: "Numba · Supported Python features : listes homogènes, textes, classes, dictionnaires"
+    url: https://numba.readthedocs.io/en/stable/reference/pysupported.html
+  - libelle: "Intel · Core i7-11800H : AVX2, AVX-512 et 24 Mo de cache"
+    url: https://www.intel.com/content/www/us/en/products/sku/213803/intel-core-i711800h-processor-24m-cache-up-to-4-60-ghz/specifications.html
+  - libelle: "Rust · core::arch::x86_64 : nombre de doubles et de float32 dans un registre de 128, 256 ou 512 bits"
+    url: https://doc.rust-lang.org/stable/core/arch/x86_64/index.html
+  - libelle: "LLVM · Auto-Vectorization : rapports de Clang, tableaux qui se chevauchent, modèle de coût, sommes à
+      virgule"
+    url: https://llvm.org/docs/Vectorizers.html
+  - libelle: "GCC · Optimize Options : -ffast-math et réarrangement, risques annoncés"
+    url: https://gcc.gnu.org/onlinedocs/gcc/Optimize-Options.html
+  - libelle: 'cppreference · Language linkage : extern "C", nom et convention d’appel'
+    url: https://en.cppreference.com/w/cpp/language/language_linkage
+  - libelle: "Python · ctypes : argtypes, restype, risque d’arrêt si les types sont faux"
+    url: https://docs.python.org/3/library/ctypes.html
+  - libelle: "NumPy · ctypeslib : ndpointer vérifie le type, la forme et la contiguïté"
+    url: https://numpy.org/doc/stable/reference/routines.ctypeslib.html
+introduction: >-
+  Une plaque chauffée refroidit dans ton programme Python. Avec une petite grille, tout va bien. Avec un
+  million de nœuds et 10 000 pas, tu attends plus d’une heure. Un collègue a le même calcul en C++, cent fois
+  plus rapide que tes boucles.
+
+
+  Comment garder Python et gagner la vitesse du C ? Il ne faut pas tout réécrire. Il faut comprendre où passe
+  le temps, puis confier une seule boucle à un compilateur.
+
+
+  Tu vas apprendre à dire ce que Python coûte, à lire un noyau compilé avec Numba, à prévoir le gain réel des
+  instructions SIMD, à suivre un appel de Python vers C++, et à juger si le résultat est resté juste. Tu n’as
+  rien à écrire ni à installer : chaque programme est montré avec sa sortie.
+
+
+  Il te faut le noyau de chaleur et les types de « C++ pour le calcul », les caches de « Mesurer la
+  performance et comprendre la mémoire », et les arrondis de « Les nombres de la machine ».
+
+
+  Les températures sont choisies pour l’exemple. Les durées viennent d’un seul ordinateur, en décembre 2026 :
+  ailleurs, elles seront différentes.
+chapitres:
+  - titre: Ce que Python coûte
+    introduction: Une plaque d’un million de nœuds refroidit. Pour chaque nœud, il faut sept opérations. Écrit
+      avec des boucles Python, un pas prend presque une demi-seconde. Où passe ce temps, si ce n’est pas dans
+      les sept opérations ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: interpréteur (interpreter)
+        phrases:
+          - "Le pas de chaleur corrige chaque nœud avec ses quatre voisins : 5 additions ou soustractions et 2
+            multiplications. Sept opérations."
+          - Python traduit d’abord cette ligne en petites instructions, le bytecode. Puis un programme,
+            l’interpréteur, les lit une par une et fait ce que chacune demande.
+          - "Pour un seul nœud, le programme en compte 43 : 12 lectures dans une liste, 11 calculs (les sept,
+            plus quatre « + 1 » ou « − 1 » sur les indices), et le reste pour déplacer des valeurs."
+        code: code/01-instructions.py
+        image:
+          fichier: 01-instructions.webp
+          credit: originale
+          alt: "Titre : un nœud, 43 instructions. Quarante-trois petites cases : 7 vertes, le calcul ; 4 violettes, les
+            indices ; 12 bleues, les lectures ; 20 grises, déplacer des valeurs."
+        enSavoirPlus: >-
+          ## Lire la sortie
+
+
+          - 43 12 11: toutes les instructions, les lectures « T[…] », les opérations à deux nombres
+
+          - 24 8: des octets ; la carte « objet » les explique
+
+
+          La fonction « noeud » reçoit T, la température de tous les nœuds, le nœud (i, j) et r = 0,24. Elle
+          renvoie la nouvelle température. Les quatre « T[i][j-1] » et voisins demandent chacun deux lectures
+          : la ligne, puis la case.
+
+
+          ## Une limite de ce compte
+
+
+          Un compte d’instructions n’est pas une durée : elles ne coûtent pas toutes pareil. Ce compte vaut
+          pour Python 3.13. La documentation prévient que ces instructions changent d’une version à l’autre.
+      - motCle: nombre rangé comme un objet (boxing)
+        phrases:
+          - "Dans une liste Python, une température est un objet : une petite boîte qui contient son type, un
+            compteur d’utilisation et le nombre. Le programme de la carte « interpréteur » affiche sa taille :
+            24 octets, pour 8 octets utiles."
+          - La liste ne contient que des adresses. Lire T[i][j], c’est suivre l’adresse, ouvrir la boîte, puis
+            sortir le nombre.
+          - Chaque résultat, même provisoire, va dans une boîte à son tour. Un tableau NumPy, lui, range les
+            nombres côte à côte, sans boîte.
+        image:
+          fichier: 02-objet.webp
+          credit: originale
+          alt: "Titre : une boîte autour de chaque nombre. En haut, une liste Python : trois adresses, avec des flèches
+            vers trois boîtes de 24 octets, chacune marquée type, compteur et 20.0. En bas, un tableau NumPy :
+            des cases de 8 octets, 20.0, côte à côte."
+        enSavoirPlus: >-
+          ## Un piège fréquent
+
+
+          Que se passe-t-il si une boucle Python lit un tableau NumPy, case par case ? À chaque lecture, il
+          faut fabriquer une boîte neuve autour du nombre.
+
+
+          Sur notre ordinateur, un pas sur un million de nœuds prend alors 1 700 à 2 500 ms, contre 340 à 400
+          ms avec des listes. Un tableau NumPy est fait pour les calculs entiers, pas pour être lu case par
+          case dans une boucle Python.
+
+
+          ## La place
+
+
+          = un million de nœuds
+
+          liste : 8 + 24 = 32 Mo
+
+          tableau : 8 Mo
+
+
+          Une liste où tous les nœuds partagent la même boîte prend moins de place. C’est le cas d’une plaque
+          toute neuve à 20 °C.
+      - motCle: type vérifié à chaque opération
+        phrases:
+          - Pour Python, « a + b » peut additionner deux nombres, coller deux textes ou réunir deux listes. Le
+            type n’est connu qu’au moment du calcul.
+          - À chaque « + », l’interpréteur regarde donc ce que sont a et b, choisit l’opération, puis range le
+            résultat dans une boîte. Au tour suivant, il vérifie encore.
+          - Un compilateur C++ lit « double » une seule fois, avant le lancement. Il écrit alors directement
+            l’addition du processeur.
+        image:
+          fichier: 03-type.webp
+          credit: originale
+          alt: "Titre : que veut dire a + b ? À gauche, Python, à chaque tour : quels types ? puis choisir, additionner,
+            mettre en boîte. À droite, compilé : additionner. En bas : types connus avant le lancement."
+        enSavoirPlus: >-
+          ## Python apprend un peu
+
+
+          Depuis Python 3.11, l’interpréteur remarque qu’un « + » reçoit toujours deux nombres à virgule. Il
+          le remplace par une version spécialisée, plus rapide. Cette version vérifie quand même les types, et
+          revient à la version générale s’ils changent.
+
+
+          La proposition PEP 659, qui décrit ce mécanisme, parle de gains de 10 à 60 %. C’est utile, mais loin
+          d’un facteur cent.
+
+
+          ## Pourquoi garder cette souplesse ?
+
+
+          Elle permet d’écrire vite, d’essayer une ligne et de donner une même fonction à des objets très
+          différents. Le but n’est pas de quitter Python. C’est de compiler les quelques lignes où le
+          programme passe son temps.
+      - motCle: NumPy, déjà compilé
+        phrases:
+          - Une ligne de NumPy ne passe pas par l’interpréteur à chaque nœud. Elle appelle des boucles écrites
+            en C, compilées d’avance.
+          - Pour un pas sur un million de nœuds, notre ordinateur met environ 400 ms avec des boucles sur des
+            listes, et 60 ms avec une ligne de NumPy.
+          - "Cette ligne crée des tableaux provisoires. En les réutilisant : 30 ms. En avançant par bandes de
+            16 lignes, qui tiennent dans le cache : 10 ms. C’est le NumPy à battre. « C++ pour le calcul »
+            donnait 500, 50, 25 et 8 ms, et 3 ms en C++ : autre série de mesures, mêmes ordres de grandeur."
+        image:
+          fichier: 04-numpy.webp
+          credit: originale
+          alt: "Titre : un pas, un million de nœuds. Quatre barres sur une échelle logarithmique. Boucles Python, listes
+            : 400 ms. NumPy, une ligne : 60 ms. NumPy, tableaux réutilisés : 30 ms. NumPy, par bandes : 10
+            ms."
+        enSavoirPlus: >-
+          ## Les conditions de toutes nos mesures
+
+
+          - machine: Intel Core i7-11800H, Windows, décembre 2026
+
+          - versions: Python 3.13, NumPy 2.3.5, Numba 0.68.1, Clang (ziglang 0.17.1)
+
+          - calcul: mêmes doubles, un seul fil d’exécution
+
+          - durée: la plus courte de nombreux essais, dans un ordre tiré au hasard
+
+
+          L’ordinateur travaillait aussi pour d’autres. D’une série à l’autre, un pas sur 1 000 × 1 000 nœuds
+          a pris :
+
+
+          - boucles, listes: 340 à 400 ms
+
+          - NumPy, une ligne: 49 à 109 ms
+
+          - NumPy, réutilisé: 29 à 52 ms
+
+          - NumPy, par bandes: 9 à 16 ms
+
+
+          Retiens les ordres de grandeur. Ailleurs, tout changera.
+      - motCle: calcul qui dépend du voisin
+        phrases:
+          - NumPy calcule tout le côté droit d’une ligne avec les anciennes valeurs, puis il écrit. Pour le
+            pas de chaleur, c’est ce qu’il faut.
+          - Mais certaines méthodes veulent l’inverse. Gauss-Seidel, vue dans « Grandes matrices creuses et
+            méthodes itératives », utilise tout de suite chaque valeur nouvelle. Le nœud 2 attend le nœud 1,
+            qui attend le nœud 0.
+          - Écrit simplement, c’est une boucle, nœud après nœud. Une seule ligne de NumPy ne la remplace pas.
+            C’est là qu’un compilateur aide le plus.
+        image:
+          fichier: 05-dependance.webp
+          credit: originale
+          alt: "Titre : qui attend qui ? En haut, pas de chaleur : trois flèches partent d’anciennes valeurs vers une
+            nouvelle ; tous les nœuds à la fois. En bas, Gauss-Seidel : une chaîne de flèches, nœud 0, nœud 1,
+            nœud 2, nœud 3 ; un nœud après l’autre."
+        enSavoirPlus: >-
+          ## D’autres boucles de ce genre
+
+
+          - une simulation pas à pas: l’état suivant dépend du présent
+
+          - un arrêt dès un dépassement: la suite ne doit pas être calculée
+
+          - des particules: la liste des voisins change pour chacune
+
+
+          ## Il existe parfois un détour
+
+
+          Pour Gauss-Seidel, on peut colorier les nœuds comme un damier : les cases noires ne dépendent que
+          des blanches, et inversement. NumPy traite alors chaque couleur d’un coup. Mais l’ordre des calculs
+          change, donc les valeurs intermédiaires aussi.
+
+
+          ## Avant de compiler
+
+
+          Un profil, vu dans « Mesurer la performance et comprendre la mémoire », dit d’abord si cette boucle
+          prend vraiment l’essentiel du temps. Rendre instantanée une boucle qui prend 10 % du programme ne
+          fait gagner que 10 %.
+    questions:
+      - question: Une boucle Python lit un tableau NumPy case par case. Un collègue pense qu’elle est rapide, «
+          puisque c’est du NumPy ». Que réponds-tu ?
+        reponse: NumPy est rapide quand sa boucle compilée traite tout le tableau en un appel. Ici, la boucle reste
+          dans l’interpréteur, et chaque lecture fabrique un objet neuf. Dans notre mesure, c’est même plus
+          lent qu’avec des listes.
+      - question: "Un article annonce : « notre code compilé va 100 fois plus vite que Python ». Quelle question
+          poses-tu ?"
+        reponse: Plus vite que quel Python ? Avec nos mesures, 400 ms de boucles deviennent déjà 10 ms avec un NumPy
+          soigné. La comparaison utile se fait avec la meilleure version sans compilation, sur la même taille
+          et la même précision.
+      - question: Dans une plaque, chaque nœud reçoit la moyenne de ses quatre voisins d’avant le pas. Faut-il une
+          boucle ?
+        reponse: "Non. Toutes les valeurs lues sont anciennes : aucun nœud n’attend un autre. NumPy peut faire le
+          calcul en tableaux entiers. Une boucle deviendrait nécessaire si un nœud devait lire la valeur
+          nouvelle de son voisin."
+  - titre: Compiler une boucle avec Numba
+    introduction: "Tu tiens à ta boucle Python : elle est claire, et elle marche. Peut-on la traduire en
+      instructions du processeur sans changer de langage ? Numba le propose avec un seul mot. Que fait-il, et
+      que demande-t-il en échange ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: compilation à la volée (just-in-time)
+        phrases:
+          - Numba est une bibliothèque Python. Le mot « @njit », placé au-dessus d’une fonction, lui confie
+            cette fonction.
+          - Au premier appel, Numba regarde le type des arguments, traduit la fonction en instructions du
+            processeur et garde le résultat. Les appels suivants vont droit à cette version, sans interpréteur
+            entre les nœuds.
+          - "Le programme refait l’essai de « C++ pour le calcul » : un nœud à 100 °C, r = 0,24. Après un pas,
+            il garde 4 °C et ses voisins en reçoivent 24."
+        code: code/02-numba.py
+        image:
+          fichier: 06-jit.webp
+          credit: originale
+          alt: "Titre : traduire au premier appel. Une chaîne : la fonction Python avec @njit, puis les types des
+            arguments, float64, puis le code du processeur, gardé. Une flèche verte, appels suivants, va
+            directement au code gardé."
+        enSavoirPlus: >-
+          ## Lire le programme
+
+
+          - T, N: les températures présentes et les nouvelles
+
+          - m, n: les nombres de lignes et de colonnes
+
+          - pas.signatures: la liste des versions déjà compilées
+
+
+          Les deux derniers nombres, 1 puis 2, sont expliqués par la carte « types figés ».
+
+
+          ## Le même traducteur que Clang
+
+
+          Numba ne fabrique pas lui-même le code final. Il part du bytecode Python, y ajoute les types, puis
+          passe la main à LLVM, la bibliothèque sur laquelle repose aussi le compilateur Clang. Cela explique
+          pourquoi les deux donnent souvent des vitesses proches.
+
+
+          ## La différence avec C++
+
+
+          En C++, on compile avant de lancer. Ici, on compile pendant : le type est lu sur les vrais
+          arguments, donc tu n’as pas à l’écrire. Numba vise aussi par défaut le processeur qui exécute le
+          programme.
+      - motCle: premier appel (first call)
+        phrases:
+          - Le premier appel paie la traduction. Dans un programme neuf, il a pris environ 1 s sur notre
+            ordinateur, et 4 à 9 s quand celui-ci était très occupé. L’appel suivant prend environ 4 ms, sur
+            un million de nœuds.
+          - "L’essentiel ne sert qu’une fois : Numba réveille son compilateur. Une deuxième fonction de même
+            taille n’a demandé que 0,1 à 0,5 s."
+          - Chronométrer le premier appel, c’est donc mesurer surtout le compilateur. On le mesure à part, et
+            on le dit.
+        image:
+          fichier: 07-premier-appel.webp
+          credit: originale
+          alt: "Titre : le premier appel paie. Une barre rouge, premier appel : 1 à 9 s, compiler puis calculer. Une
+            barre orange : autre fonction, 0,1 à 0,5 s. Un trait vert à peine visible : appel suivant, 0,004
+            s."
+        enSavoirPlus: >-
+          ## Ce qui s’ajoute
+
+
+          Avant même le premier appel, il faut charger la bibliothèque Numba. NumPy est déjà chargé, et compté
+          à part.
+
+
+          - ordinateur moins occupé: 1,6 s de chargement, 1,1 s de premier appel
+
+          - ordinateur très occupé: 4 à 9 s pour chacun
+
+
+          La préparation prend donc environ 3 s dans le premier cas, et 8 à 17 s dans le second.
+
+
+          ## Garder la traduction
+
+
+          L’option « cache=True » enregistre la version compilée sur le disque. Un nouveau lancement la relit
+          au lieu de la refaire. Il reste à charger la bibliothèque et à réveiller une partie du compilateur :
+          dans un essai, le premier appel prenait encore 2 s, contre 3,3 s sans cette option.
+
+
+          ## Le même conseil qu’avant
+
+
+          « Mesurer la performance et comprendre la mémoire » parle d’échauffement : un tour non chronométré.
+          Avec Numba, ce tour n’est pas un détail.
+      - motCle: types figés (specialization)
+        phrases:
+          - La version compilée ne vaut que pour les types qu’elle a vus. Avec des float64, Numba en fait une.
+            Si tu donnes ensuite des float32, il en fait une deuxième. C’est le « 1 », puis « 2 » du
+            programme.
+          - "Chaque version garde ses types du début à la fin : plus rien à vérifier entre deux nœuds."
+          - La taille, elle, n’est pas figée. Une plaque de 5 × 6 et une plaque de 1 000 × 1 000 partagent la
+            même version.
+        image:
+          fichier: 08-types-figes.webp
+          credit: originale
+          alt: "Titre : une version par type. Trois entrées à gauche. float64, 5 × 6, et float64, 1000 × 1000, mènent à
+            la version 1. float32, 5 × 6, mène à la version 2. En bas : nouveau type, nouvelle traduction."
+        enSavoirPlus: >-
+          ## Une compilation surprise
+
+
+          Un programme qui donne tantôt des float64, tantôt des float32, tantôt un tableau transposé, compile
+          plusieurs fois. Le rangement compte aussi dans le type : ordre C, ordre Fortran ou tranche avec des
+          trous.
+
+
+          ## Un piège discret
+
+
+          Dans « 4 * T[i, j] », le 4 est un entier de 64 bits. Avec T en float32, Numba range le résultat en
+          float64 : nous l’avons vérifié. En C++, « 4 * T[k] » reste en float.
+
+
+          Le calcul est alors un peu plus précis, mais plus lent, et il diffère d’une version C++ écrite tout
+          en float. Pour rester en float32, il faut deux changements : écrire np.float32(4), et donner aussi r
+          en float32.
+
+
+          ## Des entiers qui débordent
+
+
+          Un entier de Python grandit autant qu’il faut. Un entier de Numba a une taille fixe : au-delà du
+          maximum, il repart de l’autre côté, sans message.
+      - motCle: ce que njit accepte
+        phrases:
+          - Numba connaît les nombres, les tableaux NumPy, les boucles, les tests et beaucoup de fonctions
+            mathématiques. C’est le langage des noyaux de calcul.
+          - "Il refuse ce dont il ne peut pas fixer le type : une liste qui mélange nombres et textes, une
+            fonction qui renvoie tantôt un nombre, tantôt un texte, un objet d’une classe ordinaire, un
+            tableau pandas."
+          - Le refus arrive à la compilation, avec un message long mais utile. Mieux vaut donc lui confier une
+            petite fonction, pas tout le programme.
+        image:
+          fichier: 09-accepte.webp
+          credit: originale
+          alt: "Titre : ce que njit accepte. À gauche, en vert, avec des coches : nombres, tableaux NumPy, for et if. À
+            droite, en rouge, avec des croix : liste mélangée, deux types de résultat, tableau pandas."
+        enSavoirPlus: >-
+          ## Un refus, traduit
+
+
+          Notre fonction d’essai renvoyait 1,0 ou le texte « mur » selon un test. Numba a répondu, en anglais
+          : « impossible d’unifier le type de retour, parmi : texte, float64 ».
+
+
+          ## Le « n » de njit
+
+
+          Il veut dire « nopython » : la fonction entière doit être traduite, sans revenir à l’interpréteur.
+          Si une ligne résiste, Numba s’arrête au lieu de ralentir en silence.
+
+
+          ## Un découpage qui marche
+
+
+          - Python: lire les fichiers, choisir les réglages, tracer
+
+          - noyau compilé: la boucle sur les nœuds
+
+          - entre les deux: des tableaux et des nombres
+
+
+          La documentation prévient aussi que les textes et les dictionnaires typés existent, mais que Numba
+          est surtout à l’aise avec les nombres.
+      - motCle: indices non vérifiés (boundscheck)
+        phrases:
+          - "Avec NumPy, lire la case 7 d’un tableau de 5 cases lève une erreur. Dans une fonction Numba, par
+            défaut, personne ne vérifie : le résultat peut être un nombre quelconque, ou le programme peut
+            s’arrêter."
+          - C’est le même danger que les crochets de C++, dans un texte qui ressemble à du Python.
+          - "L’option « boundscheck=True » rend le contrôle : dans notre essai, la même lecture lève bien
+            IndexError. On s’en sert pour les tests, puis on la retire si elle ralentit trop."
+        image:
+          fichier: 10-bornes.webp
+          credit: originale
+          alt: "Titre : même texte, autre sécurité. Un tableau de 5 cases, puis une zone rayée ; on demande T[7]. Trois
+            réponses. Python : IndexError, en vert. @njit : rien n’est promis, en rouge. boundscheck=True :
+            IndexError, en vert."
+        enSavoirPlus: >-
+          ## Pourquoi ce choix ?
+
+
+          La documentation de Numba dit que le contrôle ralentit les fonctions courantes. Elle conseille de
+          l’activer pour chercher une faute.
+
+
+          ## Ce qui reste comme en Python
+
+
+          « T[-1] » désigne toujours la dernière case, même dans une fonction compilée : nous l’avons vérifié.
+          Un indice négatif venu d’une erreur de calcul passe donc sans bruit, avec ou sans contrôle.
+
+
+          ## Un bon ordre de travail
+
+
+          - version Python: sur une petite plaque, les fautes d’indice se voient
+
+          - compilée avec contrôle: sur la même plaque
+
+          - compilée sans contrôle: sur la même, puis sur la grande
+
+
+          Les trois doivent donner le même résultat sur la petite plaque.
+      - motCle: seuil de rentabilité (break-even)
+        phrases:
+          - "Compiler coûte d’avance, puis rapporte un peu à chaque pas. Sur notre ordinateur, quand il est
+            moins occupé, préparer Numba prend environ 3 s : charger, puis compiler."
+          - Sur un million de nœuds, un pas passe de 10 ms, avec le NumPy par bandes, à 4 ms. On gagne 6 ms
+            par pas. Il faut donc 3 / 0,006 = 500 pas pour rembourser. D’une série de mesures à l’autre, ce
+            seuil va d’environ 300 à 4 000 pas.
+          - "Pour 360 pas, NumPy finit le premier : 3,6 s contre 4,4 s. Pour 10 000, Numba gagne : 43 s contre
+            100."
+        formule: nombre de pas > préparation / gain par pas
+        formuleTex: \text{pas} > \dfrac{\text{préparation}}{\text{gain par pas}}
+        image:
+          fichier: 11-rentable.webp
+          credit: originale
+          alt: "Durée totale en secondes selon le nombre de pas, de 0 à 1 500. Une droite violette, NumPy par bandes,
+            part de 0. Une droite verte, Numba, part de 3 s et monte moins vite. Elles se croisent à 500 pas.
+            Titre : quand compiler rapporte-t-il ?"
+        enSavoirPlus: >-
+          ## Le seuil change avec la plaque
+
+
+          La préparation reste la même, le gain par pas change :
+
+
+          - 100 × 100 nœuds: de 0,05 à 0,006 ms, environ 70 000 pas
+
+          - 1 000 × 1 000: de 10 à 4 ms, 500 pas
+
+          - 4 000 × 4 000: de 180 à 70 ms, environ 30 pas
+
+
+          Sur la petite plaque, la meilleure version NumPy est celle qui réutilise ses tableaux, sans bandes.
+
+
+          ## Une large étendue
+
+
+          Sur un million de nœuds, la préparation a pris de 2,6 à 17 s, et le gain par pas de 4,7 à 9,7 ms.
+
+
+          ## Le seuil dépend de l’adversaire
+
+
+          Face à une ligne de NumPy à 60 ms, il tomberait à environ 50 pas. Ce chiffre flatteur compare avec
+          une version qu’on peut améliorer sans rien compiler.
+
+
+          ## Ce que le calcul oublie
+
+
+          Le temps du programmeur. Écrire le NumPy par bandes est délicat ; la boucle confiée à Numba est plus
+          simple à lire.
+    questions:
+      - question: Un collègue lance une fois sa fonction Numba, mesure 5 s et conclut que NumPy est meilleur. Que
+          manque-t-il à son essai ?
+        reponse: Il manque un deuxième appel. Le premier contient la compilation. Il faut mesurer à part la
+          préparation et un appel ordinaire, puis compter combien d’appels le vrai programme fera.
+      - question: La préparation prend 6 s. Un pas passe de 20 à 5 ms. À partir de combien de pas compiler
+          rapporte-t-il ? Et pour 100 pas ?
+        reponse: "Le gain est de 15 ms par pas, donc 6 / 0,015 = 400 pas. Pour 100 pas, NumPy prend 2 s et la version
+          compilée 6 + 0,5 = 6,5 s : compiler fait perdre du temps."
+      - question: Une fonction « @njit » est appelée avec des tableaux float64 de 100 × 100, puis de 500 × 500, puis
+          avec un tableau float32. Combien de versions sont compilées ?
+        reponse: "Deux, si les tableaux sont tous rangés en ordre C : une pour float64, une pour float32. La taille ne
+          fait pas partie du type."
+  - titre: Huit nombres à la fois
+    introduction: Une fois compilée, la boucle fait une addition après l’autre. Pourtant, ton processeur sait en
+      faire plusieurs d’un seul coup. Combien, dans quels cas, et va-t-on vraiment autant de fois plus vite ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: SIMD (single instruction, multiple data)
+        phrases:
+          - Un processeur calcule dans des cases internes très rapides, les registres. Un registre ordinaire
+            tient un nombre. Un registre SIMD, plus large, en tient plusieurs côte à côte.
+          - "SIMD veut dire : une seule instruction, plusieurs données. Avec quatre doubles par registre, une
+            addition en fait quatre. Chaque place s’appelle une voie."
+          - "Le pas de chaleur s’y prête bien : chaque nœud nouveau se calcule sans attendre les autres. On
+            peut en préparer quatre ensemble."
+        image:
+          fichier: 12-simd.webp
+          credit: originale
+          alt: "Titre : une instruction, quatre additions. Un registre de quatre cases, 20, 19, 12, 5 ; un signe plus ;
+            un autre, 1, 2, 3, 4 ; une flèche vers le résultat, 21, 21, 15, 9. En bas : quatre voies."
+        enSavoirPlus: >-
+          ## Pour un nœud et ses trois suivants
+
+
+          Le compilateur charge quatre voisins de gauche d’un coup, puis quatre voisins de droite, et ainsi de
+          suite. Il fait les mêmes sept opérations, mais sur quatre nœuds. Il écrit enfin quatre résultats
+          dans N.
+
+
+          S’il reste un, deux ou trois nœuds au bout de la ligne, il les traite un par un.
+
+
+          ## Un mot, deux sens
+
+
+          « Vectoriser » a deux sens :
+
+
+          - en NumPy: écrire le calcul sur des tableaux entiers, sans boucle visible
+
+          - pour un compilateur: remplacer une boucle par des instructions SIMD
+
+
+          Les boucles compilées de NumPy utilisent aussi SIMD. La documentation explique que NumPy choisit, à
+          son chargement, la version adaptée au processeur.
+      - motCle: largeur d’un registre (vector width)
+        phrases:
+          - La largeur se compte en bits. Un double en prend 64, un float32 en prend 32. Un registre de 256
+            bits tient donc 4 doubles ou 8 float32.
+          - "Sur les processeurs d’Intel et d’AMD, trois largeurs existent : 128 bits partout (SSE2), 256 sur
+            la plupart des modèles récents (AVX2), 512 sur certains (AVX-512)."
+          - "« Huit nombres à la fois » veut donc dire : huit float32 avec AVX2, ou huit doubles avec AVX-512.
+            Le processeur de nos mesures a les trois largeurs."
+        formule: voies = largeur du registre / taille d’un nombre
+        formuleTex: \text{voies} = \dfrac{\text{bits du registre}}{\text{bits d’un nombre}}
+        image:
+          fichier: 13-largeur.webp
+          credit: originale
+          alt: "Titre : combien de voies ? Trois registres de longueur croissante. SSE2, 128 bits : 2 doubles ou 4
+            float32. AVX2, 256 bits : 4 doubles ou 8 float32. AVX-512, 512 bits : 8 doubles ou 16 float32."
+        enSavoirPlus: >-
+          ## Le même programme ailleurs
+
+
+          Un exécutable qui contient des instructions AVX-512 s’arrête sur un processeur qui ne les connaît
+          pas. Un compilateur C++ ordinaire vise donc par défaut le plus petit commun : 128 bits. Les options
+          comme « -march=native » autorisent plus.
+
+
+          Numba compile sur l’ordinateur même : il peut utiliser tout ce que ce processeur sait faire.
+
+
+          ## Et ailleurs que chez Intel et AMD ?
+
+
+          Les processeurs ARM des téléphones et de beaucoup d’ordinateurs portables ont leurs propres
+          registres SIMD, souvent de 128 bits.
+
+
+          ## Deux fois plus de voies, moins de chiffres
+
+
+          Le float32 double le nombre de voies. Il ne garde qu’environ 7 chiffres : il faut vérifier que cela
+          suffit. Le chapitre 5 montre comment compter les arrondis.
+      - motCle: rapport de vectorisation (optimization remark)
+        phrases:
+          - "Écrire une boucle ne garantit pas qu’elle devienne SIMD. Clang peut le dire lui-même : «
+            -Rpass=loop-vectorize » signale les réussites, « -Rpass-analysis=loop-vectorize » explique les
+            refus."
+          - "Pour notre pas de chaleur, la première répond « vectorization width: 2 » pour un processeur de
+            base, « 4 » avec AVX2, et « 8 » si l’on demande des registres de 512 bits. Ce sont des doubles."
+          - "Pour une simple somme de doubles, la deuxième donne la raison du refus : « cannot prove it is
+            safe to reorder floating-point operations ». Changer l’ordre des additions changerait les
+            arrondis."
+        image:
+          fichier: 14-rapport.webp
+          credit: originale
+          alt: "Titre : demande au compilateur. Trois lignes vertes pour le pas de chaleur : processeur de base, largeur
+            2 ; AVX2, largeur 4 ; AVX-512, largeur 8. Une ligne rouge pour la somme : non vectorisée, l’ordre
+            compte."
+        enSavoirPlus: >-
+          ## Ce que nous avons vérifié
+
+
+          - Clang, pour ce processeur: 4 doubles à la fois, alors qu’il en sait 8
+
+          - Numba, réglages ordinaires: 4 doubles à la fois aussi, d’après son code intermédiaire
+
+
+          Les deux préfèrent donc 256 bits ici. Il a fallu une option de plus, « -mprefer-vector-width=512 »,
+          pour obtenir 8 avec Clang. Le compilateur estime le coût de chaque choix, et le plus large ne gagne
+          pas toujours.
+
+
+          ## Deux tableaux qui se chevauchent
+
+
+          T et N pourraient désigner la même mémoire. Lire quatre nœuds d’avance serait alors faux. La
+          documentation de LLVM explique la solution : un test au début de la boucle, puis deux versions, avec
+          ou sans SIMD.
+      - motCle: gain réel (speedup)
+        phrases:
+          - Huit doubles par instruction promettent huit fois moins d’instructions de calcul. Le programme
+            va-t-il huit fois plus vite ?
+          - Le simulateur est un modèle, calé sur nos mesures. Tu choisis le programme, le nombre de doubles
+            par instruction et la taille de la plaque. Il compte les nœuds terminés en 20 ns, soit 20
+            milliardièmes de seconde.
+          - Avant de calculer un nœud, il faut l’apporter de la mémoire. Prédis, puis essaie.
+        simulation: gain-reel-simd
+        image:
+          fichier: 15-gain.webp
+          credit: originale
+          alt: "Titre : huit voies, huit fois plus vite ? À gauche, la mémoire, avec des nombres. Une flèche, transport,
+            mène au processeur, à droite, qui contient un registre de huit cases, calcul. Un point
+            d’interrogation en bas."
+        enSavoirPlus: >-
+          ## Ce que contient le modèle
+
+
+          Pour le code compilé, le temps d’un nœud est une somme : le transport, plus le calcul partagé entre
+          les voies. Le vrai processeur fait en partie les deux en même temps ; le modèle l’ignore.
+
+
+          Pour la boucle Python et pour NumPy, il reprend seulement nos mesures arrondies. Le réglage des
+          voies ne les touche pas : tes boucles Python n’utilisent pas SIMD, et NumPy choisit lui-même sa
+          largeur.
+
+
+          ## Les deux plaques
+
+
+          = 100 × 100, deux tableaux :
+
+          2 × 10 000 × 8 = 160 Ko
+
+
+          = 4 000 × 4 000 :
+
+          2 × 16 000 000 × 8 = 256 Mo
+
+
+          Le deuxième niveau de cache de ce processeur garde 1,25 Mo par cœur, et le troisième 24 Mo pour
+          tous.
+      - motCle: calcul ou transport (compute or memory bound)
+        phrases:
+          - Dans le modèle, les voies ne raccourcissent que le calcul. Le calcul prend 1,2 ns par nœud avec
+            une voie. Le transport prend 0,4 ns si la plaque tient dans le cache, 3,5 ns si elle vient de la
+            mémoire principale.
+          - "De une à huit voies, le modèle annonce 2,9 fois plus vite sur la petite plaque et 1,3 sur la
+            grande. Nous avons mesuré 2,6 à 3,4 sur la petite, et 1,1 à 1,2 sur la grande : là, le modèle est
+            un peu optimiste."
+          - Quand le transport domine, il faut plutôt faire voyager moins d’octets.
+        formule: temps par nœud = transport + calcul / voies
+        formuleTex: t = t_{\text{transport}} + \dfrac{t_{\text{calcul}}}{\text{voies}}
+        image:
+          fichier: 16-memoire.webp
+          credit: originale
+          alt: "Titre : petite plaque, le temps d’un nœud. Quatre barres faites de deux morceaux, transport et calcul.
+            Le transport garde la même longueur ; le calcul raccourcit. 1 voie : 1,60 ns. 2 voies : 1,00 ns. 4
+            voies : 0,70 ns. 8 voies : 0,55 ns."
+        enSavoirPlus: >-
+          ## Les mesures derrière le modèle
+
+
+          En ns par nœud, code C++ en doubles, d’une série à l’autre :
+
+
+          - petite, 1 voie: 1,4 à 2,5
+
+          - petite, 4 voies: 0,6 à 0,9
+
+          - petite, 8 voies: 0,5 à 0,9
+
+          - grande, 1 voie: 3,5 à 5,1
+
+          - grande, 8 voies: 3,1 à 4,7
+
+
+          Les intervalles se recouvrent. Les facteurs viennent de versions mesurées dans la même série.
+
+
+          ## Huit voies ou quatre ?
+
+
+          Sur la petite plaque, huit voies ont battu quatre voies dans nos six séries : 1,2 à 1,35 fois plus
+          vite, contre 1,27 dans le modèle. Sur la grande, l’avantage tombe à 1,0 à 1,15.
+
+
+          ## Moins d’octets
+
+
+          Avec des float32, chaque nombre pèse moitié moins. Sur la grande plaque, un nœud est passé d’environ
+          3 ns à 1,3 ns. Ici, le gain vient surtout des octets.
+
+
+          ## Le lien avec le toit
+
+
+          C’est l’idée du « modèle du toit » : la plus lente de deux limites, mémoire ou calcul, fixe le
+          plafond.
+      - motCle: ordre des additions (reduction)
+        phrases:
+          - Pour additionner un tableau avec quatre voies, on garde quatre sommes partielles, réunies à la
+            fin. Les termes ne s’ajoutent plus dans l’ordre écrit. Or, avec des arrondis, l’ordre change le
+            résultat.
+          - "Le programme calcule ainsi la moyenne de 4 millions de températures en float32, avec 1, 2, 4 puis
+            8 voies : 12,485, 12,493, 12,501 et 12,500 °C. La vraie moyenne est 12,500."
+          - Le compilateur garde donc ton ordre, sauf si tu l’autorises à en changer.
+        code: code/03-voies.py
+        image:
+          fichier: 17-somme.webp
+          credit: originale
+          alt: "Moyenne calculée en float32 selon le nombre de voies. Points : 1 voie, 12,485 ; 2 voies, 12,493 ; 4
+            voies, 12,501 ; 8 voies, 12,500. Une ligne en tirets marque la vraie moyenne, 12,500 °C. Titre :
+            autre ordre, autres arrondis."
+        enSavoirPlus: >-
+          ## Pourquoi un tel écart ?
+
+
+          La somme finit près de 50 millions. À cette hauteur, deux float32 voisins sont écartés de 4. Ajouter
+          12,3 à une telle somme arrondit donc à un multiple de 4. Des sommes partielles restent plus petites,
+          et perdent souvent moins. Pas toujours : 4 voies dépassent ici la vraie valeur.
+
+
+          En float64, l’écart serait minuscule. La somme compensée de « Les nombres de la machine » est une
+          autre réponse.
+
+
+          ## Lire le programme
+
+
+          « np.cumsum » additionne les termes un par un, dans l’ordre. « reshape(-1, w) » donne une colonne à
+          chacune des w voies. Le programme imite donc SIMD sans demander de SIMD : la sortie est la même sur
+          tout ordinateur courant.
+
+
+          ## Le gain en vitesse
+
+
+          Pour 16 millions de doubles, l’ordre libre a réduit le temps d’environ 1,9 à 0,8 ns par terme.
+    questions:
+      - question: Un registre a 512 bits. Combien de float32 tient-il ? Et de float64 ?
+        reponse: 512 / 32 = 16 float32, et 512 / 64 = 8 float64.
+      - question: Un noyau passe de 5 à 4,8 ns par nœud avec quatre fois plus de voies. Le compilateur dit pourtant «
+          vectorized loop ». Que soupçonnes-tu, et quel essai te renseigne ?
+        reponse: Le transport depuis la mémoire domine sans doute. On refait la mesure avec une plaque assez petite
+          pour tenir dans le cache. Si le gain y devient net, le calcul est bien accéléré, et c’est la mémoire
+          qui limite la grande plaque.
+      - question: Pourquoi le compilateur accepte-t-il SIMD pour le pas de chaleur, mais pas pour une somme ?
+        reponse: "Dans le pas de chaleur, chaque nœud a son propre calcul : en faire quatre ensemble ne change l’ordre
+          d’aucun. Une somme est une seule chaîne d’additions. La partager en voies change l’ordre, donc les
+          arrondis."
+  - titre: Brancher du C++ sur Python
+    introduction: "Le noyau existe déjà en C++, écrit et testé par un collègue. Le reste de l’étude est en Python.
+      Faut-il tout réécrire ? Non : Python peut appeler ce noyau. Mais les deux langages doivent se comprendre
+      au bit près."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: extern "C"
+        phrases:
+          - "Voici le noyau du collègue. Il reçoit deux adresses, T et N, là où commencent les tableaux. «
+            const double* T » veut dire : l’adresse de doubles que l’on ne modifie pas."
+          - Un compilateur C++ transforme les noms des fonctions pour y ajouter les types. « extern "C" » lui
+            demande de garder le nom simple, « pas », et d’appeler la fonction à la manière du C. Python
+            pourra ainsi la trouver.
+          - "La fonction « main » sert seulement à l’essayer : 4 °C au centre, 24 autour."
+        code: code/04-noyau.cpp
+        image:
+          fichier: 18-extern-c.webp
+          credit: originale
+          alt: 'Titre : un nom que Python peut trouver. En haut, en rouge, C++ seul : pas devient _Z3pasPKdPdxxd, un nom
+            décoré. En bas, en vert, extern "C" : pas reste pas.'
+        enSavoirPlus: >-
+          ## Une adresse à la place d’un vector
+
+
+          « C++ pour le calcul » passait des std::vector. Python ne sait pas en fabriquer. Une adresse et deux
+          tailles, m et n, suffisent aux deux langages. En échange, la fonction ne connaît plus la taille du
+          tableau : elle croit ce qu’on lui dit.
+
+
+          - T.data(): l’adresse de la première case d’un vector
+
+          - std::int64_t: un entier de 64 bits exactement
+
+
+          ## Le nom décoré
+
+
+          Sans « extern "C" », le nom devient sur notre ordinateur « _Z3pasPKdPdxxd » : pas, puis la liste
+          codée des types. Cette écriture change selon le compilateur et le système.
+
+
+          ## Ce que l’on perd
+
+
+          En C, deux fonctions ne peuvent pas partager un nom. Une version float devrait s’appeler autrement,
+          par exemple « pas_float ».
+      - motCle: bibliothèque partagée et ctypes
+        phrases:
+          - "Le compilateur peut produire, au lieu d’un programme, une bibliothèque partagée : un fichier de
+            fonctions prêtes à servir, .dll sous Windows, .so sous Linux."
+          - Le module ctypes, livré avec Python, ouvre ce fichier. On lui décrit la fonction, puis on
+            l’appelle comme une fonction Python.
+          - 'Nous l’avons essayé à part, avec le noyau de la carte « extern "C" » : les températures sont
+            celles du programme C++. L’appel montré ici n’est pas vérifié à chaque publication, à la
+            différence des programmes de la leçon.'
+        image:
+          fichier: 19-ctypes.webp
+          credit: originale
+          alt: 'Titre : de Python au noyau. Une chaîne : noyau.cpp, compilé en noyau.dll. Puis un programme de quatre
+            lignes : lib = CDLL("noyau.dll") ; lib.pas.restype = None ; lib.pas.argtypes = […] ; lib.pas(T, N,
+            m, n, 0.24).'
+        enSavoirPlus: >-
+          ## Les quatre lignes du schéma
+
+
+          - CDLL: ouvre la bibliothèque
+
+          - restype: le type du résultat ; None, car « void » ne renvoie rien
+
+          - argtypes: la liste des types attendus, que la carte suivante détaille
+
+          - lib.pas(…): l’appel ; les tableaux sont modifiés sur place
+
+
+          ## D’autres ponts
+
+
+          - pybind11 et nanobind: le pont s’écrit en C++ ; ils acceptent des vectors et vérifient plus de
+          choses
+
+          - Cython: un langage proche de Python, traduit en C
+
+
+          ctypes a un avantage pour comprendre : rien n’est caché, chaque type est écrit.
+
+
+          ## Le prix d’un appel
+
+
+          Chez nous, un appel par ctypes a coûté environ 2 à 15 millionièmes de seconde, selon les
+          vérifications. C’est peu pour un pas entier, et beaucoup pour un seul nœud : on passe donc la plaque
+          entière.
+      - motCle: types déclarés des deux côtés
+        phrases:
+          - "Une bibliothèque partagée ne contient pas la liste des types attendus. ctypes ne peut donc pas
+            deviner : c’est « argtypes » qui les écrit, côté Python, dans le même ordre qu’en C++."
+          - Si la liste est juste, un argument oublié ou un texte est refusé avant l’appel.
+          - "Si la liste est fausse, personne ne le voit. Des float32 lus comme des doubles sont pris deux par
+            deux, puis la lecture sort du tableau. Le comportement n’est pas défini : nombre faux, arrêt de
+            Python, ou rien de visible."
+        image:
+          fichier: 20-types.webp
+          credit: originale
+          alt: "Titre : la même liste, deux fois. Quatre lignes relient C++ à ctypes. const double* T et tableau
+            float64, 2D, contigu. double* N et tableau float64, 2D, contigu. int64_t m, n et c_int64. double r
+            et c_double. En bas : personne ne compare les deux listes."
+        enSavoirPlus: >-
+          ## Des noms qui trompent
+
+
+          « long » occupe 4 octets sous Windows, et 8 sous Linux en 64 bits. Un noyau qui l’utilise peut
+          marcher chez toi et échouer ailleurs. int64_t et c_int64 disent 64 bits partout.
+
+
+          ## Le résultat aussi
+
+
+          Sans indication, ctypes suppose que la fonction renvoie un int. Si elle renvoie un double, le nombre
+          affiché n’a aucun sens. La ligne « restype » n’est donc pas une décoration.
+
+
+          ## Une protection
+
+
+          Garder les deux listes dans le même dossier, et un petit test : la plaque de 5 × 6 avec un nœud à
+          100 °C. Si un type ou un ordre change d’un côté, ce test a de bonnes chances de le montrer. Ce n’est
+          pas une preuve, car rien n’est promis dans ce cas.
+      - motCle: mémoire partagée, sans copie (zero-copy)
+        phrases:
+          - "ctypes ne donne pas les nombres au noyau : il donne l’adresse du tableau. Python et C++
+            travaillent alors sur les mêmes cases."
+          - "Le début du programme le montre sans C++ : il prend l’adresse p de T, écrit 5 dans p[0], puis
+            affiche T. La première case de T vaut bien 5."
+          - Pour un million de nœuds, on transmet donc quelques octets, pas 8 Mo. En échange, le noyau peut
+            abîmer un tableau Python s’il écrit au mauvais endroit.
+        code: code/05-partage.py
+        image:
+          fichier: 21-partage.webp
+          credit: originale
+          alt: "Titre : une seule mémoire, deux langages. Au centre, un ruban de cases : 5, 20, 20, 20. À gauche,
+            Python, T ; à droite, C++, double* p. Deux flèches mènent à la première case. En bas : rien n’est
+            copié."
+        enSavoirPlus: >-
+          ## Qui rend la mémoire ?
+
+
+          Le tableau appartient à Python. Il disparaît quand plus aucun nom ne le désigne. Si le noyau gardait
+          l’adresse après l’appel, elle pourrait devenir morte, comme la référence de « C++ pour le calcul ».
+          Notre noyau n’en garde aucune.
+
+
+          ## Échanger T et N
+
+
+          À la fin du pas, il suffit d’échanger les deux noms en Python : « T, N = N, T ». Aucune case ne
+          bouge, comme avec std::swap.
+
+
+          ## Une copie utile
+
+
+          Parfois, une copie est la bonne solution : une seule fois, au début, pour obtenir le bon type et le
+          bon rangement. Ensuite, des milliers de pas travaillent sans copier. Une copie à chaque pas, elle,
+          coûterait un aller-retour de plus vers la mémoire.
+      - motCle: tableau contigu (contiguous array)
+        phrases:
+          - Le noyau calcule k = i · n + j. Il suppose que les lignes se suivent, sans trou, en ordre C. C’est
+            un tableau contigu.
+          - "Une transposée ou une tranche « T[:, ::2] » est souvent une vue : les mêmes cases, lues avec un
+            autre saut. Le noyau, lui, ne connaît pas ce saut. Il lirait les mauvais nœuds."
+          - "NumPy peut vérifier avant l’appel, avec « ndpointer ». La fin du programme le montre : T passe,
+            et trois tableaux sont refusés, un pour son type, deux pour leur rangement."
+        image:
+          fichier: 22-contigu.webp
+          credit: originale
+          alt: "Titre : le noyau croit qu’il n’y a pas de trou. En haut, T : huit cases pleines côte à côte, avec une
+            coche. En bas, T[:, ::2] : une case sur deux est pleine, les autres sont vides, avec une croix.
+            Dessous : ndpointer refuse, TypeError."
+        enSavoirPlus: >-
+          ## Lire les refus
+
+
+          - float32: « array must have data type float64 », le type est faux
+
+          - T.T: « must have flags C_CONTIGUOUS », les lignes ne se suivent pas
+
+          - T[:, ::2]: même message, il y a des trous
+
+
+          « from_param » est le contrôle que ctypes lance sur chaque argument. Le programme l’appelle seul,
+          sans noyau, pour montrer sa réponse.
+
+
+          ## Réparer
+
+
+          « np.ascontiguousarray(A, dtype=np.float64) » rend un tableau contigu du bon type. Il ne copie que
+          si c’est nécessaire.
+
+
+          Attention : si une copie a été faite, le noyau écrit dans la copie. Le tableau de départ ne change
+          pas.
+
+
+          ## Et Numba ?
+
+
+          Numba reçoit le vrai tableau NumPy, avec ses sauts. Il compile une version pour ce rangement, juste
+          elle aussi, parfois plus lente.
+      - motCle: Numba ou C++
+        phrases:
+          - Pour le pas de chaleur, les deux vont à peu près à la même vitesse. Sur un million de nœuds, nous
+            avons mesuré 3,3 à 6,2 ms avec Numba, et 2,6 à 8,2 ms avec C++. Le choix se fait donc ailleurs.
+          - "Numba convient à une boucle courte, née dans une étude Python : un seul fichier, aucun type à
+            déclarer."
+          - C++ convient à un noyau qui existe déjà, qui sert aussi hors de Python, ou qui doit démarrer sans
+            attendre. Il faut alors compiler pour chaque système et tenir deux listes de types.
+        image:
+          fichier: 23-choisir.webp
+          credit: originale
+          alt: "Titre : vitesse proche, autre travail. À gauche, Numba : un fichier, types lus au premier appel,
+            attendre au lancement. À droite, C++ : deux langages, types écrits deux fois, compiler pour chaque
+            système."
+        enSavoirPlus: >-
+          ## La petite plaque
+
+
+          Sur 100 × 100 nœuds, Numba a pris 5 à 7 millionièmes de seconde par pas. C++ en a pris 5 à 8 avec
+          des registres larges, et 9 à 14 avec les 128 bits d’un processeur de base. Le meilleur NumPy en
+          prenait environ 50.
+
+
+          Le réglage du compilateur compte donc plus que le langage. Il est juste de comparer Numba à un C++
+          compilé pour le même processeur.
+
+
+          ## Notre protocole
+
+
+          - calcul: même formule, mêmes doubles, un seul fil
+
+          - C++ compilé quatre fois: sans SIMD, 128 bits, AVX2, AVX-512
+
+          - essais: ordre tiré au hasard, durée la plus courte gardée
+
+          - compilation: comptée à part
+
+
+          ## Une troisième réponse
+
+
+          Souvent, une bibliothèque compilée existe déjà : NumPy, SciPy, BLAS. Ni Numba ni C++ ne sont alors
+          nécessaires.
+    questions:
+      - question: Le noyau C++ attend « double r, int64_t m ». La liste argtypes dit « c_int64, c_double ». Python
+          affichera-t-il une erreur ?
+        reponse: "Pas à coup sûr. ctypes vérifie les arguments avec la liste écrite en Python ; il ne voit pas celle
+          du C++. Les deux ne sont pas d’accord : le comportement n’est pas défini. Il faut comparer les deux
+          listes à l’œil, et garder un petit test. Ce test peut pourtant réussir sur un système et échouer sur
+          un autre."
+      - question: Un programme donne « A.T » à un noyau, à travers np.ascontiguousarray. Le noyau écrit dans ce
+          tableau. A change-t-il ?
+        reponse: Non, pour une plaque ordinaire en ordre C. A.T n’est pas contigu en ordre C, donc la fonction a fait
+          une copie. Le noyau a écrit dans la copie. Il faut récupérer ce résultat, ou changer le rangement
+          dès le départ.
+      - question: Un appel par ctypes coûte 2 millionièmes de seconde. Combien coûteraient les appels d’un seul pas,
+          si l’on appelait le noyau une fois par nœud, pour un million de nœuds ?
+        reponse: 1 000 000 × 0,000002 = 2 s, cinq fois plus que la boucle Python à 400 ms. C’est la boucle entière
+          qu’il faut confier au noyau, pas son contenu.
+  - titre: Vérifier que le résultat n’a pas changé
+    introduction: La nouvelle version est plus rapide. Est-elle encore juste ? Un dernier chiffre qui bouge peut
+      être un simple arrondi, ou le premier signe d’une faute. Comment faire la différence ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: identique au bit près (bitwise identical)
+        phrases:
+          - Prenons une plaque de 41 × 41 nœuds à 20 °C, avec un bord à 5 °C. Après 360 pas, boucle Python,
+            NumPy, Numba et C++ donnent exactement les mêmes doubles, à tous les nœuds. SIMD ou non, rien ne
+            bouge.
+          - "C’est logique : chaque nœud subit les mêmes opérations, dans le même ordre. SIMD en fait
+            seulement plusieurs côte à côte."
+          - "Écrivons la formule autrement : (1 − 4r) · T + r · somme des voisins. Sur le papier, c’est
+            pareil. En doubles, des nœuds diffèrent, de moins de 10⁻¹² °C."
+        image:
+          fichier: 24-memes-bits.webp
+          credit: originale
+          alt: "Titre : mêmes opérations, mêmes bits. Quatre boîtes, Python, NumPy, Numba, C++, mènent à un signe égal,
+            écart 0, en vert. En bas, en orange : formule réarrangée, écart sous 10⁻¹² °C."
+        enSavoirPlus: >-
+          ## Quand espérer l’égalité ?
+
+
+          Il faut la même formule, le même ordre, le même format de nombres, et aucune permission de
+          réarranger. Nous avons essayé Numba dans ses réglages ordinaires et C++ sans SIMD, puis en 128, 256
+          et 512 bits.
+
+
+          ## Une opération fondue
+
+
+          Beaucoup de processeurs savent calculer a × b + c en arrondissant une seule fois. C’est plus précis,
+          mais les derniers bits changent. Notre C++ est compilé avec « -ffp-contract=off », qui l’interdit.
+          Certains compilateurs le font sans qu’on le demande.
+
+
+          ## Que vaut l’égalité ?
+
+
+          Elle est pratique : le moindre changement se voit. Mais elle est fragile, et un écart n’est pas une
+          faute. Il faut alors une tolérance, choisie avant de regarder le résultat.
+      - motCle: tolérance justifiée (justified tolerance)
+        phrases:
+          - "Quelle tolérance choisir ? Comptons les arrondis. Tant que r ≤ 0,25, une température nouvelle est
+            une moyenne pondérée des anciennes : une erreur déjà là ne grandit pas."
+          - Pour notre formule, chaque pas ajoute donc au plus 3 · M · ε. M est la plus grande température,
+            toutes entre 0 et M, et ε = 2,2 × 10⁻¹⁶, l’epsilon machine des doubles. Après K pas, au plus K
+            fois cela.
+          - "Avec K = 360 et M = 100 °C : 2,4 × 10⁻¹¹ °C. Un écart plus grand ne vient pas des seuls arrondis."
+        formule: tolérance = 3 · K · M · ε
+        formuleTex: \text{tolérance} = 3 \, K \, M \, \varepsilon
+        image:
+          fichier: 25-tolerance.webp
+          credit: originale
+          alt: "Une échelle logarithmique d’écarts, en °C, de 10⁻¹⁶ à 100. À gauche, en vert, la zone des arrondis
+            possibles, jusqu’à 2,4 × 10⁻¹¹. Au-delà, en rouge, autre cause. Un repère bleu, à 10⁻², marque le
+            besoin de l’étude. Titre : jusqu’où vont les arrondis ?"
+        enSavoirPlus: >-
+          ## Le compte d’un pas
+
+
+          Chaque opération arrondit d’au plus ε/2 fois son résultat. En unités de M · ε/2, au pire :
+
+
+          - additions des voisins: 2 + 3 + 4 = 9
+
+          - multiplier par 4: 0, c’est exact
+
+          - la soustraction: 4, total 13
+
+          - multiplier par r = 0,24: 3,1, plus 1
+
+          - la dernière addition: 1
+
+
+          = 3,1 + 1 + 1 = 5,1 < 6
+
+
+          Six fois M · ε/2, c’est 3 · M · ε.
+
+
+          ## Entre deux programmes
+
+
+          Chacun peut s’écarter de son côté : la tolérance entre eux double.
+
+
+          ## Deux tolérances, deux questions
+
+
+          Une étude thermique se contente peut-être de 0,01 °C. Cette tolérance-là dit si le résultat est
+          utile. Celle des arrondis dit si le programme fait bien le calcul prévu. Elle est bien plus sévère,
+          et attrape des fautes que l’autre laisserait passer.
+      - motCle: solution exacte du schéma
+        phrases:
+          - "Comparer deux programmes ne suffit pas s’ils partagent la même faute. Il existe un départ dont on
+            connaît la suite : une bosse de 100 °C au centre, faite de deux sinus, avec des bords à 0 °C."
+          - "À chaque pas, le schéma multiplie toute la bosse par le même nombre : 0,99704 ici. Après 360 pas,
+            le centre doit valoir 34,41 °C."
+          - "La version Numba y arrive, dans la tolérance : « ok ». Si N et T sont par erreur le même tableau,
+            le centre tombe à 12,88 °C. L’écart, 21,53 °C, dénonce la faute."
+        code: code/06-verifier.py
+        image:
+          fichier: 26-exacte.webp
+          credit: originale
+          alt: "Coupe de la plaque par le milieu : température selon le nœud, de 0 à 40. Une bosse grise en tirets,
+            départ, monte à 100 °C. Une bosse verte, après 360 pas, monte à 34,41. Une bosse rouge, un seul
+            tableau, monte à 12,88. Titre : une bosse dont on connaît l’avenir."
+        enSavoirPlus: >-
+          ## Le nombre magique
+
+
+          Pour une plaque carrée de 41 nœuds de côté, soit 40 intervalles, le facteur d’un pas est :
+
+
+          = g = 1 − 8 r sin²(π/80)
+
+          g = 0,99704
+
+
+          = 100 × 0,99704³⁶⁰ ≈ 34,4 °C
+
+
+          Le programme garde tous les chiffres de g, et trouve 34,41. Pour ce départ, le calcul est exact, aux
+          arrondis près.
+
+
+          ## Ce que ce test voit, ou non
+
+
+          Il voit un indice faux, un seul tableau, un mauvais type : en float32, l’écart dépasse la tolérance
+          des doubles.
+
+
+          Il ne dit pas si le schéma décrit bien la chaleur. Pour cela, « C++ pour le calcul » compare à la
+          solution de l’équation, avec des grilles de plus en plus fines.
+
+
+          ## Les mots du programme
+
+
+          - depart, exact: la bosse au début et à la fin
+
+          - seul: vrai si N et T sont le même tableau
+      - motCle: fastmath
+        phrases:
+          - L’option « fastmath=True » de Numba permet de réarranger les calculs, donc de vectoriser une
+            somme. Mais elle promet aussi au compilateur qu’il n’y aura jamais de nan, la valeur « pas un
+            nombre ».
+          - "Or un capteur en panne donne souvent nan. Notre fonction fait la moyenne de 1 000 mesures à 20
+            °C, dont une en panne, en sautant les nan. Sans l’option : 20,0 °C sur 999 mesures."
+          - "Avec elle, sur notre ordinateur : nan, sur 1 000 mesures. Le test qui écartait la panne a
+            disparu, sans message."
+        image:
+          fichier: 27-fastmath.webp
+          credit: originale
+          alt: "Titre : le test a disparu. En haut, une rangée de mesures : 20, 20, nan, 20, 20. À gauche, en vert,
+            @njit : 999 mesures, moyenne 20.0. À droite, en rouge, fastmath=True : 1000 mesures, moyenne nan."
+        enSavoirPlus: >-
+          ## Une permission plus fine
+
+
+          Au lieu de True, Numba accepte une liste de permissions. Avec seulement « reassoc » (réarranger) et
+          « nsz » (ignorer le signe de zéro), notre fonction garde son test : 20,0 °C sur 999 mesures. La
+          somme simple, elle, est bien vectorisée.
+
+
+          On autorise ainsi ce dont on a besoin, et rien d’autre.
+
+
+          ## Pourquoi pas de programme montré ?
+
+
+          Ce que fait fastmath dépend du compilateur et du processeur. Une sortie vue ici peut changer
+          ailleurs. Nous rapportons donc un essai, sans en faire une règle.
+
+
+          ## Pour le pas de chaleur
+
+
+          fastmath a changé les derniers bits, de moins de 10⁻¹² °C sur nos plaques, dans la tolérance. Le
+          gain de vitesse n’est pas sorti nettement du bruit de nos mesures. Ici, le risque n’en vaut pas la
+          peine.
+      - motCle: garder Python, compiler le noyau
+        phrases:
+          - Comment garder Python et gagner la vitesse du C ? En ne compilant que la boucle où le temps passe,
+            avec Numba, ou avec C++ branché par ctypes.
+          - "Sur notre ordinateur, un pas sur un million de nœuds passe d’environ 10 ms, avec le meilleur
+            NumPy, à 4 ms : 2 à 3 fois plus vite, et non cent fois. Sur 10 000 nœuds, environ 8 fois. Numba se
+            rembourse après 300 à 4 000 pas dans le premier cas, et au moins des dizaines de milliers dans le
+            second."
+          - "On vérifie avant de chronométrer : ici, mêmes bits, et solution exacte retrouvée."
+        image:
+          fichier: 28-reponse.webp
+          credit: originale
+          alt: "Titre : garde Python, compile le noyau. Trois boîtes en chaîne : Python prépare, noyau compilé calcule,
+            Python trace. Dessous, un million de nœuds, un pas : NumPy 10 ms, compilé 4 ms. En bas : mêmes
+            bits, vérifiés."
+        enSavoirPlus: >-
+          ## Cinq questions avant de compiler
+
+
+          - le profil: cette boucle prend-elle l’essentiel du temps ?
+
+          - l’adversaire: le meilleur NumPy est-il déjà essayé ?
+
+          - le nombre de pas: dépasse-t-il le seuil de rentabilité ?
+
+          - la limite: est-ce le calcul, ou le transport ?
+
+          - la preuve: quel test échouerait si le résultat était faux ?
+
+
+          ## Quand ne rien compiler
+
+
+          Un calcul lancé une fois, sur quelques pas. Une ligne de NumPy qui suffit. Une fonction déjà fournie
+          par SciPy. Compiler ajouterait alors de l’attente et des fautes possibles.
+
+
+          ## Et ensuite ?
+
+
+          Tout s’est passé ici sur un seul cœur. Le processeur de nos mesures en a huit. Partager la plaque
+          entre eux est le sujet d’une autre leçon, sur le parallélisme.
+    questions:
+      - question: Après une accélération, deux programmes diffèrent de 3 × 10⁻⁶ °C au bout de 360 pas, en doubles,
+          avec M = 100 °C. L’étude n’a besoin que de 0,01 °C. Es-tu rassuré ?
+        reponse: "Pas encore. Entre deux programmes, les arrondis expliquent au plus 2 × 2,4 × 10⁻¹¹ °C. L’écart est
+          plus de 60 000 fois plus grand : il a une autre cause, par exemple un tableau resté en float32. Il
+          faut la trouver, même si le résultat paraît utilisable."
+      - question: On double le nombre de pas. Que devient la tolérance de la carte « tolérance justifiée » ?
+        reponse: "Elle double : 4,8 × 10⁻¹¹ °C pour 720 pas et M = 100 °C. C’est une limite au pire ; l’écart réel est
+          souvent bien plus petit, car les arrondis se compensent en partie."
+      - question: "Un collègue compare sa version Numba à sa version Python : écart nul. Il en conclut que son
+          programme est juste. Que lui dis-tu ?"
+        reponse: L’égalité montre que la compilation n’a rien changé, sur ce cas. Mais les deux versions partagent la
+          même formule, donc les mêmes fautes. Il faut encore une référence indépendante, comme la bosse dont
+          on connaît l’avenir.

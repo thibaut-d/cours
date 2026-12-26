@@ -1,0 +1,1316 @@
+# Leçon en brouillon (vague 7, leçon H3, spécialisation).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : supérieur. Le lecteur lit des programmes et leurs résultats, il n’en écrit ni n’en lance aucun (aucun TP de code).
+# Frontière : C++ dans H2 ; cache, profil et modèle du toit dans H1 ; fils d’exécution et OpenMP dans H4 ; GPU et précision mixte dans H5.
+# Cas suivi : la plaque de H2, r = 0,24, mêmes lettres (T, N, r, m, n, k). K nombre de pas, M plus grande température, ε epsilon machine.
+# Durées : i7-11800H, décembre 2026, poste occupé, minimum de nombreux essais en ordre tiré au hasard ; jamais dans une sortie de programme.
+# C++ mesuré par ctypes, -O2 -ffp-contract=off : sans SIMD (-fno-vectorize), -mcpu=baseline (128 bits), x86_64_v3 (AVX2), x86_64_v4 avec
+# -mprefer-vector-width=512 (AVX-512). Essais faits à part, non rejoués par verifier-code : ctypes avec la bibliothèque, rapports de Clang, fastmath, boundscheck.
+# Nombres : programmes de code/ et scripts/simulation/code-compile-et-simd.py. Schémas : scripts/figures-simulation.
+titre: Compiled code, SIMD and Numba
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 97
+langue: en
+statut: brouillon
+resume: Your Python loop is clear, but slow. Understand where its time goes, what a just-in-time compiler
+  does, what SIMD instructions really gain, how Python calls C++, and how to prove that the result has not
+  changed.
+sources:
+  - libelle: "Python · dis: bytecode, its instructions, and the warning that they change between versions"
+    url: https://docs.python.org/3/library/dis.html
+  - libelle: "Python 3.13 · Design FAQ: a list is an array of references to objects"
+    url: https://docs.python.org/3.13/faq/design.html
+  - libelle: "PEP 659 · Specializing Adaptive Interpreter: specialised instructions, gains of 10 to 60%"
+    url: https://peps.python.org/pep-0659/
+  - libelle: "NumPy · What is NumPy?: cost of an interpreted loop, loops precompiled in C"
+    url: https://numpy.org/doc/stable/user/whatisnumpy.html
+  - libelle: "NumPy · CPU/SIMD optimizations: choice, at loading time, of the version suited to the processor"
+    url: https://numpy.org/doc/stable/reference/simd/index.html
+  - libelle: "Numba · A ~5 minute guide: bytecode, types, LLVM, first call, kept versions"
+    url: https://numba.readthedocs.io/en/stable/user/5minguide.html
+  - libelle: "Numba · Just-in-Time compilation: nopython, boundscheck, cache and fastmath options, default values"
+    url: https://numba.readthedocs.io/en/stable/reference/jit-compilation.html
+  - libelle: "Numba · Performance Tips: loops and NumPy, fastmath, vectorised sum"
+    url: https://numba.readthedocs.io/en/stable/user/performance-tips.html
+  - libelle: "Numba · Supported Python features: homogeneous lists, texts, classes, dictionaries"
+    url: https://numba.readthedocs.io/en/stable/reference/pysupported.html
+  - libelle: "Intel · Core i7-11800H: AVX2, AVX-512 and 24 MB of cache"
+    url: https://www.intel.com/content/www/us/en/products/sku/213803/intel-core-i711800h-processor-24m-cache-up-to-4-60-ghz/specifications.html
+  - libelle: "Rust · core::arch::x86_64: number of doubles and float32 in a 128, 256 or 512-bit register"
+    url: https://doc.rust-lang.org/stable/core/arch/x86_64/index.html
+  - libelle: "LLVM · Auto-Vectorization: Clang’s remarks, overlapping arrays, cost model, floating-point sums"
+    url: https://llvm.org/docs/Vectorizers.html
+  - libelle: "GCC · Optimize Options: -ffast-math and re-association, stated risks"
+    url: https://gcc.gnu.org/onlinedocs/gcc/Optimize-Options.html
+  - libelle: 'cppreference · Language linkage: extern "C", name and calling convention'
+    url: https://en.cppreference.com/w/cpp/language/language_linkage
+  - libelle: "Python · ctypes: argtypes, restype, risk of a crash if the types are wrong"
+    url: https://docs.python.org/3/library/ctypes.html
+  - libelle: "NumPy · ctypeslib: ndpointer checks the type, the shape and the contiguity"
+    url: https://numpy.org/doc/stable/reference/routines.ctypeslib.html
+introduction: >-
+  A heated plate cools down in your Python program. With a small grid, all is well. With a million nodes and
+  10,000 steps, you wait for more than an hour. A colleague has the same calculation in C++, a hundred times
+  faster than your loops.
+
+
+  How can you keep Python and gain the speed of C? There is no need to rewrite everything. You need to
+  understand where the time goes, then hand a single loop to a compiler.
+
+
+  You will learn to say what Python costs, to read a kernel compiled with Numba, to predict the real gain of
+  SIMD instructions, to follow a call from Python to C++, and to judge whether the result is still right. You
+  have nothing to write or install: each program is shown with its output.
+
+
+  You need the heat kernel and the types from “C++ for scientific computing”, the caches from “Measuring
+  performance and understanding memory”, and the roundings from “How computers store numbers”.
+
+
+  The temperatures are chosen for the example. The durations come from a single computer, in December 2026:
+  elsewhere, they will be different.
+chapitres:
+  - titre: What Python costs
+    introduction: A plate with a million nodes is cooling. Each node needs seven operations. Written with Python
+      loops, one step takes almost half a second. Where does that time go, if not into the seven operations?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: interpreter
+        phrases:
+          - "The heat step corrects each node with its four neighbours: 5 additions or subtractions and 2
+            multiplications. Seven operations."
+          - Python first translates this line into small instructions, the bytecode. Then a program, the
+            interpreter, reads them one by one and does what each one asks.
+          - "For a single node, the program counts 43: 12 reads from a list, 11 calculations (the seven, plus
+            four “+ 1” or “− 1” on the indices), and the rest to move values around."
+        code: code/01-instructions.py
+        image:
+          fichier: 01-instructions.webp
+          credit: originale
+          alt: "Title: one node, 43 instructions. Forty-three small cells: 7 green, the calculation; 4 purple, the
+            indices; 12 blue, the reads; 20 grey, moving values around."
+        enSavoirPlus: >-
+          ## Reading the output
+
+
+          - 43 12 11: all the instructions, the “T[…]” reads, the operations on two numbers
+
+          - 24 8: bytes; the “object” card explains them
+
+
+          The function “noeud” (node) receives T, the temperature of all the nodes, the node (i, j) and r =
+          0.24. It returns the new temperature. “T[i][j-1]” and the other neighbours each need two reads: the
+          row, then the cell.
+
+
+          ## A limit of this count
+
+
+          A count of instructions is not a duration: they do not all cost the same. This count holds for
+          Python 3.13. The documentation warns that these instructions change from one version to the next.
+      - motCle: boxed number (boxing)
+        phrases:
+          - "In a Python list, a temperature is an object: a small box holding its type, a usage counter and
+            the number. The program on the “interpreter” card shows its size: 24 bytes, for 8 useful bytes."
+          - The list only holds addresses. Reading T[i][j] means following the address, opening the box, then
+            taking the number out.
+          - Each result, even a temporary one, goes into a box in turn. A NumPy array stores the numbers side
+            by side, with no box.
+        image:
+          fichier: 02-objet.webp
+          credit: originale
+          alt: "Title: a box around each number. At the top, a Python list: three addresses, with arrows to three boxes
+            of 24 bytes, each marked type, count and 20.0. At the bottom, a NumPy array: cells of 8 bytes,
+            20.0, side by side."
+        enSavoirPlus: >-
+          ## A common trap
+
+
+          What happens if a Python loop reads a NumPy array, cell by cell? Each read must build a brand new
+          box around the number.
+
+
+          On our computer, one step on a million nodes then takes 1,700 to 2,500 ms, against 340 to 400 ms
+          with lists. A NumPy array is made for whole-array calculations, not for being read cell by cell in a
+          Python loop.
+
+
+          ## The room it takes
+
+
+          = a million nodes
+
+          list: 8 + 24 = 32 MB
+
+          array: 8 MB
+
+
+          A list where all the nodes share the same box takes less room. That is the case for a brand new
+          plate at 20 °C.
+      - motCle: type checked at each operation
+        phrases:
+          - For Python, “a + b” may add two numbers, join two texts or merge two lists. The type is only known
+            at the time of the calculation.
+          - At each “+”, the interpreter therefore looks at what a and b are, chooses the operation, then puts
+            the result in a box. On the next turn, it checks again.
+          - A C++ compiler reads “double” just once, before the run. It then writes the processor’s addition
+            directly.
+        image:
+          fichier: 03-type.webp
+          credit: originale
+          alt: "Title: what does a + b mean? On the left, Python, at every turn: which types? then choose, add, box. On
+            the right, compiled: add. At the bottom: types known before the run."
+        enSavoirPlus: >-
+          ## Python learns a little
+
+
+          Since Python 3.11, the interpreter notices that a “+” always receives two floating-point numbers. It
+          replaces it with a specialised, faster version. That version still checks the types, and goes back
+          to the general one if they change.
+
+
+          The proposal describing this mechanism, PEP 659, speaks of gains of 10 to 60%. That is useful, but
+          far from a factor of one hundred.
+
+
+          ## Why keep this flexibility?
+
+
+          It lets you write quickly, try out a line and give the same function very different objects. The aim
+          is not to leave Python. It is to compile the few lines where the program spends its time.
+      - motCle: NumPy, already compiled
+        phrases:
+          - A line of NumPy does not go through the interpreter for each node. It calls loops written in C,
+            compiled in advance.
+          - For one step on a million nodes, our computer takes about 400 ms with loops over lists, and 60 ms
+            with one line of NumPy.
+          - "That line creates temporary arrays. Reusing them: 30 ms. Moving in strips of 16 rows, which fit
+            in the cache: 10 ms. That is the NumPy to beat. “C++ for scientific computing” gave 500, 50, 25
+            and 8 ms, and 3 ms in C++: another series of measurements, same orders of magnitude."
+        image:
+          fichier: 04-numpy.webp
+          credit: originale
+          alt: "Title: one step, a million nodes. Four bars on a log scale. Python loops, lists: 400 ms. NumPy, one
+            line: 60 ms. NumPy, arrays reused: 30 ms. NumPy, in strips: 10 ms."
+        enSavoirPlus: >-
+          ## The conditions of all our measurements
+
+
+          - machine: Intel Core i7-11800H, Windows, December 2026
+
+          - versions: Python 3.13, NumPy 2.3.5, Numba 0.68.1, Clang (ziglang 0.17.1)
+
+          - calculation: same doubles, a single thread
+
+          - duration: the shortest of many tries, in random order
+
+
+          The computer was also busy with other work. From one series to another, one step on 1,000 × 1,000
+          nodes took:
+
+
+          - loops, lists: 340 to 400 ms
+
+          - NumPy, one line: 49 to 109 ms
+
+          - NumPy, reused: 29 to 52 ms
+
+          - NumPy, in strips: 9 to 16 ms
+
+
+          Remember the orders of magnitude. Elsewhere, everything will change.
+      - motCle: calculation that depends on a neighbour
+        phrases:
+          - NumPy computes the whole right-hand side of a line with the old values, then writes. For the heat
+            step, that is what we need.
+          - But some methods want the opposite. Gauss-Seidel, seen in “Large sparse matrices and iterative
+            methods”, uses each new value at once. Node 2 waits for node 1, which waits for node 0.
+          - Written simply, it is a loop, node after node. A single line of NumPy does not replace it. That is
+            where a compiler helps most.
+        image:
+          fichier: 05-dependance.webp
+          credit: originale
+          alt: "Title: who waits for whom? At the top, heat step: three arrows go from old values to a new one; all
+            nodes at once. At the bottom, Gauss-Seidel: a chain of arrows, node 0, node 1, node 2, node 3; one
+            node after another."
+        enSavoirPlus: >-
+          ## Other loops of this kind
+
+
+          - a step-by-step simulation: the next state depends on the present one
+
+          - a stop at the first excess: the rest must not be computed
+
+          - particles: the list of neighbours changes for each one
+
+
+          ## Sometimes there is a way round
+
+
+          For Gauss-Seidel, the nodes can be coloured like a chessboard: the black cells only depend on the
+          white ones, and the other way round. NumPy then handles each colour in one go. But the order of the
+          calculations changes, so the intermediate values change too.
+
+
+          ## Before compiling
+
+
+          A profile, seen in “Measuring performance and understanding memory”, first says whether this loop
+          really takes most of the time. Making a loop instant when it takes 10% of the program saves only
+          10%.
+    questions:
+      - question: A Python loop reads a NumPy array cell by cell. A colleague thinks it is fast, “since it is NumPy”.
+          What do you answer?
+        reponse: NumPy is fast when its compiled loop handles the whole array in one call. Here, the loop stays in the
+          interpreter, and each read builds a new object. In our measurement, it is even slower than with
+          lists.
+      - question: "An article claims: “our compiled code runs 100 times faster than Python”. What do you ask?"
+        reponse: Faster than which Python? In our measurements, 400 ms of loops already become 10 ms with careful
+          NumPy. The useful comparison is with the best version that needs no compiling, at the same size and
+          the same precision.
+      - question: In a plate, each node receives the average of its four neighbours from before the step. Is a loop
+          needed?
+        reponse: "No. All the values read are old ones: no node waits for another. NumPy can do the calculation on
+          whole arrays. A loop would become necessary if a node had to read its neighbour’s new value."
+  - titre: Compiling a loop with Numba
+    introduction: "You are fond of your Python loop: it is clear, and it works. Can it be translated into
+      processor instructions without changing language? Numba offers this with a single word. What does it do,
+      and what does it ask in return?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: just-in-time compilation (JIT)
+        phrases:
+          - Numba is a Python library. The word “@njit”, placed above a function, hands that function over to
+            it.
+          - At the first call, Numba looks at the types of the arguments, translates the function into
+            processor instructions and keeps the result. The next calls go straight to that version, with no
+            interpreter between the nodes.
+          - "The program repeats the test from “C++ for scientific computing”: one node at 100 °C, r = 0.24.
+            After one step, it keeps 4 °C and its neighbours receive 24."
+        code: code/02-numba.py
+        image:
+          fichier: 06-jit.webp
+          credit: originale
+          alt: "Title: translate at the first call. A chain: the Python function with @njit, then the types of the
+            arguments, float64, then the processor code, kept. A green arrow, next calls, goes straight to the
+            kept code."
+        enSavoirPlus: >-
+          ## Reading the program
+
+
+          - T, N: the present temperatures and the new ones
+
+          - m, n: the numbers of rows and columns
+
+          - pas.signatures: the list of versions already compiled (“pas” means step)
+
+
+          The last two numbers, 1 then 2, are explained by the “frozen types” card.
+
+
+          ## The same translator as Clang
+
+
+          Numba does not build the final code itself. It starts from the Python bytecode, adds the types, then
+          hands over to LLVM, the library on which the Clang compiler is also built. This explains why the two
+          often reach similar speeds.
+
+
+          ## The difference from C++
+
+
+          In C++, you compile before running. Here, compiling happens during the run: the type is read from
+          the real arguments, so you do not have to write it. By default, Numba also targets the processor
+          that is running the program.
+      - motCle: first call
+        phrases:
+          - The first call pays for the translation. In a fresh program, it took about 1 s on our computer,
+            and 4 to 9 s when the computer was very busy. The next call takes about 4 ms, on a million nodes.
+          - "Most of that is paid only once: Numba is waking up its compiler. A second function of the same
+            size took only 0.1 to 0.5 s."
+          - So timing the first call mostly measures the compiler. It should be measured separately, and
+            reported.
+        image:
+          fichier: 07-premier-appel.webp
+          credit: originale
+          alt: "Title: the first call pays. A red bar, first call: 1 to 9 s, compile then compute. An orange bar:
+            another function, 0.1 to 0.5 s. A green line, barely visible: next call, 0.004 s."
+        enSavoirPlus: >-
+          ## What comes on top
+
+
+          Even before the first call, the Numba library must be loaded. NumPy is already loaded, and counted
+          separately.
+
+
+          - less busy computer: 1.6 s of loading, 1.1 s of first call
+
+          - very busy computer: 4 to 9 s for each
+
+
+          So the preparation takes about 3 s in the first case, and 8 to 17 s in the second.
+
+
+          ## Keeping the translation
+
+
+          The option “cache=True” saves the compiled version to disk. A new run reads it back instead of
+          redoing it. The library must still be loaded, and part of the compiler woken up: in one test, the
+          first call still took 2 s, against 3.3 s without this option.
+
+
+          ## The same advice as before
+
+
+          “Measuring performance and understanding memory” speaks of a warm-up: one round without timing. With
+          Numba, that round is no detail.
+      - motCle: frozen types (specialisation)
+        phrases:
+          - The compiled version is only valid for the types it has seen. With float64, Numba makes one. If
+            you then give it float32, it makes a second one. That is the “1”, then “2” in the program.
+          - "Each version keeps its types from start to finish: nothing left to check between two nodes."
+          - The size is not frozen. A plate of 5 × 6 and a plate of 1,000 × 1,000 share the same version.
+        image:
+          fichier: 08-types-figes.webp
+          credit: originale
+          alt: "Title: one version per type. Three inputs on the left. float64, 5 × 6, and float64, 1000 × 1000, lead to
+            version 1. float32, 5 × 6, leads to version 2. At the bottom: new type, new translation."
+        enSavoirPlus: >-
+          ## A surprise compilation
+
+
+          A program that gives sometimes float64, sometimes float32, sometimes a transposed array, compiles
+          several times. The layout is part of the type too: C order, Fortran order or a slice with gaps.
+
+
+          ## A quiet trap
+
+
+          In “4 * T[i, j]”, the 4 is a 64-bit integer. With T in float32, Numba stores the result as float64:
+          we checked. In C++, “4 * T[k]” stays in float.
+
+
+          The calculation is then a little more precise, but slower, and it differs from a C++ version written
+          entirely in float. Staying in float32 takes two changes: writing np.float32(4), and passing r as a
+          float32 too.
+
+
+          ## Integers that overflow
+
+
+          A Python integer grows as much as needed. A Numba integer has a fixed size: past the maximum, it
+          starts again from the other side, with no message.
+      - motCle: what njit accepts
+        phrases:
+          - Numba knows numbers, NumPy arrays, loops, tests and many mathematical functions. That is the
+            language of computing kernels.
+          - "It refuses anything whose type it cannot fix: a list mixing numbers and texts, a function
+            returning sometimes a number, sometimes a text, an object of an ordinary class, a pandas table."
+          - The refusal comes at compile time, with a long but useful message. So it is better to hand it a
+            small function, not the whole program.
+        image:
+          fichier: 09-accepte.webp
+          credit: originale
+          alt: "Title: what njit accepts. On the left, in green, with ticks: numbers, NumPy arrays, for and if. On the
+            right, in red, with crosses: mixed list, two result types, pandas table."
+        enSavoirPlus: >-
+          ## A refusal
+
+
+          Our test function returned 1.0 or the text “mur” (wall) depending on a test. Numba answered: “Can’t
+          unify return type from the following types”, followed by a text type and float64.
+
+
+          ## The “n” in njit
+
+
+          It means “nopython”: the whole function must be translated, without going back to the interpreter.
+          If one line resists, Numba stops instead of slowing down silently.
+
+
+          ## A split that works
+
+
+          - Python: read the files, choose the settings, plot
+
+          - compiled kernel: the loop over the nodes
+
+          - between the two: arrays and numbers
+
+
+          The documentation adds that texts and typed dictionaries exist, but that Numba is most at ease with
+          numbers.
+      - motCle: unchecked indices (boundscheck)
+        phrases:
+          - "With NumPy, reading cell 7 of a 5-cell array raises an error. In a Numba function, by default,
+            nobody checks: the result may be any number, or the program may stop."
+          - It is the same danger as the square brackets of C++, in a text that looks like Python.
+          - "The option “boundscheck=True” brings the check back: in our test, the same read does raise
+            IndexError. It is used for testing, then removed if it slows things down too much."
+        image:
+          fichier: 10-bornes.webp
+          credit: originale
+          alt: "Title: same text, other safety. An array of 5 cells, then a striped zone; T[7] is requested. Three
+            answers. Python: IndexError, in green. @njit: nothing is promised, in red. boundscheck=True:
+            IndexError, in green."
+        enSavoirPlus: >-
+          ## Why this choice?
+
+
+          Numba’s documentation says that the check slows down typical functions. It advises turning it on to
+          hunt for a mistake.
+
+
+          ## What stays as in Python
+
+
+          “T[-1]” still means the last cell, even in a compiled function: we checked. A negative index caused
+          by a calculation mistake therefore goes through quietly, with or without the check.
+
+
+          ## A good working order
+
+
+          - Python version: on a small plate, index mistakes show up
+
+          - compiled, with the check: on the same plate
+
+          - compiled, without it: on the same one, then on the large one
+
+
+          All three must give the same result on the small plate.
+      - motCle: break-even point
+        phrases:
+          - "Compiling costs up front, then earns a little at each step. On our computer, when it is less
+            busy, preparing Numba takes about 3 s: load, then compile."
+          - On a million nodes, one step goes from 10 ms, with NumPy in strips, to 4 ms. We gain 6 ms per
+            step. So it takes 3 / 0.006 = 500 steps to pay it back. From one series of measurements to
+            another, this threshold goes from about 300 to 4,000 steps.
+          - "For 360 steps, NumPy finishes first: 3.6 s against 4.4 s. For 10,000, Numba wins: 43 s against
+            100."
+        formule: number of steps > preparation / gain per step
+        formuleTex: \text{steps} > \dfrac{\text{preparation}}{\text{gain per step}}
+        image:
+          fichier: 11-rentable.webp
+          credit: originale
+          alt: "Total time in seconds against the number of steps, from 0 to 1,500. A purple line, NumPy in strips,
+            starts at 0. A green line, Numba, starts at 3 s and climbs more slowly. They cross at 500 steps.
+            Title: when does compiling pay?"
+        enSavoirPlus: >-
+          ## The threshold changes with the plate
+
+
+          The preparation stays the same, the gain per step changes:
+
+
+          - 100 × 100 nodes: from 0.05 to 0.006 ms, about 70,000 steps
+
+          - 1,000 × 1,000: from 10 to 4 ms, 500 steps
+
+          - 4,000 × 4,000: from 180 to 70 ms, about 30 steps
+
+
+          On the small plate, the best NumPy version is the one that reuses its arrays, without strips.
+
+
+          ## A wide range
+
+
+          On a million nodes, the preparation took 2.6 to 17 s, and the gain per step was 4.7 to 9.7 ms.
+
+
+          ## The threshold depends on the opponent
+
+
+          Against one line of NumPy at 60 ms, it would fall to about 50 steps. That flattering figure compares
+          with a version that can be improved without compiling anything.
+
+
+          ## What the calculation forgets
+
+
+          The programmer’s time. Writing NumPy in strips is tricky; the loop handed to Numba is easier to
+          read.
+    questions:
+      - question: A colleague runs their Numba function once, measures 5 s and concludes that NumPy is better. What is
+          missing from the test?
+        reponse: A second call. The first one includes the compilation. The preparation and an ordinary call must be
+          measured separately, then you count how many calls the real program will make.
+      - question: Preparation takes 6 s. One step goes from 20 to 5 ms. From how many steps does compiling pay? And
+          for 100 steps?
+        reponse: "The gain is 15 ms per step, so 6 / 0.015 = 400 steps. For 100 steps, NumPy takes 2 s and the
+          compiled version 6 + 0.5 = 6.5 s: compiling wastes time."
+      - question: An “@njit” function is called with float64 arrays of 100 × 100, then 500 × 500, then with a float32
+          array. How many versions are compiled?
+        reponse: "Two, if the arrays are all stored in C order: one for float64, one for float32. The size is not part
+          of the type."
+  - titre: Eight numbers at a time
+    introduction: Once compiled, the loop does one addition after another. Yet your processor can do several in
+      one go. How many, in which cases, and does the program really run that many times faster?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: SIMD (single instruction, multiple data)
+        phrases:
+          - A processor calculates in very fast internal slots, the registers. An ordinary register holds one
+            number. A SIMD register is wider and holds several side by side.
+          - "SIMD means: single instruction, multiple data. With four doubles per register, one addition does
+            four. Each place is called a lane."
+          - "The heat step suits it well: each new node is computed without waiting for the others. Four can
+            be prepared together."
+        image:
+          fichier: 12-simd.webp
+          credit: originale
+          alt: "Title: one instruction, four additions. A register of four cells, 20, 19, 12, 5; a plus sign; another,
+            1, 2, 3, 4; an arrow to the result, 21, 21, 15, 9. At the bottom: four lanes."
+        enSavoirPlus: >-
+          ## For one node and the next three
+
+
+          The compiler loads four left neighbours in one go, then four right neighbours, and so on. It does
+          the same seven operations, but on four nodes. Finally it writes four results into N.
+
+
+          If one, two or three nodes are left at the end of the row, it handles them one by one.
+
+
+          ## One word, two meanings
+
+
+          “Vectorise” has two meanings:
+
+
+          - in NumPy: writing the calculation on whole arrays, with no visible loop
+
+          - for a compiler: replacing a loop with SIMD instructions
+
+
+          NumPy’s compiled loops use SIMD too. The documentation explains that NumPy picks the version suited
+          to the processor when it is loaded.
+      - motCle: register width (vector width)
+        phrases:
+          - Width is counted in bits. A double takes 64, a float32 takes 32. So a 256-bit register holds 4
+            doubles or 8 float32.
+          - "On Intel and AMD processors, there are three widths: 128 bits everywhere (SSE2), 256 on most
+            recent models (AVX2), 512 on some (AVX-512)."
+          - "So “eight numbers at a time” means: eight float32 with AVX2, or eight doubles with AVX-512. The
+            processor behind our measurements has all three widths."
+        formule: lanes = register width / size of a number
+        formuleTex: \text{lanes} = \dfrac{\text{bits in the register}}{\text{bits in a number}}
+        image:
+          fichier: 13-largeur.webp
+          credit: originale
+          alt: "Title: how many lanes? Three registers of increasing length. SSE2, 128 bits: 2 doubles or 4 float32.
+            AVX2, 256 bits: 4 doubles or 8 float32. AVX-512, 512 bits: 8 doubles or 16 float32."
+        enSavoirPlus: >-
+          ## The same program elsewhere
+
+
+          An executable containing AVX-512 instructions stops on a processor that does not know them. So an
+          ordinary C++ compiler targets the lowest common level by default: 128 bits. Options such as
+          “-march=native” allow more.
+
+
+          Numba compiles on the computer itself: it can use everything this processor can do.
+
+
+          ## And outside Intel and AMD?
+
+
+          The ARM processors in phones and many laptops have their own SIMD registers, often 128 bits wide.
+
+
+          ## Twice the lanes, fewer digits
+
+
+          float32 doubles the number of lanes. It keeps only about 7 digits: you must check that this is
+          enough. Chapter 5 shows how to count the roundings.
+      - motCle: vectorisation report (optimization remark)
+        phrases:
+          - "Writing a loop does not guarantee that it becomes SIMD. Clang can tell you itself:
+            “-Rpass=loop-vectorize” reports the successes, “-Rpass-analysis=loop-vectorize” explains the
+            refusals."
+          - "For our heat step, the first answers “vectorization width: 2” for a basic processor, “4” with
+            AVX2, and “8” if we ask for 512-bit registers. These are doubles."
+          - "For a simple sum of doubles, the second gives the reason for the refusal: “cannot prove it is
+            safe to reorder floating-point operations”. Changing the order of the additions would change the
+            roundings."
+        image:
+          fichier: 14-rapport.webp
+          credit: originale
+          alt: "Title: ask the compiler. Three green lines for the heat step: basic processor, width 2; AVX2, width 4;
+            AVX-512, width 8. One red line for the sum: not vectorised, order matters."
+        enSavoirPlus: >-
+          ## What we checked
+
+
+          - Clang, set for this processor: 4 doubles at a time, although it knows 8
+
+          - Numba, ordinary settings: 4 doubles at a time too, according to its intermediate code
+
+
+          So both prefer 256 bits here. One more option, “-mprefer-vector-width=512”, was needed to get 8 with
+          Clang. The compiler estimates the cost of each choice, and the widest does not always win.
+
+
+          ## Two arrays that overlap
+
+
+          T and N might refer to the same memory. Reading four nodes ahead would then be wrong. LLVM’s
+          documentation explains the solution: a test at the start of the loop, then two versions, with or
+          without SIMD.
+      - motCle: real gain (speedup)
+        phrases:
+          - Eight doubles per instruction promise eight times fewer calculation instructions. Does the program
+            run eight times faster?
+          - The simulator is a model, set from our measurements. You choose the program, the number of doubles
+            per instruction and the size of the plate. It counts the nodes finished in 20 ns, that is 20
+            billionths of a second.
+          - Before a node can be computed, it must be brought from memory. Predict, then try.
+        simulation: gain-reel-simd
+        image:
+          fichier: 15-gain.webp
+          credit: originale
+          alt: "Title: eight lanes, eight times faster? On the left, the memory, with numbers. An arrow, transport,
+            leads to the processor, on the right, which holds a register of eight cells, compute. A question
+            mark at the bottom."
+        enSavoirPlus: >-
+          ## What the model contains
+
+
+          For the compiled code, the time for a node is a sum: the transport, plus the calculation shared
+          between the lanes. The real processor does part of the two at the same time; the model ignores this.
+
+
+          For the Python loop and for NumPy, it only uses our rounded measurements. The lane setting does not
+          affect them: your Python loops do not use SIMD, and NumPy chooses its own width.
+
+
+          ## The two plates
+
+
+          = 100 × 100, two arrays:
+
+          2 × 10,000 × 8 = 160 KB
+
+
+          = 4,000 × 4,000:
+
+          2 × 16,000,000 × 8 = 256 MB
+
+
+          The second cache level of this processor holds 1.25 MB per core, and the third 24 MB for all of
+          them.
+      - motCle: compute or memory bound
+        phrases:
+          - In the model, lanes only shorten the calculation. The calculation takes 1.2 ns per node with one
+            lane. The transport takes 0.4 ns if the plate fits in the cache, 3.5 ns if it comes from main
+            memory.
+          - "From one to eight lanes, the model gives 2.9 times faster on the small plate and 1.3 on the large
+            one. We measured 2.6 to 3.4 on the small one, and 1.1 to 1.2 on the large one: there, the model is
+            a little optimistic."
+          - When transport dominates, it is better to make fewer bytes travel.
+        formule: time per node = transport + calculation / lanes
+        formuleTex: t = t_{\text{transport}} + \dfrac{t_{\text{compute}}}{\text{lanes}}
+        image:
+          fichier: 16-memoire.webp
+          credit: originale
+          alt: "Title: small plate, time for one node. Four bars made of two pieces, transport and calculation. The
+            transport keeps the same length; the calculation gets shorter. 1 lane: 1.60 ns. 2 lanes: 1.00 ns.
+            4 lanes: 0.70 ns. 8 lanes: 0.55 ns."
+        enSavoirPlus: >-
+          ## The measurements behind the model
+
+
+          In ns per node, C++ code in doubles, from one series to another:
+
+
+          - small, 1 lane: 1.4 to 2.5
+
+          - small, 4 lanes: 0.6 to 0.9
+
+          - small, 8 lanes: 0.5 to 0.9
+
+          - large, 1 lane: 3.5 to 5.1
+
+          - large, 8 lanes: 3.1 to 4.7
+
+
+          The ranges overlap. The factors come from versions measured in the same series.
+
+
+          ## Eight lanes or four?
+
+
+          On the small plate, eight lanes beat four in all six of our series: 1.2 to 1.35 times faster,
+          against 1.27 in the model. On the large one, the advantage falls to 1.0 to 1.15.
+
+
+          ## Fewer bytes
+
+
+          With float32, each number weighs half as much. On the large plate, a node went from about 3 ns to
+          1.3 ns. Here, the gain comes mostly from the bytes.
+
+
+          ## The link with the roofline
+
+
+          This is the idea of the “roofline model”: the slower of two limits, memory or calculation, sets the
+          ceiling.
+      - motCle: order of the additions (reduction)
+        phrases:
+          - To add up an array with four lanes, we keep four partial sums, joined at the end. The terms are no
+            longer added in the written order. And with rounding, the order changes the result.
+          - "This is how the program computes the mean of 4 million temperatures in float32, with 1, 2, 4 then
+            8 lanes: 12.485, 12.493, 12.501 and 12.500 °C. The true mean is 12.500."
+          - So the compiler keeps your order, unless you allow it to change.
+        code: code/03-voies.py
+        image:
+          fichier: 17-somme.webp
+          credit: originale
+          alt: "Mean computed in float32 against the number of lanes. Points: 1 lane, 12.485; 2 lanes, 12.493; 4 lanes,
+            12.501; 8 lanes, 12.500. A dashed line marks the true mean, 12.500 °C. Title: another order, other
+            roundings."
+        enSavoirPlus: >-
+          ## Why such a gap?
+
+
+          The sum ends near 50 million. At that height, two neighbouring float32 are 4 apart. So adding 12.3
+          to such a sum rounds to a multiple of 4. Partial sums stay smaller, and often lose less. Not always:
+          4 lanes overshoot the true value here.
+
+
+          In float64, the gap would be tiny. The compensated sum from “How computers store numbers” is another
+          answer.
+
+
+          ## Reading the program
+
+
+          “np.cumsum” adds the terms one by one, in order. “reshape(-1, w)” gives one column to each of the w
+          lanes (“voies” in the program). So the program imitates SIMD without asking for SIMD: the output is
+          the same on any common computer.
+
+
+          ## The gain in speed
+
+
+          For 16 million doubles, a free order cut the time from about 1.9 to 0.8 ns per term.
+    questions:
+      - question: A register has 512 bits. How many float32 does it hold? And float64?
+        reponse: 512 / 32 = 16 float32, and 512 / 64 = 8 float64.
+      - question: A kernel goes from 5 to 4.8 ns per node with four times more lanes. Yet the compiler says
+          “vectorized loop”. What do you suspect, and which test tells you more?
+        reponse: Transport from memory probably dominates. Measure again with a plate small enough to fit in the
+          cache. If the gain becomes clear there, the calculation really is faster, and memory limits the
+          large plate.
+      - question: Why does the compiler accept SIMD for the heat step, but not for a sum?
+        reponse: "In the heat step, each node has its own calculation: doing four together changes the order of none
+          of them. A sum is a single chain of additions. Sharing it between lanes changes the order, and so
+          the roundings."
+  - titre: Plugging C++ into Python
+    introduction: "The kernel already exists in C++, written and tested by a colleague. The rest of the study is
+      in Python. Must everything be rewritten? No: Python can call this kernel. But the two languages must
+      agree down to the last bit."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: extern "C"
+        phrases:
+          - "Here is the colleague’s kernel. It receives two addresses, T and N, where the arrays begin.
+            “const double* T” means: the address of doubles that will not be modified."
+          - A C++ compiler transforms the names of functions to add their types. “extern "C"” asks it to keep
+            the simple name, “pas” (step), and to call the function the C way. Python will then be able to
+            find it.
+          - "The “main” function is only there to test it: 4 °C at the centre, 24 around it."
+        code: code/04-noyau.cpp
+        image:
+          fichier: 18-extern-c.webp
+          credit: originale
+          alt: 'Title: a name Python can find. At the top, in red, plain C++: pas becomes _Z3pasPKdPdxxd, a decorated
+            name. At the bottom, in green, extern "C": pas stays pas.'
+        enSavoirPlus: >-
+          ## An address instead of a vector
+
+
+          “C++ for scientific computing” passed std::vector around. Python cannot build those. An address and
+          two sizes, m and n, are enough for both languages. In exchange, the function no longer knows the
+          size of the array: it believes what it is told.
+
+
+          - T.data(): the address of the first cell of a vector
+
+          - std::int64_t: an integer of exactly 64 bits
+
+
+          ## The decorated name
+
+
+          Without “extern "C"”, the name becomes “_Z3pasPKdPdxxd” on our computer: pas, then the coded list of
+          types. This spelling changes with the compiler and the system.
+
+
+          ## What is lost
+
+
+          In C, two functions cannot share a name. A float version would need another one, for example
+          “pas_float”.
+      - motCle: shared library and ctypes
+        phrases:
+          - "Instead of a program, the compiler can produce a shared library: a file of functions ready for
+            use, .dll on Windows, .so on Linux."
+          - The ctypes module, which comes with Python, opens this file. We describe the function to it, then
+            call it like a Python function.
+          - 'We tried this separately, with the kernel from the “extern "C"” card: the temperatures are those
+            of the C++ program. The call shown here is not checked at each publication, unlike the programs of
+            the lesson.'
+        image:
+          fichier: 19-ctypes.webp
+          credit: originale
+          alt: 'Title: from Python to the kernel. A chain: noyau.cpp, compiled into noyau.dll. Then a four-line program:
+            lib = CDLL("noyau.dll"); lib.pas.restype = None; lib.pas.argtypes = […]; lib.pas(T, N, m, n,
+            0.24).'
+        enSavoirPlus: >-
+          ## The four lines of the figure
+
+
+          - CDLL: opens the library
+
+          - restype: the type of the result; None, because “void” returns nothing
+
+          - argtypes: the list of expected types, detailed on the next card
+
+          - lib.pas(…): the call; the arrays are modified in place
+
+
+          ## Other bridges
+
+
+          - pybind11 and nanobind: the bridge is written in C++; they accept vectors and check more things
+
+          - Cython: a language close to Python, translated into C
+
+
+          ctypes has one advantage for understanding: nothing is hidden, each type is written down.
+
+
+          ## The price of a call
+
+
+          For us, a call through ctypes cost about 2 to 15 millionths of a second, depending on the checks.
+          That is little for a whole step, and a lot for a single node: so the whole plate is passed.
+      - motCle: types declared on both sides
+        phrases:
+          - "A shared library does not contain the list of expected types. So ctypes cannot guess: “argtypes”
+            writes them down, on the Python side, in the same order as in C++."
+          - If the list is right, a missing argument or a text is refused before the call.
+          - "If the list is wrong, nobody sees it. float32 read as doubles are taken two by two, then the read
+            leaves the array. The behaviour is undefined: a wrong number, Python stopping, or nothing
+            visible."
+        image:
+          fichier: 20-types.webp
+          credit: originale
+          alt: "Title: the same list, twice. Four lines link C++ to ctypes. const double* T and float64 array, 2D,
+            contiguous. double* N and float64 array, 2D, contiguous. int64_t m, n and c_int64. double r and
+            c_double. At the bottom: nobody compares the two lists."
+        enSavoirPlus: >-
+          ## Misleading names
+
+
+          “long” takes 4 bytes on Windows, and 8 on 64-bit Linux. A kernel that uses it may work for you and
+          fail elsewhere. int64_t and c_int64 mean 64 bits everywhere.
+
+
+          ## The result too
+
+
+          With no indication, ctypes assumes that the function returns an int. If it returns a double, the
+          number shown makes no sense. So the “restype” line is not a decoration.
+
+
+          ## A protection
+
+
+          Keep the two lists in the same folder, with a small test: the 5 × 6 plate with one node at 100 °C.
+          If a type or an order changes on one side, this test has a good chance of showing it. It is not a
+          proof, since nothing is promised in that case.
+      - motCle: shared memory, without copying (zero-copy)
+        phrases:
+          - "ctypes does not give the numbers to the kernel: it gives the address of the array. Python and C++
+            then work on the same cells."
+          - "The start of the program shows this without C++: it takes the address p of T, writes 5 into p[0],
+            then prints T. The first cell of T is indeed 5."
+          - So for a million nodes, we hand over a few bytes, not 8 MB. In exchange, the kernel can damage a
+            Python array if it writes in the wrong place.
+        code: code/05-partage.py
+        image:
+          fichier: 21-partage.webp
+          credit: originale
+          alt: "Title: one memory, two languages. In the centre, a ribbon of cells: 5, 20, 20, 20. On the left, Python,
+            T; on the right, C++, double* p. Two arrows lead to the first cell. At the bottom: nothing is
+            copied."
+        enSavoirPlus: >-
+          ## Who gives the memory back?
+
+
+          The array belongs to Python. It disappears when no name refers to it any more. If the kernel kept
+          the address after the call, it could become dangling, like the reference in “C++ for scientific
+          computing”. Our kernel keeps none.
+
+
+          ## Swapping T and N
+
+
+          At the end of the step, swapping the two names in Python is enough: “T, N = N, T”. No cell moves, as
+          with std::swap.
+
+
+          ## A useful copy
+
+
+          Sometimes a copy is the right solution: just once, at the start, to get the right type and the right
+          layout. Thousands of steps then work without copying. A copy at every step would cost one more round
+          trip to memory.
+      - motCle: contiguous array
+        phrases:
+          - The kernel computes k = i · n + j. It assumes that the rows follow each other, with no gap, in C
+            order. That is a contiguous array.
+          - "A transpose or a slice “T[:, ::2]” is often a view: the same cells, read with another stride. The
+            kernel knows nothing about this stride. It would read the wrong nodes."
+          - "NumPy can check before the call, with “ndpointer”. The end of the program shows it: T goes
+            through, and three arrays are refused, one for its type, two for their layout."
+        image:
+          fichier: 22-contigu.webp
+          credit: originale
+          alt: "Title: the kernel assumes no gaps. At the top, T: eight full cells side by side, with a tick. At the
+            bottom, T[:, ::2]: every other cell is full, the rest are empty, with a cross. Below: ndpointer
+            refuses, TypeError."
+        enSavoirPlus: >-
+          ## Reading the refusals
+
+
+          - float32: “array must have data type float64”, the type is wrong
+
+          - T.T: “must have flags C_CONTIGUOUS”, the rows do not follow each other
+
+          - T[:, ::2]: same message, there are gaps
+
+
+          “from_param” is the check that ctypes runs on each argument. The program calls it on its own, with
+          no kernel, to show its answer. (“attendu” means expected, “essais” tests.)
+
+
+          ## Repairing
+
+
+          “np.ascontiguousarray(A, dtype=np.float64)” returns a contiguous array of the right type. It copies
+          only if necessary.
+
+
+          Take care: if a copy was made, the kernel writes into the copy. The original array does not change.
+
+
+          ## And Numba?
+
+
+          Numba receives the real NumPy array, with its strides. It compiles a version for this layout, which
+          is also correct, sometimes slower.
+      - motCle: Numba or C++
+        phrases:
+          - For the heat step, both run at about the same speed. On a million nodes, we measured 3.3 to 6.2 ms
+            with Numba, and 2.6 to 8.2 ms with C++. So the choice lies elsewhere.
+          - "Numba suits a short loop born in a Python study: a single file, no type to declare."
+          - C++ suits a kernel that already exists, that is also used outside Python, or that must start
+            without waiting. It must then be compiled for each system, and two lists of types must be kept up.
+        image:
+          fichier: 23-choisir.webp
+          credit: originale
+          alt: "Title: similar speed, other work. On the left, Numba: one file, types read at the first call, wait at
+            each start. On the right, C++: two languages, types written twice, build for each system."
+        enSavoirPlus: >-
+          ## The small plate
+
+
+          On 100 × 100 nodes, Numba took 5 to 7 millionths of a second per step. C++ took 5 to 8 with wide
+          registers, and 9 to 14 with the 128 bits of a basic processor. The best NumPy took about 50.
+
+
+          So the compiler settings matter more than the language. It is fair to compare Numba with C++
+          compiled for the same processor.
+
+
+          ## Our protocol
+
+
+          - calculation: same formula, same doubles, a single thread
+
+          - C++ compiled four times: without SIMD, 128 bits, AVX2, AVX-512
+
+          - tests: order drawn at random, shortest time kept
+
+          - compilation: counted separately
+
+
+          ## A third answer
+
+
+          Often, a compiled library already exists: NumPy, SciPy, BLAS. Neither Numba nor C++ is needed then.
+    questions:
+      - question: The C++ kernel expects “double r, int64_t m”. The argtypes list says “c_int64, c_double”. Will
+          Python show an error?
+        reponse: "Not for sure. ctypes checks the arguments against the list written in Python; it does not see the
+          C++ one. The two disagree: the behaviour is undefined. The two lists must be compared by eye, and a
+          small test kept. Yet this test may pass on one system and fail on another."
+      - question: A program gives “A.T” to a kernel, through np.ascontiguousarray. The kernel writes into this array.
+          Does A change?
+        reponse: No, for an ordinary plate in C order. A.T is not contiguous in C order, so the function made a copy.
+          The kernel wrote into the copy. That result must be collected, or the layout changed from the start.
+      - question: A call through ctypes costs 2 millionths of a second. How much would the calls of a single step
+          cost, if the kernel were called once per node, for a million nodes?
+        reponse: 1,000,000 × 0.000002 = 2 s, five times more than the Python loop at 400 ms. The whole loop must be
+          handed to the kernel, not its contents.
+  - titre: Checking that the result has not changed
+    introduction: The new version is faster. Is it still right? A last digit that moves may be mere rounding, or
+      the first sign of a mistake. How can you tell the difference?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: bitwise identical
+        phrases:
+          - Take a plate of 41 × 41 nodes at 20 °C, with one edge at 5 °C. After 360 steps, Python loop,
+            NumPy, Numba and C++ give exactly the same doubles, at all the nodes. SIMD or not, nothing moves.
+          - "This makes sense: each node goes through the same operations, in the same order. SIMD only does
+            several side by side."
+          - "Now write the formula differently: (1 − 4r) · T + r · sum of the neighbours. On paper, it is the
+            same. In doubles, some nodes differ, by less than 10⁻¹² °C."
+        image:
+          fichier: 24-memes-bits.webp
+          credit: originale
+          alt: "Title: same operations, same bits. Four boxes, Python, NumPy, Numba, C++, lead to an equals sign, gap 0,
+            in green. At the bottom, in orange: formula rearranged, gap below 10⁻¹² °C."
+        enSavoirPlus: >-
+          ## When can we hope for equality?
+
+
+          It takes the same formula, the same order, the same number format, and no permission to rearrange.
+          We tried Numba with its ordinary settings, and C++ without SIMD, then with 128, 256 and 512 bits.
+
+
+          ## A fused operation
+
+
+          Many processors can compute a × b + c while rounding only once. It is more precise, but the last
+          bits change. Our C++ is compiled with “-ffp-contract=off”, which forbids it. Some compilers do it
+          without being asked.
+
+
+          ## What is equality worth?
+
+
+          It is handy: the slightest change shows. But it is fragile, and a gap is not a mistake. We then need
+          a tolerance, chosen before looking at the result.
+      - motCle: justified tolerance
+        phrases:
+          - "Which tolerance should we choose? Let us count the roundings. As long as r ≤ 0.25, a new
+            temperature is a weighted mean of the old ones: an error already there does not grow."
+          - So for our formula, each step adds at most 3 · M · ε. M is the largest temperature, all being
+            between 0 and M, and ε = 2.2 × 10⁻¹⁶, the machine epsilon of doubles. After K steps, at most K
+            times that.
+          - "With K = 360 and M = 100 °C: 2.4 × 10⁻¹¹ °C. A larger gap does not come from rounding alone."
+        formule: tolerance = 3 · K · M · ε
+        formuleTex: \text{tolerance} = 3 \, K \, M \, \varepsilon
+        image:
+          fichier: 25-tolerance.webp
+          credit: originale
+          alt: "A log scale of gaps, in °C, from 10⁻¹⁶ to 100. On the left, in green, the zone of possible roundings, up
+            to 2.4 × 10⁻¹¹. Beyond it, in red, another cause. A blue mark, at 10⁻², shows what the study
+            needs. Title: how far can rounding go?"
+        enSavoirPlus: >-
+          ## The count for one step
+
+
+          Each operation rounds by at most ε/2 times its result. In units of M · ε/2, at worst:
+
+
+          - adding the neighbours: 2 + 3 + 4 = 9
+
+          - multiplying by 4: 0, it is exact
+
+          - the subtraction: 4, total 13
+
+          - multiplying by r = 0.24: 3.1, plus 1
+
+          - the last addition: 1
+
+
+          = 3.1 + 1 + 1 = 5.1 < 6
+
+
+          Six times M · ε/2 is 3 · M · ε.
+
+
+          ## Between two programs
+
+
+          Each can drift its own way: the tolerance between them doubles.
+
+
+          ## Two tolerances, two questions
+
+
+          A thermal study may be content with 0.01 °C. That tolerance says whether the result is useful. The
+          rounding one says whether the program really does the intended calculation. It is far stricter, and
+          catches mistakes the other would let through.
+      - motCle: exact solution of the scheme
+        phrases:
+          - "Comparing two programs is not enough if they share the same mistake. There is a starting state
+            whose future we know: a bump of 100 °C at the centre, made of two sines, with edges at 0 °C."
+          - "At each step, the scheme multiplies the whole bump by the same number: 0.99704 here. After 360
+            steps, the centre must be 34.41 °C."
+          - "The Numba version gets there, within the tolerance: “ok”. If N and T are the same array by
+            mistake, the centre falls to 12.88 °C. The gap, 21.53 °C, gives the mistake away."
+        code: code/06-verifier.py
+        image:
+          fichier: 26-exacte.webp
+          credit: originale
+          alt: "Section through the middle of the plate: temperature against the node, from 0 to 40. A grey dashed bump,
+            start, rises to 100 °C. A green bump, after 360 steps, rises to 34.41. A red bump, a single array,
+            rises to 12.88. Title: a bump whose future is known."
+        enSavoirPlus: >-
+          ## The magic number
+
+
+          For a square plate with 41 nodes per side, that is 40 intervals, the factor for one step is:
+
+
+          = g = 1 − 8 r sin²(π/80)
+
+          g = 0.99704
+
+
+          = 100 × 0.99704³⁶⁰ ≈ 34.4 °C
+
+
+          The program keeps all the digits of g, and finds 34.41. For this starting state, the calculation is
+          exact, up to rounding.
+
+
+          ## What this test sees, or misses
+
+
+          It sees a wrong index, a single array, a wrong type: in float32, the gap exceeds the tolerance for
+          doubles.
+
+
+          It does not say whether the scheme describes heat well. For that, “C++ for scientific computing”
+          compares with the solution of the equation, on finer and finer grids.
+
+
+          ## The words of the program
+
+
+          - depart, exact: the bump at the start and at the end
+
+          - seul (alone): true if N and T are the same array
+
+          - ecart: gap
+      - motCle: fastmath
+        phrases:
+          - Numba’s option “fastmath=True” allows calculations to be rearranged, so a sum can be vectorised.
+            But it also promises the compiler that there will never be a nan, the “not a number” value.
+          - "Yet a broken sensor often gives nan. Our function takes the mean of 1,000 measurements at 20 °C,
+            one of them broken, skipping the nans. Without the option: 20.0 °C over 999 measurements."
+          - "With it, on our computer: nan, over 1,000 measurements. The test that set the fault aside has
+            disappeared, with no message."
+        image:
+          fichier: 27-fastmath.webp
+          credit: originale
+          alt: "Title: the test has vanished. At the top, a row of measurements: 20, 20, nan, 20, 20. On the left, in
+            green, @njit: 999 values, mean 20.0. On the right, in red, fastmath=True: 1000 values, mean nan."
+        enSavoirPlus: >-
+          ## A finer permission
+
+
+          Instead of True, Numba accepts a list of permissions. With only “reassoc” (rearrange) and “nsz”
+          (ignore the sign of zero), our function keeps its test: 20.0 °C over 999 measurements. The simple
+          sum is still vectorised.
+
+
+          This allows what is needed, and nothing else.
+
+
+          ## Why is no program shown?
+
+
+          What fastmath does depends on the compiler and the processor. An output seen here may change
+          elsewhere. So we report a test, without turning it into a rule.
+
+
+          ## For the heat step
+
+
+          fastmath changed the last bits, by less than 10⁻¹² °C on our plates, within the tolerance. The gain
+          in speed did not clearly rise above the noise of our measurements. Here, the risk is not worth it.
+      - motCle: keep Python, compile the kernel
+        phrases:
+          - How can you keep Python and gain the speed of C? By compiling only the loop where the time goes,
+            with Numba, or with C++ plugged in through ctypes.
+          - "On our computer, one step on a million nodes goes from about 10 ms, with the best NumPy, to 4 ms:
+            2 to 3 times faster, not a hundred. On 10,000 nodes, about 8 times. Numba pays for itself after
+            300 to 4,000 steps in the first case, and at least tens of thousands in the second."
+          - "Check before you time: here, same bits, and the exact solution recovered."
+        image:
+          fichier: 28-reponse.webp
+          credit: originale
+          alt: "Title: keep Python, compile the kernel. Three boxes in a chain: Python prepares, compiled kernel
+            computes, Python plots. Below, a million nodes, one step: NumPy 10 ms, compiled 4 ms. At the
+            bottom: same bits, checked."
+        enSavoirPlus: >-
+          ## Five questions before compiling
+
+
+          - the profile: does this loop take most of the time?
+
+          - the opponent: has the best NumPy been tried already?
+
+          - the number of steps: is it past the break-even point?
+
+          - the limit: is it the calculation, or the transport?
+
+          - the proof: which test would fail if the result were wrong?
+
+
+          ## When not to compile anything
+
+
+          A calculation run once, over a few steps. A line of NumPy that is enough. A function already
+          provided by SciPy. Compiling would then add waiting and possible mistakes.
+
+
+          ## And next?
+
+
+          Everything here happened on a single core. The processor behind our measurements has eight. Sharing
+          the plate between them is the subject of another lesson, on parallelism.
+    questions:
+      - question: After a speed-up, two programs differ by 3 × 10⁻⁶ °C after 360 steps, in doubles, with M = 100 °C.
+          The study only needs 0.01 °C. Are you reassured?
+        reponse: "Not yet. Between two programs, rounding explains at most 2 × 2.4 × 10⁻¹¹ °C. The gap is more than
+          60,000 times larger: it has another cause, for example an array left in float32. It must be found,
+          even if the result looks usable."
+      - question: The number of steps is doubled. What happens to the tolerance on the “justified tolerance” card?
+        reponse: "It doubles: 4.8 × 10⁻¹¹ °C for 720 steps and M = 100 °C. It is a worst-case limit; the real gap is
+          often much smaller, because roundings partly cancel out."
+      - question: "A colleague compares their Numba version with their Python version: zero gap. They conclude that
+          the program is right. What do you tell them?"
+        reponse: Equality shows that compiling changed nothing, on this case. But both versions share the same
+          formula, and so the same mistakes. An independent reference is still needed, like the bump whose
+          future is known.
