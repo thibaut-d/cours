@@ -78,8 +78,8 @@ const carte = z
     points: z.array(z.string()).optional(),
     formule: z.string().optional(),
     simulation: z.enum([...simulations, ...simulateurs] as [string, ...string[]]).optional(),
-    // Programme Python montré sur la carte ; sa sortie, vérifiée par scripts/verifier-code.mjs, est dans le .txt voisin.
-    code: z.string().regex(/^code\/[a-z0-9-]+\.py$/).optional(),
+    // Programme Python ou C++ montré sur la carte ; sa sortie, vérifiée par scripts/verifier-code.mjs, est dans le .txt voisin.
+    code: z.string().regex(/^code\/[a-z0-9-]+\.(py|cpp)$/).optional(),
     formuleTex: texte.optional(),
     profil: z.object({
       nom: texte,

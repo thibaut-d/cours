@@ -12,6 +12,11 @@ const avecImage = (etiquettes: unknown) => ({
 });
 
 describe('leconSchema', () => {
+  it('accepte un programme Python ou C++ du dossier code, rien d’autre', () => {
+    const avecCode = (code: string) => ({ ...base, chapitres: [{ titre: 'c', cartes: [{ motCle: 'm', code }] }] });
+    for (const code of ['code/01-pas.py', 'code/01-grille.cpp']) expect(leconSchema.safeParse(avecCode(code)).success).toBe(true);
+    for (const code of ['code/01-pas.sh', 'code/01-pas.cpp.txt', '../01-pas.py', 'code/01pas']) expect(leconSchema.safeParse(avecCode(code)).success).toBe(false);
+  });
   it('conserve le mot-clé entier et refuse les séparations ambiguës ou les lettres perdues', () => {
     const avecDecoupage = (decoupage: string) => ({
       ...base,

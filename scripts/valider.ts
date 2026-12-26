@@ -82,7 +82,7 @@ for (const fichier of fichiers) {
         problemes.push(`image utilisée par aucune carte (ligne « image: » perdue ?) : ${o}`);
       }
       for (const programme of r.data.chapitres.flatMap((chap) => chap.cartes.flatMap((c) => c.code ?? []))) {
-        for (const f of [programme, programme.replace(/\.py$/, '.txt')]) {
+        for (const f of [programme, programme.replace(/\.(py|cpp)$/, '.txt')]) {
           if (!existsSync(join(dirname(fichier), f))) problemes.push(`programme ou sortie introuvable : ${f}`);
         }
       }
