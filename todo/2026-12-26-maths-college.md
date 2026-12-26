@@ -1,7 +1,8 @@
 # Maths du collège : les leçons manquantes, de la 5e à la 3e
 
 Demande de l’auteur du 26 décembre 2026 : préparer le plan des leçons de maths qui manquent au collège.
-**Plan à valider par l’auteur. Aucune leçon n’est commencée.** [Retour au suivi](../TODO.md).
+**En attente de crédits : l’auteur a remis l’écriture à plus tard, le 26 décembre 2026. Aucune leçon n’est commencée.**
+À la reprise, sur sa demande, commencer par la vague 1. [Retour au suivi](../TODO.md).
 
 Source : le [programme du cycle 4 de 2026](https://www.education.gouv.fr/sites/default/files/document/Annexe%202%20%E2%80%93%20Programme%20de%20math%C3%A9matiques%20pour%20le%20cycle%204-480716.pdf),
 lu en entier. La sixième a déjà [ses douze leçons](2026-12-22-maths-sixieme.md).
