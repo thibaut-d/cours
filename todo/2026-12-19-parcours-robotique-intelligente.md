@@ -307,5 +307,7 @@ toutes réécrites. En ligne en brouillon. Reste à faire :
   déjà publié, garde ses cartes.
 - [x] Formules des compléments et des exercices relues dans les 35 cours : chaque lettre est expliquée sur place, dans la carte ou plus tôt dans le cours.
 - [ ] Une douzaine de cartes gardent de 86 à 94 mots : un seul raisonnement, ou les phrases de fin de cours.
-- [ ] Le chapitre 3 du cours 29 compte 16 cartes : le couper en deux si l’auteur le trouve long. Textes anglais des cartes éclatées : structure et
+- [x] Chapitre 3 du cours 29 (16 cartes) coupé en deux, à la demande de l’auteur : « Toucher sans casser » (9 cartes) et « Insérer sans
+  forcer » (7 cartes). Aucune carte ni question changée.
+- [ ] Textes anglais des cartes éclatées : structure et
   nombres contrôlés, pas de seconde lecture complète.
