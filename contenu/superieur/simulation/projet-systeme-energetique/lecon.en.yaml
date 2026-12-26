@@ -1,0 +1,1312 @@
+# Leçon en brouillon (vague 8, leçon J9, projet : étude de cas menée devant le lecteur, sans travail de code à faire).
+# Prérequis : T5 (programme linéaire, prix marginaux), T7 (horizon glissant), T6 (front de Pareto), V4 (sensibilité), E1 (circuits, puissance).
+# Cas inventé : 4 kWc à plat, maison 10,65 kWh par jour, achat 15 / 25 / 40 c, vente 8 c, 95 % à la charge et à la décharge, puissance = taille / 2, 1 000 € + 500 € par kWh, 15 ans ou 6 000 cycles.
+# Règle de décision inventée : plus petite dépense par an, au moins 30 € de gain moyen, gain dans 9 années sur 10.
+# Protocole : 12 réglages par pilote sur 4 années (graine 2026), jugement sur 10 autres (graine 2027), mêmes jours pour tous ; quarts d’heure : 4 années (graine 2027, à-coups graine 2028), réglages inchangés ; autres années : graines 2026, 2030 et 2031.
+# Lettres : p et N de T7, μ de T5 ; a achat, v vente, c charge, d décharge, s soleil, m maison (kW), E stock et B taille (kWh).
+# Nombres : scripts/simulation/projet-systeme-energetique.py, code/ et le simulateur. taille.py part de factures arrondies : 480 € à 7,5 kWh (479 sans arrondi).
+titre: Optimising an energy system
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 106
+langue: en
+statut: brouillon
+resume: "Panels, battery and grid. When to charge, when to sell, and should we buy the battery? A case study:
+  hourly balances, a linear program, weather that proves the forecast wrong, then a choice and what overturns
+  it."
+sources:
+  - libelle: PVEducation · height of the sun by time, date and latitude
+    url: https://www.pveducation.org/pvcdrom/properties-of-sunlight/elevation-angle
+  - libelle: "European Commission, PVGIS · user manual: peak power and default losses of 14%"
+    url: https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis/getting-started-pvgis/pvgis-user-manual_en
+  - libelle: "US public energy laboratory · home batteries, 2025: 85% round trip, 15 years, maintenance at 4% of
+      the price per year"
+    url: https://atb.nlr.gov/electricity/2025/residential_battery_storage
+  - libelle: "Figgener et al. · Nature Energy, 2024 (abstract): 21 home batteries followed for up to eight years,
+      2 to 3 points of capacity lost per year"
+    url: https://ideas.repec.org/a/nat/natene/v9y2024i11d10.1038_s41560-024-01620-9.html
+  - libelle: "Simultaneous charging and discharging in a linear program · preprint, 2025: positive, zero and
+      negative prices"
+    url: https://arxiv.org/abs/2508.12999v1
+  - libelle: "Predictive control and hourly averages · preprint, 2025: fifteen German houses replayed minute by
+      minute"
+    url: https://arxiv.org/abs/2510.25373
+  - libelle: "Ruddick et al. · preprint, 2024: simple rules and predictive control in four houses reproduced in a
+      laboratory"
+    url: https://arxiv.org/abs/2408.07435
+  - libelle: "Pérez-Piñeiro, Skogestad and Boyd · preprint, 2023: one house in Trondheim, one year, a tariff that
+      counts peaks"
+    url: https://arxiv.org/abs/2307.07580
+  - libelle: "SciPy 1.16 · linprog: marginal prices returned with the solution"
+    url: https://docs.scipy.org/doc/scipy-1.16.0/reference/generated/scipy.optimize.linprog.html
+introduction: >-
+  A house has solar panels. A battery would keep the noon sun for the evening. When should we charge it, when
+  is it better to sell? And is it worth its price?
+
+
+  This lesson is a case study, carried out in front of you from the specification to the decision. We do the
+  accounts hour by hour, look for the cheapest plan, then confront it with a forecast that is wrong and with
+  well-tuned simple rules.
+
+
+  You mainly need “Linear and quadratic programs” and “Optimal control and model predictive control”.
+  “Combinatorial, evolutionary and multi-objective optimisation” and “Sensitivity analysis” also help. Four
+  short Python programs are shown with their output. You can follow the whole lesson without reading them.
+
+
+  The house, the weather, the prices and the battery are invented. We learn a method; this is not buying
+  advice.
+chapitres:
+  - titre: The specification
+    introduction: A house has solar panels. Someone offers it a battery. Before any calculation, let us write down
+      what we know, what we want and what would make us say no.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the question
+        phrases:
+          - At noon, the panels give more than the house uses. In the evening, they give nothing, and
+            electricity is expensive.
+          - A battery would keep the noon energy for the evening. But it has to be bought, it wears out and it
+            loses a little energy.
+          - "So there are two questions. With a battery, when to charge, when to sell? And first: which size,
+            or none at all? Place your bet. The last card answers."
+        image:
+          fichier: 01-maison.webp
+          credit: originale
+          alt: "Title: keep the noon sun for the evening? A sun and panels on the left, a house in the middle, a battery
+            with a question mark below, the grid on the right. Arrows link the house to the other three. At
+            the bottom: an invented house."
+        enSavoirPlus: >-
+          ## A case study
+
+
+          The tools come from other lessons: the linear program, the receding horizon, the Pareto front,
+          sensitivity analysis. Here, we put them together to decide.
+
+
+          ## Five steps
+
+
+          - specification: the data and the decision rule
+
+          - model: an energy balance for every hour
+
+          - plan: the cheapest one, if everything is known
+
+          - weather: steering with a forecast that is wrong
+
+          - size: choosing the battery, or none
+
+
+          ## What this is not
+
+
+          This is not buying advice. The house, the tariff and the battery are invented. We learn to
+          calculate, and to see what overturns the answer.
+      - motCle: the reference day
+        phrases:
+          - "Here is a day in March, under a hazy sky. The house uses 10.65 kWh. The panels produce 10.8:
+            almost the same."
+          - Yet without a battery, it must buy 6.4 kWh, because the sun and the needs do not come at the same
+            hours. And 6.55 kWh of sun go to the grid.
+          - So the daily total is not enough. We must count hour by hour.
+        image:
+          fichier: 02-journee.webp
+          credit: originale
+          alt: "Title: same total, different hours. Two stepped curves from 0 to 24 h, in kW. In orange, sun 10.8 kWh: a
+            bump from 06:00 to 18:00, 1.4 kW at most. In blue, house 10.65 kWh: low in the daytime, 1.1 kW at
+            most between 18:00 and 22:00. At the bottom: 6.4 kWh to buy, 6.55 to sell."
+        enSavoirPlus: >-
+          ## Where the sun comes from
+
+
+          The panels are rated at 4 kW peak: their power under 1,000 W of sunlight per m². We assume they lie
+          flat, at a latitude of 45°. In clear weather, with h the height of the sun:
+
+
+          = power = 4 × 0.85 × sin h
+
+
+          0.85 accounts for losses. PVGIS, the European Commission’s tool, suggests 14% of losses by default,
+          before those due to heat. Our formula leaves out haze and heat: it is simple, not exact.
+
+
+          We then multiply by a sky factor: 0.6 for this hazy day.
+
+
+          ## Where the house comes from
+
+
+          From an invented profile, without heating or an electric car. Over the year, it uses about 3,870
+          kWh.
+      - motCle: the tariff
+        phrases:
+          - The buying price changes during the day. From midnight to 06:00, 15 cents per kWh. From 18:00 to
+            22:00, 40 cents. The rest of the time, 25.
+          - Spare sun sells for 8 cents, at any hour.
+          - So selling always earns less than buying costs. A noon kWh is worth 8 cents if we sell it, and
+            about 36 if we keep it for the evening, losses included. That is what a battery can gain.
+        image:
+          fichier: 03-tarif.webp
+          credit: originale
+          alt: "Title: four prices. A staircase in cents per kWh from 0 to 24 h: 15 at night until 06:00, 25 in the
+            daytime, 40 from 18:00 to 22:00, then 25. Below, a dashed green line: selling, 8. At the bottom:
+            cents per kWh, invented."
+        enSavoirPlus: >-
+          ## Without a battery, the reference day
+
+
+          The house buys 1.5 kWh at night, 1.2 kWh at 25 cents and 3.7 kWh in the evening. It sells 6.55 kWh:
+
+
+          = 1.5 × 15 = 22.5
+
+          1.2 × 25 = 30
+
+          3.7 × 40 = 148
+
+          6.55 × 8 = 52.4
+
+
+          The bill is 200.5 − 52.4 = 148.1 cents.
+
+
+          ## An invented tariff
+
+
+          Real tariffs change from one country and one year to the next. Some wholesale prices even become
+          negative: a card in chapter 3 deals with that.
+
+
+          The standing charge does not appear here: we assume it is the same with and without a battery.
+      - motCle: the batteries on offer
+        phrases:
+          - "Four sizes are on offer: 2.5, 5, 7.5 or 10 kWh. A 5 kWh battery gives or takes at most 2.5 kW:
+            half its size, in every case."
+          - "Invented price: €1,000 to install, plus €500 per kWh. So €3,500 for 5 kWh."
+          - We assume it lasts 15 years, or 6,000 cycles if that comes first. One cycle means giving back its
+            full size once.
+        formule: price = 1,000 + 500 · size
+        formuleTex: \text{price} = 1{,}000 + 500 \times \text{size}
+        image:
+          fichier: 04-batterie.webp
+          credit: originale
+          alt: "Title: four sizes, four prices. Four batteries, taller and taller: 2.5 kWh, €2,250; 5 kWh, €3,500; 7.5
+            kWh, €4,750; 10 kWh, €6,000. At the bottom: 15 years, or 6,000 cycles."
+        enSavoirPlus: >-
+          ## Are these assumptions reasonable?
+
+
+          The US public energy laboratory also uses 15 years for a home battery. It counts 85% of the energy
+          given back; we take 90%. It adds maintenance at 4% of the price per year; we count none. The last
+          chapter tries both values.
+
+
+          ## Real wear
+
+
+          A team in Aachen followed 21 home batteries for up to eight years. On average they lost 2 to 3
+          points of capacity per year.
+
+
+          At 2.5 points per year for 15 years, 62.5% would remain at the end, and 81% on average:
+
+
+          = (100 + 62.5) / 2 = 81.25
+
+
+          We first calculate with a new battery, then with 80% of its size.
+      - motCle: the decision rule
+        phrases:
+          - The yearly cost is the electricity bill plus the price of the battery, shared over its years of
+            life. Interest and maintenance will come in the last chapter.
+          - We pick the battery with the smallest yearly cost, on two conditions. It must save at least €30 a
+            year on average. And it must save money in at least 9 simulated years out of 10.
+          - Otherwise, no battery. These thresholds are a choice; we shall try changing them.
+        formule: yearly cost = bill + price / lifetime
+        formuleTex: \text{yearly cost} = \text{bill} + \dfrac{\text{price}}{\text{lifetime}}
+        image:
+          fichier: 05-regle.webp
+          credit: originale
+          alt: "Title: the decision rule. Three boxes linked by arrows: smallest yearly cost; saves €30 a year?; in 9
+            years out of 10? Passing both leads to buy; failing either leads to no battery. At the bottom:
+            cost = bill + price ÷ lifetime."
+        enSavoirPlus: >-
+          ## An example
+
+
+          A 5 kWh battery costs €3,500 and lasts 15 years:
+
+
+          = 3,500 / 15 = €233 a year
+
+
+          So it must cut the bill by at least €263 a year to be chosen.
+
+
+          ## Why €30?
+
+
+          A saving of a few euros vanishes at the first breakdown. The margin is a choice. Someone else would
+          take another one, and say so.
+
+
+          ## What the rule leaves out
+
+
+          Money spent today no longer earns interest. We neglect that cost here, and the last chapter adds it.
+          The rule also ignores power cuts, pollution and the pleasure of being self-sufficient.
+          Self-sufficiency will get its own card.
+      - motCle: the protocol
+        phrases:
+          - "A badly steered battery is worth little. So we try several controllers: two simple rules, a rule
+            that reads the forecast, a plan fixed the day before, a plan redone every hour."
+          - Each controller that can be tuned tries 12 settings on 4 randomly drawn years. The best one is
+            judged on 10 other years, the same for all.
+          - "One last controller knows the future. It cannot exist: it serves as a bound."
+        image:
+          fichier: 06-protocole.webp
+          credit: originale
+          alt: "Title: same weather for everyone. On the left: 4 years to tune, 12 settings each. An arrow leads to the
+            right: 10 new years to judge. Below, five boxes: 2 simple rules, rule + forecast, day-ahead plan,
+            hourly plan, and in grey knows the future: a bound."
+        enSavoirPlus: >-
+          ## How a year is drawn
+
+
+          A year is 52 weeks, each at its own date. Every day gets a randomly drawn sky, a little like that of
+          the day before. The hours vary around it. The house also changes from one day and one hour to the
+          next.
+
+
+          Every week is drawn separately and starts with an empty battery. So the years are more alike than
+          real years would be.
+
+
+          ## The weather forecast
+
+
+          By midnight at the latest, it gives the average sky of each day. It makes errors: their standard
+          deviation is 0.15, for a sky that goes from 0.1 to 1.
+
+
+          ## Why separate tuning and judging?
+
+
+          A setting chosen on some days has benefited a little from their luck. Judging it on the same days
+          would flatter it.
+    questions:
+      - question: A 2.5 kWh battery costs €2,250 and lasts 15 years. It cuts the bill by €170 a year. Does the rule
+          choose it?
+        reponse: No. It costs 2,250 / 15 = €150 a year. So it saves only €20 a year, less than the €30 required.
+      - question: "A salesperson says: “Your panels produce as much as you use. So you buy almost nothing.” What do
+          you answer?"
+        reponse: "They compare totals. On the reference day, the totals are almost equal, and the house still buys 6.4
+          kWh: the sun is missing in the evening and at night. We must count hour by hour."
+      - question: Why keep in the study a controller that knows the future, since it cannot exist?
+        reponse: It gives the lowest possible bill with this battery. If a real controller comes close, looking for
+          better is pointless. If it is far off, a better forecast or a better calculation may help. But we
+          are not allowed to report its savings as a result.
+  - titre: The model and its balances
+    introduction: Energy is neither created nor destroyed. Every hour, what enters the house must equal what
+      leaves it. Two lines of calculation are enough, provided we do not mix up the units.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: power and energy
+        phrases:
+          - "The kW measures a flow: how fast energy passes. The kWh measures a quantity: what has passed."
+          - "2.5 kW for 2 hours gives 5 kWh. So a battery has two limits: its size, in kWh, and its power, in
+            kW."
+          - "We move forward hour by hour. In one hour, 1 kW gives 1 kWh: the two numbers are equal. This is
+            handy, and a trap if we change the time step."
+        formule: energy (kWh) = power (kW) × time (h)
+        formuleTex: \begin{gathered} \text{energy (kWh)} = \\ \text{power (kW)} \times \text{time (h)} \end{gathered}
+        image:
+          fichier: 07-unites.webp
+          credit: originale
+          alt: "Title: a flow fills a store. On the left, a tap and its jet: power, 2.5 kW. In the middle, 2 hours. On
+            the right, a full tank: energy, 5 kWh. At the bottom: a battery has both limits."
+        enSavoirPlus: >-
+          ## With a quarter-hour step
+
+
+          1 kW for a quarter of an hour gives only 0.25 kWh:
+
+
+          = 1 × 0.25 = 0.25 kWh
+
+
+          A program that forgets this factor fills the battery four times too fast.
+
+
+          ## What about the coulomb?
+
+
+          “Electricity and circuits” defines power as voltage times current. A battery is also described by
+          its charge, in ampere-hours. Here, energy is enough, because energy is what we pay for.
+
+
+          ## An order of magnitude
+
+
+          5 kWh is a 1 kW heater running for 5 hours. Our house uses about 10.6 per day.
+      - motCle: balance of the house
+        phrases:
+          - "Every hour, three flows come in: the sun s, the purchase a and the battery’s discharge d. Three
+            flows go out: the house’s use m, the sale v and the battery’s charge c."
+          - All six are powers, in kW. What comes in equals what goes out.
+          - "Example at 13:00: 1.3 of sun, 0.4 for the house, 0.9 into the battery. Nothing to buy, nothing to
+            sell."
+        formule: s + a + d = m + v + c
+        formuleTex: s + a + d = m + v + c
+        image:
+          fichier: 08-bilan.webp
+          credit: originale
+          alt: "Title: in = out, every hour. In the middle, a house. On the left, three arrows come in: s sun, a buy, d
+            discharge. On the right, three arrows go out: m use, v sell, c charge. At the bottom: 1.3 + 0 + 0
+            = 0.4 + 0 + 0.9."
+        enSavoirPlus: >-
+          ## A balance without a store
+
+
+          The house itself keeps nothing: for it, in = out. This is the balance of “From balances to local
+          equations”, without a storage term. The store is in the battery, on the card “energy in the
+          battery”.
+
+
+          ## Where the letters come from
+
+
+          They come from French: a for “achat” (purchase), v for “vente” (sale), m for “maison” (house). c, d
+          and s stand for charge, discharge and sun.
+
+
+          ## Letters already taken
+
+
+          - s: a temperature shortfall in “Optimal control and model predictive control”
+
+          - a and b: the room’s coefficients, in the same lesson
+
+          - c: a number of counters or lanes in queues
+
+          - m and v: a mass and a speed in mechanics
+      - motCle: energy in the battery
+        phrases:
+          - E is the energy kept in the battery, in kWh. Charging stores 95% of what we give it. To get 1 kWh
+            out, we must take out 1/0.95 = 1.05.
+          - So a kWh that goes in and comes back returns 0.95 × 0.95 = 0.90. The rest becomes heat.
+          - E stays between 0 and the size B. The charge c and the discharge d never exceed B/2, in kW.
+        formule: E after = E before + 0.95·c − d/0.95; 0 ≤ E ≤ B
+        formuleTex: \begin{gathered} E_{\text{after}} = E_{\text{before}} + 0.95\,c - \dfrac{d}{0.95} \\ 0 \le E \le B
+          \end{gathered}
+        image:
+          fichier: 09-stock.webp
+          credit: originale
+          alt: "Title: ten percent lost on the way. Three bars, shorter and shorter: in, 1.00 kWh; stored, 0.95 kWh;
+            back, 0.90 kWh. Between them, two small red arrows: heat. At the bottom: 0.95 × 0.95 = 0.90."
+        enSavoirPlus: >-
+          ## An example
+
+
+          The battery holds 2 kWh. We charge at 1 kW for an hour, then give back 0.5 kW for an hour:
+
+
+          = 2 + 0.95 × 1 = 2.95
+
+          2.95 − 0.5 / 0.95 = 2.42
+
+
+          ## Why two efficiencies?
+
+
+          Energy is lost when converting the current one way, then the other. With a single number, applied on
+          the way out, the store would be badly described in between.
+
+
+          ## What the formula leaves out
+
+
+          - rest: the battery loses a little charge
+
+          - low power: efficiency often drops
+
+          - age: the size shrinks
+
+
+          E is the error elsewhere in the course. Here, it is always an energy.
+      - motCle: self-consumption
+        phrases:
+          - "The simplest rule: if there is too much sun, charge; if there is too little, discharge. It looks
+            at neither the time, nor the price, nor the weather."
+          - The program bilan.py applies it to the reference day, without a battery, then with 3 kWh. The
+            purchase a drops from 6.40 to 3.55 kWh, and the bill from 148.1 to 60.9 cents.
+          - Every hour, it checks that what comes in equals what goes out. Over the day, 0.31 kWh are lost as
+            heat.
+        code: code/bilan.py
+        image:
+          fichier: 10-auto.webp
+          credit: originale
+          alt: "Title: too much sun? charge. too little? discharge. A green curve, the store E from 0 to 24 h: zero
+            until 08:00, rising to 3 kWh around noon, a plateau labelled full: the rest is sold, then falling
+            to zero at 21:00. At the bottom: bill: 148.1 → 60.9 cents."
+        enSavoirPlus: >-
+          ## Reading the output
+
+
+          Each line gives the day’s totals, in kWh: purchase, sale, charge, discharge, energy left at
+          midnight, losses (“pertes”). The bill is in cents.
+
+
+          ## Checking the losses
+
+
+          Charge minus discharge minus what is left:
+
+
+          = 3.16 − 2.85 − 0 = 0.31
+
+
+          And a round trip loses 9.75% of the charge:
+
+
+          = 3.16 × 0.0975 = 0.31
+
+
+          ## Reading the program
+
+
+          - soleil, maison, prix: sun, house, price
+
+          - reste: sun minus house, in kW
+
+          - c: the smallest of three numbers, the surplus, the power and the free room
+
+          - assert: stops everything if the balance does not add up
+
+
+          This check would catch a forgotten flow or a wrong sign. It would not catch a wrong efficiency: the
+          balance of the house does not contain E.
+      - motCle: "your turn: when to charge?"
+        phrases:
+          - Here is the same house. A calculation looks for the cheapest day. It knows the sky and the tariff
+            in advance, and the battery is empty at midnight.
+          - At night, electricity costs 15 cents. At noon, spare sun is worth only 8 cents. But in the morning
+            and evening, we must buy at 25 or 40.
+          - The sky will be clear. When will the battery charge? Predict, then run.
+        simulation: quand-charger-la-batterie
+        image:
+          fichier: 11-essai.webp
+          credit: originale
+          alt: "Title: when will it charge? A timeline from 0 to 24 h with four zones: night 15, morning 25, a sun in
+            the middle with spare sun: 8, evening 40. An empty battery at the start, then three question
+            marks. At the bottom: guess first, then try."
+        enSavoirPlus: >-
+          ## Useful trials
+
+
+          - the three skies: compare what the battery takes in before 06:00
+
+          - 5 then 10 kWh, clear sky: compare the two bills
+
+          - evening price, 25 then 40: the bill changes without a battery and with 2.5 kWh; with 5 and 10 kWh,
+          it does not move, because the battery covers the whole evening
+
+
+          ## What the simulator assumes
+
+
+          Everything is known in advance, which never happens. Energy left at midnight is worth nothing: so
+          the calculation ends the day with an empty battery.
+
+
+          Between two hours at the same price, several plans cost the same. The simulator shows one of them:
+          the one that charges latest. Only the quantities taken at each price and the bill matter.
+    questions:
+      - question: At 20:00, the sun has set. The house uses 1 kW, and the battery gives back 0.6 kW. What are a and v?
+          By how much does E fall during the hour?
+        reponse: The balance gives 0 + a + 0.6 = 1 + v + 0. We buy a = 0.4 kW and v = 0. The store falls by 0.6 / 0.95
+          = 0.63 kWh.
+      - question: An advert says “10 kW battery”. What is missing to know whether it covers the evening?
+        reponse: Its size in kWh. 10 kW is a flow. With 2 kWh stored, it would be empty in 12 minutes at full power.
+      - question: For one day, a program returns a charge of 5 kWh, a discharge of 4.9 kWh, and a battery empty at the
+          start and at the end. Is that possible here?
+        reponse: No. With our efficiencies, 5 kWh charged return at most 5 × 0.9025 = 4.51. The program has forgotten
+          part of the losses.
+  - titre: The linear program
+    introduction: "The simulator found a plan. Where does it come from, and how do we know nothing is cheaper? The
+      whole model is made of sums and limits: it is a linear program. As a bonus, it gives the price of each
+      limit."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the cheapest plan
+        phrases:
+          - "We look for five numbers per hour: purchase a, sale v, charge c, discharge d and store E. Over a
+            day, that makes 120 unknowns."
+          - "The goal: the smallest bill, with p the buying price of the hour and 8 the selling price, in
+            cents."
+          - "The rules: the balance of the house and that of the store, every hour, plus the limits on size
+            and power. Everything is linear: if the calculation reports an optimum, no plan of this model is
+            cheaper."
+        formule: "the smallest: sum, hour by hour, of p·a − 8·v"
+        formuleTex: \min \sum_{\text{hours}} \left( p\,a - 8\,v \right)
+        image:
+          fichier: 12-programme.webp
+          credit: originale
+          alt: "Title: 5 unknowns × 24 hours. A grid of 5 rows and 24 columns; on the left, the letters a, v, c, d, E.
+            Below, three boxes: smallest bill; 2 balances per hour; limits: size, power. At the bottom: all
+            sums: a linear program."
+        enSavoirPlus: >-
+          ## Counting the rules
+
+
+          - equalities: 2 per hour, so 48
+
+          - size: E between 0 and B, every hour
+
+          - power: c and d between 0 and B/2
+
+          - signs: a and v at least zero
+
+
+          “Linear and quadratic programs” shows how such a problem is solved, and how prices prove the
+          optimum.
+
+
+          ## A hidden condition
+
+
+          Selling must earn less than buying costs. If the selling price rose to 16 cents, above the 15 of the
+          night, the plan would buy and resell without end. The calculation then answers “no minimum”. A limit
+          would be missing from the statement: the power of the connection.
+      - motCle: when storing pays
+        phrases:
+          - A kWh put aside returns only 0.90. So keeping energy pays if the price avoided later, times 0.90,
+            is above today’s price.
+          - Sun that would sell for 8 cents comes to 8.9 per kWh returned. The night at 15 cents comes to
+            16.6. Both beat the day at 25 and the evening at 40.
+          - The sun comes first, because it costs less. The night only serves when sun is short.
+        formule: price avoided × 0.90 > price paid
+        formuleTex: \text{price avoided} \times 0.90 > \text{price paid}
+        image:
+          fichier: 13-seuil.webp
+          credit: originale
+          alt: "Title: cost of 1 kWh given back. Four horizontal bars in cents: stored sun, 8.9; stored night, 16.6; day
+            price, 25; evening price, 40. The first two are green, the other two red. At the bottom: store if
+            the green bar is shorter."
+        enSavoirPlus: >-
+          ## The numbers
+
+
+          = 8 / 0.9025 = 8.86
+
+          15 / 0.9025 = 16.62
+
+          25 / 0.9025 = 27.70
+
+
+          Even buying at 25 cents in the day to give back at 40 in the evening pays: 12.3 cents per kWh
+          returned. The plan uses this when the promised sun does not come.
+
+
+          ## A rule that does not depend on the time step
+
+
+          “Optimal control and model predictive control” stored heat, which leaks a little more every hour.
+          Here, we assume the battery loses nothing at rest. So waiting does not change the rule: only the two
+          prices and the round trip matter.
+
+
+          ## What the rule does not say
+
+
+          It says whether an exchange pays, not how much of it we can do. Size and power take care of that.
+      - motCle: the plan for the reference day
+        phrases:
+          - Back to the hazy day and the 3 kWh battery, a little small. The program plan.py writes the 120
+            unknowns and calls linprog.
+          - The bill falls to 56.0 cents. Self-consumption gave 60.9, and the house without a battery 148.1.
+          - Where do these 4.9 cents come from? The plan charges 0.44 kWh at night, for the early morning. So
+            most of the saving comes from the battery itself. Here, the calculation adds only a little.
+        code: code/plan.py
+        image:
+          fichier: 14-plan.webp
+          credit: originale
+          alt: "Title: bill for the hazy day. Three bars in cents: no battery 148.1, self-use 60.9, best plan 56.0. At
+            the bottom: 3 kWh battery, day known in advance."
+        enSavoirPlus: >-
+          ## Checking the 4.9 cents
+
+
+          From 06:00 to 08:00, the house is short of 0.4 kWh. Buying it at 25 cents costs 10. Taking it at
+          night requires 0.4 / 0.9025 = 0.443 kWh:
+
+
+          = 0.443 × 15 = 6.65
+
+          10 − 6.65 = 3.35
+
+
+          The rest, 1.5 cents, comes from the evening. At 17:00, the simple rule gives back 0.1 kWh at 25
+          cents. The plan keeps it for the 40-cent hours:
+
+
+          = 0.1 × (40 − 25) = 1.5
+
+
+          ## Reading the program
+
+
+          Each row of “bilan” (balance) and “stock” (store) is a group of 24 equalities. The matrix I picks
+          the hour itself; np.eye(24, k=-1) picks the hour before. “facture” is the bill, “charge de nuit” the
+          night charge, “taille” the size, “essai” a trial.
+
+
+          The last three lines of the output are used by the next cards of this chapter.
+      - motCle: price of a stored kWh
+        phrases:
+          - "The calculation returns a price μ for each rule: what the bill would lose if we loosened it a
+            little. For the store, μ says what 1 kWh already in the battery is worth, at that hour."
+          - "At night, 15.8 cents: it avoids buying at 15. At noon, 8.4: it merely lets us sell more sun. In
+            the evening, 38: it replaces 0.95 kWh at 40."
+          - "A trial: with 0.1 kWh given at midnight, the bill falls by 1.58 cents. That is indeed 0.1 × 15.8."
+        image:
+          fichier: 15-stocke.webp
+          credit: originale
+          alt: "Title: what is 1 stored kWh worth? Three bars in cents: at night 15.8, at noon 8.4, in the evening 38.
+            Under each, a reason: saves buying at 15; sells sun at 8; saves 0.95 kWh at 40. At the bottom:
+            same energy, three prices."
+        enSavoirPlus: >-
+          ## Where these numbers come from
+
+
+          A kWh already stored has gone through the first loss. To replace it, we must buy 1/0.95 kWh; to use
+          it, we only get 0.95 out:
+
+
+          = 15 / 0.95 = 15.79
+
+          8 / 0.95 = 8.42
+
+          40 × 0.95 = 38
+
+
+          ## Why the price changes during the day
+
+
+          If the battery were neither empty nor full between two hours, the price would be the same: we could
+          move energy freely. It changes here because the battery empties in the morning and fills up in the
+          sun. This is the complementarity of “Linear and quadratic programs”.
+
+
+          ## Advice for steering
+
+
+          If we know μ, we know what to do: charge when energy costs less, discharge when it is worth more.
+      - motCle: price of one more kWh of battery
+        phrases:
+          - "What would we gain, that day, with 1 more kWh of battery? The calculation answers: 29.6 cents per
+            day."
+          - We keep 1 more kWh of sun, which we do not sell at 8 cents, and we avoid 0.95 kWh at 40.
+          - "This price holds from about 0.5 to 3.9 kWh. Beyond that, it falls to 15 cents, then to zero near
+            4.75 kWh: the evening is covered. Stretching the price too far would make us buy too big a
+            battery."
+        formule: 40 × 0.95 − 8 / 0.95 = 29.6 cents
+        formuleTex: 40 \times 0.95 - \dfrac{8}{0.95} = 29.6\ \text{cents}
+        image:
+          fichier: 16-taille.webp
+          credit: originale
+          alt: "Title: bill against battery size. A curve in cents, from 148 at 0 kWh to 17 from about 4.75 kWh. It
+            falls almost straight, then turns flat. A dashed line extends the slope: the price, stretched too
+            far. A point at 3 kWh: 56. A slope marked −29.6 per kWh. At the bottom: battery size (kWh)."
+        enSavoirPlus: >-
+          ## The program’s trial
+
+
+          With 3.1 kWh instead of 3, without changing the power, the bill falls by 2.958 cents. That is 0.1 ×
+          29.58.
+
+
+          Mind the sign: linprog returns a negative number, because more size makes the bill fall. The program
+          flips it.
+
+
+          ## A price for a single day
+
+
+          29.6 cents per day would make €108 a year, against €33 a year for a kWh bought for €500 and kept for
+          15 years. Tempting! But this price holds for that day, with 3 kWh. In winter, the sun is short; and
+          a large battery often stays half empty. So we must simulate years.
+
+
+          ## And with a finer step?
+
+
+          With steps of 30, 15 or 6 minutes, the price stays at 29.58 cents, and the night charge only goes
+          from 0.44 to 0.42 kWh. The price of power is zero: 1.5 kW is enough that day.
+      - motCle: charging and discharging at once
+        phrases:
+          - Nothing in our rules forbids charging and discharging during the same hour. Why does the plan not
+            do it?
+          - Because it wastes energy. Passing 1 kWh through the battery burns 0.10 of it. At 25 cents, we lose
+            2.4 cents for nothing.
+          - But if the price turns negative, we are paid to use energy. At −5 cents, wasting earns money, and
+            the calculation does it. So with negative prices, we must add a ban.
+        formule: cost of the waste = price × (1 − 0.9025)
+        formuleTex: \text{cost of the waste} = p \times (1 - 0.9025)
+        image:
+          fichier: 17-ensemble.webp
+          credit: originale
+          alt: "Title: charge and discharge at once? A battery with an arrow going in, 1 kWh, and an arrow coming out,
+            0.90 kWh; above, 0.10 kWh of heat. Below, two boxes: price 25: costs 2.4 cents, with a cross;
+            price −5: earns 0.5 cents, with an exclamation mark. At the bottom: a machine would do both at
+            once: forbid it."
+        enSavoirPlus: >-
+          ## The condition
+
+
+          As long as buying and selling prices are strictly positive, doing both always costs more. At a zero
+          price, it changes nothing: an equally good plan does without it. A 2025 paper proves these results,
+          and shows that a negative price is not always enough to create the problem: size and power matter
+          too.
+
+
+          ## Our trial
+
+
+          On the reference day, let us set buying and selling at −5 cents from 11:00 to 15:00, with 3 kWh. The
+          plan returned by linprog charges and discharges together during at least one of these hours.
+
+
+          ## How to forbid it
+
+
+          We add one whole-number choice per hour, 0 or 1: charge or discharge. This is no longer a linear
+          program, but a program with integers, as in “Combinatorial, evolutionary and multi-objective
+          optimisation”.
+    questions:
+      - question: The night price rises to 24 cents, the day stays at 25. Should we still charge at night for the
+          morning? And for the evening?
+        reponse: "The kWh returned comes to 24 / 0.9025 = 26.6 cents. That is more than 25: no for the morning. It is
+          less than 40: yes for the evening, if the sun will not be enough."
+      - question: At noon, a neighbour offers you 1 kWh already stored in your 3 kWh battery, for 10 cents. Do you
+          accept, on a day like the reference day?
+        reponse: "No. At noon, μ is 8.4 cents: the sun will fill the battery anyway. The same kWh at 20:00 would be
+          worth 38 cents. (The prices μ hold for small quantities; here, the answer is clear.)"
+      - question: The bill of the reference day goes from 27.9 cents with 4 kWh to 16.6 with 5 kWh. Compare with the
+          price of 29.6 cents per kWh. What happened?
+        reponse: The gain is only 11.3 cents for 1 kWh. The price of 29.6 held only up to 3.9 kWh. Beyond that, the
+          40-cent hours are already covered, and the extra kWh serves at 25 cents, then not at all.
+  - titre: Coping with uncertain weather
+    introduction: So far, the calculation knew the day in advance. In reality, at midnight, we only have a weather
+      forecast, and it makes errors. What is left of the fine plan? And does it still beat a simple rule?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: two ways of being wrong
+        phrases:
+          - "A 5 kWh battery. The forecast promises clear weather, and the sky stays grey. The plan charged
+            little at night: the day costs 171.0 cents. Knowing everything, 117.3."
+          - "The reverse: it promises grey, and the sky is clear. The plan filled the battery at night, and
+            the sun no longer fits in. The day costs 10.7 cents, instead of earning 28.3."
+          - "In both cases, we lose. And on that clear day, the simplest rule does better: it earns 24.4
+            cents."
+        image:
+          fichier: 18-erreurs.webp
+          credit: originale
+          alt: "Title: the forecast was wrong. Two groups of three bars, in cents. Promised sun, got grey: plan 171.0,
+            simple rule 212.4, knew it all 117.3. Promised grey, got sun: plan 10.7, simple rule −24.4, knew
+            it all −28.3. At the bottom: cents for the day; below zero, it earns."
+        enSavoirPlus: >-
+          ## The two days
+
+
+          The clear sky lets through 0.9 of the possible sun, the grey sky 0.2. The house itself is known
+          exactly. Without a battery, these days cost 217.7 and 101.5 cents.
+
+
+          ## What the error costs
+
+
+          - promised sun, missing: 171.0 − 117.3 = 53.7 cents
+
+          - surprise sun: 10.7 + 28.3 = 39.0 cents
+
+
+          Both errors cost, but not the same. So a good controller does not necessarily aim at the most likely
+          weather: it leans towards the side that costs less.
+
+
+          ## Hand-picked cases
+
+
+          These two days are extreme, picked to show the mechanism. They say nothing about how often errors
+          occur. The assessment over ten years will.
+      - motCle: redoing the plan every hour
+        phrases:
+          - This is the receding horizon. Every hour, we read the sky, correct the forecast, redo the plan to
+            the end, and follow only its first hour.
+          - Back to the promised sun that never came. The program glissant.py goes from 171.0 to 164.9 cents.
+            That is better, but far from the 117.3 of the plan that knew everything.
+          - "At 07:00, we can see that the sky is grey. But the 15-cent night is over: the error is understood
+            too late."
+        code: code/glissant.py
+        image:
+          fichier: 19-glissant.webp
+          credit: originale
+          alt: "Title: seen at 7 am, too late to buy at 15. A timeline: a purple zone from 0 to 6 h, 15 cents, then a
+            light zone, 25 cents. An eye at 7 am: the sky is grey! Below, three bars: plan kept 171.0, plan
+            redone 164.9, knew it all 117.3. At the bottom: cents for the day, 5 kWh."
+        enSavoirPlus: >-
+          ## Correcting the forecast
+
+
+          If the current hour gets four times less sun than expected, the next hour will probably get less
+          too. The program applies the error it reads to all the following hours, fading it by 20% per hour.
+
+
+          ## Where the 6 cents come from
+
+
+          The redone plan still buys a little during the day, at 25 cents, to avoid the evening at 40. The
+          card “when storing pays” said this exchange pays: 27.7 against 40.
+
+
+          ## Reading the program
+
+
+          The first part is the plan of plan.py, from hour t to midnight. A tiny penalty, 0.001 cents,
+          separates hours at the same price: without it, two machines could return two different plans. The
+          loop plays the day twice: “veille” is the day-ahead plan, “recalcul” the plan redone every hour.
+          “clair” is the clear sky, “gris” the grey one.
+      - motCle: well-tuned rivals
+        phrases:
+          - A simple rule need not be stupid. Ours reads the tariff and the forecast. At night, it fills the
+            battery, minus 75% of the spare sun expected, but never below zero. In the daytime, it keeps
+            everything for the evening.
+          - "The plan redone every hour has settings too. The best ones, over our 4 tuning years: look 12
+            hours ahead, and count on only 80% of the promised sun."
+          - So both methods have learned caution.
+        formule: level at 06:00 = B − 0.75 × expected surplus, at least 0
+        formuleTex: \begin{gathered} \text{level at 06:00} = \\ \max(0,\ B - 0.75 \times \text{surplus}) \end{gathered}
+        image:
+          fichier: 20-rivaux.webp
+          credit: originale
+          alt: "Title: leave room for the sun. Two batteries at 06:00. On the left, grey day ahead: almost full. On the
+            right, clear day ahead: almost empty, with the free part labelled room for the sun. At the bottom:
+            size − 75% of expected surplus, at least 0."
+        enSavoirPlus: >-
+          ## All the chosen settings, for 5 kWh
+
+
+          - self-consumption: no setting
+
+          - tariff rule: full at 06:00 in autumn and winter, no night charge the rest of the year; half kept
+          for the evening
+
+          - rule with forecast: the one on the card
+
+          - day-ahead plan: 48 h ahead, 80% of the promised sun
+
+          - hourly plan: 12 h ahead, 80%
+
+
+          The expected surplus is counted in stored kWh, so after a 5% loss. From 6.7 kWh promised, the level
+          is zero: this happens on about 7 days out of 10 in spring and summer.
+
+
+          ## The value of what is left
+
+
+          At the end of its horizon, a plan believes that remaining energy is worth nothing, and empties the
+          battery. So we tell it that a remaining kWh is worth 16 cents, roughly its replacement price at
+          night. This is the final cost of “Optimal control and model predictive control”.
+      - motCle: ten years, assessed
+        phrases:
+          - "Average bill per year, with 5 kWh, over ten new years. No battery: €573. Self-consumption: €305.
+            Tariff rule: €224. Rule with forecast: €209. Day-ahead plan: €255. Hourly plan: €198."
+          - "The controller that knows everything gets €164: nobody will reach it."
+          - The hourly plan wins in all ten years, but by only €8 to €15 over the rule with forecast. That
+            rule already gets 97% of the hourly plan’s cut in the bill.
+        image:
+          fichier: 21-bilan.webp
+          credit: originale
+          alt: "Title: bill per year, 5 kWh battery (€). Seven horizontal bars: no battery 573, self-use 305, day-ahead
+            plan 255, tariff rule 224, rule + forecast 209, hourly plan 198, and in grey knows the future 164.
+            At the bottom: mean of 10 years."
+        enSavoirPlus: >-
+          ## The spread
+
+
+          They all live through the same days: we compare year by year. The difference between the rule with
+          forecast and the hourly plan is €11.5 on average, with a standard deviation of €2.2.
+
+
+          ## The 97%
+
+
+          = 573 − 209 = €364
+
+          573 − 198 = €375
+
+          364 / 375 = 97%
+
+
+          The purchase price is not in it. Against the bound: 364 / 409 = 89%.
+
+
+          ## Information or calculation?
+
+
+          - reading the tariff: €305 → €224
+
+          - also reading the forecast: €224 → €209
+
+          - calculating a plan every hour: €209 → €198
+
+
+          ## And elsewhere?
+
+
+          A Brussels team compared simple rules and predictive control on four reproduced houses: a 0.6%
+          difference in cost. In a Norwegian study, with a tariff that punishes peaks, the calculation saved
+          almost three times as much as the best rule. So it depends on the tariff.
+      - motCle: what the hour hides
+        phrases:
+          - Within an hour, a cloud passes, an oven switches on. Our one-hour step wipes all that out. So let
+            us replay four years by quarter-hours, with these jolts.
+          - "If the plan adjusts the battery every quarter of an hour, it keeps a small, fragile lead: €227 a
+            year, against 242 for the rule with forecast and 597 without a battery."
+          - "If it fixes the power for the whole hour, it rises to €364. That is worse than self-consumption,
+            at 328: the plan is only worth having if it reacts fast."
+        image:
+          fichier: 22-quart.webp
+          credit: originale
+          alt: "Title: same plan, two ways to act. Five bars in euros per year: no battery 597, power fixed for 1 h 364
+            in red, self-use 328, rule + forecast 242, adjusts every 15 min 227 in green. At the bottom: 5
+            kWh, quarter-hour simulation."
+        enSavoirPlus: >-
+          ## Why fixing the power costs so much
+
+
+          The plan orders 0.6 kW of charge. A cloud passes: the battery buys what is missing from the grid.
+          And this power follows the forecast, not the measurement. Even without jolts, it would cost €258
+          over these four years, against 199.
+
+
+          The version that adjusts keeps only μ from the plan, the value of a stored kWh, and follows what it
+          measures.
+
+
+          ## Without a battery, €597
+
+
+          With a one-hour step, these years cost €572. The jolts add 25: we buy and sell within the same hour.
+
+
+          ## A study on real data
+
+
+          Researchers replayed five months of measurements in fifteen German houses. Judging with one-hour
+          averages, rather than minute by minute, inflated the lead of predictive control: 69% of that lead
+          vanished.
+
+
+          ## Why “fragile”?
+
+
+          Our jolts are invented, and a quarter of an hour still hides some. A €15 lead can be lost there.
+    questions:
+      - question: The forecast promises 4 kWh of surplus to store tomorrow. The battery holds 5 kWh. How far does the
+          rule with forecast fill it before 06:00? And if the promised surplus is 0.4 kWh?
+        reponse: "First case: 5 − 0.75 × 4 = 2 kWh. Second case: 5 − 0.3 = 4.7 kWh. With 4 kWh promised, it keeps a
+          reserve, because it believes only 75% of it. From 6.7 kWh promised, the result would fall below
+          zero: the level is then 0, and it charges nothing at night."
+      - question: "A company claims: “our calculation saves €409 a year with 5 kWh”. In our study, where would this
+          number come from, and what should be reported?"
+        reponse: "From the bound: 573 − 164 = €409, with a perfectly known future. No real controller gets it. The
+          hourly plan saves 573 − 198 = €375, in our simulated years."
+      - question: Why does the day-ahead plan lose to a simple tariff rule, although it is calculated?
+        reponse: It fixes all the powers at midnight, then looks at nothing. When the sun or the house departs from
+          the forecast, it buys and sells at the wrong time. The rule, on the other hand, measures every hour
+          what is missing or in excess.
+  - titre: Choosing the battery
+    introduction: "We know how to steer. It remains to buy, or not. The rule was set in the first chapter:
+      smallest yearly cost, at least €30 saved, in 9 years out of 10. Let us apply it, then try to overturn
+      it."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: charging in winter, in summer
+        phrases:
+          - Let us see when the hourly plan charges a 5 kWh battery. In autumn and winter, each day it puts in
+            4.2 kWh at night and 1.7 kWh in the daytime, on average.
+          - "In spring and summer, it is the reverse: 0.8 kWh at night and 3.7 kWh in the daytime."
+          - So the same battery does two jobs. In summer, it keeps the sun. In winter, it mostly buys at night
+            to avoid the expensive hours. Without a gap between buying prices, the second job disappears.
+        image:
+          fichier: 23-saisons.webp
+          credit: originale
+          alt: "Title: one battery, two jobs. Two groups of two bars, in kWh charged per day. Autumn, winter: night 4.2,
+            day 1.7. Spring, summer: night 0.8, day 3.7. At the bottom: kWh charged per day, 5 kWh battery."
+        enSavoirPlus: >-
+          ## How many cycles
+
+
+          The 5 kWh battery gives back its size about 355 times a year, almost one cycle per day. In 15 years:
+
+
+          = 355 × 15 = 5,325 cycles
+
+
+          That is below the limit of 6,000. So here it ages with time, not with use. The 2.5 kWh one, steered
+          by the same plan, does 406 cycles a year and reaches the limit a little before 15 years.
+
+
+          ## What we still sell
+
+
+          Without a battery, the house sells 2,634 kWh a year. With 5 kWh, it still sells 1,692: mostly in
+          summer, when the battery is already full.
+      - motCle: yearly cost
+        phrases:
+          - Without a battery, the year costs €573. For each size, taille.py takes the best controller and
+            adds to the bill the price spread over 15 years.
+          - "Yearly cost: €487 with 2.5 kWh, 431 with 5, 480 with 7.5 and 549 with 10. The bill falls less and
+            less; the price climbs in a straight line."
+          - "With 5 kWh, we save €142 a year, and in all ten simulated years: the rule says yes. But these
+            years are too alike. Over ten more varied years, the saving ranges from €30 to €169."
+        code: code/taille.py
+        image:
+          fichier: 24-tailles.webp
+          credit: originale
+          alt: "Title: bill + battery, per year (€). Five stacked bars, bill in blue and battery in green: none 573, 2.5
+            kWh 487, 5 kWh 431 (circled), 7.5 kWh 480, 10 kWh 549. At the bottom: blue: bill, green: battery ÷
+            15 years."
+        enSavoirPlus: >-
+          ## One controller per size
+
+
+          At 2.5 kWh, the rule with forecast wins; beyond that, the hourly plan.
+
+
+          ## And over other years?
+
+
+          The size is chosen on the same years that judge it. But the four tuning years already gave 5 kWh
+          (€137), and so do ten new years (€142).
+
+
+          For more varied years, we multiply the sun and the consumption by a factor of each year’s own
+          (invented standard deviations: 8% and 15%). 5 kWh still wins all ten years, €112 on average. 7.5 kWh
+          wins only six.
+
+
+          ## And with quarter-hours?
+
+
+          The saving would be €137 for 5 kWh, against 86 for 2.5 and 94 for 7.5. So the choice does not come
+          from the one-hour step.
+
+
+          ## Reading the program
+
+
+          It starts from the bills already simulated, rounded to the euro: “sans” is no battery, “duree” the
+          lifetime, “achat” the price per year, “net” the saving, “prix limite” the highest price per kWh that
+          passes the rule.
+      - motCle: cost or self-sufficiency
+        phrases:
+          - "Self-sufficiency is the share of its use that the house does not buy. Without a battery: 34%.
+            With 5 kWh and the hourly plan: 53%, for €431 a year."
+          - "The same battery in self-consumption mode climbs to 61%, but costs €538: it does not buy cheap
+            energy at night."
+          - "Both choices are on the Pareto front: no other does better on one goal without doing worse on the
+            other. Gaining these 8 points costs €107 a year."
+        image:
+          fichier: 25-front.webp
+          credit: originale
+          alt: "Title: cheaper or more self-sufficient? A scatter plot: yearly cost (€) across, self-sufficiency (%) up.
+            Five linked green points form the front, from €431 and 53% to €695 and 65%. The grey points are
+            dominated; one is labelled no battery, at €573 and 34%. Two points of the front are labelled 5
+            kWh, hourly plan and 5 kWh, self-use."
+        enSavoirPlus: >-
+          ## The points of the front
+
+
+          - 5 kWh, plan: €431; 52.6%
+
+          - 7.5 kWh, plan: €480; 56.6%
+
+          - 5 kWh, self-consumption: €538; 61.0%
+
+          - 7.5 kWh, self-consumption: €613; 63.9%
+
+          - 10 kWh, self-consumption: €695; 64.6%
+
+
+          The others are dominated. So is “no battery”: €573 and 33.9%.
+
+
+          ## Two controllers, two points
+
+
+          A size does not give one point, but one point per way of steering. Comparing sizes without naming
+          the controller is meaningless.
+
+
+          ## Self-sufficient does not mean off-grid
+
+
+          Even at 65%, the house still buys a third of its energy, mostly in winter. And this percentage is
+          not a pollution balance: we would need the grid’s emissions at every hour.
+      - motCle: what overturns the answer
+        phrases:
+          - Let us change one assumption at a time. No battery if there is a single price, 25 cents (5 kWh
+            loses €66 a year), if it lasts only 10 years (€25 saved), if maintenance costs 4% a year (€2), or
+            if a kWh of it costs more than about €835.
+          - "The controller matters just as much. With plain self-consumption, 5 kWh saves only €35 a year,
+            and 2.5 kWh does slightly better: €37."
+          - "With a loan at 3%, an invented rate, €82 is left: 5 kWh still holds."
+        image:
+          fichier: 26-renverser.webp
+          credit: originale
+          alt: "Title: change one thing at a time. Horizontal bars of the yearly saving with 5 kWh, in euros, and a
+            dashed line at 30: our case 142, sun −20%: 132, worn battery 103, 3% loan 82, self-use only 35,
+            10-year life 25, upkeep 4%: 2, one price all day −66. The self-use bar is yellow; the last three
+            are red. At the bottom: € saved per year; the rule asks for 30."
+        enSavoirPlus: >-
+          ## 5 kWh remains the best choice
+
+
+          - 85% returned instead of 90: €116 saved
+
+          - selling at 14 cents, not 8: €86
+
+          - evening at 35 cents, not 40: €80
+
+          - loan: accepted up to 5.3%
+
+
+          Sun, wear (80% of the size), efficiency and selling price are tried over 4 years. With an evening
+          price of 30 cents, €18 is left: no battery.
+
+
+          ## Changing the thresholds
+
+
+          In our case, any margin from €0 to €140 gives 5 kWh, even if we require ten years out of ten. For a
+          10-year life, it is closer: a margin of €20 instead of 30 would say yes.
+
+
+          ## Adding up
+
+
+          A worn battery, paid for with a loan at 3%, still saves €44. With 1% maintenance a year on top: €9,
+          too little.
+
+
+          ## What about fixed power?
+
+
+          With quarter-hours, a plan that fixes the power for one hour loses €1 a year with 5 kWh.
+      - motCle: what the study does not say
+        phrases:
+          - "Everything is invented: the house, the sky, the tariff, the battery. The result holds for this
+            case, not for your house."
+          - The model also leaves things out. A real battery loses a little energy at rest. The tariff will
+            change over 15 years. An electric car or a heat pump would change the consumption.
+          - For a real decision, we would need a year of measurements of the house, the real contract and a
+            real quote. The method would stay the same.
+        image:
+          fichier: 27-limites.webp
+          credit: originale
+          alt: "Title: before a real decision. Three rows, each linked by an arrow: invented house → one year of
+            measurements; invented tariff → the real contract; invented price → a real quote. At the bottom:
+            same method, new numbers."
+        enSavoirPlus: |-
+          ## What was checked
+
+          - the balances: every hour, inputs and outputs are equal
+          - the calculation: two programs written differently find the same bills
+          - the marginal prices: confirmed by small modifications
+          - the time step: redone with quarter-hours
+
+          This verifies the program. It does not validate the model: no real measurement enters it.
+
+          ## What remains fragile
+
+          - years all alike: no exceptional summer, no price crisis
+          - forecast: its quality is known, and invented too
+          - separate weeks: each restarts with an empty battery
+
+          ## Going further
+
+          “Verifying and validating a simulation” explains how to earn the right to believe a model.
+      - motCle: the answer
+        phrases:
+          - When to charge? First with spare sun. At night, only what tomorrow’s sun will not give.
+          - When to sell? When the battery has no room left, or no need for that sun.
+          - "Which battery? Here, 5 kWh, at €500 per kWh, for 15 years, interest excluded. Yearly saving: €142
+            with a plan redone every hour and followed closely, 131 with a good simple rule. With plain
+            self-consumption, only 35: 2.5 kWh is enough. With a single buying price, or a 10-year life:
+            none."
+        image:
+          fichier: 28-reponse.webp
+          credit: originale
+          alt: "Title: the answer, for this house. Three lines: charge, with a sun then a moon: spare sun first, then
+            cheap night; sell: when there is no room left; buy: 5 kWh, if prices vary and it lasts 15 years.
+            At the bottom: flat price? no battery."
+        enSavoirPlus: >-
+          ## What each step brought
+
+
+          - the hour-by-hour balance: equal totals hide 6.4 kWh to buy
+
+          - price and round trip: knowing when storing pays
+
+          - the linear program: the best plan, and the value of a kWh
+
+          - randomly drawn weather: what is left when the forecast is wrong
+
+          - the decision rule: saying when we would refuse
+
+
+          ## What was surprising
+
+
+          The cleverest calculation adds only €11 a year to a good rule. Badly executed, it does worse than
+          the rule. But moving from a blind controller to this rule, which reads the tariff and the forecast,
+          earns €96. The rest is decided by the tariff, the price and the lifetime.
+
+
+          ## To finish
+
+
+          A good study does not only say “5 kWh”. It also says when the answer changes.
+    questions:
+      - question: The 5 kWh battery rises to €700 per kWh, still with €1,000 to install and a 15-year life. The bill
+          stays at €198, against €573 without a battery. Does the rule still accept it?
+        reponse: "Price: 1,000 + 5 × 700 = €4,500, or €300 a year. Yearly cost: 198 + 300 = €498. The average saving
+          is €75 a year, more than 30. It still passes this condition. We would also have to look at the other
+          sizes again and count the winning years."
+      - question: A friend wants as much self-sufficiency as possible, for at most €550 a year. What does the front
+          show?
+        reponse: "The 5 kWh battery in self-consumption mode: 61% for €538. The more self-sufficient points cost €613
+          and €695. Setting a limit on one goal, then taking the best on the other, is a clear way to choose
+          on a front."
+      - question: "The 10 kWh battery gives the smallest bill: €149 a year. Why not take it?"
+        reponse: "Because it costs €6,000, or €400 a year. The yearly cost is €549, against 431 with 5 kWh. The last
+          kWh are rarely used: they cost as much as the first ones and earn much less."
+      - question: "The study gives €142 saved a year. A neighbour concludes: “so every house should take 5 kWh”. Give
+          two reasons to reject this sentence."
+        reponse: The case is invented, and the answer changes with the assumptions. With a single price of 25 cents,
+          the battery loses €66 a year. With a 10-year life, it no longer passes the rule. With a controller
+          that does not read the tariff, the saving drops to €35. A different consumption would also change
+          the size.
