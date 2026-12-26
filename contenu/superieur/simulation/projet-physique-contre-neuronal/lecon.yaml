@@ -1,0 +1,1153 @@
+# Leçon en brouillon (vague 9, leçon J13).
+# Public : supérieur, spécialisation. Projet mené devant le lecteur. Frontière : les méthodes elles-mêmes sont expliquées dans leurs propres leçons.
+# Exemple inventé : un mur de 12 cm qui contient de la cire, 10 000 journées types à calculer.
+# Lettres : T température ; H chaleur stockée, en degrés de mur ordinaire ; E erreur d’une journée (plus grand des 24 écarts) ; n nombre d’appels ; n* seuil.
+# Protocole (écrit avant les essais) : cible 0,1 °C pour 95 % des journées ; choix sur 200 journées à 0,8 fois la cible ; jugement sur 1 000 ; douze réglages par méthode ;
+# cinq campagnes neuves. Hors domaine choisi d’avance : canicule et orage.
+# Écarts au protocole : listés carte « apprendre, choisir, juger » (278 réglages du solveur essayés avant, comptés à sa charge : 4,3 milliards d’opérations).
+# Nombres : scripts/simulation/projet-physique-contre-neuronal.py (relevé des essais et réglages d’un FNO dans …-poids.json), code/, simulateur.
+# Durées : mesurées à part le 26 décembre 2026, un cœur d’un i7-11800H.
+titre: Solveur physique contre modèle neuronal
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 115
+langue: fr
+statut: brouillon
+resume: Dix mille journées à calculer pour un mur qui contient de la cire. Un solveur bien réglé, un modèle
+  réduit, un PINN et un FNO s’affrontent avec les mêmes règles, écrites d’avance. Compte la préparation,
+  trouve le seuil de rentabilité, puis sors des données d’entraînement.
+sources:
+  - libelle: "McGreivy et Hakim (2024) · Weak baselines and reporting biases : 76 articles relus, deux règles pour
+      comparer, dix comparaisons refaites"
+    url: https://arxiv.org/abs/2407.07218
+  - libelle: "De Hoop, Huang, Qian et Stuart (2022) · The Cost-Accuracy Trade-Off in Operator Learning with Neural
+      Networks : courbes coût-erreur, et essais hors des données"
+    url: https://arxiv.org/abs/2203.13181
+  - libelle: "Grossmann et al. (2023) · Can physics-informed neural networks beat the finite element method? :
+      temps et précision sur plusieurs équations"
+    url: https://arxiv.org/abs/2302.04107
+  - libelle: "EnergyPlus, Engineering Reference · Conduction Finite Difference Solution : matériaux à changement
+      de phase, chaleur stockée selon la température, Crank-Nicolson et corrections répétées"
+    url: https://bigladdersoftware.com/epx/docs/9-6/engineering-reference/conduction-finite-difference-solution.html
+introduction: >-
+  « Notre réseau va mille fois plus vite que le solveur. » La phrase est tentante. Mais mille fois plus vite
+  que quel solveur, à quelle erreur, et en comptant quoi ?
+
+
+  Ce projet mène la comparaison devant toi, du cahier des charges au verdict. Le problème : un mur qui
+  contient de la cire, et 10 000 journées à calculer. Les concurrents : un solveur, un modèle réduit, un PINN,
+  un FNO, et deux méthodes plus simples. À erreur égale, lequel coûte le moins cher ?
+
+
+  Les méthodes viennent de « Réduire un modèle, POD et DMD », « Réseaux informés par la physique » et «
+  Opérateurs neuronaux, DeepONet et FNO ». Le solveur vient de « Différences finies pour la diffusion ». Un
+  mot suffit à rappeler chacune. Trois courts programmes, déjà lancés, montrent les calculs ; tu peux les
+  sauter.
+
+
+  À la fin, tu sauras écrire un protocole équitable, compter la préparation, calculer un seuil de rentabilité
+  et reconnaître une comparaison trop faible. Le mur et les journées sont inventés : aucune mesure réelle ici.
+chapitres:
+  - titre: Cahier des charges
+    introduction: "Un duel se gagne souvent avant de commencer, par le choix des règles. Nous écrivons donc les
+      nôtres d’abord : le problème, l’erreur visée, les journées d’essai et le budget."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: dix mille journées
+        phrases:
+          - Un mur de 12 cm contient de la cire. Elle fond quand il fait chaud, et se fige la nuit. Une équipe
+            veut savoir quelle chaleur traverse, côté pièce.
+          - "Elle doit essayer 10 000 journées types : climats, saisons, orientations. Pour chacune, il faut
+            la température de la face côté pièce, heure par heure."
+          - Un solveur sait le faire. Un modèle appris le promet pour moins cher. À erreur égale, lequel coûte
+            le moins ? Le mur et les journées sont inventés.
+        image:
+          fichier: 01-mur.webp
+          credit: originale
+          alt: "Coupe d’un mur de 12 cm parsemé de billes de cire. À gauche, dehors : chaud le jour, frais la nuit. À
+            droite, la pièce, 24 °C. Une grosse flèche entre, une petite sort. Question : quelle température
+            sur cette face ? Titre : une journée chaude, un mur plein de cire. En bas : 10 000 journées à
+            essayer."
+        enSavoirPlus: >-
+          ## Les nombres du mur
+
+          - épaisseur: 12 cm
+
+          - conductivité: 1,6 W/(m·K)
+
+          - chaleur par degré: 2 MJ/(m³·K)
+
+          - cire: 20 MJ/m³ de plus, autour de 26 °C
+
+          - échange dehors: 20 W/(m²·K)
+
+          - échange avec la pièce: 8 W/(m²·K), pièce à 24 °C
+
+
+          ## Pourquoi de la cire
+
+          Sans elle, le problème serait linéaire. On calculerait une fois l’effet de chaque heure, puis on
+          additionnerait : un réseau aurait peu à y gagner. La cire casse cette facilité. De vrais matériaux
+          de construction utilisent ce principe, et le logiciel EnergyPlus les calcule avec un solveur du même
+          genre que le nôtre.
+      - motCle: chaleur de fusion (latent heat)
+        phrases:
+          - "Dans le mur ordinaire, 1 °C de plus demande toujours la même chaleur. Dans la cire, entre 25 et
+            27 °C, il en faut beaucoup plus : la chaleur sert à fondre."
+          - On note T la température, en °C, et H la chaleur stockée. H se compte en degrés de mur ordinaire.
+            La cire entière en vaut 10.
+          - "La courbe tanh passe en douceur de −1 à 1. La pente de H dépend donc de T : le problème n’est pas
+            linéaire."
+        formule: H = T + 5 × (1 + tanh(T − 26))
+        formuleTex: H = T + 5\,\bigl(1 + \tanh(T - 26)\bigr)
+        image:
+          fichier: 02-cire.webp
+          credit: originale
+          alt: "Chaleur stockée selon la température, de 20 à 32 °C. En tirets, sans cire : une droite de 20 à 32. En
+            trait plein, avec cire : la même droite, puis une montée raide autour de 26 °C, puis une droite 10
+            plus haut. Titre : fondre stocke de la chaleur."
+        enSavoirPlus: >-
+          ## L’équation complète
+
+          On note t le temps, x la profondeur et a = k/C = 8 × 10⁻⁷ m²/s la diffusivité du mur sans cire :
+
+
+          = ∂H/∂t = a · ∂²T/∂x²
+
+
+          À gauche la chaleur, à droite la température : la cire relie les deux.
+
+
+          ## Un degré de mur ordinaire
+
+          C’est 2 MJ par m³. La cire vaut 20 MJ/m³, donc 10 degrés. À 26 °C, la pente de H vaut 1 + 5 = 6 : il
+          faut six fois plus de chaleur pour gagner un degré.
+
+
+          ## La lettre H
+
+          Dans « Réduire un modèle, POD et DMD », la chaleur stockée par degré s’appelle C. Ici, H est la
+          chaleur stockée elle-même. Les physiciens la nomment enthalpie.
+      - motCle: une courbe donne une courbe
+        phrases:
+          - "L’entrée est une journée : 24 températures dehors, une par heure. La sortie est une autre courbe
+            : 24 températures de la face côté pièce."
+          - On répète la même journée jusqu’à ce que le mur ne change plus d’un jour à l’autre. Son état de
+            départ ne compte alors plus.
+          - "Nos journées forment une famille : moyenne de 18 à 32 °C, grande onde de 4 à 12 °C, petite onde
+            de 0 à 3 °C, à toute heure. Hors de là, rien n’est promis."
+        image:
+          fichier: 03-courbes.webp
+          credit: originale
+          alt: "Température selon l’heure, de 0 à 24. En tirets rouges, dehors : de 39 °C à 17 °C. En bleu, la face côté
+            pièce : entre 24,5 et 28,5 °C. Titre : 24 nombres entrent, 24 nombres sortent. En bas : heure de
+            la journée ; température en °C."
+        enSavoirPlus: >-
+          ## La journée dessinée
+
+          Moyenne 28 °C, onde de 10 °C sur 24 h, onde de 2 °C sur 12 h. L’heure 0 est ici celle du maximum de
+          la grande onde, pas minuit. Cette même journée servira aux programmes et au simulateur.
+
+
+          ## Le tirage
+
+          Chaque journée est tirée au hasard, toutes les valeurs de l’intervalle ayant la même chance. Une
+          journée tient donc en cinq nombres : la moyenne, deux hauteurs et deux décalages.
+
+
+          ## Ce que ce choix simplifie
+
+          De vraies journées ne se répètent pas, le soleil frappe le mur, la pièce change de température.
+          Notre réponse vaut pour ce problème simplifié.
+      - motCle: erreur visée (target error)
+        phrases:
+          - Pour une journée, on compare 24 heures à un calcul très fin. L’erreur E est le plus grand des 24
+            écarts, en °C.
+          - Une méthode tient la cible de 0,1 °C si E ≤ 0,1 °C pour au moins 95 journées sur 100. Nous
+            donnerons aussi la pire journée.
+          - Pourquoi 0,1 °C ? L’équipe compare des murs qui diffèrent de quelques dixièmes. Une erreur plus
+            grande brouillerait son classement. La cible vient de l’usage, pas des méthodes.
+        formule: E = plus grand écart sur 24 h
+        formuleTex: E = \max_{\text{24 heures}} |\text{réponse} - \text{vérité}|
+        image:
+          fichier: 04-erreur.webp
+          credit: originale
+          alt: "Deux courbes de 24 à 28,5 °C sur 24 heures, presque confondues : le calcul fin en noir, une méthode
+            grossière en tirets bleus. Un trait rouge marque le plus grand écart : E = 0,24 °C. Titre : une
+            journée, un nombre, le pire écart. En vert : une méthode passe si E ≤ 0,1 °C pour au moins 95
+            journées sur 100."
+        enSavoirPlus: >-
+          ## Pourquoi pas la moyenne
+
+          Une moyenne sur 24 heures cacherait une heure très fausse. Une moyenne sur les journées cacherait
+          les journées ratées. Le plus grand écart et la règle des 95 % montrent les deux.
+
+
+          ## Pourquoi pas toutes les journées
+
+          La pire journée dépend du nombre de journées jugées : plus on en juge, plus elle s’aggrave. La
+          limite des 95 % bouge moins. Nous la calculons sur 1 000 journées, donc 50 peuvent dépasser.
+
+
+          ## L’erreur du mur lui-même
+
+          E mesure l’écart à l’équation résolue finement. Un vrai mur s’en écarterait pour d’autres raisons :
+          cire mal connue, joints, humidité.
+      - motCle: apprendre, choisir, juger
+        phrases:
+          - "Trois lots ne se mélangent jamais : on apprend sur 800 journées au plus, on choisit les réglages
+            sur 200 autres, on juge sur 1 000 neuves."
+          - Chaque méthode a droit à douze réglages, écrits d’avance. On retient le moins cher qui tient 0,08
+            °C, un cinquième sous la cible.
+          - "Nos écarts : 278 réglages du solveur essayés avant, et comptés ; PINN d’une journée choisi sur 24
+            journées, jugé sur 40 ; pas d’entraînement final ; cible de 1 °C ajoutée ; quelques essais hors
+            concours."
+        image:
+          fichier: 05-lots.webp
+          credit: originale
+          alt: "Trois boîtes reliées par des flèches : apprendre, 800 ; choisir, 200 ; juger, 1 000. Dessous : pour
+            choisir, viser 0,08 °C (un cinquième de marge). Cachés jusqu’à la fin : canicule et orage. Titre :
+            trois lots de journées, jamais mélangés."
+        enSavoirPlus: >-
+          ## Les écarts, un par un
+
+          - le solveur: 278 réglages essayés sur 200 journées à part, avant le protocole, soit 4,3 milliards
+          d’opérations. Aucune autre méthode n’a eu cette avance, sauf par les exemples, calculés avec ce
+          solveur. Le protocole l’oubliait ; nous l’avons ajoutée au compte
+
+          - le PINN d’une journée: trop lent pour 200 journées de choix et 1 000 de jugement
+
+          - l’entraînement final: prévu, puis jugé inutile, car le réseau retenu est l’un des douze
+
+          - la cible de 1 °C: ajoutée pour le simulateur
+
+          - hors concours: un noyau à 800 journées, et des réglages écartés par la règle mais jugés quand même
+
+
+          ## Pourquoi une marge
+
+          Le réglage retenu doit un peu sa place à la chance : il convenait bien à ces 200 journées. Sur des
+          journées neuves, il fait souvent un peu moins bien.
+
+
+          ## Le hasard des départs
+
+          Un réseau part de réglages tirés au hasard. Chaque réglage retenu est donc réentraîné cinq fois,
+          avec d’autres journées.
+      - motCle: coût total (total cost)
+        phrases:
+          - "Un appel, c’est une journée calculée. On note n le nombre d’appels : ici, 10 000."
+          - "La préparation compte aussi : les journées calculées pour apprendre, et tous les réglages
+            essayés. Le solveur paie donc ses 278 essais préalables en plus de ses douze."
+          - "On compte en opérations : une addition, une soustraction, une multiplication ou une division
+            valent 1. Ce compte ne dépend pas de la machine. Nous mesurerons aussi des durées, plus loin."
+        formule: total = préparation + n × appel
+        formuleTex: \text{total} = \text{préparation} + n \times \text{appel}
+        image:
+          fichier: 06-facture.webp
+          credit: originale
+          alt: "Deux boîtes, données et tous les essais, s’additionnent en préparation. Puis, pour chaque journée, une
+            rangée de carrés bleus : un appel, un appel, un appel… En bas, encadré : total = préparation + n ×
+            appel. Titre : la facture complète."
+        enSavoirPlus: >-
+          ## Le barème
+
+          - tanh, exponentielle, racine: 10 opérations chacune
+
+          - transformée de Fourier de N valeurs: 2,5 × N × log₂ N
+
+          - un exemple vu à l’entraînement: 3 appels, un pour répondre et environ deux pour corriger
+
+
+          Ce barème est une convention. Avec 2 ou 4 appels par exemple, l’addition change ; nous donnerons
+          l’étendue.
+
+
+          ## Ce que le compte oublie
+
+          Les accès à la mémoire, et le travail en parallèle. Une carte graphique avantage les réseaux, et
+          souvent aussi les solveurs bien écrits. « Mesurer la performance et comprendre la mémoire » détaille
+          ces effets. Le temps de travail des personnes n’est pas compté non plus, ni le calcul très fin des
+          200 journées de choix, 3,2 milliards d’opérations : il sert à toutes les méthodes.
+      - motCle: ce qui ferait changer d’avis
+        phrases:
+          - "Trois leçons ont déjà mené un duel : modèle réduit, PINN, opérateur neuronal. Chacune testait sa
+            méthode. Ici, toutes affrontent le même problème, et chaque essai est compté."
+          - "Autre différence : la cible est fixée d’abord, et chaque méthode paie pour l’atteindre."
+          - Écrivons ce qui nous ferait choisir un modèle appris. Il doit tenir 0,1 °C dans ses cinq
+            campagnes, pour un total plus bas que le solveur à 10 000 journées.
+        image:
+          fichier: 07-nouveau.webp
+          credit: originale
+          alt: "Cinq lignes cochées : chaque essai est compté ; le solveur est réglé aussi ; la cible est fixée d’abord
+            ; une courbe de coût, pas un seul point ; deux épreuves dures choisies d’avance. Encadré : le
+            réseau peut gagner, nous avons dit comment. Titre : ce qui change dans ce duel."
+        enSavoirPlus: >-
+          ## Les trois duels précédents
+
+          - « Réduire un modèle, POD et DMD »: un mur linéaire, face au même mur moins découpé
+
+          - « Réseaux informés par la physique »: une seule solution à la fois
+
+          - « Opérateurs neuronaux, DeepONet et FNO »: une vague sur un anneau
+
+
+          ## Une campagne
+
+          C’est tout refaire à neuf : tirer d’autres journées d’apprentissage, repartir d’autres réglages,
+          entraîner, juger. Cinq campagnes montrent ce que le hasard change.
+
+
+          ## Pourquoi l’écrire d’avance
+
+          Une fois les résultats connus, on trouve toujours une raison de préférer le gagnant attendu. Un
+          critère écrit avant ne se négocie plus.
+    questions:
+      - question: Une méthode a une erreur E sous 0,1 °C pour 960 journées sur 1 000. Sa pire journée atteint 0,4 °C.
+          Tient-elle la cible ? Que dois-tu dire à l’équipe ?
+        reponse: "Oui : 96 % des journées sont sous 0,1 °C, et la règle en demande 95 %. Mais il faut aussi donner la
+          pire journée, 0,4 °C. Si l’équipe ne peut pas accepter une seule journée fausse, la règle ne lui
+          convient pas."
+      - question: Une collègue choisit ses réglages directement sur les 1 000 journées de jugement, « pour gagner du
+          temps ». Quel est le risque ?
+        reponse: Le réglage retenu sera celui qui convient le mieux à ces journées-là, un peu par chance. L’erreur
+          annoncée sera trop belle, et des journées neuves feront moins bien. Il faut choisir sur un lot, puis
+          juger sur un autre.
+      - question: Une méthode demande 1 milliard d’opérations de préparation, puis 20 000 par appel. Combien coûtent
+          10 000 journées en tout ? Quelle part vient de la préparation ?
+        reponse: "Les appels coûtent 10 000 × 20 000 = 200 millions. Le total est donc 1,2 milliard, dont 1 milliard
+          de préparation : environ 83 %."
+  - titre: Un solveur bien réglé
+    introduction: "Un rival négligé fait gagner n’importe qui. Réglons le solveur avec le même soin que les
+      réseaux : assez fin pour la cible, et pas plus."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: cases et pas de temps
+        phrases:
+          - On coupe le mur en cases et la journée en pas de temps. Avec 8 cases, il reste 9 températures à
+            suivre. Avec 48 pas, on avance d’une demi-heure à la fois.
+          - "À chaque pas, on équilibre la chaleur stockée et la chaleur échangée. On prend la moyenne des
+            échanges au début et à la fin du pas : c’est la méthode de Crank-Nicolson."
+          - Chaque point n’échange qu’avec ses deux voisins. Un pas coûte donc très peu.
+        image:
+          fichier: 08-cases.webp
+          credit: originale
+          alt: "Coupe du mur de 12 cm divisée en 8 cases, dehors à gauche, pièce à droite. Neuf points bleus joints par
+            une ligne descendent de gauche à droite. Titre : 8 cases, 9 températures. En bas : 48 pas par
+            jour, un toutes les demi-heures."
+        enSavoirPlus: >-
+          ## Le schéma, pour un point
+
+          On note Q le bilan des échanges du point, et v la chaleur qu’il lui faut par degré, divisée par la
+          durée du pas :
+
+
+          = v · (H fin − H début)
+            = (Q début + Q fin) / 2
+
+          Comme Q fin dépend des températures cherchées, il faut résoudre un petit système à chaque pas. «
+          Différences finies pour la diffusion » le fait pour un mur sans cire.
+
+
+          ## L’autre schéma essayé
+
+          On peut n’utiliser que Q début. Rien à résoudre, donc un pas environ six fois moins cher. Mais un
+          pas trop long fait exploser le calcul, et des cases fines imposent des pas courts. Six de nos douze
+          réglages l’utilisent.
+      - motCle: corriger deux fois
+        phrases:
+          - "La cire change pendant le pas. On devine donc la fin du pas, on mesure le déséquilibre, on
+            corrige : c’est un tour de la méthode de Newton."
+          - Le programme calcule la journée dessinée plus haut, avec 8 cases et 48 pas. Un tour laisse 0,57 °C
+            d’erreur. Deux tours, 0,04 °C.
+          - Sur les 200 journées de choix, l’erreur tenue par 95 % passe de 1,1 à 0,07 °C. Un solveur à un
+            seul tour aurait été un rival bien faible.
+        code: code/09-mur.py
+        image:
+          fichier: 09-tours.webp
+          credit: originale
+          alt: "Deux barres. Un tour : 1,1 °C, longue et rouge. Deux tours : 0,07 °C, minuscule et verte. Dessous : 8
+            cases, 48 pas, 200 journées, erreur tenue par 95 % des journées. Titre : corriger une fois ou deux
+            ? En bas : la cire change pendant le pas."
+        enSavoirPlus: >-
+          ## Lire le programme
+
+          - « entre »: la chaleur reçue par chaque point, par seconde
+
+          - « stock »: la chaleur H de la carte sur la cire
+
+          - « r »: le déséquilibre à corriger
+
+          - « pente »: combien H change quand la température monte d’un peu
+
+          - « solve_banded »: résout le petit système, où chaque point ne touche que ses voisins
+
+
+          Les trois lignes imprimées donnent le nombre de tours, puis l’erreur E.
+
+
+          ## Et trois tours ?
+
+          Sur les journées de choix, l’erreur descend de 0,07 à 0,05 °C, pour presque moitié plus de calcul.
+          Nos douze réglages étaient écrits avec deux tours : nous n’y avons pas touché.
+      - motCle: laisser le mur s’installer
+        phrases:
+          - Au départ, le solveur ne connaît pas les températures dans le mur. Il en suppose, puis répète la
+            même journée jusqu’à ce que cette supposition ne compte plus.
+          - Après un jour, l’erreur tenue par 95 % des journées est encore de 3,3 °C. Après deux jours, 0,12
+            °C. Après trois, 0,07 °C. Le quatrième jour n’apporte plus rien.
+          - Trois jours suffisent donc ici. En calculer dix aurait triplé la facture du solveur, pour rien.
+        image:
+          fichier: 10-demarrage.webp
+          credit: originale
+          alt: "Quatre barres. 1 jour : 3,3 °C, longue et rouge. 2 jours : 0,12 °C. 3 jours : 0,07 °C. 4 jours : 0,07
+            °C. Titre : répéter la journée jusqu’à ce que le mur s’installe. En bas : erreur tenue par 95 %
+            des journées."
+        enSavoirPlus: >-
+          ## Le départ supposé
+
+          Nous partons du mur qu’aurait donné une température constante, égale à la moyenne de la journée.
+          C’est une droite, de dehors vers la pièce. Un départ à 24 °C partout serait plus loin du but.
+
+
+          ## Combien de temps pour oublier
+
+          Sans cire, le temps typique est (12 cm)² divisé par la diffusivité, puis par π² : environ une
+          demi-heure pour le mur seul, environ trois heures avec les échanges aux deux faces. La cire, qui
+          stocke jusqu’à six fois plus, allonge ce temps.
+
+
+          ## Un gain possible
+
+          Un solveur plus malin chercherait directement la journée qui se répète. Nous ne l’avons pas essayé.
+      - motCle: contrôler la référence
+        phrases:
+          - "Toutes les erreurs se mesurent contre un calcul très fin : 48 cases, 720 pas par jour. Encore
+            faut-il qu’il soit juste."
+          - "Premier contrôle : doubler les cases et les pas. Rien ne bouge de plus de 0,001 °C. Mais une
+            faute dans l’équation resterait invisible."
+          - "Second contrôle : un autre programme, avec un autre découpage et un solveur de SciPy. Sur quatre
+            journées, l’écart est de 0,001 °C au plus. C’est cent fois moins que la cible."
+        image:
+          fichier: 11-verite.webp
+          credit: originale
+          alt: "Deux boîtes. Notre solveur fin : 48 cases, 720 pas par jour. Un autre programme : 240 cases, pas choisis
+            par SciPy. Deux flèches mènent à un cadre : écart de 0,001 °C au plus. Titre : qui contrôle la
+            référence ? En bas : sur quatre journées du lot de choix."
+        enSavoirPlus: >-
+          ## Ce qui diffère dans l’autre programme
+
+          - l’inconnue: la chaleur H, au lieu de la température
+
+          - les points: au milieu des cases, au lieu des bords
+
+          - le temps: une méthode qui choisit elle-même ses pas
+
+
+          Deux programmes si différents ont peu de chances de faire la même faute. Ils partagent pourtant
+          l’équation et les nombres du mur : si ceux-ci sont faux, les deux se trompent ensemble.
+
+
+          ## Pour l’orage
+
+          Une chute brutale est plus difficile à suivre. Là, un calcul encore plus fin s’écarte de la
+          référence de 0,02 °C au plus. Nous en tiendrons compte en lisant ce résultat.
+      - motCle: juste assez fin
+        phrases:
+          - Voici les douze réglages du solveur. De 2 à 12 cases et de 48 à 264 pas par jour, le coût va de 4
+            000 à 290 000 opérations par journée.
+          - "Le moins cher sous 0,08 °C a 8 cases, 48 pas et 3 jours : 99 936 opérations. C’est notre solveur."
+          - Jugé sur 1 000 journées neuves, il fait 0,072 °C ou mieux pour 95 % d’entre elles, 0,14 °C pour la
+            pire. Il tient la cible, sans gaspiller.
+        formule: 3 jours × 48 pas × 694 = 99 936
+        formuleTex: 3\ \text{jours} \times 48\ \text{pas} \times 694 = 99\,936
+        image:
+          fichier: 12-solveurs.webp
+          credit: originale
+          alt: "Douze points bleus : erreur selon le coût, sur deux axes gradués en puissances de dix. Ils descendent de
+            0,65 °C pour 4 000 opérations à 0,02 °C pour 290 000. Un cercle rouge, « retenu », entoure le
+            premier sous la ligne de 0,08 °C, vers 100 000. Titre : douze façons de régler le solveur. En bas
+            : opérations par journée ; en hauteur, erreur en °C."
+        enSavoirPlus: >-
+          ## Les réglages retenus, cible par cible
+
+          - 0,5 °C: 3 cases, 96 pas, schéma sans système, 10 368 opérations
+
+          - 0,2 °C: 4 cases, 48 pas, 37 440 opérations
+
+          - 0,1 °C: 8 cases, 48 pas, 99 936 opérations
+
+          - 0,05 °C: 8 cases, 96 pas, 199 872 opérations
+
+
+          Diviser l’erreur visée par dix multiplie le coût par vingt environ.
+
+
+          ## La facture du solveur
+
+          Les 278 réglages essayés d’avance : 4,32 milliards d’opérations. Ces douze : 188 millions. Ajoute 10
+          000 appels, 999 millions. Total : 5,5 milliards, ou 1,2 sans les essais d’avance.
+
+
+          ## Le détail d’un pas
+
+          Deux tours, chacun de 38 opérations par point, plus 10 pour la température dehors : 76 × 9 + 10 =
+          694.
+    questions:
+      - question: Un article compare son réseau à un solveur de 48 cases et 720 pas, alors que 8 cases et 48 pas
+          suffisent pour l’erreur du réseau. Que penses-tu du gain annoncé ?
+        reponse: Il est gonflé. Le solveur a environ six fois trop de cases et quinze fois trop de pas, soit environ
+          80 fois trop de calcul. Il faut comparer à erreur égale, avec le solveur grossier.
+      - question: Avec 4 cases et 48 pas sur 2 jours, un pas demande 390 opérations. Combien coûte une journée ? Et 10
+          000 journées, sans la préparation ?
+        reponse: "Une journée coûte 2 × 48 × 390 = 37 440 opérations. Dix mille journées : environ 374 millions."
+      - question: Doubler les cases et les pas ne change presque rien au résultat. Pourquoi avoir écrit un second
+          programme ?
+        reponse: Un calcul peut converger vers une réponse fausse, si l’équation programmée est fausse. Raffiner garde
+          la même faute. Un programme écrit autrement a peu de chances de la répéter.
+  - titre: Trois modèles appris
+    introduction: "Modèle réduit, PINN, FNO : trois façons d’apprendre. Avant eux, deux rivaux simples donnent le
+      niveau à battre. Chacun reçoit douze réglages."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: deux rivaux simples
+        phrases:
+          - "La régression linéaire donne à chaque heure de sortie une somme pondérée des températures dehors.
+            Un appel coûte 1 200 opérations, mais l’erreur reste à 1,8 °C : la cire n’est pas linéaire."
+          - Le noyau compare la journée à des journées connues, et mélange leurs réponses. Avec 400 journées
+            connues, il descend à 0,58 °C.
+          - Aucun ne tient la cible de 0,1 °C. Un réseau qui ne ferait pas mieux que 0,58 °C ne servirait à
+            rien ici.
+        image:
+          fichier: 13-simples.webp
+          credit: originale
+          alt: "Quatre barres. Régression linéaire : 1,8 °C. Noyau, 50 journées connues : 1,3 °C. Noyau, 400 journées
+            connues : 0,58 °C. Cible : 0,1 °C, bien plus courte. Titre : les rivaux simples. En bas : erreur
+            tenue par 95 % des journées de choix."
+        enSavoirPlus: >-
+          ## Aider le noyau
+
+          Décaler toute la journée d’une heure décale la réponse d’une heure. Nous alignons donc les journées
+          avant de les comparer : il reste quatre nombres au lieu de cinq. Le noyau, de type Matérn 5/2, vient
+          de « Modèles de substitution et processus gaussiens ».
+
+
+          ## Plus de journées ?
+
+          De 50 à 400 journées connues, l’erreur passe de 1,3 à 0,58 °C, et chaque appel coûte davantage : 22
+          474 opérations avec 400 journées. Nos douze essais s’arrêtent là, alors que le FNO reçoit jusqu’à
+          800 exemples. Essayé hors concours avec 800 journées, le noyau descend à 0,41 °C : encore loin de
+          0,1 °C.
+
+
+          ## Au jugement
+
+          Cinq campagnes à 400 journées donnent de 0,63 à 0,67 °C. La marge d’un cinquième n’était pas de
+          trop.
+      - motCle: modèle réduit (reduced model)
+        phrases:
+          - "Dans le mur, les températures voisines se ressemblent. On calcule 20 journées en détail, puis on
+            en tire quelques formes types : ce sont les modes POD."
+          - Le modèle réduit garde l’équation, mais ne cherche plus que le poids de chaque forme. Avec 4
+            formes au lieu de 9 températures, l’erreur est de 0,05 °C.
+          - Il tient la cible dans ses cinq campagnes, de 0,05 à 0,10 °C. C’est le premier candidat sérieux.
+        image:
+          fichier: 14-reduit.webp
+          credit: originale
+          alt: "À gauche, neuf barres bleues, 9 nombres. Une flèche mène à quatre barres vertes, 4 nombres. Dessous : 4
+            formes, 0,05 °C ; 3 formes, 0,3 °C. Titre : neuf températures, quatre formes. En bas : les
+            équations sont conservées."
+        enSavoirPlus: >-
+          ## Le réglage retenu
+
+          Quatre formes, 48 pas par jour, trois jours. La cire oblige à un calcul de plus : elle n’est évaluée
+          qu’en 6 points bien choisis, par la méthode DEIM. Tout cela vient de « Réduire un modèle, POD et DMD
+          ».
+
+
+          ## Les cinq campagnes
+
+          L’erreur tenue par 95 % des journées vaut 0,053, 0,053, 0,056, 0,056 et 0,097 °C. La dernière passe
+          de peu. Nous n’avons pas cherché la cause.
+
+
+          ## Sa préparation
+
+          Vingt journées calculées, puis douze essais : 560 millions d’opérations. Le solveur a dépensé 4,5
+          milliards pour ses 290 réglages ; avec douze seulement, 188 millions.
+      - motCle: rien à réduire
+        phrases:
+          - Le modèle réduit suit moins de nombres. Pourtant, un de ses pas coûte 1 315 opérations, contre 694
+            pour le solveur. Pourquoi ?
+          - Dans le solveur, chaque point ne touche que ses deux voisins. Dans le modèle réduit, chaque forme
+            dépend de toutes les autres. Peu d’inconnues très liées coûtent ici plus que neuf inconnues peu
+            liées.
+          - Le programme compte les deux. Avec un mur de 1 000 cases, le modèle réduit gagnerait largement.
+            Avec 8, il n’y a rien à réduire.
+        code: code/15-reduire.py
+        image:
+          fichier: 15-liens.webp
+          credit: originale
+          alt: "Deux grilles de liens. À gauche, 9 sur 9 : seule la diagonale et ses voisines sont colorées ; solveur, 8
+            cases, 694. À droite, 4 sur 4, entièrement colorée ; réduit, 4 formes, 1 315. Titre : moins
+            d’inconnues, plus de liens. En bas : opérations pour un pas ; carré coloré : deux inconnues
+            liées."
+        enSavoirPlus: >-
+          ## Lire les deux tableaux
+
+          Le premier donne, pour un nombre de cases, les opérations d’un pas du solveur : 76 par point, plus
+          10. Le second donne, pour des formes et des points de cire, celles du modèle réduit. Son compte
+          grandit avec le carré et le cube du nombre de formes.
+
+
+          ## Quand la réduction paie
+
+          Un mur de 1 000 cases demanderait 76 086 opérations par pas, et 4 formes en demanderaient toujours 1
+          315. Mais notre cible ne réclame pas 1 000 cases. En deux ou trois dimensions, il en faudrait bien
+          davantage, et la réduction reprendrait son intérêt. « Réduire un modèle, POD et DMD » le montre sur
+          son propre mur.
+      - motCle: "PINN : un réseau par journée"
+        phrases:
+          - Un PINN est un réseau réglé pour respecter l’équation. Il reçoit la profondeur et l’heure, et rend
+            la température. Il n’a besoin d’aucune simulation.
+          - "Mais il ne connaît qu’une journée. À la suivante, on recommence l’entraînement : la préparation
+            se paie à chaque appel, 1,3 milliard d’opérations."
+          - "Et l’erreur ? Sur 40 journées seulement, faute de temps : 0,27 à 0,36 °C pour la médiane, 2,7 à
+            3,6 °C pour la limite des 95 %. Il manque la cible, et chaque appel coûte 13 000 fois celui du
+            solveur."
+        image:
+          fichier: 16-pinn.webp
+          credit: originale
+          alt: "Cinq traits horizontaux, un par série de 40 journées, sur un axe d’erreur de 0,01 à 100 °C. Points
+            rouges, la médiane, 0,27 à 0,36 °C ; points noirs, 95 % des journées, 2,7 à 3,6 °C ; bout du
+            trait, la pire journée, 3,7 à 19 °C. Tous sont à droite de la cible de 0,1 °C. Titre : un PINN
+            entraîné pour une seule journée."
+        enSavoirPlus: >-
+          ## Ce que nous avons essayé
+
+          Douze réglages : 10, 20 ou 30 neurones, 200 ou 600 points de contrôle, deux poids pour les bords. Le
+          réglage retenu a une couche de 20 neurones et 600 points. L’entraînement utilise la méthode de
+          Levenberg-Marquardt, bien plus efficace ici qu’une simple descente. Un entraînement prend environ
+          une seconde.
+
+
+          ## Les ratés
+
+          Sur 200 entraînements, 140 dépassent 0,1 °C. Et le lot de choix nous avait flattés : faute de temps,
+          il ne comptait que 24 journées, où ce réglage semblait tenir 0,98 °C. Le jugement en compte 40. Les
+          cinq séries reprennent ces mêmes journées, avec d’autres départs.
+
+
+          ## D’autres ont trouvé pareil
+
+          Grossmann et ses collègues ont comparé des PINN aux éléments finis sur plusieurs équations. Dans
+          leur étude, les PINN n’ont pas fait mieux en temps et en précision. Un spécialiste ferait peut-être
+          mieux que nous sur ce mur.
+      - motCle: "PINN : un réseau pour toutes"
+        phrases:
+          - On peut donner la journée au réseau, en plus de la profondeur et de l’heure. Un seul entraînement
+            couvre alors toute la famille.
+          - "L’idée est séduisante : aucune simulation à payer, et un appel de quelques dizaines de milliers
+            d’opérations."
+          - Mais le meilleur des douze réglages laisse 1,2 °C d’erreur. C’est mieux que la régression
+            linéaire, mais moins bien que le noyau. Avec notre budget et nos petits réseaux, l’équation seule
+            n’a pas suffi.
+        image:
+          fichier: 17-famille.webp
+          credit: originale
+          alt: "Deux entrées, profondeur et heure, puis journée en 4 nombres, mènent à un réseau, qui donne des °C.
+            Dessous : aucune simulation pour l’entraîner ; meilleur de 12 essais : 1,2 °C ; régression
+            linéaire : 1,8 °C ; cible : 0,1 °C. Titre : un réseau pour toutes les journées. En bas : erreur
+            tenue par 95 % des journées de choix."
+        enSavoirPlus: >-
+          ## Les quatre nombres
+
+          Comme pour le noyau, on aligne les journées sur leur grande onde. Restent la moyenne, sa hauteur, et
+          deux nombres pour la petite onde.
+
+
+          ## Les douze réglages
+
+          Deux couches de 12, 20 ou 30 neurones ; 2 000 ou 6 000 points de contrôle ; deux poids pour les
+          bords. Chaque entraînement fait 300 tours et dure d’une à dix minutes. Les douze réunis coûtent 14
+          000 milliards d’opérations.
+
+
+          ## Cinq campagnes
+
+          Réentraîné cinq fois, le meilleur réglage donne de 0,7 à 1,4 °C au jugement.
+
+
+          ## Une limite de notre essai
+
+          Des réseaux plus larges, entraînés plus longtemps sur une carte graphique, feraient sans doute
+          mieux. La préparation grandirait aussi.
+      - motCle: "FNO : des exemples, beaucoup"
+        phrases:
+          - "Le FNO apprend sur des exemples : 200 ou 800 journées déjà calculées. Il décompose la courbe en
+            ondes, change leurs hauteurs, puis recompose. Il a une à trois couches de ce genre."
+          - "Une couche de plus, ou plus d’exemples, le rend plus juste à chaque fois. Les deux meilleurs font
+            0,09 et 0,10 °C sur les journées de choix. Notre règle demandait 0,08 °C : aucun ne passe."
+          - Un entraînement revoit 100 exemples, 8 000 fois. Les douze coûtent 900 milliards d’opérations, 200
+            fois tous les essais du solveur.
+        image:
+          fichier: 18-fno.webp
+          credit: originale
+          alt: "Douze points violets : erreur selon le coût d’un appel, axes en puissances de dix. Avec une couche, ils
+            restent entre 0,4 et 1,2 °C. Avec deux ou trois, ils descendent de 0,27 à 0,09 °C, sans passer
+            sous la ligne de 0,08 °C. Titre : douze FNO. En bas : opérations par appel ; en hauteur, erreur en
+            °C."
+        enSavoirPlus: >-
+          ## Les réglages retenus par la règle
+
+          - 0,5 °C: 4 canaux, 2 couches, 200 exemples, 10 674 opérations par appel
+
+          - 0,2 °C: 8 canaux, 2 couches, 800 exemples, 28 515 opérations
+
+          - 0,1 °C: aucun
+
+
+          Cinq campagnes à 0,2 °C donnent de 0,12 à 0,15 °C : la cible est tenue chaque fois.
+
+
+          ## Et sans la marge ?
+
+          Nous avons quand même jugé le réglage à 8 canaux et 3 couches. Quatre campagnes sur cinq tiennent
+          0,1 °C, la cinquième fait 0,115 °C. Il manque donc la cible de peu. Le plus juste au choix, 16
+          canaux et 2 couches, n’a pas été jugé.
+
+
+          ## La facture
+
+          Les 800 exemples ne coûtent que 230 millions d’opérations. Presque tout part dans l’entraînement. Le
+          protocole prévoyait un entraînement final en plus. Le réseau retenu est l’un des douze : c’est
+          inutile, et nous ne le comptons pas.
+    questions:
+      - question: Un PINN sans paramètre demande 1,3 milliard d’opérations par journée. Combien pour 10 000 journées ?
+          Compare au solveur, 5,5 milliards en tout, essais compris.
+        reponse: 10 000 × 1,3 milliard = 13 000 milliards. C’est plus de 2 000 fois le total du solveur. Et l’erreur
+          est plus grande.
+      - question: Le modèle réduit a deux fois moins d’inconnues que le solveur, mais coûte plus. Dans quel cas
+          l’ordre s’inverserait-il ?
+        reponse: Quand le solveur a besoin de beaucoup de cases pour tenir la cible, et que quelques formes suffisent
+          toujours. Le coût d’un pas du solveur suit le nombre de cases ; celui du modèle réduit n’en dépend
+          pas.
+      - question: Pourquoi garder la règle des 0,08 °C, alors que le FNO la manque de si peu ?
+        reponse: Parce qu’elle a été écrite avant. L’assouplir pour un seul candidat, une fois le résultat connu,
+          reviendrait à choisir le gagnant. On peut signaler que le réseau est tout près, et c’est ce que nous
+          faisons.
+  - titre: Comparer à erreur ou à temps égal
+    introduction: "Tous les concurrents sont prêts. Reste à comparer sans tricher : à même erreur, ou à même coût.
+      Fais d’abord ta prévision."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: "à toi : qui coûte le moins ?"
+        phrases:
+          - Le simulateur reprend nos douze réglages par méthode et la règle de choix. Tu fixes l’erreur visée
+            et le nombre de journées.
+          - Il additionne la préparation et les appels, puis classe les méthodes qui tiennent la cible avec la
+            marge. La courbe est celle de la moins chère, sur la journée dessinée plus haut.
+          - "Prévois d’abord : à 0,2 °C, le FNO demande moins d’opérations par appel que le solveur. Pour un
+            million de journées, est-ce assez ?"
+        simulation: cible-et-journees
+        image:
+          fichier: 19-essai.webp
+          credit: originale
+          alt: "Deux cadres : cible 0,2 °C, un million de journées. Dessous, solveur, 37 440 par journée, et FNO, 28 515
+            par journée. Question en rouge : et la préparation ? Titre : pour laquelle paierais-tu ? En bas :
+            devine d’abord, puis essaie."
+        enSavoirPlus: >-
+          ## Ce que le simulateur calcule
+
+          Les coûts sont recalculés à partir des formules de comptage. Les erreurs et les préparations
+          viennent du relevé de nos essais ; celle du solveur comprend ses 278 réglages essayés d’avance. Les
+          courbes ont été calculées une fois, puis enregistrées.
+
+
+          ## Les méthodes absentes
+
+          La régression linéaire et les deux PINN ne tiennent aucune des cinq cibles avec la marge, même 1 °C.
+          Le simulateur ne les classe donc pas. Quand le noyau ou le FNO disparaît, c’est pour la même raison.
+
+
+          ## Un écart au-dessus de la cible ?
+
+          La règle accepte 5 journées sur 100 au-delà. La journée dessinée peut en faire partie. Le simulateur
+          te le signale.
+      - motCle: courbe coût-erreur
+        phrases:
+          - "Chaque point est un réglage : à droite, un appel cher ; en bas, un appel juste. On cherche les
+            points en bas à gauche."
+          - De 0,1 à 0,3 °C, FNO et solveur se tiennent côte à côte. Sous 0,08 °C, il ne reste que le solveur
+            et le modèle réduit, dont l’appel est presque toujours plus cher.
+          - Cette courbe compare un appel, sans la préparation. Un seul point par méthode aurait raconté une
+            autre histoire, selon le point choisi.
+        image:
+          fichier: 20-front.webp
+          credit: originale
+          alt: "Nuage de points sur deux axes en puissances de dix : erreur selon le coût d’un appel. Linéaire, en haut
+            à gauche ; noyau, vers 1 °C ; PINN pour toutes les journées, au-dessus de 1 °C ; modèle réduit, à
+            droite. FNO et solveur se mêlent entre 0,1 et 0,3 °C ; le solveur descend seul jusqu’à 0,02 °C,
+            suivi du modèle réduit, le plus souvent plus cher. Titre : erreur selon le coût d’un appel."
+        enSavoirPlus: >-
+          ## Lire des axes en puissances de dix
+
+          Chaque trait vertical multiplie le coût par 10, chaque trait horizontal l’erreur par 10. Une droite
+          qui descend y veut dire : diviser l’erreur par tant multiplie le coût par tant.
+
+
+          ## Une exception
+
+          Vers 0,055 °C, le modèle réduit demande 189 408 opérations et le solveur 199 872. Pour une cible de
+          0,07 °C, notre règle choisirait donc le modèle réduit. Mais une de ses cinq campagnes la manquerait.
+
+
+          ## Le PINN d’une journée
+
+          Il n’est pas dessiné : avec plus de 100 millions d’opérations par appel, il sortirait du cadre, loin
+          à droite.
+
+
+          ## D’autres études
+
+          De Hoop et ses collègues ont tracé ce genre de courbe pour quatre réseaux et quatre problèmes, en
+          faisant varier la taille du réseau et le nombre d’exemples. Ils soulignent que le classement dépend
+          du problème.
+      - motCle: seuil de rentabilité (break-even point)
+        phrases:
+          - À 0,2 °C, un appel au FNO fait gagner 37 440 − 28 515 = 8 925 opérations. Sa préparation en coûte
+            près de 900 milliards de plus.
+          - On note n* le nombre d’appels qui rembourse la préparation. Ici, il vaut environ 100 millions de
+            journées. Notre équipe en a 10 000.
+          - "À 0,5 °C, l’appel au FNO coûte plus que l’appel au solveur : aucun nombre ne le rembourse. À 0,1
+            °C, aucun FNO ne passe notre règle."
+        formule: n* = 900 milliards / 8 925 ≈ 100 millions
+        formuleTex: n^* = \frac{900\ \text{milliards}}{8\,925} \approx 100\ \text{millions}
+        image:
+          fichier: 21-seuil.webp
+          credit: originale
+          alt: "Coût total selon le nombre de journées. Le solveur, en bleu, part presque de zéro et monte vite. Le FNO,
+            en violet, part plus haut, de sa préparation, et monte moins vite. Ils se croisent au point n*.
+            Titre : un appel moins cher ne suffit pas."
+        enSavoirPlus: >-
+          ## L’étendue du seuil
+
+          - 5 millions de journées: un seul entraînement compté, au lieu de douze, et 2 appels par exemple
+
+          - 100 millions: notre barème, ou 108 avec un entraînement final en plus
+
+          - 130 millions: 4 appels par exemple
+
+
+          Presque toute l’étendue vient d’une question : faut-il faire payer au réseau ses douze
+          entraînements, ou un seul ?
+
+
+          ## En temps mesuré
+
+          Les douze entraînements prennent 5 à 9 minutes. Par lots de 1 000, un appel fait gagner 0,01 à 0,03
+          ms. Le seuil tombe entre 10 et 50 millions de journées.
+
+
+          ## Solveur contre modèle réduit
+
+          À 0,1 °C, le solveur a dépensé 3,9 milliards d’opérations de plus en essais, mais chaque appel en
+          économise 89 472. Il passe devant après 44 000 journées.
+
+
+          ## Et à 0,1 °C, sans la marge ?
+
+          Le FNO à 3 couches demande 42 389 opérations par appel, contre 99 936. Il serait remboursé après 16
+          millions de journées. Mais une de ses cinq campagnes manque la cible.
+      - motCle: la méthode ou le programme ?
+        phrases:
+          - "Voici le même solveur en C++ : mêmes cases, mêmes pas, même méthode. Il imprime la face côté
+            pièce toutes les six heures."
+          - En Python, journée par journée, il prend 30 à 50 ms. En Python, 1 000 journées à la fois, 0,07 à
+            0,11 ms par journée. En C++, 0,06 à 0,09 ms.
+          - Un écart de plusieurs centaines de fois, sans changer de méthode ! Une durée juge donc aussi le
+            programme.
+        code: code/22-mur.cpp
+        image:
+          fichier: 22-programme.webp
+          credit: originale
+          alt: "Trois barres, temps par journée. Python, une journée à la fois : 30 à 50 ms, longue et rouge. Python, 1
+            000 journées ensemble : 0,07 à 0,11 ms, minuscule. C++, une journée à la fois : 0,06 à 0,09 ms,
+            minuscule. Titre : même méthode, trois programmes. En bas : temps par journée ; mêmes cases, mêmes
+            pas."
+        enSavoirPlus: >-
+          ## Les conditions de mesure
+
+          Un seul cœur d’un Intel Core i7-11800H, plusieurs séries, machine partagée et occupée jusqu’à 30 %.
+          La durée en C++ est celle de la fonction « journee » du programme montré, sans l’impression,
+          compilée avec l’option -O2. Ailleurs, les durées changeraient.
+
+
+          ## Et le FNO ?
+
+          Seul, il répond en 0,05 à 0,1 ms ; par 1 000, en 0,015 à 0,02 ms. À la même cible de 0,2 °C, le
+          solveur prend 13 à 20 ms seul en Python, 0,03 à 0,05 ms par 1 000, et 0,02 à 0,03 ms en C++.
+
+
+          On pourrait donc écrire « le réseau va cent fois plus vite » en choisissant le solveur Python lancé
+          seul. Par lots de 1 000, le gain tombe à deux ou trois, avant de compter la préparation.
+      - motCle: à coût égal (equal cost)
+        phrases:
+          - L’autre comparaison juste fixe le coût d’un appel et regarde l’erreur.
+          - Vers 40 000 opérations, le meilleur solveur fait 0,12 °C. Cinq FNO font de 0,09 à 0,115 °C. Vers
+            10 500, le solveur fait 0,32 °C, et les FNO de 0,25 à 0,30 °C.
+          - À l’appel, le réseau est donc un peu plus juste. C’est un vrai résultat en sa faveur. Il ne dit
+            rien de la préparation, que ces points ne montrent pas.
+        image:
+          fichier: 23-budget.webp
+          credit: originale
+          alt: "Deux paires de lignes, erreur en °C, zéro à gauche. Vers 10 500 opérations : solveur 0,32 ; cinq points
+            FNO un peu plus à gauche. Vers 40 000 opérations : solveur 0,12 ; cinq points FNO un peu plus à
+            gauche. Titre : même budget, qui est le plus près ? En bas : cinq FNO, un solveur."
+        enSavoirPlus: >-
+          ## Les réglages comparés
+
+          - vers 10 500: solveur à 3 cases et 96 pas, 10 368 opérations ; FNO à 4 canaux et 2 couches, 10 674
+
+          - vers 40 000: solveur à 5 cases et 264 pas, 40 128 opérations ; FNO à 8 canaux et 3 couches, 42 389
+
+
+          Dans les deux cas, le FNO dépense un peu plus. Toutes les erreurs sont celles des 1 000 journées de
+          jugement, tenues par 95 % d’entre elles.
+
+
+          ## Pourquoi cinq points contre un
+
+          Le solveur ne tire rien au hasard : relancé, il rend la même réponse. Le réseau dépend de son départ
+          et de ses exemples. Sa dispersion fait partie du résultat.
+      - motCle: ce que disent les articles
+        phrases:
+          - McGreivy et Hakim ont relu 76 articles qui affirment qu’un modèle appris bat une méthode
+            classique, pour des équations liées aux fluides. Leur revue exclut les PINN. Dans 60 articles, le
+            rival choisi était trop faible.
+          - "Ils demandent deux choses : comparer à erreur égale ou à temps égal, et prendre un solveur
+            efficace."
+          - "Ils ont repris 10 articles très cités avec un meilleur solveur. Il a battu le réseau 7 fois. Dans
+            les 3 autres cas, non : le résultat n’est pas écrit d’avance."
+        image:
+          fichier: 24-publications.webp
+          credit: originale
+          alt: "Soixante-seize carrés : 60 rouges, comparés à un rival faible, et 16 verts. Dessous : 10 ont été refaits
+            avec un meilleur rival ; il a battu le réseau 7 fois. Source : McGreivy et Hakim, 2024. Titre : ce
+            qu’a trouvé une revue de 76 articles."
+        enSavoirPlus: >-
+          ## Le détail des dix reprises
+
+          Quatre articles ne comparaient ni à erreur égale ni à temps égal. Au moins six utilisaient une
+          méthode ou un programme peu efficace. Dans neuf cas, le meilleur solveur allait au moins cent fois
+          plus vite que celui de l’article.
+
+
+          ## Pourquoi si souvent ?
+
+          Les auteurs y voient surtout deux causes : la liberté de choisir le rival, et le goût pour les
+          résultats positifs. Un échec se publie rarement.
+
+
+          ## Ce que cela ne dit pas
+
+          Cette revue porte sur des équations liées aux fluides, jusqu’en 2024. Elle écarte les PINN, car les
+          auteurs tiennent pour connu que les méthodes classiques les battent sur ces calculs. Elle ne prouve
+          pas que les réseaux perdent toujours. Elle montre qu’un gain annoncé se vérifie d’abord du côté du
+          rival.
+    questions:
+      - question: Une méthode apprise coûte 60 milliards d’opérations à préparer, puis 20 000 par appel. Le solveur en
+          demande 80 000 à la même erreur. Que vaut n* ? Que fais-tu pour 10 000 appels ?
+        reponse: "Un appel fait gagner 60 000 opérations, donc n* = 60 milliards / 60 000 = 1 million. Pour 10 000
+          appels, garde le solveur : il est très loin d’être rattrapé."
+      - question: Un collègue mesure 13 ms pour le solveur et 0,08 ms pour le réseau, chacun lancé en Python sur une
+          seule journée. Il conclut que le réseau est une meilleure méthode. Que réponds-tu ?
+        reponse: "Les deux font à peu près le même nombre d’opérations. L’écart vient surtout du programme : lancé
+          journée par journée, le solveur Python passe son temps entre les calculs. Regroupé ou écrit en C++,
+          il rejoint le réseau. Et il manque la préparation."
+      - question: À coût d’appel égal, nos FNO sont un peu plus justes que le solveur. Pourquoi n’est-ce pas la
+          réponse à la question de la leçon ?
+        reponse: Parce que la question porte sur le coût total. Il faut ajouter les données et les douze
+          entraînements. Pour 10 000 journées, cette préparation dépasse de très loin tout ce que coûte le
+          solveur.
+  - titre: Hors des données d’entraînement
+    introduction: Tout a été réglé sur une famille de journées. Que se passe-t-il quand le temps sort de cette
+      famille ? Le solveur passe la même épreuve que les autres.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: deux épreuves choisies d’avance
+        phrases:
+          - "La canicule : une moyenne de 32 à 38 °C et une onde de 8 à 14 °C. Aucune journée d’apprentissage
+            n’avait une moyenne aussi haute."
+          - "L’orage : une journée ordinaire, puis une chute de 10 °C d’un seul coup, entre 15 h et 19 h. Elle
+            s’efface en 8 heures. Aucune journée d’apprentissage n’avait de saut."
+          - "Chaque épreuve compte 200 journées. On garde les réglages tels quels, solveur compris : lui aussi
+            a été réglé sur des journées douces."
+        image:
+          fichier: 25-epreuves.webp
+          credit: originale
+          alt: "Température dehors selon l’heure. En rouge, une canicule : de 25 à 44 °C. En tirets gris, une journée
+            ordinaire : de 17 à 39 °C. En bleu, la même avec un orage : une chute verticale de 10 °C vers 17
+            h, puis un retour progressif. Titre : deux épreuves, choisies d’avance."
+        enSavoirPlus: >-
+          ## Deux façons de sortir
+
+          - la canicule: les mêmes formes, mais des valeurs jamais vues
+
+          - l’orage: des valeurs connues, mais une forme jamais vue
+
+
+          Un modèle peut résister à l’une et céder à l’autre. C’est pourquoi nous en testons deux.
+
+
+          ## Pourquoi les choisir d’avance
+
+          Après coup, on trouve toujours une épreuve que son favori réussit. Celles-ci étaient écrites dans le
+          protocole, avec leurs nombres, avant le premier entraînement.
+
+
+          ## Ce que nous ne testons pas
+
+          Un autre mur, une autre cire, une pièce non chauffée. Le solveur change alors un nombre dans
+          l’équation. Un modèle appris sur ce mur doit tout réapprendre.
+      - motCle: la canicule (heatwave)
+        phrases:
+          - "Le FNO réglé pour 0,2 °C passe à 2,2 °C ou plus, jusqu’à 3,3 °C selon la campagne. Sa courbe
+            reste lisse et crédible : rien n’avertit qu’elle est fausse."
+          - Le noyau fait environ 3 °C, la régression linéaire 2,2 à 2,6 °C.
+          - "Le solveur réglé pour 0,1 °C fait 0,12 °C : il manque la cible de peu. Le modèle réduit reste
+            entre 0,06 et 0,11 °C. Ces deux-là contiennent l’équation du mur, qui vaut encore quand il fait
+            plus chaud."
+        image:
+          fichier: 26-canicule.webp
+          credit: originale
+          alt: "Face côté pièce pendant une canicule, de 26 à 33 °C. La référence, en noir, et le solveur, en pointillés
+            bleus, se confondent. La courbe violette du FNO a la même allure, mais s’en écarte : près de 1 °C
+            trop froide par moments. Titre : canicule, une courbe fausse mais plausible."
+        enSavoirPlus: >-
+          ## La journée dessinée
+
+          C’est une journée médiane : la moitié des 200 journées de canicule donne au FNO une erreur plus
+          petite, l’autre moitié une erreur plus grande.
+
+
+          ## Et le PINN pour toutes ?
+
+          Il fait 1,8 à 2,5 °C ici, et 1,1 à 1,7 °C sous l’orage : un peu mieux que le FNO, loin de la cible.
+
+
+          ## Remettre le solveur d’aplomb
+
+          Avec 96 pas au lieu de 48, son erreur tombe à 0,05 °C. On dispose d’un bouton, et l’on sait dans
+          quel sens le tourner. Pour le réseau, il faut de nouveaux exemples et un nouvel entraînement.
+
+
+          ## Et si l’on apprenait avec des canicules ?
+
+          Ce serait raisonnable, et probablement efficace. Nous ne l’avons pas essayé. Il faudrait alors
+          savoir d’avance quel temps viendra.
+      - motCle: l’orage (storm)
+        phrases:
+          - "Tous manquent la cible : 0,30 °C pour le solveur, 0,28 °C pour le modèle réduit, 1,4 à 3,0 °C
+            pour les FNO."
+          - Mais ils ne voient pas la même chose. Le solveur lit la température dehors à chaque pas, le FNO
+            une fois par heure. Avec ces 24 valeurs, le solveur fait 0,56 °C, même en 192 pas.
+          - Avec 192 pas et 192 lectures, il revient à 0,07 °C, pour quatre fois plus de calcul. Hors de son
+            réglage, un solveur se trompe aussi, mais il se corrige.
+        image:
+          fichier: 27-orage.webp
+          credit: originale
+          alt: "Quatre barres. Solveur, 48 lectures par jour : 0,30 °C. Solveur, 192 lectures : 0,07 °C. Solveur, 24
+            lectures : 0,56 °C. FNO, 24 lectures : 2,2 °C, de loin la plus longue. Titre : orage, qui voit la
+            chute ? En bas : erreur tenue par 95 % des journées d’orage."
+        enSavoirPlus: >-
+          ## Le solveur, deux entrées
+
+          - 48 pas: 0,30 °C en lisant à chaque pas ; 0,57 °C avec 24 valeurs jointes par des droites
+
+          - 96 pas: 0,14 °C ; 0,56 °C
+
+          - 192 pas: 0,07 °C ; 0,56 °C
+
+
+          En lisant à chaque pas, l’erreur est divisée par deux quand on double les pas. Avec 24 valeurs, elle
+          ne bouge plus : l’instant de la chute est perdu. Avec les mêmes 24 valeurs, le FNO reste plus loin,
+          à 1,4 °C au mieux. Pour la famille et la canicule, 24 valeurs suffisent au solveur : 0,07 et 0,09
+          °C.
+
+
+          ## Comment s’en apercevoir sans la vérité
+
+          On relance le solveur avec deux fois plus de pas, et l’on regarde ce qui bouge. Le réseau seul
+          n’offre rien d’équivalent : il faut un solveur pour le contrôler.
+
+
+          ## La barre du FNO
+
+          C’est la valeur du milieu de ses cinq campagnes.
+      - motCle: la réponse
+        phrases:
+          - "Pour ce mur, à 0,1 °C et 10 000 journées, le modèle réduit coûte le moins : 2,5 milliards
+            d’opérations, contre 5,5 pour le solveur, tous essais comptés. Le solveur gagne après 44 000
+            journées, ou dès la première avec ses seuls douze essais."
+          - Le FNO manque la cible de peu. À 0,2 °C, il gagnerait après 100 millions de journées, 5 à 130
+            selon le compte.
+          - Choisis un réseau quand un solveur bien réglé reste lent, que les appels sont innombrables et que
+            les cas restent dans sa famille.
+        image:
+          fichier: 28-reponse.webp
+          credit: originale
+          alt: "Encadré vert : 10 000 journées, le modèle réduit. Coché : modèle réduit, 2,5 milliards d’opérations.
+            Coché : solveur, 5,5 milliards, 1,2 avec douze essais. Croix : FNO, manqué de peu ; PINN et noyau,
+            de loin. Encadré bleu : après 44 000 journées, le solveur. Titre : à 0,1 °C, pour ce mur. En bas :
+            à 0,2 °C, le FNO après 5 à 130 millions de journées."
+        enSavoirPlus: >-
+          ## Avons-nous changé d’avis ?
+
+          Le PINN et le noyau manquent la cible de loin. Le critère demandait une méthode apprise qui tienne
+          0,1 °C cinq fois sur cinq, pour moins cher que le solveur. Le modèle réduit y arrive, si l’on compte
+          les 278 essais d’avance du solveur. Avec le compte prévu, douze essais chacun, il échouait. Aucun
+          réseau n’y arrive, quel que soit le compte.
+
+
+          ## Pour refaire ce travail ailleurs
+
+          - d’abord: l’erreur visée et le nombre d’appels
+
+          - ensuite: un solveur juste assez fin
+
+          - puis: un rival simple, avant tout réseau
+
+          - le compte: données, essais et entraînements compris
+
+          - à la fin: des cas hors de la famille
+
+
+          ## Les limites
+
+          Cette réponse ne vaut que pour ce mur, ce budget et ces petits réseaux. En temps mesuré, le seuil du
+          FNO à 0,2 °C tombe entre 10 et 50 millions de journées. En trois dimensions, où un solveur est bien
+          plus lent, le classement peut s’inverser.
+    questions:
+      - question: Pendant la canicule, la courbe du FNO est lisse et ressemble à une vraie. Pourquoi est-ce un danger ?
+        reponse: Parce que rien n’alerte. Une courbe absurde se remarque ; une courbe plausible, fausse de 2 °C, entre
+          dans le classement des murs. Il faut vérifier que chaque journée appartient à la famille apprise, ou
+          contrôler quelques réponses avec un solveur.
+      - question: Pour un orage, tu passes le solveur de 48 à 192 pas, avec la température dehors à chaque pas.
+          Combien coûtent alors 10 000 journées, sans la préparation ? Est-ce encore moins que la préparation
+          du FNO, 900 milliards ?
+        reponse: Une journée coûte 4 × 99 936 ≈ 400 000 opérations, donc 10 000 journées en coûtent 4 milliards. C’est
+          plus de 200 fois moins que 900 milliards.
+      - question: "Une équipe simule un écoulement en trois dimensions : 2 h par cas, solveur déjà bien réglé, 50 000
+          cas à calculer. Notre réponse s’applique-t-elle ?"
+        reponse: Non. Le solveur demanderait 100 000 heures, et quelques centaines de cas d’apprentissage n’en
+          prendraient qu’un petit nombre. Un modèle appris mérite l’essai, si son erreur suffit et si les cas
+          restent dans la famille. Il faut refaire le compte, avec le même protocole.

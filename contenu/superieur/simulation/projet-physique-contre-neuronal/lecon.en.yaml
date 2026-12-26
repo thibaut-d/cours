@@ -1,0 +1,1132 @@
+# Leçon en brouillon (vague 9, leçon J13).
+# Public : supérieur, spécialisation. Projet mené devant le lecteur. Frontière : les méthodes elles-mêmes sont expliquées dans leurs propres leçons.
+# Exemple inventé : un mur de 12 cm qui contient de la cire, 10 000 journées types à calculer.
+# Lettres : T température ; H chaleur stockée, en degrés de mur ordinaire ; E erreur d’une journée (plus grand des 24 écarts) ; n nombre d’appels ; n* seuil.
+# Protocole (écrit avant les essais) : cible 0,1 °C pour 95 % des journées ; choix sur 200 journées à 0,8 fois la cible ; jugement sur 1 000 ; douze réglages par méthode ;
+# cinq campagnes neuves. Hors domaine choisi d’avance : canicule et orage.
+# Écarts au protocole : listés carte « apprendre, choisir, juger » (278 réglages du solveur essayés avant, comptés à sa charge : 4,3 milliards d’opérations).
+# Nombres : scripts/simulation/projet-physique-contre-neuronal.py (relevé des essais et réglages d’un FNO dans …-poids.json), code/, simulateur.
+# Durées : mesurées à part le 26 décembre 2026, un cœur d’un i7-11800H.
+titre: Physics solver versus neural model
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 115
+langue: en
+statut: brouillon
+resume: Ten thousand days to compute for a wall that contains wax. A well-tuned solver, a reduced model, a
+  PINN and an FNO compete under the same rules, written in advance. Count the preparation, find the break-even
+  point, then leave the training data.
+sources:
+  - libelle: "McGreivy and Hakim (2024) · Weak baselines and reporting biases: 76 articles reviewed, two rules for
+      comparing, ten comparisons redone"
+    url: https://arxiv.org/abs/2407.07218
+  - libelle: "De Hoop, Huang, Qian and Stuart (2022) · The Cost-Accuracy Trade-Off in Operator Learning with
+      Neural Networks: cost–error curves, and tests outside the data"
+    url: https://arxiv.org/abs/2203.13181
+  - libelle: "Grossmann et al. (2023) · Can physics-informed neural networks beat the finite element method?: time
+      and accuracy on several equations"
+    url: https://arxiv.org/abs/2302.04107
+  - libelle: "EnergyPlus, Engineering Reference · Conduction Finite Difference Solution: phase change materials,
+      heat stored against temperature, Crank–Nicolson and repeated corrections"
+    url: https://bigladdersoftware.com/epx/docs/9-6/engineering-reference/conduction-finite-difference-solution.html
+introduction: >-
+  “Our network is a thousand times faster than the solver.” The sentence is tempting. But a thousand times
+  faster than which solver, at what error, and counting what?
+
+
+  This project runs the comparison in front of you, from the brief to the verdict. The problem: a wall that
+  contains wax, and 10,000 days to compute. The competitors: a solver, a reduced model, a PINN, an FNO, and
+  two simpler methods. At equal error, which one costs least?
+
+
+  The methods come from “Reducing a model: POD and DMD”, “Physics-informed neural networks” and “Neural
+  operators, DeepONet and FNO”. The solver comes from “Finite differences for diffusion”. A few words are
+  enough to recall each one. Three short programs, already run, show the calculations; you can skip them.
+
+
+  By the end, you will be able to write a fair protocol, count the preparation, work out a break-even point
+  and recognise a comparison that is too weak. The wall and the days are invented: there are no real
+  measurements here.
+chapitres:
+  - titre: The brief
+    introduction: "A duel is often won before it starts, by the choice of rules. So we write ours down first: the
+      problem, the target error, the test days and the budget."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: ten thousand days
+        phrases:
+          - A 12 cm wall contains wax. It melts when it is hot, and sets again at night. A team wants to know
+            how much warmth gets through on the room side.
+          - "They have to try 10,000 typical days: climates, seasons, orientations. For each one, they need
+            the temperature of the room-side face, hour by hour."
+          - A solver can do it. A learned model promises it for less. At equal error, which one costs less?
+            The wall and the days are invented.
+        image:
+          fichier: 01-mur.webp
+          credit: originale
+          alt: "Section of a 12 cm wall dotted with beads of wax. Left, outdoors: hot by day, cool at night. Right, the
+            room, 24 °C. A big arrow goes in, a small one comes out. Question: how warm is this face? Title: a
+            hot day, a wall full of wax. Below: 10,000 days to try."
+        enSavoirPlus: >-
+          ## The numbers of the wall
+
+          - thickness: 12 cm
+
+          - conductivity: 1.6 W/(m·K)
+
+          - heat per degree: 2 MJ/(m³·K)
+
+          - wax: 20 MJ/m³ more, around 26 °C
+
+          - outdoor exchange: 20 W/(m²·K)
+
+          - exchange with the room: 8 W/(m²·K), room at 24 °C
+
+
+          ## Why wax
+
+          Without it, the problem would be linear. We would compute the effect of each hour once, then add up:
+          a network would have little to gain. The wax takes this shortcut away. Real building materials use
+          this principle, and the EnergyPlus software computes them with a solver of the same kind as ours.
+      - motCle: latent heat
+        phrases:
+          - "In ordinary wall, 1 °C more always takes the same heat. In the wax, between 25 and 27 °C, it
+            takes much more: the heat goes into melting."
+          - We write T for the temperature, in °C, and H for the heat stored. H is counted in degrees of
+            ordinary wall. The whole of the wax is worth 10.
+          - "The tanh curve goes smoothly from −1 to 1. So the slope of H depends on T: the problem is not
+            linear."
+        formule: H = T + 5 × (1 + tanh(T − 26))
+        formuleTex: H = T + 5\,\bigl(1 + \tanh(T - 26)\bigr)
+        image:
+          fichier: 02-cire.webp
+          credit: originale
+          alt: "Heat stored against temperature, from 20 to 32 °C. Dashed, without wax: a straight line from 20 to 32.
+            Solid, with wax: the same line, then a steep climb around 26 °C, then a line 10 higher. Title:
+            melting stores heat."
+        enSavoirPlus: >-
+          ## The full equation
+
+          We write t for time, x for depth and a = k/C = 8 × 10⁻⁷ m²/s for the diffusivity of the wall without
+          wax:
+
+
+          = ∂H/∂t = a · ∂²T/∂x²
+
+
+          Heat on the left, temperature on the right: the wax links the two.
+
+
+          ## One degree of ordinary wall
+
+          That is 2 MJ per m³. The wax is worth 20 MJ/m³, so 10 degrees. At 26 °C, the slope of H is 1 + 5 =
+          6: it takes six times more heat to gain one degree.
+
+
+          ## The letter H
+
+          In “Reducing a model: POD and DMD”, the heat stored per degree is called C. Here, H is the stored
+          heat itself. Physicists call it enthalpy.
+      - motCle: a curve gives a curve
+        phrases:
+          - "The input is a day: 24 outdoor temperatures, one per hour. The output is another curve: 24
+            temperatures of the room-side face."
+          - We repeat the same day until the wall no longer changes from one day to the next. Its starting
+            state then no longer matters.
+          - "Our days form a family: mean from 18 to 32 °C, main wave from 4 to 12 °C, small wave from 0 to 3
+            °C, at any hour. Outside it, nothing is promised."
+        image:
+          fichier: 03-courbes.webp
+          credit: originale
+          alt: "Temperature against the hour, from 0 to 24. Dashed red, outdoors: from 39 °C down to 17 °C. Blue, the
+            room-side face: between 24.5 and 28.5 °C. Title: 24 numbers in, 24 numbers out. Below: hour of the
+            day; temperature in °C."
+        enSavoirPlus: >-
+          ## The day drawn
+
+          Mean 28 °C, a 10 °C wave over 24 h, a 2 °C wave over 12 h. Hour 0 is here the peak of the main wave,
+          not midnight. The same day will serve for the programs and the simulator.
+
+
+          ## The draw
+
+          Each day is drawn at random, every value in the range being equally likely. So one day fits in five
+          numbers: the mean, two heights and two shifts.
+
+
+          ## What this choice simplifies
+
+          Real days do not repeat, the sun strikes the wall, the room changes temperature. Our answer holds
+          for this simplified problem.
+      - motCle: target error
+        phrases:
+          - For one day, we compare 24 hours with a very fine calculation. The error E is the largest of the
+            24 gaps, in °C.
+          - A method meets the 0.1 °C target if E ≤ 0.1 °C on at least 95 days out of 100. We will also give
+            the worst day.
+          - Why 0.1 °C? The team compares walls that differ by a few tenths. A larger error would blur its
+            ranking. The target comes from the use, not from the methods.
+        formule: E = largest gap over 24 h
+        formuleTex: E = \max_{\text{24 hours}} |\text{answer} - \text{truth}|
+        image:
+          fichier: 04-erreur.webp
+          credit: originale
+          alt: "Two curves from 24 to 28.5 °C over 24 hours, almost on top of each other: the fine calculation in black,
+            a coarse method in blue dashes. A red mark shows the largest gap: E = 0.24 °C. Title: one day, one
+            number: the worst gap. In green: a method passes if E ≤ 0.1 °C on at least 95 days out of 100."
+        enSavoirPlus: >-
+          ## Why not the average
+
+          An average over 24 hours would hide one very wrong hour. An average over the days would hide the
+          failed days. The largest gap and the 95% rule show both.
+
+
+          ## Why not every day
+
+          The worst day depends on how many days are judged: the more you judge, the worse it gets. The 95%
+          limit moves less. We compute it over 1,000 days, so 50 may go over.
+
+
+          ## The error of the wall itself
+
+          E measures the gap to the equation solved finely. A real wall would depart from it for other
+          reasons: poorly known wax, joints, damp.
+      - motCle: learn, choose, judge
+        phrases:
+          - "Three sets are never mixed: learning uses at most 800 days, settings are chosen on 200 others,
+            judging uses 1,000 new ones."
+          - Each method gets twelve settings, written down in advance. We keep the cheapest one that meets
+            0.08 °C, one fifth below the target.
+          - "Our departures: 278 solver settings tried beforehand, and counted; one-day PINN chosen on 24
+            days, judged on 40; no final training; a 1 °C target added; a few tries outside the contest."
+        image:
+          fichier: 05-lots.webp
+          credit: originale
+          alt: "Three boxes joined by arrows: learn, 800; choose, 200; judge, 1,000. Below: to choose, aim for 0.08 °C
+            (one fifth of margin). Hidden until the end: heatwave and storm. Title: three sets of days, never
+            mixed."
+        enSavoirPlus: >-
+          ## The departures, one by one
+
+          - the solver: 278 settings tried on 200 separate days, before the protocol, or 4.3 billion
+          operations. No other method had this head start, except through the examples, computed with this
+          solver. The protocol left it out; we have added it to the count
+
+          - the one-day PINN: too slow for 200 choosing days and 1,000 judging days
+
+          - the final training: planned, then found unnecessary, since the chosen network is one of the twelve
+
+          - the 1 °C target: added for the simulator
+
+          - outside the contest: a kernel with 800 days, and settings ruled out but judged all the same
+
+
+          ## Why a margin
+
+          The chosen setting owes its place partly to luck: it happened to suit those 200 days. On new days,
+          it often does slightly worse.
+
+
+          ## The luck of the start
+
+          A network starts from settings drawn at random. So each chosen setting is trained again five times,
+          with other days.
+      - motCle: total cost
+        phrases:
+          - "One call is one day computed. We write n for the number of calls: here, 10,000."
+          - "The preparation counts as well: the days computed for learning, and every setting tried. So the
+            solver pays for its 278 earlier tries on top of its twelve."
+          - "We count in operations: an addition, a subtraction, a multiplication or a division is worth 1.
+            This count does not depend on the machine. We will also measure times, later on."
+        formule: total = preparation + n × call
+        formuleTex: \text{total} = \text{preparation} + n \times \text{call}
+        image:
+          fichier: 06-facture.webp
+          credit: originale
+          alt: "Two boxes, data and all tries, add up to preparation. Then, for each day, a row of blue squares: one
+            call, one call, one call … Below, framed: total = preparation + n × call. Title: the full bill."
+        enSavoirPlus: >-
+          ## The scale
+
+          - tanh, exponential, square root: 10 operations each
+
+          - Fourier transform of N values: 2.5 × N × log₂ N
+
+          - one example seen in training: 3 calls, one to answer and about two to correct
+
+
+          This scale is a convention. With 2 or 4 calls per example, the bill changes; we will give the range.
+
+
+          ## What the count leaves out
+
+          Memory access, and parallel work. A graphics card favours networks, and often well-written solvers
+          too. “Measuring performance and understanding memory” details these effects. People’s working time
+          is not counted either, nor is the very fine calculation of the 200 choosing days, 3.2 billion
+          operations: every method uses it.
+      - motCle: what would change our mind
+        phrases:
+          - "Three lessons have already run a duel: reduced model, PINN, neural operator. Each tested its own
+            method. Here they all face the same problem, and every try is counted."
+          - "Another difference: the target is set first, and each method pays to reach it."
+          - Let us write down what would make us choose a learned model. It must meet 0.1 °C in all five of
+            its campaigns, for a lower total than the solver at 10,000 days.
+        image:
+          fichier: 07-nouveau.webp
+          credit: originale
+          alt: "Five ticked lines: every try is counted; the solver is tuned too; the target is set first; a cost curve,
+            not one point; two hard tests chosen in advance. Framed: the network can win: we said how. Title:
+            what changes in this duel."
+        enSavoirPlus: >-
+          ## The three earlier duels
+
+          - “Reducing a model: POD and DMD”: a linear wall, against the same wall with fewer cells
+
+          - “Physics-informed neural networks”: one solution at a time
+
+          - “Neural operators, DeepONet and FNO”: a wave on a ring
+
+
+          ## A campaign
+
+          It means doing everything afresh: drawing other learning days, starting from other settings,
+          training, judging. Five campaigns show what luck changes.
+
+
+          ## Why write it in advance
+
+          Once the results are known, there is always a reason to prefer the expected winner. A criterion
+          written beforehand is no longer up for negotiation.
+    questions:
+      - question: A method has an error E below 0.1 °C on 960 days out of 1,000. Its worst day reaches 0.4 °C. Does it
+          meet the target? What should you tell the team?
+        reponse: "Yes: 96% of the days are below 0.1 °C, and the rule asks for 95%. But you must also give the worst
+          day, 0.4 °C. If the team cannot accept a single wrong day, the rule does not suit it."
+      - question: A colleague chooses the settings directly on the 1,000 judging days, “to save time”. What is the
+          risk?
+        reponse: The chosen setting will be the one that happens to suit those days best, partly by luck. The reported
+          error will be too good, and new days will do worse. Choose on one set, then judge on another.
+      - question: A method needs 1 billion operations of preparation, then 20,000 per call. How much do 10,000 days
+          cost in all? What share comes from the preparation?
+        reponse: "The calls cost 10,000 × 20,000 = 200 million. So the total is 1.2 billion, of which 1 billion is
+          preparation: about 83%."
+  - titre: A well-tuned solver
+    introduction: "A neglected rival makes anyone win. Let us tune the solver as carefully as the networks: fine
+      enough for the target, and no more."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: cells and time steps
+        phrases:
+          - We cut the wall into cells and the day into time steps. With 8 cells, 9 temperatures are left to
+            follow. With 48 steps, we move half an hour at a time.
+          - "At each step, we balance the heat stored and the heat exchanged. We take the average of the
+            exchanges at the start and at the end of the step: this is the Crank–Nicolson method."
+          - Each point exchanges only with its two neighbours. So one step costs very little.
+        image:
+          fichier: 08-cases.webp
+          credit: originale
+          alt: "Section of the 12 cm wall divided into 8 cells, outdoors on the left, room on the right. Nine blue
+            points joined by a line go down from left to right. Title: 8 cells, 9 temperatures. Below: 48
+            steps a day: one every half hour."
+        enSavoirPlus: >-
+          ## The scheme, for one point
+
+          We write Q for the balance of the point’s exchanges, and v for the heat it needs per degree, divided
+          by the length of the step:
+
+
+          = v · (H end − H start)
+            = (Q start + Q end) / 2
+
+          Since Q end depends on the temperatures we seek, a small system must be solved at each step. “Finite
+          differences for diffusion” does it for a wall without wax.
+
+
+          ## The other scheme tried
+
+          We can use Q start only. Nothing to solve, so a step costs about six times less. But too long a step
+          makes the calculation blow up, and thin cells force short steps. Six of our twelve settings use it.
+      - motCle: correct twice
+        phrases:
+          - "The wax changes during the step. So we guess the end of the step, measure the imbalance, and
+            correct: that is one round of Newton’s method."
+          - The program computes the day drawn above, with 8 cells and 48 steps. One round leaves an error of
+            0.57 °C. Two rounds, 0.04 °C.
+          - On the 200 choosing days, the error met by 95% goes from 1.1 to 0.07 °C. A solver with a single
+            round would have been a very weak rival.
+        code: code/09-mur.py
+        image:
+          fichier: 09-tours.webp
+          credit: originale
+          alt: "Two bars. One round: 1.1 °C, long and red. Two rounds: 0.07 °C, tiny and green. Below: 8 cells, 48
+            steps, 200 days, error met by 95% of the days. Title: correct once, or twice? At the bottom: the
+            wax changes while the step runs."
+        enSavoirPlus: >-
+          ## Reading the program
+
+          - “entre”: the heat received by each point, per second
+
+          - “stock”: the heat H from the card on the wax
+
+          - “r”: the imbalance to correct
+
+          - “pente”: how much H changes when the temperature rises a little
+
+          - “solve_banded”: solves the small system, where each point touches only its neighbours
+
+
+          The three printed lines give the number of rounds, then the error E.
+
+
+          ## And three rounds?
+
+          On the choosing days, the error goes from 0.07 down to 0.05 °C, for almost half as much computing
+          again. Our twelve settings were written with two rounds: we left them alone.
+      - motCle: letting the wall settle
+        phrases:
+          - At the start, the solver does not know the temperatures inside the wall. It assumes some, then
+            repeats the same day until this guess no longer matters.
+          - After one day, the error met by 95% of the days is still 3.3 °C. After two days, 0.12 °C. After
+            three, 0.07 °C. The fourth day brings nothing more.
+          - So three days are enough here. Computing ten would have tripled the solver’s bill, for nothing.
+        image:
+          fichier: 10-demarrage.webp
+          credit: originale
+          alt: "Four bars. 1 day: 3.3 °C, long and red. 2 days: 0.12 °C. 3 days: 0.07 °C. 4 days: 0.07 °C. Title: repeat
+            the day until it settles. Below: error met by 95% of the days."
+        enSavoirPlus: >-
+          ## The assumed start
+
+          We start from the wall that a constant temperature would give, equal to the mean of the day. It is a
+          straight line, from outdoors to the room. Starting from 24 °C everywhere would be further from the
+          goal.
+
+
+          ## How long to forget
+
+          Without wax, the typical time is (12 cm)² divided by the diffusivity, then by π²: about half an hour
+          for the wall alone, about three hours with the exchanges at the two faces. The wax, which stores up
+          to six times more, lengthens this time.
+
+
+          ## A possible gain
+
+          A smarter solver would look directly for the day that repeats. We did not try it.
+      - motCle: checking the reference
+        phrases:
+          - "Every error is measured against a very fine calculation: 48 cells, 720 steps a day. It still has
+            to be right."
+          - "First check: double the cells and the steps. Nothing moves by more than 0.001 °C. But a mistake
+            in the equation would stay invisible."
+          - "Second check: another program, with another way of cutting and a SciPy solver. Over four days,
+            the gap is 0.001 °C at most. That is a hundred times less than the target."
+        image:
+          fichier: 11-verite.webp
+          credit: originale
+          alt: "Two boxes. Our fine solver: 48 cells, 720 steps a day. Another program: 240 cells, steps set by SciPy.
+            Two arrows lead to a frame: gap: 0.001 °C at most. Title: who checks the reference? Below: on four
+            days of the choosing set."
+        enSavoirPlus: >-
+          ## What differs in the other program
+
+          - the unknown: the heat H, instead of the temperature
+
+          - the points: in the middle of the cells, instead of at their edges
+
+          - time: a method that chooses its own steps
+
+
+          Two programs this different are unlikely to make the same mistake. Yet they share the equation and
+          the numbers of the wall: if those are wrong, both are wrong together.
+
+
+          ## For the storm
+
+          A sudden drop is harder to follow. There, an even finer calculation departs from the reference by
+          0.02 °C at most. We will bear it in mind when reading that result.
+      - motCle: just fine enough
+        phrases:
+          - Here are the solver’s twelve settings. From 2 to 12 cells and from 48 to 264 steps a day, the cost
+            runs from 4,000 to 290,000 operations per day computed.
+          - "The cheapest below 0.08 °C has 8 cells, 48 steps and 3 days: 99,936 operations. That is our
+            solver."
+          - Judged on 1,000 new days, it is within 0.072 °C on 95% of them, and 0.14 °C on the worst. It meets
+            the target, without waste.
+        formule: 3 days × 48 steps × 694 = 99,936
+        formuleTex: 3\ \text{days} \times 48\ \text{steps} \times 694 = 99{,}936
+        image:
+          fichier: 12-solveurs.webp
+          credit: originale
+          alt: "Twelve blue points: error against cost, on two axes marked in powers of ten. They go down from 0.65 °C
+            for 4,000 operations to 0.02 °C for 290,000. A red circle, “chosen”, surrounds the first one below
+            the 0.08 °C line, near 100,000. Title: twelve ways to run the solver. Below: operations per day;
+            up: error in °C."
+        enSavoirPlus: >-
+          ## The chosen settings, target by target
+
+          - 0.5 °C: 3 cells, 96 steps, scheme without a system, 10,368 operations
+
+          - 0.2 °C: 4 cells, 48 steps, 37,440 operations
+
+          - 0.1 °C: 8 cells, 48 steps, 99,936 operations
+
+          - 0.05 °C: 8 cells, 96 steps, 199,872 operations
+
+
+          Dividing the target error by ten multiplies the cost by about twenty.
+
+
+          ## The solver’s bill
+
+          The 278 settings tried beforehand: 4.32 billion operations. These twelve: 188 million. Add 10,000
+          calls, 999 million. Total: 5.5 billion, or 1.2 without the earlier tries.
+
+
+          ## One step in detail
+
+          Two rounds, each with 38 operations per point, plus 10 for the outdoor temperature: 76 × 9 + 10 =
+          694.
+    questions:
+      - question: An article compares its network with a solver using 48 cells and 720 steps, although 8 cells and 48
+          steps are enough for the network’s error. What do you make of the reported gain?
+        reponse: It is inflated. The solver has about six times too many cells and fifteen times too many steps, so
+          about 80 times too much computing. The comparison must be made at equal error, with the coarse
+          solver.
+      - question: With 4 cells and 48 steps over 2 days, one step takes 390 operations. How much does one day cost?
+          And 10,000 days, without the preparation?
+        reponse: "One day costs 2 × 48 × 390 = 37,440 operations. Ten thousand days: about 374 million."
+      - question: Doubling the cells and the steps hardly changes the result. Why write a second program?
+        reponse: A calculation can converge to a wrong answer, if the programmed equation is wrong. Refining keeps the
+          same mistake. A program written differently is unlikely to repeat it.
+  - titre: Three learned models
+    introduction: "Reduced model, PINN, FNO: three ways to learn. Before them, two simple rivals set the level to
+      beat. Each gets twelve settings."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: two simple rivals
+        phrases:
+          - "Linear regression gives each output hour a weighted sum of the outdoor temperatures. One call
+            costs 1,200 operations, but the error stays at 1.8 °C: the wax is not linear."
+          - The kernel compares the day with known days, and blends their answers. With 400 known days, it
+            gets down to 0.58 °C.
+          - Neither meets the 0.1 °C target. A network that did no better than 0.58 °C would be of no use here.
+        image:
+          fichier: 13-simples.webp
+          credit: originale
+          alt: "Four bars. Linear regression: 1.8 °C. Kernel, 50 known days: 1.3 °C. Kernel, 400 known days: 0.58 °C.
+            Target: 0.1 °C, much shorter. Title: the simple rivals. Below: error met by 95% of the choosing
+            days."
+        enSavoirPlus: >-
+          ## Helping the kernel
+
+          Shifting the whole day by an hour shifts the answer by an hour. So we align the days before
+          comparing them: four numbers are left instead of five. The kernel, of the Matérn 5/2 type, comes
+          from “Surrogate models and Gaussian processes”.
+
+
+          ## More days?
+
+          From 50 to 400 known days, the error goes from 1.3 to 0.58 °C, and each call costs more: 22,474
+          operations with 400 days. Our twelve tries stop there, although the FNO gets up to 800 examples.
+          Tried outside the contest with 800 days, the kernel gets down to 0.41 °C: still far from 0.1 °C.
+
+
+          ## When judged
+
+          Five campaigns with 400 days give from 0.63 to 0.67 °C. The margin of one fifth was not too much.
+      - motCle: reduced model
+        phrases:
+          - "Inside the wall, neighbouring temperatures look alike. We compute 20 days in detail, then draw a
+            few typical shapes from them: these are the POD modes."
+          - The reduced model keeps the equation, but only looks for the weight of each shape. With 4 shapes
+            instead of 9 temperatures, the error is 0.05 °C.
+          - It meets the target in all five campaigns, from 0.05 to 0.10 °C. This is the first serious
+            candidate.
+        image:
+          fichier: 14-reduit.webp
+          credit: originale
+          alt: "Left, nine blue bars, 9 numbers. An arrow leads to four green bars, 4 numbers. Below: 4 shapes: 0.05 °C;
+            3 shapes: 0.3 °C. Title: nine temperatures, four shapes. At the bottom: the equations are kept."
+        enSavoirPlus: >-
+          ## The chosen setting
+
+          Four shapes, 48 steps a day, three days. The wax requires one more calculation: it is only evaluated
+          at 6 well-chosen points, with the DEIM method. All this comes from “Reducing a model: POD and DMD”.
+
+
+          ## The five campaigns
+
+          The error met by 95% of the days is 0.053, 0.053, 0.056, 0.056 and 0.097 °C. The last one only just
+          passes. We did not look for the cause.
+
+
+          ## Its preparation
+
+          Twenty days computed, then twelve tries: 560 million operations. The solver spent 4.5 billion on its
+          290 settings; with only twelve, 188 million.
+      - motCle: nothing to reduce
+        phrases:
+          - The reduced model follows fewer numbers. Yet one of its steps costs 1,315 operations, against 694
+            for the solver. Why?
+          - In the solver, each point touches only its two neighbours. In the reduced model, each shape
+            depends on all the others. Here a few tightly linked unknowns cost more than nine loosely linked
+            ones.
+          - The program counts both. With a wall of 1,000 cells, the reduced model would win easily. With 8,
+            there is nothing to reduce.
+        code: code/15-reduire.py
+        image:
+          fichier: 15-liens.webp
+          credit: originale
+          alt: "Two grids of links. Left, 9 by 9: only the diagonal and its neighbours are coloured; solver, 8 cells,
+            694. Right, 4 by 4, fully coloured; reduced, 4 shapes, 1,315. Title: fewer unknowns, more links.
+            Below: operations for one step; coloured square: two unknowns linked."
+        enSavoirPlus: >-
+          ## Reading the two tables
+
+          The first gives, for a number of cells, the operations of one solver step: 76 per point, plus 10.
+          The second gives, for shapes and wax points, those of the reduced model. Its count grows with the
+          square and the cube of the number of shapes.
+
+
+          ## When reduction pays
+
+          A wall of 1,000 cells would take 76,086 operations per step, and 4 shapes would still take 1,315.
+          But our target does not call for 1,000 cells. In two or three dimensions, many more would be needed,
+          and reduction would be worthwhile again. “Reducing a model: POD and DMD” shows it on its own wall.
+      - motCle: "PINN: one network per day"
+        phrases:
+          - A PINN is a network tuned to obey the equation. It takes the depth and the hour, and returns the
+            temperature. It needs no simulation.
+          - "But it only knows one day. For the next one, training starts again: the preparation is paid at
+            every call, 1.3 billion operations."
+          - "And the error? On only 40 days, for lack of time: 0.27 to 0.36 °C for the median, 2.7 to 3.6 °C
+            for the 95% limit. It misses the target, and each call costs 13,000 times the solver’s."
+        image:
+          fichier: 16-pinn.webp
+          credit: originale
+          alt: "Five horizontal bars, one per series of 40 days, on an error axis from 0.01 to 100 °C. Red dots, the
+            median, 0.27 to 0.36 °C; black dots, 95% of the days, 2.7 to 3.6 °C; end of the bar, the worst
+            day, 3.7 to 19 °C. All lie to the right of the 0.1 °C target. Title: a PINN trained for one single
+            day."
+        enSavoirPlus: >-
+          ## What we tried
+
+          Twelve settings: 10, 20 or 30 neurons, 200 or 600 checking points, two weights for the edges. The
+          chosen setting has one layer of 20 neurons and 600 points. Training uses the Levenberg–Marquardt
+          method, far more effective here than plain descent. One training takes about a second.
+
+
+          ## The failures
+
+          Out of 200 trainings, 140 exceed 0.1 °C. And the choosing set had flattered us: for lack of time it
+          had only 24 days, on which this setting seemed to meet 0.98 °C. Judging uses 40. The five series use
+          those same days, with other starts.
+
+
+          ## Others found the same
+
+          Grossmann and colleagues compared PINNs with finite elements on several equations. In their study,
+          the PINNs did no better in time and accuracy. A specialist might do better than us on this wall.
+      - motCle: "PINN: one network for all"
+        phrases:
+          - We can give the day to the network, along with the depth and the hour. A single training then
+            covers the whole family.
+          - "The idea is attractive: no simulation to pay for, and a call of a few tens of thousands of
+            operations."
+          - But the best of the twelve settings leaves an error of 1.2 °C. That is better than linear
+            regression, but worse than the kernel. With our budget and our small networks, the equation alone
+            was not enough.
+        image:
+          fichier: 17-famille.webp
+          credit: originale
+          alt: "Two inputs, depth and hour, then the day as 4 numbers, lead to a network, which gives °C. Below: no
+            simulation needed to train it; best of 12 tries: 1.2 °C; linear regression: 1.8 °C; target: 0.1
+            °C. Title: one network for all days. At the bottom: error met by 95% of the choosing days."
+        enSavoirPlus: >-
+          ## The four numbers
+
+          As for the kernel, we align the days on their main wave. What remains is the mean, its height, and
+          two numbers for the small wave.
+
+
+          ## The twelve settings
+
+          Two layers of 12, 20 or 30 neurons; 2,000 or 6,000 checking points; two weights for the edges. Each
+          training runs 300 rounds and takes one to ten minutes. All twelve cost 14 trillion operations.
+
+
+          ## Five campaigns
+
+          Trained again five times, the best setting gives from 0.7 to 1.4 °C when judged.
+
+
+          ## A limit of our trial
+
+          Larger networks, trained longer on a graphics card, would probably do better. The preparation would
+          grow as well.
+      - motCle: "FNO: examples, and many"
+        phrases:
+          - "The FNO learns from examples: 200 or 800 days already computed. It splits the curve into waves,
+            changes their heights, then puts it back together. It has one to three such layers."
+          - "One more layer, or more examples, makes it more accurate every time. The two best reach 0.09 and
+            0.10 °C on the choosing days. Our rule asked for 0.08 °C: none passes."
+          - One training goes over 100 examples, 8,000 times. All twelve cost 900 billion operations, 200
+            times all the solver’s tries.
+        image:
+          fichier: 18-fno.webp
+          credit: originale
+          alt: "Twelve purple points: error against the cost of one call, axes in powers of ten. With one layer, they
+            stay between 0.4 and 1.2 °C. With two or three, they go down from 0.27 to 0.09 °C, without passing
+            below the 0.08 °C line. Title: twelve FNOs. Below: operations per call; up: error in °C."
+        enSavoirPlus: >-
+          ## The settings chosen by the rule
+
+          - 0.5 °C: 4 channels, 2 layers, 200 examples, 10,674 operations per call
+
+          - 0.2 °C: 8 channels, 2 layers, 800 examples, 28,515 operations
+
+          - 0.1 °C: none
+
+
+          Five campaigns at 0.2 °C give from 0.12 to 0.15 °C: the target is met every time.
+
+
+          ## And without the margin?
+
+          We judged the setting with 8 channels and 3 layers anyway. Four campaigns out of five meet 0.1 °C,
+          the fifth reaches 0.115 °C. So it misses the target narrowly. The most accurate one on the choosing
+          days, 16 channels and 2 layers, was not judged.
+
+
+          ## The bill
+
+          The 800 examples cost only 230 million operations. Almost everything goes into training. The
+          protocol allowed for a final training on top. The chosen network is one of the twelve: it is
+          unnecessary, and we do not count it.
+    questions:
+      - question: A PINN without a parameter takes 1.3 billion operations per day computed. How much for 10,000 days?
+          Compare with the solver, 5.5 billion in all, tries included.
+        reponse: 10,000 × 1.3 billion = 13 trillion. That is over 2,000 times the solver’s total. And the error is
+          larger.
+      - question: The reduced model has half as many unknowns as the solver, but costs more. In what case would the
+          order be reversed?
+        reponse: When the solver needs many cells to meet the target, and a few shapes are still enough. The cost of a
+          solver step follows the number of cells; that of the reduced model does not depend on it.
+      - question: Why keep the 0.08 °C rule, when the FNO misses it by so little?
+        reponse: Because it was written beforehand. Relaxing it for one candidate, once the result is known, would
+          amount to choosing the winner. We can point out that the network comes very close, and that is what
+          we do.
+  - titre: Comparing at equal error or equal time
+    introduction: "All the competitors are ready. Now we have to compare without cheating: at the same error, or
+      at the same cost. Make your prediction first."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: "your turn: which costs least?"
+        phrases:
+          - The simulator uses our twelve settings per method and the selection rule. You set the target error
+            and the number of days.
+          - It adds up the preparation and the calls, then ranks the methods that meet the target with the
+            margin. The curve is that of the cheapest one, on the day drawn earlier.
+          - "Predict first: at 0.2 °C, the FNO needs fewer operations per call than the solver. For a million
+            days, is that enough?"
+        simulation: cible-et-journees
+        image:
+          fichier: 19-essai.webp
+          credit: originale
+          alt: "Two frames: target 0.2 °C, a million days. Below, solver, 37,440 per day, and FNO, 28,515 per day. A
+            question in red: and the preparation? Title: which one would you pay for? At the bottom: guess
+            first, then try."
+        enSavoirPlus: >-
+          ## What the simulator computes
+
+          The costs are recomputed from the counting formulas. The errors and the preparations come from the
+          record of our trials; the solver’s includes its 278 settings tried beforehand. The curves were
+          computed once, then stored.
+
+
+          ## The missing methods
+
+          Linear regression and the two PINNs meet none of the five targets with the margin, not even 1 °C. So
+          the simulator does not rank them. When the kernel or the FNO disappears, it is for the same reason.
+
+
+          ## A gap above the target?
+
+          The rule accepts 5 days out of 100 beyond it. The day drawn may be one of them. The simulator tells
+          you so.
+      - motCle: cost–error curve
+        phrases:
+          - "Each point is one setting: to the right, an expensive call; towards the bottom, an accurate one.
+            We are looking for points at the bottom left."
+          - From 0.1 to 0.3 °C, FNO and solver run side by side. Below 0.08 °C, only the solver and the
+            reduced model are left, and a call to the latter almost always costs more.
+          - This curve compares one call, without the preparation. A single point per method would have told
+            another story, depending on the point chosen.
+        image:
+          fichier: 20-front.webp
+          credit: originale
+          alt: "Scatter of points on two axes in powers of ten: error against the cost of one call. Linear, top left;
+            kernel, near 1 °C; PINN for all days, above 1 °C; reduced, to the right. FNO and solver mix
+            between 0.1 and 0.3 °C; the solver goes down to 0.02 °C, followed by the reduced model, which
+            mostly costs more. Title: error against cost of one call."
+        enSavoirPlus: >-
+          ## Reading axes in powers of ten
+
+          Each vertical line multiplies the cost by 10, each horizontal line the error by 10. A line going
+          down means: dividing the error by so much multiplies the cost by so much.
+
+
+          ## One exception
+
+          Near 0.055 °C, the reduced model takes 189,408 operations and the solver 199,872. So for a 0.07 °C
+          target, our rule would choose the reduced model. But one of its five campaigns would miss it.
+
+
+          ## The one-day PINN
+
+          It is not drawn: with more than 100 million operations per call, it would be outside the frame, far
+          to the right.
+
+
+          ## Other studies
+
+          De Hoop and colleagues drew this kind of curve for four networks and four problems, varying the
+          network size and the number of examples. They stress that the ranking depends on the problem.
+      - motCle: break-even point
+        phrases:
+          - At 0.2 °C, a call to the FNO saves 37,440 − 28,515 = 8,925 operations. Its preparation costs
+            nearly 900 billion more.
+          - We write n* for the number of calls that repays the preparation. Here it is about 100 million
+            days. Our team has 10,000.
+          - "At 0.5 °C, a call to the FNO costs more than a call to the solver: no number repays it. At 0.1
+            °C, no FNO passes our rule."
+        formule: n* = 900 billion / 8,925 ≈ 100 million
+        formuleTex: n^* = \frac{900\ \text{billion}}{8{,}925} \approx 100\ \text{million}
+        image:
+          fichier: 21-seuil.webp
+          credit: originale
+          alt: "Total cost against the number of days. The solver, in blue, starts near zero and climbs fast. The FNO,
+            in purple, starts higher, from its preparation, and climbs more slowly. They cross at the point
+            n*. Title: a cheaper call is not enough."
+        enSavoirPlus: >-
+          ## The range of the threshold
+
+          - 5 million days: one training counted instead of twelve, and 2 calls per example
+
+          - 100 million: our scale, or 108 with a final training on top
+
+          - 130 million: 4 calls per example
+
+
+          Almost all of the range comes from one question: should the network pay for its twelve trainings, or
+          for one?
+
+
+          ## In measured time
+
+          The twelve trainings take 5 to 9 minutes. In batches of 1,000, one call saves 0.01 to 0.03 ms. The
+          threshold falls between 10 and 50 million days.
+
+
+          ## Solver against reduced model
+
+          At 0.1 °C, the solver spent 3.9 billion more operations on tries, but each call saves 89,472. It
+          comes out ahead after 44,000 days.
+
+
+          ## And at 0.1 °C, without the margin?
+
+          The FNO with 3 layers takes 42,389 operations per call, against 99,936. It would be repaid after 16
+          million days. But one of its five campaigns misses the target.
+      - motCle: the method or the program?
+        phrases:
+          - "Here is the same solver in C++: same cells, same steps, same method. It prints the room-side face
+            every six hours."
+          - In Python, day by day, it takes 30 to 50 ms. In Python, 1,000 days at once, 0.07 to 0.11 ms per
+            day. In C++, 0.06 to 0.09 ms.
+          - A gap of several hundred times, without changing the method! So a time also judges the program.
+        code: code/22-mur.cpp
+        image:
+          fichier: 22-programme.webp
+          credit: originale
+          alt: "Three bars, time per day. Python, one day at a time: 30 to 50 ms, long and red. Python, 1,000 days
+            together: 0.07 to 0.11 ms, tiny. C++, one day at a time: 0.06 to 0.09 ms, tiny. Title: same
+            method, three programs. Below: time per day; same cells, same steps."
+        enSavoirPlus: >-
+          ## The measuring conditions
+
+          A single core of an Intel Core i7-11800H, several series, on a shared machine up to 30% busy. The
+          C++ time is that of the “journee” function of the program shown, without the printing, compiled with
+          the -O2 option. Elsewhere, the times would change.
+
+
+          ## And the FNO?
+
+          Alone, it answers in 0.05 to 0.1 ms; in batches of 1,000, in 0.015 to 0.02 ms. At the same 0.2 °C
+          target, the solver takes 13 to 20 ms alone in Python, 0.03 to 0.05 ms in batches of 1,000, and 0.02
+          to 0.03 ms in C++.
+
+
+          So one could write “the network is a hundred times faster” by picking the Python solver run alone.
+          In batches of 1,000, the gain falls to two or three, before counting the preparation.
+      - motCle: at equal cost
+        phrases:
+          - The other fair comparison fixes the cost of a call and looks at the error.
+          - Near 40,000 operations, the best solver reaches 0.12 °C. Five FNOs reach from 0.09 to 0.115 °C.
+            Near 10,500, the solver reaches 0.32 °C, and the FNOs from 0.25 to 0.30 °C.
+          - Call for call, the network is therefore slightly more accurate. That is a real result in its
+            favour. It says nothing about the preparation, which these points do not show.
+        image:
+          fichier: 23-budget.webp
+          credit: originale
+          alt: "Two pairs of lines, error in °C, zero on the left. About 10,500 operations: solver 0.32; five FNO dots
+            slightly further left. About 40,000 operations: solver 0.12; five FNO dots slightly further left.
+            Title: same budget: who is closest? Below: five FNOs, one solver."
+        enSavoirPlus: >-
+          ## The settings compared
+
+          - near 10,500: solver with 3 cells and 96 steps, 10,368 operations; FNO with 4 channels and 2
+          layers, 10,674
+
+          - near 40,000: solver with 5 cells and 264 steps, 40,128 operations; FNO with 8 channels and 3
+          layers, 42,389
+
+
+          In both cases, the FNO spends slightly more. All the errors are those of the 1,000 judging days, met
+          by 95% of them.
+
+
+          ## Why five points against one
+
+          The solver draws nothing at random: run again, it returns the same answer. The network depends on
+          its start and its examples. Its spread is part of the result.
+      - motCle: what the articles say
+        phrases:
+          - McGreivy and Hakim reviewed 76 articles claiming that a learned model beats a standard method, for
+            equations related to fluids. Their review excludes PINNs. In 60 articles, the rival chosen was too
+            weak.
+          - "They ask for two things: compare at equal error or at equal time, and take an efficient solver."
+          - "They went back to 10 highly cited articles with a better solver. It beat the network 7 times. In
+            the 3 others, it did not: the outcome is not a foregone conclusion."
+        image:
+          fichier: 24-publications.webp
+          credit: originale
+          alt: "Seventy-six squares: 60 red, compared with a weak rival, and 16 green. Below: 10 were tried again with a
+            better one; it beat the network 7 times. Source: McGreivy and Hakim, 2024. Title: what a review of
+            76 papers found."
+        enSavoirPlus: >-
+          ## The ten repeats in detail
+
+          Four articles compared neither at equal error nor at equal time. At least six used an inefficient
+          method or program. In nine cases, the better solver was at least a hundred times faster than the one
+          in the article.
+
+
+          ## Why so often?
+
+          The authors see two main causes: the freedom to choose the rival, and the taste for positive
+          results. A failure is rarely published.
+
+
+          ## What this does not say
+
+          This review is about equations related to fluids, up to 2024. It leaves PINNs out, because the
+          authors take it as known that standard methods beat them on such calculations. It does not prove
+          that networks always lose. It shows that a reported gain should first be checked on the rival’s
+          side.
+    questions:
+      - question: A learned method costs 60 billion operations to prepare, then 20,000 per call. The solver takes
+          80,000 at the same error. What is n*? What do you do for 10,000 calls?
+        reponse: "One call saves 60,000 operations, so n* = 60 billion / 60,000 = 1 million. For 10,000 calls, keep
+          the solver: it is a long way from being caught."
+      - question: A colleague measures 13 ms for the solver and 0.08 ms for the network, each run in Python on a
+          single day. They conclude that the network is a better method. What do you reply?
+        reponse: "Both carry out roughly the same number of operations. The gap comes mainly from the program: run day
+          by day, the Python solver spends its time between the calculations. Batched or written in C++, it
+          catches up with the network. And the preparation is missing."
+      - question: At equal cost per call, our FNOs are slightly more accurate than the solver. Why is this not the
+          answer to the question of the lesson?
+        reponse: Because the question is about the total cost. The data and the twelve trainings must be added. For
+          10,000 days, this preparation far exceeds everything the solver costs.
+  - titre: Outside the training data
+    introduction: Everything was tuned on one family of days. What happens when the weather leaves that family?
+      The solver takes the same test as the others.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: two tests chosen in advance
+        phrases:
+          - "The heatwave: a mean from 32 to 38 °C and a wave from 8 to 14 °C. No learning day had such a high
+            mean."
+          - "The storm: an ordinary day, then a sudden drop of 10 °C, between 3 pm and 7 pm. It fades within 8
+            hours. No learning day had a jump."
+          - "Each test has 200 days. We keep the settings as they are, solver included: it too was tuned on
+            gentle days."
+        image:
+          fichier: 25-epreuves.webp
+          credit: originale
+          alt: "Outdoor temperature by hour. Red, a heatwave: from 25 to 44 °C. Dashed grey, an ordinary day: from 17 to
+            39 °C. Blue, the same with a storm: a vertical drop of 10 °C near hour 17, then a gradual return.
+            Title: two tests, chosen in advance."
+        enSavoirPlus: >-
+          ## Two ways of leaving
+
+          - the heatwave: the same shapes, but values never seen
+
+          - the storm: known values, but a shape never seen
+
+
+          A model may withstand one and give way to the other. That is why we test two.
+
+
+          ## Why choose them in advance
+
+          Afterwards, there is always a test that one’s favourite passes. These were written in the protocol,
+          with their numbers, before the first training.
+
+
+          ## What we do not test
+
+          Another wall, another wax, an unheated room. The solver then changes one number in the equation. A
+          model learned on this wall has to learn everything again.
+      - motCle: the heatwave
+        phrases:
+          - "The FNO tuned for 0.2 °C goes to 2.2 °C or more, up to 3.3 °C depending on the campaign. Its
+            curve stays smooth and believable: nothing warns that it is wrong."
+          - The kernel gives about 3 °C, linear regression 2.2 to 2.6 °C.
+          - "The solver tuned for 0.1 °C gives 0.12 °C: it narrowly misses the target. The reduced model stays
+            between 0.06 and 0.11 °C. These two contain the equation of the wall, which still holds in hotter
+            weather."
+        image:
+          fichier: 26-canicule.webp
+          credit: originale
+          alt: "Room-side face during a heatwave, from 26 to 33 °C. The reference, in black, and the solver, in blue
+            dots, coincide. The purple FNO curve has the same look, but departs from it: nearly 1 °C too cold
+            at times. Title: heatwave: a plausible wrong curve."
+        enSavoirPlus: >-
+          ## The day drawn
+
+          It is a median day: half of the 200 heatwave days give the FNO a smaller error, the other half a
+          larger one.
+
+
+          ## And the PINN for all days?
+
+          It gives 1.8 to 2.5 °C here, and 1.1 to 1.7 °C in the storm: slightly better than the FNO, far from
+          the target.
+
+
+          ## Putting the solver right
+
+          With 96 steps instead of 48, its error falls to 0.05 °C. There is a knob, and we know which way to
+          turn it. For the network, new examples and a new training are needed.
+
+
+          ## What if we trained on heatwaves?
+
+          That would be reasonable, and probably effective. We did not try it. We would then need to know in
+          advance what weather is coming.
+      - motCle: the storm
+        phrases:
+          - "All miss the target: 0.30 °C for the solver, 0.28 °C for the reduced model, 1.4 to 3.0 °C for the
+            FNOs."
+          - But they do not see the same thing. The solver reads the outdoor temperature at every step, the
+            FNO once an hour. With those 24 values, the solver gives 0.56 °C, even with 192 steps.
+          - With 192 steps and 192 readings, it is back to 0.07 °C, for four times more computing. Outside its
+            tuning, a solver also goes wrong, but it can be corrected.
+        image:
+          fichier: 27-orage.webp
+          credit: originale
+          alt: "Four bars. Solver, 48 readings a day: 0.30 °C. Solver, 192 readings: 0.07 °C. Solver, 24 readings: 0.56
+            °C. FNO, 24 readings: 2.2 °C, by far the longest. Title: storm: who sees the drop? Below: error
+            met by 95% of the storm days."
+        enSavoirPlus: >-
+          ## The solver, two inputs
+
+          - 48 steps: 0.30 °C when reading at every step; 0.57 °C with 24 values joined by straight lines
+
+          - 96 steps: 0.14 °C; 0.56 °C
+
+          - 192 steps: 0.07 °C; 0.56 °C
+
+
+          When reading at every step, the error is halved when the steps are doubled. With 24 values, it no
+          longer moves: the moment of the drop is lost. With the same 24 values, the FNO stays further off, at
+          1.4 °C at best. For the family and the heatwave, 24 values are enough for the solver: 0.07 and 0.09
+          °C.
+
+
+          ## How to notice without the truth
+
+          Run the solver again with twice as many steps, and see what moves. The network alone offers nothing
+          equivalent: a solver is needed to check it.
+
+
+          ## The FNO bar
+
+          It is the middle value of its five campaigns.
+      - motCle: the answer
+        phrases:
+          - "For this wall, at 0.1 °C and 10,000 days, the reduced model costs least: 2.5 billion operations,
+            against 5.5 for the solver, with every try counted. The solver wins after 44,000 days, or from the
+            first with its twelve tries alone."
+          - The FNO narrowly misses the target. At 0.2 °C, it would win after 100 million days, 5 to 130
+            depending on the count.
+          - Choose a network when a well-tuned solver is still slow, the calls are countless and the cases
+            stay in its family.
+        image:
+          fichier: 28-reponse.webp
+          credit: originale
+          alt: "Green frame: 10,000 days: reduced model. Ticked: reduced model: 2.5 billion operations. Ticked: solver:
+            5.5 billion, 1.2 with 12 tries. Cross: FNO: just missed; PINN, kernel: by far. Blue frame: after
+            44,000 days: the solver. Title: at 0.1 °C, for this wall. Below: at 0.2 °C: FNO after 5 to 130
+            million days."
+        enSavoirPlus: >-
+          ## Did we change our mind?
+
+          The PINN and the kernel miss the target by far. The criterion asked for a learned method that meets
+          0.1 °C five times out of five, for less than the solver. The reduced model does it, if the solver’s
+          278 earlier tries are counted. With the planned count, twelve tries each, it failed. No network does
+          it, whatever the count.
+
+
+          ## To do this work elsewhere
+
+          - first: the target error and the number of calls
+
+          - next: a solver that is just fine enough
+
+          - then: a simple rival, before any network
+
+          - the count: data, tries and trainings included
+
+          - at the end: cases outside the family
+
+
+          ## The limits
+
+          This answer holds only for this wall, this budget and these small networks. In measured time, the
+          FNO’s threshold at 0.2 °C falls between 10 and 50 million days. In three dimensions, where a solver
+          is much slower, the ranking may be reversed.
+    questions:
+      - question: During the heatwave, the FNO’s curve is smooth and looks like a real one. Why is that a danger?
+        reponse: Because nothing raises the alarm. An absurd curve gets noticed; a plausible one, wrong by 2 °C, goes
+          into the ranking of the walls. You must check that each day belongs to the learned family, or test a
+          few answers with a solver.
+      - question: For a storm, you take the solver from 48 to 192 steps, with the outdoor temperature at every step.
+          How much do 10,000 days then cost, without the preparation? Is that still less than the FNO’s
+          preparation, 900 billion?
+        reponse: One day costs 4 × 99,936 ≈ 400,000 operations, so 10,000 days cost 4 billion. That is over 200 times
+          less than 900 billion.
+      - question: "A team simulates a three-dimensional flow: 2 h per case, a solver already well tuned, 50,000 cases
+          to compute. Does our answer apply?"
+        reponse: No. The solver would need 100,000 hours, and a few hundred learning cases would take only a small
+          share of them. A learned model deserves a try, if its error is acceptable and the cases stay in the
+          family. The count has to be redone, with the same protocol.
