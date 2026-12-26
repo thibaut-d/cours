@@ -1,0 +1,1187 @@
+# Leçon en brouillon (vague 9, leçon X4).
+# Public : supérieur, spécialisation. Frontière : opérateurs appris et modèles réduits sont dans d’autres leçons.
+# Exemple : un mur de béton de 20 cm, α = 8e-7 m²/s, suivi 5 000 s ; sans unité, a = 0,1, départ sin(kπx), bords à zéro.
+# Lettres : u écart à l’équilibre (1 = 5 °C), û réseau, k arches, p et q pentes, b biais, v et c poids de sortie, h = tanh, r résidu, L perte,
+# w poids du départ et des bords, E erreur typique (%), N pas du solveur (et réseau N, carte « bords exacts »).
+# Nombres : scripts/simulation/pinn.py et pinn-poids.json (entraînements enregistrés), code/ et le simulateur ; temps : pinn.py --temps.
+titre: Physics-informed neural networks
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 110
+langue: en
+statut: brouillon
+resume: Can a network learn an equation without any data? Write the loss of a PINN, place its points, balance
+  its terms, recognise its failures. Then compare it with a classical solver, at equal error and with training
+  included.
+sources:
+  - libelle: "Raissi, Perdikaris and Karniadakis · Physics Informed Deep Learning (Part I): the method, the
+      Burgers example"
+    url: https://arxiv.org/abs/1711.10561
+  - libelle: "Lagaris, Likas and Fotiadis · Artificial Neural Networks for Solving Ordinary and Partial
+      Differential Equations: the residual, exact edges, as early as 1997"
+    url: https://arxiv.org/abs/physics/9705023
+  - libelle: "Krishnapriyan et al. · Characterizing possible failure modes in physics-informed neural networks:
+      failures, increasing difficulty, splitting time"
+    url: https://arxiv.org/abs/2109.01050
+  - libelle: "Rahaman et al. · On the Spectral Bias of Neural Networks: low frequencies first"
+    url: https://arxiv.org/abs/1806.08734
+  - libelle: "Rathore et al. · Challenges in Training PINNs: A Loss Landscape Perspective: conditioning, Adam then
+      L-BFGS"
+    url: https://arxiv.org/abs/2402.01868
+  - libelle: "Grossmann, Komorowska, Latz and Schönlieb · Can Physics-Informed Neural Networks beat the Finite
+      Element Method?: time and accuracy, training included"
+    url: https://arxiv.org/abs/2302.04107
+  - libelle: "McGreivy and Hakim · Weak baselines and reporting biases: how to compare, and what is forgotten"
+    url: https://arxiv.org/abs/2407.07218
+  - libelle: "Hu, Shukla, Karniadakis and Kawaguchi · Tackling the Curse of Dimensionality with Physics-Informed
+      Neural Networks: up to 100,000 dimensions"
+    url: https://arxiv.org/abs/2307.12306
+introduction: >-
+  A neural network usually learns from measurements. Here, we give it none. We give it an equation, and we
+  penalise it when it does not obey. Can it find out on its own how heat fades away in a wall?
+
+
+  The idea is appealing, and many papers use it. Sometimes it works very well. It also fails without warning,
+  with a tiny loss. You will see both, and learn to tell them apart.
+
+
+  You need the heat equation from “Understanding a partial differential equation”, the scheme from “Finite
+  differences for diffusion”, the penalty from “Optimising under constraints” and the small network from
+  “Learning from scientific data”. Four short programs are shown with their results. You can skip them.
+
+
+  By the end, you will be able to write the loss of a PINN, place its points, choose its weights, spot a
+  failure and compare honestly. Throughout the lesson, a success means less than 5% error. It is a limit that
+  we chose.
+chapitres:
+  - titre: Penalising a broken equation
+    introduction: A wall of the room carries a bump of heat that fades away. Can a network find out how, if we
+      only give it the rules of the game?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the bump of heat
+        phrases:
+          - "A concrete wall is 20 cm thick. Its two faces are held at fixed temperatures. At the start, the
+            inside is too warm: in the middle, 5 °C more than at equilibrium."
+          - "We follow this departure from equilibrium, written u. It is 0 on the faces. Diffusion wipes it
+            out: after 1 h 23 min, only 1.9 °C is left in the middle."
+          - To keep things light, x goes from 0 to 1 through the thickness, t from 0 to 1 during this 1 h 23
+            min, and u = 1 means 5 °C.
+        formule: ∂u/∂t = a · ∂²u/∂x², a = 0.1
+        formuleTex: \dfrac{\partial u}{\partial t} = a\,\dfrac{\partial^2 u}{\partial x^2}, \quad a = 0.1
+        image:
+          fichier: 01-mur.webp
+          credit: originale
+          alt: "Four arch-shaped profiles in a concrete wall, 20 cm thick. The highest is the start: 5 °C in the middle.
+            The lowest, 1 h 23 min later: 1.9 °C. The departure is 0 on both faces. The height is the
+            departure from equilibrium. Title: how does this bump fade?"
+        enSavoirPlus: >-
+          ## Where a = 0.1 comes from
+
+          The diffusivity of this concrete, α = 8 × 10⁻⁷ m²/s, is the value chosen in “Finite differences for
+          diffusion”. We count time in blocks of T = 5,000 s and lengths in blocks of L = 0.20 m. Here, L is
+          not yet the loss:
+
+
+          = a = α · T / L² = 0.1
+
+
+          This number has no unit.
+
+
+          ## The exact solution
+
+          The start has the shape of an arch, sin(πx). In this case, “Understanding a partial differential
+          equation” gives the answer:
+
+
+          = u(x, t) = sin(πx) · e^(−aπ²t)
+
+
+          In the middle and at the end: e^(−0.987) = 0.373, so 0.373 × 5 = 1.9 °C.
+
+
+          This formula will be used to judge the network. Unless we say otherwise, the network never sees it.
+          The start is chosen so that the answer is known.
+      - motCle: “without data”?
+        phrases:
+          - "We give the network no measurement taken inside the wall. But we do give it three things: the
+            equation, the starting profile, and the value on both edges."
+          - These are exactly the conditions that fix a single solution. A classical solver receives nothing
+            more.
+          - "“Without data” therefore means: without any measurement inside. It does not mean: without
+            information."
+        image:
+          fichier: 02-sans-donnee.webp
+          credit: originale
+          alt: "A rectangle: depth across, time going up. Inside, in violet: the equation, no measurement. Three red
+            sides: the edges at 0, and at the bottom the start, the bump. Title: what the network is told."
+        enSavoirPlus: >-
+          ## Three pieces of information, three roles
+
+          - the equation: says how u changes, everywhere inside
+
+          - the start: says where we begin, at t = 0
+
+          - the edges: say u = 0 at x = 0 and x = 1, at every instant
+
+
+          Remove the start: infinitely many solutions remain possible, including u = 0 everywhere. This empty
+          solution will come back in chapter 4.
+
+
+          ## And if we also have measurements?
+
+          We can add them. It is even useful when a piece of information is missing, such as the value of a.
+          The last chapter tries it.
+      - motCle: a network instead of a grid
+        phrases:
+          - "A solver computes u on a grid of points. Here we look for a whole function: a small network û, “u
+            hat”, which receives x and t and returns a temperature."
+          - It adds up 30 soft steps, as in “Learning from scientific data”. For each one, p and q set the
+            slope along x and along t, b the place, v the height. One last number c shifts everything.
+          - That makes 4 × 30 + 1 = 121 settings, drawn at random to begin with.
+        formule: û = Σ vⱼ · tanh(pⱼx + qⱼt + bⱼ) + c
+        formuleTex: \hat u = \sum_j v_j \tanh(p_j x + q_j t + b_j) + c
+        image:
+          fichier: 03-reseau.webp
+          credit: originale
+          alt: "Two inputs, x and t (place, time), linked to a column of soft steps: there are 30. They meet in one
+            output, û, the temperature. At the bottom: 121 settings to turn. Title: two inputs, one output."
+        enSavoirPlus: >-
+          ## What we gain
+
+          Once the network is trained, û(0.37, 0.52) is computed directly, with no grid and no interpolation.
+          And a formula can be differentiated exactly: that is the next card.
+
+
+          ## What we lose
+
+          In a solver, each unknown is the temperature of a node. Here, a setting has no physical meaning, and
+          it acts on a large part of the wall at once.
+
+
+          ## Mind the letters
+
+          Elsewhere in the course, p is a pressure or a number of coefficients, and W holds the input weights.
+          Here, W would have two rows: the p values and the q values. The letter w, later on, will be
+          something else: the weight of a term in the loss.
+
+
+          Published networks often have several layers. A single one is enough to see the mechanisms, with
+          short formulas.
+      - motCle: differentiating the network
+        phrases:
+          - The equation contains two derivatives of u. Those of û come out exactly, with the chain rule. Let
+            h = tanh(p·x + q·t + b), the output of one step.
+          - Its slope along t is q · (1 − h²). Its curvature along x is −2 · p² · h · (1 − h²). We multiply by
+            v, then add up the 30 steps.
+          - "The program 04-derivees.py compares these formulas with central differences, on three steps. When
+            the step size is divided by 10, the gap is divided by about 100: the formulas are right."
+        formule: ∂²û/∂x² = Σ vⱼpⱼ² · (−2hⱼ)(1 − hⱼ²)
+        formuleTex: \dfrac{\partial^2 \hat u}{\partial x^2} = \sum_j v_j\,p_j^2\,(-2h_j)(1-h_j^2)
+        code: code/04-derivees.py
+        image:
+          fichier: 04-derivees.webp
+          credit: originale
+          alt: "Three curves, one below the other. The step h climbs from −1 to 1. Its slope, 1 − h², is a bump. Its
+            bend, −2h(1 − h²), is a bump followed by a dip. At the bottom: all three are known formulas.
+            Title: one step and its two slopes."
+        enSavoirPlus: >-
+          ## Reading the program
+
+          - u: the function, a sum of three steps
+
+          - u_t, u_xx: the two formulas, at the point x = 0.4 and t = 0.3
+
+          - d: the step size of the central differences
+
+          - e1, e2: the gaps with the formulas
+
+
+          The comments are in French: “pentes” are slopes, “poids de sortie” output weights. The two columns
+          end at 6 × 10⁻⁷ and 7 × 10⁻⁶. The error comes from the finite differences, not from the network.
+
+
+          ## With several layers
+
+          The formulas are no longer worked out by hand. Automatic differentiation takes over: forward mode
+          carries the value and its derivatives along x and t, layer after layer. There are only two inputs,
+          so few passes.
+
+
+          Then the loss must still be differentiated with respect to the 121 settings. There, reverse mode
+          suits better. So we differentiate a program that already contains derivatives.
+      - motCle: PDE residual
+        phrases:
+          - Put û into the equation and gather everything on one side. What is left is called the residual,
+            written r. If it is zero everywhere, û obeys the equation.
+          - "Try an absurd answer: the bump never changes, û = sin(πx). Its slope in t is zero. Its curvature
+            is −π² · sin(πx)."
+          - "In the middle, r = 0 + 0.1 × π² = 0.99. The bump should be falling, and it is not: r says so."
+        formule: r = ∂û/∂t − a · ∂²û/∂x²
+        formuleTex: r = \dfrac{\partial \hat u}{\partial t} - a\,\dfrac{\partial^2 \hat u}{\partial x^2}
+        image:
+          fichier: 05-residu.webp
+          credit: originale
+          alt: "On the left, a blue arch: a proposed answer, a guess that never changes. On the right, its residual r
+            against depth x: a violet arch, 0.99 in the middle. At the bottom: r = 0 everywhere would mean
+            that the equation is obeyed. Title: a guess that breaks the equation."
+        enSavoirPlus: >-
+          ## The residual is not the error
+
+          The error is the gap between û and the true solution. We do not know it, in general. The residual
+          can always be computed: it only needs û and the equation.
+
+
+          Counter-example: û = 0 everywhere. Its residual is zero everywhere, and its edges are right. Yet the
+          error is total at the start, because the bump has vanished.
+
+
+          So the three things must be watched together: the equation, the start, the edges.
+
+
+          ## A familiar cousin
+
+          In linear algebra, the residual of A · x = b is b − A · x. Same idea: we measure by how much the
+          answer misses the equation, without knowing the right answer.
+      - motCle: the loss of a PINN
+        phrases:
+          - "We gather everything into a single score L, the loss. First term: the mean of r², over points
+            taken inside the wall. It penalises breaking the equation."
+          - "Second term: the mean of the squared gaps at the start, plus the same on the edges. A weight w
+            says how much it counts."
+          - Training turns the 121 settings to bring L down. Such a network is called a physics-informed
+            neural network, or PINN.
+        formule: L = mean(r²) + w · [mean(start²) + mean(edges²)]
+        formuleTex: \begin{gathered} L = \text{mean}(r^2) \\ {} + w\,\bigl[\,\text{mean}(\text{start}^2) \\ {} +
+          \text{mean}(\text{edges}^2)\,\bigr] \end{gathered}
+        image:
+          fichier: 06-perte.webp
+          credit: originale
+          alt: "A violet box: equation, mean of r². Then “+ w ×”, and two red boxes: start, mean of the squared gaps;
+            edges, mean of the squared gaps. At the bottom: = loss L. Title: one number to push down."
+        enSavoirPlus: >-
+          ## It is a penalty
+
+          In “Optimising under constraints”, a fine w · e² replaced a constraint. Here, the start and the
+          edges are equality constraints, and w sets their fine. Same promise, same flaw: with a finite
+          weight, they are in general only roughly respected.
+
+
+          ## A worked example
+
+          The absurd answer û = sin(πx), which never changes, respects the start and the edges. It is left
+          with the mean of r²:
+
+
+          = 0.99² × ½ = 0.49
+
+
+          The empty answer û = 0 has r = 0 everywhere. It is left with w times the mean of sin²(πx), about 0.5
+          · w. With w = 1, these two bad answers are almost equally good!
+
+
+          ## A little history
+
+          Lagaris, Likas and Fotiadis were already training a network on a residual in 1997. Raissi,
+          Perdikaris and Karniadakis gave the method its name in 2017.
+      - motCle: train, then judge
+        phrases:
+          - L is a sum of squares. We can therefore bring it down by nonlinear least squares, with the
+            Levenberg method from “Newton, quasi-Newton and nonlinear fitting”.
+          - "To judge, we compare û with the exact solution at 1,681 points. E is the typical gap, as a
+            percentage of the typical size of u. We require less than 5%: a limit invented for this lesson."
+          - With 400 points and w = 1, ten random starts all give E below 0.01%. No measurement was used.
+        formule: E = √(mean (û − u)²) / √(mean u²)
+        formuleTex: E = \sqrt{\dfrac{\text{mean}\,(\hat u - u)^2}{\text{mean}\,u^2}}
+        code: code/07-entrainer.py
+        image:
+          fichier: 07-entrainer.webp
+          credit: originale
+          alt: "Three blue arches, the network at the start, at 25 min and at 83 min, with heights 1, 0.74 and 0.37. The
+            exact solution, in light dashes, runs inside the blue line: no gap can be seen. Title: after
+            training, one curve hides the other."
+        enSavoirPlus: >-
+          ## The program shown
+
+          07-entrainer.py (“train”) is a reduced version: 12 neurons, 144 points, 40 rounds. Three functions
+          are enough.
+
+
+          - reseau: “network”, returns û and r, with the formulas from the card “differentiating the network”
+
+          - ecarts: “gaps”, stores r, the start (depart) and the edges (bords), each with its weight; the sum
+          of their squares is L
+
+          - least_squares: brings this sum down
+
+
+          It only prints two comparisons: loss (perte) below 10⁻⁴, E below 1%. Further digits would depend on
+          the machine.
+
+
+          ## The networks of the lesson
+
+          They have 30 neurons, 300 rounds of Levenberg and ten starts, or a hundred where we say so, none
+          discarded. Redoing everything takes about an hour on a laptop. The weights of the networks shown are
+          therefore stored, and a script on the site recomputes their error and residual. For the other
+          starts, only the record of the errors is kept.
+
+
+          Papers often use Adam or L-BFGS, because their networks are larger. The card “conditioning” compares
+          these methods.
+    questions:
+      - question: Compute the residual of û = x² + 0.2 · t, with a = 0.1. Is it the solution for our wall?
+        reponse: "∂û/∂t = 0.2 and ∂²û/∂x² = 2, so r = 0.2 − 0.1 × 2 = 0. The equation is obeyed everywhere. But û is 1
+          at x = 1 at the start, instead of 0, and does not have the shape of the bump: it is not the solution
+          for the wall."
+      - question: A neuron has p = 2, v = 1 and, at one point, h = 0. What is its curvature along x at this point?
+        reponse: "−2 × 2² × 0 × (1 − 0) = 0. In the middle of the step, the slope is steepest, but the curvature is
+          zero: the curve goes there from bending up to bending down."
+      - question: “This network learned without any information.” Correct the sentence.
+        reponse: "It learned without any measurement inside the wall. It received the equation, the value of a, the
+          start and the edges: enough to fix a single solution."
+  - titre: Placing the points
+    introduction: "We cannot check the equation everywhere: there are infinitely many points. We choose a few. How
+      many, and where? A poor choice gives a tiny loss and a wrong answer."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: collocation points
+        phrases:
+          - "The places where the residual is computed are called collocation points. Each one is a pair: a
+            depth x and an instant t."
+          - "No temperature is given there. We only ask: is r zero here?"
+          - We take 400 of them, that is 20 depths × 20 instants. To these we add 20 points on the start and
+            20 on each edge, where the value of u is known.
+        image:
+          fichier: 08-collocation.webp
+          credit: originale
+          alt: "A square: depth x across, time t upwards. Inside, 8 × 8 violet points: there, we ask for the equation, r
+            = 0. Three red sides: the start and edges. Title: where the equation is checked."
+        enSavoirPlus: >-
+          ## A word seen before
+
+          In “Spectral methods”, collocation asked the equation to be true at the chosen points. It is the
+          same idea. Two differences:
+
+
+          - before: as many conditions as unknowns, so a system to solve
+
+          - here: 460 conditions for 121 settings, so least squares
+
+
+          ## Grid or chance?
+
+          With two inputs, a grid is fine. With ten inputs, a grid of 20 points per axis would have 20¹⁰ of
+          them, about ten trillion. The points are then drawn at random.
+
+
+          Raissi and colleagues take 10,000 collocation points, well spread by Latin hypercube sampling, and
+          100 points on the start and edges, for their Burgers example.
+      - motCle: sixteen points, tiny loss
+        phrases:
+          - "Keep the 121 settings, but only 16 collocation points. Training is a triumph: the loss falls
+            below 10⁻⁸ for our ten starts."
+          - "But look at the residual between the points: it climbs back. The network has too much freedom. It
+            goes to zero where we check it, and does something else elsewhere."
+          - "The error E ranges from 1.6 to 18%: four starts out of ten exceed our limit. This is overfitting:
+            here, what is learned is not noise but the list of points."
+        image:
+          fichier: 09-seize.webp
+          credit: originale
+          alt: "The residual r against depth x, with 16 points in all. Solid violet line, on a row of points: it goes
+            through zero at the four points, and strays little. Red dashes, between the start and the first
+            row: it moves much further from zero. Title: zero where we look."
+        enSavoirPlus: >-
+          ## Counting the conditions
+
+          16 collocation points, 20 on the start and 40 on the edges: 76 conditions for 121 settings. At least
+          45 degrees of freedom are left that nothing controls.
+
+
+          ## The same trap as with a polynomial
+
+          In “Learning from scientific data”, ten coefficients went through ten measurements, and the known
+          error fell to 0.0 MPa. The new error went up. Here, the loss plays the part of the known error.
+
+
+          ## One difference
+
+          There, new measurements were expensive. Here, a new checking point is free: the equation can be
+          checked anywhere, without any laboratory test.
+      - motCle: check points
+        phrases:
+          - Compare two series of ten training runs. With 16 points, the final loss is always smaller than
+            with 400. The error is hundreds of times larger, or worse.
+          - So a small loss does not prove a small error. It only says that the demands made at the chosen
+            points are met.
+          - "The remedy: also compute the residual at points that were not used in training. If it is much
+            larger there, more points are needed."
+        image:
+          fichier: 10-controle.webp
+          credit: originale
+          alt: "Cloud of twenty points: final loss across, error E upwards, logarithmic scales. The ten runs with 16
+            points, in red, have very small losses and errors from 1.6 to 18%. The ten runs with 400 points,
+            in blue, have larger losses and errors of a few thousandths of a percent. Title: smaller loss,
+            larger error."
+        enSavoirPlus: >-
+          ## Why the loss rises with more points
+
+          With 16 points, the network can meet almost every demand exactly. With 400, there are too many for
+          121 settings: a small residual is left everywhere. This small honest residual is better than a
+          misleading zero.
+
+
+          ## A check that can fail
+
+          For the network in the previous picture, the typical residual is below 10⁻⁴ at the 16 training
+          points. On a fine grid of new points, it exceeds 0.1. The fault shows.
+
+
+          For a network with 400 points, the new residual is only two to three times larger than the training
+          one.
+
+
+          ## Keep the roles apart
+
+          If you change your settings according to the check points, they become choice points. Take others
+          for the final judgement: they cost almost nothing.
+      - motCle: how many points?
+        phrases:
+          - Same network, weight 1, ten starts, evenly spaced points. With one arch, the median error falls
+            from 2.8% for 16 points to 0.0031% for 144. After that, it hardly falls any more.
+          - "Take a wavier start, with two arches: sin(2πx). More points are needed: 11% with 36, 0.13% with
+            144, 0.057% with 400."
+          - Beyond a certain number, the points are no longer what limits us. It is the network, or its
+            training.
+        image:
+          fichier: 11-combien.webp
+          credit: originale
+          alt: "Error E, median of ten starts, against the number of points, from 16 to 400, logarithmic scales. The
+            blue curve, 1 arch, plunges until 144 points then flattens. The violet curve, 2 arches, plunges
+            later and stays above. Title: more points, until it levels off."
+        enSavoirPlus: >-
+          ## Two arches
+
+          The start sin(2πx) contains a bump and a dip. The exact solution keeps this shape, and fades four
+          times faster in the exponent:
+
+
+          = u = sin(2πx) · e^(−4aπ²t)
+
+
+          With k arches, replace 2 by k, and 4 by k². We will take k = 1, 2, 4 and 8. In “Spectral methods”, k
+          counted full turns: two arches make one turn.
+
+
+          ## What a point costs
+
+          The work of one round grows like the number of points. Going from 144 to 400 therefore multiplies
+          this work by about 2.8. When the error stops falling, that work is wasted.
+
+
+          The median is the middle value: five starts do better, five do worse.
+      - motCle: where to place them?
+        phrases:
+          - "With four arches, everything happens at the beginning: the ripples lose 80% of their height
+            during the first tenth of the time. After that, almost nothing moves."
+          - "Let us keep 400 points and the weight w = 100, with a hundred starts for each choice. Evenly
+            spread: 94 failures, median error 14%. Packed near the start: 20 failures, median error 4.1%."
+          - "Same number of points, same computing time. The advice: put more points where the solution
+            changes fast. We will keep them packed, unless we say otherwise."
+        image:
+          fichier: 12-ou.webp
+          credit: originale
+          alt: "Two squares: depth across, time upwards, one point in four drawn. On the left, points evenly spread: 94
+            failures in a hundred starts. On the right, points packed near the start, at the bottom: 20
+            failures in a hundred. At the bottom: four arches, 400 points, failure if E is above 5%. Title:
+            same number, another place."
+        enSavoirPlus: >-
+          ## How they are packed
+
+          The 20 evenly spaced instants s become t = s². The first one goes from 0.025 to 0.0006, and half of
+          the instants fall before t = 0.25.
+
+
+          ## Why the beginning matters
+
+          With k = 4, the exponent is −16aπ²t = −15.8 · t. At t = 0.1:
+
+
+          = e^(−1.58) = 0.21
+
+
+          21% of the height is left. The first evenly spaced row comes at t = 0.025, when a third of the
+          height has already gone.
+
+
+          ## And if we do not know where?
+
+          We often know the risky places: the start, an edge, a corner. Otherwise, we compute the residual at
+          many check points, and add points where it is large. We have not tried this second method here.
+      - motCle: bracketing the error without knowing it
+        phrases:
+          - "The true solution is usually missing. We can still bracket the worst error. The floor: at the
+            start and on the edges, u is known. The worst gap there is already an error."
+          - "The ceiling: add to this floor the sum, over time, of the worst residual at each instant. For the
+            heat equation, the error cannot exceed this total."
+          - "Two arches, w = 1, u without units: floor 0.0018, ceiling 0.026. The true worst error is also
+            0.0018: it lies at the start or on an edge. The ceiling is cautious, but it can be computed."
+        formule: ceiling = floor + ∫ max|r| dt
+        formuleTex: \text{ceiling} = \text{floor} + \int_0^1 \max_x |r|\,dt
+        image:
+          fichier: 13-encadrer.webp
+          credit: originale
+          alt: "A logarithmic axis from 0.0001 to 0.1. A blue band goes from the floor (worst gap at start and edges) to
+            the ceiling (floor + residual over time). The true worst error, a green dot, almost touches the
+            floor. At the bottom: two arches, weight 1, u without units. Title: the error is trapped between
+            two numbers."
+        enSavoirPlus: >-
+          ## Why it is true
+
+          Let e = û − u. Subtracting the two equations:
+
+
+          = ∂e/∂t = a · ∂²e/∂x² + r
+
+
+          So the error follows the heat equation, with r as a heat source. The maximum principle from
+          “Understanding a partial differential equation” says that, without a source, e never exceeds its
+          value at the start and on the edges. During a short time dt, the source raises it by at most max|r|
+          · dt. We add up.
+
+
+          ## The limits
+
+          - the maxima: we look for them on 101 × 101 points; we may miss a little
+
+          - the equation: this ceiling holds for heat; another equation needs another proof
+
+          - the caution: it assumes that all the faults add up in the worst way
+
+
+          For some equations, a small fault grows with time. A small residual then guarantees almost nothing.
+    questions:
+      - question: A network has 200 settings. It is given 50 collocation points and 60 points on the start and edges.
+          Its loss falls to 10⁻¹². Are you reassured?
+        reponse: "No. 110 conditions for 200 settings: it can meet them all and do anything elsewhere. The residual
+          must be computed at new points, then the number of points increased."
+      - question: The floor is 0.03 and the ceiling 0.04, with u = 1 for 5 °C. What do you know about the worst error,
+          in degrees?
+        reponse: It lies between 0.03 × 5 = 0.15 °C and 0.04 × 5 = 0.20 °C, without knowing the solution. This holds
+          for the heat equation, if the maxima were searched for finely enough.
+      - question: A wall receives a heat shock on its left face in the middle of the test. Where do you put the points?
+        reponse: "Near the left face, and just after the instant of the shock: that is where the solution changes
+          fast. Some are kept elsewhere too, because the equation must be obeyed everywhere."
+  - titre: Balancing the losses
+    introduction: "The loss adds up two complaints: you break the equation, you miss the start or the edges. Which
+      one counts more? A single number, w, decides. It can make everything fail."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: loss balancing
+        phrases:
+          - The term for the equation and the term for the start and edges do not measure the same thing.
+            Nothing tells us in advance how much residual one degree of gap at the start is worth.
+          - With a large w, the network takes care of the start and edges, and neglects the equation a little.
+            With a small w, it does the opposite.
+          - "If the network could satisfy everything exactly, w would not change the best answer. But it has
+            121 settings: it must compromise, and w chooses how."
+        image:
+          fichier: 14-balance.webp
+          credit: originale
+          alt: "A pair of scales. On the left, the equation, counted × 1. On the right, the start and edges, counted ×
+            w. At the bottom: large w, start and edges matter more; small w, the equation matters more. Title:
+            the weight decides who is heard."
+        enSavoirPlus: >-
+          ## Comparing sizes
+
+          With k arches, the residual of a frozen curve is at most a · (kπ)². The gap at the start hardly
+          exceeds 1.
+
+
+          - k = 1: 0.1 × 9.87 = 0.99
+
+          - k = 4: 0.1 × 158 = 15.8
+
+
+          The squares are in a ratio of about 1 to 250. With four arches, the equation therefore speaks much
+          louder, though nobody decided so.
+
+
+          ## One weight or several
+
+          We take the same w for the start and the edges. We can give one to each, or even to each point. Some
+          methods change the weights during training. That makes more choices, so more chances of choosing,
+          without saying so, from the right answer.
+      - motCle: try the weights
+        phrases:
+          - Twelve networks have been trained in advance, all from the same random start. You choose the
+            number of arches k and the weight w.
+          - The network’s curve is shown with the exact solution. Move forward in time, then read the final
+            loss and the error E.
+          - "Reminder: we call it a success if E is below 5%. Answer the question first, then check."
+        simulation: poids-et-arches
+        image:
+          fichier: 15-question.webp
+          credit: originale
+          alt: "On the left, the start with four arches: the network’s curve, in blue, does not quite follow the dashes
+            of the exact solution. On the right: with weight 1, loss 0.022 and error 16%; with weight 0.01,
+            loss 0.0025 and error unknown. Title: four arches: which weight?"
+        enSavoirPlus: >-
+          ## What the simulator shows
+
+          - network: û, computed from the stored weights, with no new training
+
+          - exact solution: sin(kπx) · e^(−a(kπ)²t), for judging only
+
+          - final loss: at the training points, with the chosen weight
+
+          - E: the typical gap, as a percentage of the typical size of the solution, over 1,681 points
+
+
+          The instants shown are closer together at the beginning, where the curve changes fast.
+
+
+          ## What it does not show
+
+          There is a single random start per setting. Another one gives other numbers: with four arches and
+          weight 100, about one start in five fails. See the card “counting the failures”.
+      - motCle: choosing w without cheating
+        phrases:
+          - "Choosing w by looking at the error E would be cheating: E needs the exact solution. The loss
+            cannot decide either, since w changes its definition."
+          - Use the floor and the ceiling, which only need the equation, the start and the edges. Increase w
+            as long as the floor falls without a clear rise of the ceiling.
+          - With four arches, the floor goes from 0.13 for w = 1 to 0.021 for w = 100. At 1,000, the ceiling
+            clearly rises. We keep 100.
+        image:
+          fichier: 16-choisir.webp
+          credit: originale
+          alt: "Floor and ceiling of the error against the weight w: 1, 10, 100, 1,000, medians of ten starts, four
+            arches. The floor, in red, goes down as w rises. The ceiling, in violet, stays almost flat, then
+            rises at 1,000. The weight 100 is framed. Title: choosing w without the answer."
+        enSavoirPlus: >-
+          ## The numbers
+
+          Medians of ten starts, floor then ceiling:
+
+
+          - w = 1: 0.13 and 0.64
+
+          - w = 10: 0.057 and 0.66
+
+          - w = 100: 0.021 and 0.6
+
+          - w = 1,000: 0.014 and 1.1
+
+
+          ## Checking afterwards
+
+          For these ten starts, the exact solution confirms this choice. The error E ranges from 9 to 18% for
+          w = 1, from 4 to 7% for w = 10, from 3 to 4% for w = 100, and from 5 to 12% for w = 1,000. But with
+          a hundred starts, the weight 100 fails 20 times: it is the best of the four tried, not a guarantee.
+
+
+          ## What this rule does not promise
+
+          The ceiling stays near 0.6, more than half of the bump. So it does not certify success: it only
+          helps to compare. And we wrote the rule after seeing these runs. On another problem, it would have
+          to be put to the test.
+      - motCle: hard constraints
+        phrases:
+          - We can also get rid of the weight. We build û so that it always respects the start and the edges,
+            whatever the settings of the network N.
+          - "The first piece is the start. The second contains t · x · (1 − x), which is zero at the start and
+            on both edges: N cannot spoil anything there. Only the equation is left to learn."
+          - "Over ten starts, one or two arches: E below 0.004%. Four arches: from 7.8 to 70%, ten failures.
+            The balancing is gone, but not all the difficulties."
+        formule: û = sin(kπx) + t · x · (1 − x) · N(x, t)
+        formuleTex: \begin{gathered} \hat u = \sin(k\pi x) \\ {} + t\,x\,(1-x)\,N(x,t) \end{gathered}
+        image:
+          fichier: 17-exacts.webp
+          credit: originale
+          alt: "Three curves: the start, plus the factor t · x · (1 − x), times the network N. The factor is zero at the
+            start and on both edges. At the bottom: no weight left to choose. Title: start and edges built
+            in."
+        enSavoirPlus: >-
+          ## Check it
+
+          - t = 0: the second piece is zero, û = sin(kπx)
+
+          - x = 0: sin(0) = 0 and the factor x is zero, û = 0
+
+          - x = 1: sin(kπ) = 0 and the factor (1 − x) is zero, û = 0
+
+
+          The floor of the error becomes zero. The idea is already in the paper by Lagaris, Likas and
+          Fotiadis.
+
+
+          ## Why four arches resist
+
+          Here, the start stays glued into û at every instant. N must wipe it out itself as the bump
+          disappears. With four arches, it must therefore build four opposite ripples: once again a function
+          that oscillates fast.
+
+
+          ## When the geometry gets harder
+
+          For a segment, x · (1 − x) is enough. For a part with holes, we must build a function that is zero
+          along the whole outline, which takes more work.
+    questions:
+      - question: A colleague tries w = 1 and w = 0.001. They keep 0.001, “because the loss is 100 times smaller”.
+          What do you reply?
+        reponse: "Changing w changes the definition of the loss: the two numbers cannot be compared. Compare
+          quantities that do not depend on w, such as the worst gap at the start and edges, and the residual
+          at new points."
+      - question: Build a form that always respects u(0) = 2 and u(1) = 2, with no start in time.
+        reponse: For example û = 2 + x · (1 − x) · N(x). At x = 0 and x = 1, the second piece is zero, so û = 2
+          whatever N is.
+      - question: Why can w not be chosen with the error E in a real project?
+        reponse: E needs the exact solution. If we had it, the network would be useless. We can choose w on a similar
+          problem with a known answer, and say so, or with the floor and the ceiling when we know how to
+          compute them.
+  - titre: Why training fails
+    introduction: With one or two arches, all is well. With eight, nothing works. Yet the equation is the same,
+      and so is the program. Let us see what our tests show, and what they cannot settle.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: trivial solution
+        phrases:
+          - The function u = 0 respects the equation and the edges perfectly. Only the start contradicts it.
+            We call it the trivial solution.
+          - With eight arches and w = 0.01, the network falls into it. Following the equation with tight
+            ripples is hard. Staying silent only costs w times the gap at the start, about 0.005.
+          - So the loss is small, and the error is 100%. Always look at the curve, not only at the loss.
+        image:
+          fichier: 18-triviale.webp
+          credit: originale
+          alt: "The start with eight arches, in green dashes, goes up and down between −1 and 1. The network trained
+            with w = 0.01, in blue, is almost flat, near zero. Title: w = 0.01: the network flattens."
+        enSavoirPlus: >-
+          ## The calculation
+
+          The mean of sin² is about 0.5. With w = 0.01, the empty solution therefore has a loss of 0.01 × 0.5
+          = 0.005.
+
+
+          The error E is then 100%: the typical gap is exactly the typical size of the solution. Keep this
+          landmark: a model at 100% does no better than answering zero.
+
+
+          ## Other equations
+
+          This trap exists as soon as zero, or a constant, satisfies the equation. The atlas of neural
+          networks shows it with u′ = −u: the curve that is always zero obeys the law.
+
+
+          The remedies are a heavier weight on the start, or an exact start. With the exact start, the empty
+          solution becomes impossible.
+      - motCle: more arches, more error
+        phrases:
+          - Take the weight 100, chosen for four arches. Keep the 30 neurons, the 400 points and the 300
+            rounds. Change only the number of arches.
+          - E stays below 0.01% with one arch and below 0.1% with two. With four, over a hundred starts, it
+            ranges from 2.6 to 12%; the median is 4.1%. With eight, it exceeds 38% for ten starts out of ten.
+          - With each doubling, the median error is multiplied by more than ten. A setting that succeeds on a
+            smooth solution promises nothing for one that oscillates.
+        image:
+          fichier: 19-frequence.webp
+          credit: originale
+          alt: "Error E against the number of arches k, weight 100, logarithmic scale; a hundred starts for k = 4, ten
+            elsewhere. k = 1: a few thousandths of a percent. k = 2: below 0.1%. k = 4: from 2.6 to 12%, on
+            both sides of the limit of 5% in red dashes. k = 8: far above the limit. Title: more arches, more
+            trouble."
+        enSavoirPlus: >-
+          ## A solver struggles too, but less
+
+          With 40 steps in x and in t, the classical solver gives, for k = 1, 2, 4 and 8: 0.02, 0.083, 0.28
+          and 7.5%. Its error rises too. The difference: we know what to do. We double the steps, and the
+          error is roughly divided by four.
+
+
+          ## What others find
+
+          Krishnapriyan and colleagues studied other equations, with larger networks. For a transport
+          equation, the error approaches 100% when the speed exceeds 10. They conclude that the capacity of
+          the network is not to blame: training becomes too hard.
+
+
+          For our small network with eight arches, size matters too: 60 neurons do better than 30 for nine
+          starts out of ten. See the card “enlarging the network”.
+      - motCle: spectral bias
+        phrases:
+          - "Forget the equation for a moment. Give the network a curve to copy: the sum of four sine waves,
+            with 1, 2, 4 and 8 arches, all of the same height."
+          - The program 20-spectre.py trains by gradient descent and measures the part learned of each one.
+            After 100 rounds, 1 and 2 arches are learned. At 1,000, the third is coming. At 10,000, the last
+            is still far off.
+          - "This delay of the fast ripples, under gradient descent, is called spectral bias. Our wall
+            networks follow Levenberg: it does not explain their failure on its own."
+        code: code/20-spectre.py
+        image:
+          fichier: 20-spectre.webp
+          credit: originale
+          alt: "Three groups of four bars, for 1, 2, 4 and 8 arches, at rounds 100, 1,000 and 10,000. A dashed line
+            marks “fully learned”. The bars for 1 and 2 arches reach it in the first group, the one for 4
+            arches in the last. The bar for 8 arches, in red, stays low throughout. Title: slow waves are
+            learned first."
+        enSavoirPlus: >-
+          ## Reading the program
+
+          - S: the four sine waves, one per column
+
+          - p, b, v, c: the settings of the network, without time
+
+          - mu, mz: the backward pass, that is, the derivative of the loss, layer by layer
+
+          - 2 · mean(u · s): the part of the sine wave s in u; 1 means learned
+
+
+          In the comments, “tour” is a round. Before training, the last part is 0.03. At round 100, it is 0.2:
+          the smooth curve learned for the slow waves contains a little of this one.
+
+
+          ## How far it goes
+
+          Rahaman and colleagues observed it with wider networks, with several layers: low frequencies are
+          learned first, even when the high ones have a larger amplitude.
+
+
+          This order holds for gradient descent. On our curve, Levenberg learns all four sine waves in 100
+          rounds, for ten starts out of ten.
+      - motCle: conditioning of the loss
+        phrases:
+          - Here are four ways down the same loss, with two arches and w = 1, from the same five starts. Only
+            the path changes.
+          - "Plain gradient, 5,000 rounds: E from 12 to 17%. Adam, 5,000 rounds: 0.77 to 2.3%. BFGS, 2,000
+            rounds, and Levenberg, 300 rounds: below 0.15%."
+          - "This loss is ill-conditioned: very steep in a few directions, almost flat in most. A step small
+            enough for the former hardly moves along the latter. BFGS and Levenberg take the curvature into
+            account."
+        image:
+          fichier: 21-conditionnement.webp
+          credit: originale
+          alt: "Error E for four descent methods, five starts each, logarithmic scale. The gradient stays above the
+            limit of 5% in red dashes. Adam is a little below it. BFGS and Levenberg are near 0.1% or less.
+            Title: same loss, same starts, four descents."
+        enSavoirPlus: >-
+          ## What we measured
+
+          At the start, the strongest curvature is between 67 and 88. Half of the curvatures are below 0.0003.
+          With a step of 0.01, two successive slopes point almost the same way: the gradient goes straight,
+          but very slowly.
+
+
+          For the gradient and Adam, three step sizes were tried at each start, and the one with the smallest
+          loss was kept. Rounds do not all cost the same: one Levenberg round solves a system with 121
+          unknowns, which becomes impossible with a very large network.
+
+
+          ## What others report
+
+          Rathore and colleagues link this poor conditioning to the derivatives present in the residual. We
+          have not checked it. We only show that, on the same loss, changing the descent divides the error by
+          about a hundred.
+
+
+          ## One consequence
+
+          “The PINN fails” means nothing without saying which descent, how many rounds and how many starts.
+      - motCle: enlarging the network
+        phrases:
+          - Is the network too small? Let us go from 30 to 60 neurons, that is 241 settings, without changing
+            anything else.
+          - "With four arches, E drops below 0.8% for our ten starts. With eight, it ranges from 21 to 110%:
+            better than with 30 neurons for nine starts, but ten failures."
+          - "So size matters. But our tests do not say whether 30 neurons are too few for eight arches, or
+            badly trained. And the bill goes up: on our laptop, training takes 3 to 8 times longer."
+        image:
+          fichier: 22-agrandir.webp
+          credit: originale
+          alt: "Error E for 30 and 60 neurons, logarithmic scale. Four arches: from 2.6 to 12% for a hundred starts with
+            30 neurons, below 1% for ten starts with 60. Eight arches: always above the limit of 5%, in red
+            dashes, in both cases, but often lower with 60 neurons. Title: twice as many neurons."
+        enSavoirPlus: >-
+          ## Too small, or badly trained?
+
+          A test: the same network of 30 neurons copies the exact solution with eight arches, with no
+          equation. Twenty starts each time:
+
+
+          - 300 rounds: E from 23 to 67%, median 44%
+
+          - 2,400 rounds: from 14 to 66%, median 28%
+
+          - little by little: one arch, then two, up to eight, 2,400 rounds in all; from 15 to 36%, median 23%
+
+
+          So the equation alone is not to blame, and training changes the result at equal size. But no run
+          goes below 5%. This test does not separate size from training.
+
+
+          ## And on the wall?
+
+          With the equation, adding the arches little by little is not enough: from 52 to 110%, ten failures
+          out of ten.
+
+
+          Krishnapriyan and colleagues instead harden the equation little by little, or split time. They gain
+          one to two factors of ten in several cases. We have not tried it.
+      - motCle: counting the failures
+        phrases:
+          - "A single training run proves nothing: the start is drawn at random. We make ten per setting and
+            count the failures, that is, E above 5%."
+          - "With one or two arches and 400 packed points: no failure, at each weight. With eight: ten out of
+            ten. With four: ten out of ten for 0.01 and for 1, none for 100."
+          - "That last zero was luck: out of a hundred starts, 20 fail. Always report the share of failures,
+            and the number of starts."
+        image:
+          fichier: 23-departs.webp
+          credit: originale
+          alt: "Table of failures out of ten starts, by number of arches and weight. One and two arches: 0 out of 10 for
+            all three weights. Four arches: 10 out of 10 for 0.01 and for 1, 0 out of 10 for 100. Eight
+            arches: 10 out of 10 everywhere. At the bottom: 4 arches, weight 100, a hundred starts: 20
+            failures. Title: failures out of ten starts."
+        enSavoirPlus: >-
+          ## What “zero out of ten” says
+
+          With a true failure share of 20%, ten successes in a row happen about one time in ten: 0.8¹⁰ = 0.11.
+          Our first ten starts had this luck.
+
+
+          - 20 out of 100: draws 2026 to 2125; the true share is between 13 and 29%, at 95% confidence; one of
+          the twenty is at 5.0005%
+
+          - 0 out of 10: it can be as high as 31%
+
+          - 10 out of 10: it is at least 69%
+
+
+          The other boxes of the table only have the same ten starts.
+
+
+          ## A diagnosis, in order
+
+          - the curve: flat, or wrong at the start?
+
+          - the floor: does it fall when w rises?
+
+          - the new residual: much larger? Add points
+
+          - the descent, the size: does changing them help?
+
+          - a case with a known answer: does the whole chain succeed there?
+    questions:
+      - question: A PINN returns an almost constant temperature everywhere. The loss is small. What do you suspect,
+          and what do you look at?
+        reponse: "The trivial solution: a constant often satisfies the equation. Look at the gap at the start and
+          edges, without the weight. If it is large, increase w or impose the start exactly."
+      - question: In the output of 20-spectre.py, which sine wave is still poorly learned at round 1,000, apart from
+          the one with eight arches?
+        reponse: "The one with four arches: it is at 0.7 instead of 1. By round 10,000, it is learned. The faster the
+          wave, the later it comes."
+      - question: A paper shows a fine result “for the best of 20 training runs”, chosen with the exact solution. What
+          is missing?
+        reponse: The share of failures and the spread of the 20 errors. And a way to choose the best one without the
+          exact solution, because in a real project we do not have it.
+  - titre: Where the PINN helps, where it loses
+    introduction: The network can solve our wall. But so can a solver. Which one should you choose? Let us set
+      them face to face, at equal error, without forgetting the training.
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: the duel at equal error
+        phrases:
+          - "The rival is the Crank-Nicolson scheme from “Finite differences for diffusion”. We set an error
+            to reach, then time both on the same laptop, training included. The network gets two favours: its
+            settings are chosen after trials, and the exact solution tells it when to stop."
+          - "One arch, 0.1%: about 1 ms against 30. Two arches, 0.1%: 2 ms against 500. Four arches, 5%: less
+            than 1 ms against 800."
+          - So here the solver is tens, hundreds, then about a thousand times faster.
+        code: code/24-duel.py
+        image:
+          fichier: 24-duel.webp
+          credit: originale
+          alt: "Time in milliseconds to reach the same error, logarithmic scale. For one, two and four arches, the
+            solver’s bar stays near one millisecond. The network’s bar, training included, goes from about
+            thirty to eight hundred milliseconds. Title: same error: how long?"
+        enSavoirPlus: >-
+          ## The protocol
+
+          - error: E at the same 1,681 points; the solver is interpolated between its nodes
+
+          - solver: smallest N that meets the target, that is 26, 51 and 17; E = 0.096, 0.09 and 4.7%
+
+          - network: twenty new starts, draws 2036 to 2055; 144 evenly spaced points and w = 1, then 400
+          packed and w = 10, then 400 packed and w = 100
+
+          - target with four arches: 5%, our limit, because this network does not reach 0.1%; one start in
+          twenty misses it
+
+
+          Ten passes on a busy laptop (Intel i7-11800H) give ratios of 18 to 40, 170 to 400 and 870 to 1,830.
+          In multiplications, with four arches: about 2,000 against 800 million.
+
+
+          ## The program
+
+          24-duel.py (“solveur” is the solver) prints the solver’s error, at its nodes, for N = 20, 40 and 80.
+          When N doubles, it is divided by about four, except with eight arches.
+      - motCle: reading a comparison
+        phrases:
+          - You will read “our network is 1,000 times faster”. Ask four questions. Is the error the same on
+            both sides? Is the training time counted?
+          - Is the solver a good one, and well set? How many starts, and how many failures?
+          - McGreivy and Hakim left PINNs out of their review of comparisons, because their lag on forward
+            problems was already known. In the papers that claimed the opposite, the training time was most
+            often forgotten.
+        image:
+          fichier: 25-comparer.webp
+          credit: originale
+          alt: "Four ticked questions: same error? training time counted? a good solver, well set? starts and failures
+            counted? At the bottom: one “no” and the comparison says little. Title: four questions for a
+            comparison."
+        enSavoirPlus: >-
+          ## A study wider than ours
+
+          Grossmann, Komorowska, Latz and Schönlieb compared PINNs with the finite element method on several
+          equations, in one, two and three dimensions. Counting training, the PINNs did not beat finite
+          elements when time and accuracy are considered together.
+
+
+          Two qualifications:
+
+
+          - evaluation: once trained, the network is sometimes faster to evaluate
+
+          - dimension: its time grows little from two to three dimensions, hence the hope for high ones
+
+
+          ## “Forward” and “inverse”
+
+          In a forward problem, everything is known, and we compute the solution. In an inverse problem, we
+          have measurements and look for a cause or a missing number. That is the subject of the next card.
+      - motCle: an inverse problem
+        phrases:
+          - We no longer know a. Three probes in the wall give 15 measurements, with a noise of 0.1 °C. For
+            the PINN, a becomes one more setting, and the loss gets a term for the gap to the measurements.
+          - "The rival: a solver, whose value of a is fitted by least squares. Over 30 draws, it is typically
+            off by 2%."
+          - "The PINN gives 2, 2.3 or 5.3% depending on the weight of the measurements. At best, it equals the
+            solver, while being slower, and the right weight still has to be found. Its advantage: the program
+            changes very little."
+        image:
+          fichier: 26-inverse.webp
+          credit: originale
+          alt: "Fifteen readings of the departure u against time t, at three depths. Those in the middle of the wall are
+            higher than those taken 5 cm from an edge. They scatter a little around the green dashes, the
+            truth for a = 0.1. Title: 15 readings: what is a?"
+        enSavoirPlus: >-
+          ## The details
+
+          The true value is a = 0.1, and the search starts from 0.05. The probes are at depths of 5, 10 and 15
+          cm, with five instants each. The noise is drawn at random, with a standard deviation of 0.02 in u.
+
+
+          The network has 20 neurons, 144 evenly spaced points and 200 rounds. The weights tried for the
+          measurements are 0.01, 1 and 100. With 100, the network follows the noise too closely: it is the
+          overfitting of “Inverse problems and regularisation”. Here, the equation plays the part of the
+          regularisation.
+
+
+          On our laptop, the network takes 15 to 23 times longer than the solver.
+
+
+          ## What this does not prove
+
+          This is a very simple problem, with a single unknown. With a diffusivity that varies in space, or
+          measurements at awkward places for a grid, the PINN keeps a short program. It must still be compared
+          with a solver and its adjoint.
+      - motCle: where it can be useful
+        phrases:
+          - "A PINN needs no mesh: points are enough. That is convenient when the shape is complicated. It
+            does not prove that it is more accurate."
+          - "The clearest case is high dimension. With 100 variables and 10 points per axis, a grid would have
+            10¹⁰⁰ points: no grid solver is possible."
+          - Equations with 100,000 variables have been handled with PINNs, with an error of about 0.2%, in 12
+            hours on a graphics processor. Their solution was known in advance, so that it could be judged.
+        image:
+          fichier: 27-ailleurs.webp
+          credit: originale
+          alt: "Three cases. One or two dimensions, known problem: solver. Unknown number, a few readings: solver and
+            fit. One hundred dimensions, no grid possible: network, with a question mark. At the bottom: and
+            always test against a known answer. Title: where should you look first?"
+        enSavoirPlus: >-
+          ## Where do we find 100 dimensions?
+
+          Not in a wall: space has three, time one. But in finance, one variable per asset; in quantum
+          physics, three per particle.
+
+
+          The result quoted is by Hu, Shukla, Karniadakis and Kawaguchi, for certain nonlinear equations. They
+          draw a few dimensions at random in each round instead of differentiating along all of them.
+
+
+          A grid is not the only rival. In high dimension, methods that draw random paths also exist: they are
+          the ones to compare with.
+
+
+          ## A neighbouring idea
+
+          A PINN solves one problem at a time. For another start, we begin again. Learning a whole family of
+          problems at once is another tool: another lesson, on learned operators, deals with it.
+      - motCle: the answer
+        phrases:
+          - Can a network learn an equation without any data? Yes, without a single measurement. But it needs
+            the equation, the start and the edges, and enough points to check them.
+          - "With 30 neurons, one or two arches: less than 2% error, ten starts out of ten. Four arches, with
+            a well-chosen weight: a median of 4%, but one failure in five. Eight: nothing but failures."
+          - "A solver does just as well, from a few tens to a thousand times faster: start with it. These
+            numbers hold for this wall, this small network and this training."
+        image:
+          fichier: 28-reponse.webp
+          credit: originale
+          alt: "Two boxes, the equation, and the start with the edges, lead to an answer: 1 or 2 arches, yes. Below: 4
+            arches, 1 in 5 fails; 8 arches, all fail; and here a solver is far faster. Title: no measurement,
+            but not nothing."
+        enSavoirPlus: >-
+          ## What you take away
+
+          - the loss: small does not mean a small error; it depends on the points and the weight
+
+          - the check: new points, the start and the edges, then a case with a known answer
+
+          - the report: the settings, the number of starts, the share of failures, the training time
+
+
+          ## The limits of this lesson
+
+          A single equation, linear, in one dimension; a network with one hidden layer; a descent that only
+          suits small networks. The numbers are those of this case. A deeper network, more rounds or another
+          training could move the thresholds.
+
+
+          What remains true elsewhere is the way of judging: at equal error, with everything counted, against
+          a good rival.
+    questions:
+      - question: A network trains in 2 h, then answers in 1 ms. A solver takes 10 s, for the same error. After how
+          many computations of the same problem, with other starts, does the network pay off?
+        reponse: "Never, if it is a simple PINN: it must be retrained for each start. If we ask for the same solution
+          at other points, the solver already has it too. The calculation 7,200 / 10 = 720 would only make
+          sense for a network that accepts every start."
+      - question: For the wall, the network finds a = 0.098 instead of 0.1. What is the error in percent? And the
+          diffusivity found, with T = 5,000 s and 0.20 m?
+        reponse: The error is 2%. The diffusivity is 0.098 × 0.20² / 5,000 = 7.84 × 10⁻⁷ m²/s, instead of 8 × 10⁻⁷.
+      - question: You are given a plate with a hole, in two dimensions, with a well-known equation. PINN or solver?
+        reponse: "Solver first, for example with finite elements: the shape is easy to mesh and the error can be
+          controlled. The PINN avoids meshing, but then it must be shown, at equal error and with training
+          included, that it does better."
