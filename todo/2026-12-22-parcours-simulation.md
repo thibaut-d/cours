@@ -10,7 +10,7 @@ par l’auteur le même jour. Vague 2 écrite et relue (14 leçons en brouillon)
 écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 4
 écrite et relue (13 leçons en brouillon), à lire par l’auteur : le tronc commun est complet, 59 leçons. Vague 5
 écrite et relue (12 leçons en brouillon), à lire par l’auteur. Vague 6
-écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 7 en cours, 11 leçons sur 14 en brouillon ; vague 8 en cours, 4 leçons sur 8 en brouillon. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
+écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 7 en cours, 12 leçons sur 14 en brouillon ; vague 8 en cours, 6 leçons sur 8 ; vague 9 en cours, 2 leçons sur 8. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
 
 - [Une première simulation, de bout en bout](../contenu/superieur/simulation/premiere-simulation/lecon.yaml) (D1)
 - [Différences finies pour la diffusion](../contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml) (E2)
@@ -80,10 +80,13 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 7, lot 2 : P7, E6, E7
 - [x] Vague 7, lot 3 : L5, E9, E11
 - [x] Vague 7, lot 4 : E8, E10, J11
-- [ ] Vague 7, fin : H2, puis H3, puis J4. L’auteur a accepté le 26 décembre 2026 le compilateur `ziglang` (PyPI, version 0.17.1), lancé par `uv`
+- [x] Vague 7, lot 5 : H2
+- [ ] Vague 7, fin : H3 et J4, en cours d’écriture. L’auteur a accepté le 26 décembre 2026 le compilateur `ziglang` (PyPI, version 0.17.1), lancé par `uv`
 - [x] Vague 8, lot 1 : S6, T5, A5, A6
-- [ ] Vague 8, suite : T6, J10 en cours d’écriture, puis T7, J9
-- [ ] Vague 9 : X2, X3, X4 en cours d’écriture, puis X5, X6, X7, J12, J13
+- [x] Vague 8, lot 2 : T6, J10
+- [ ] Vague 8, suite : T7 en cours d’écriture, puis J9
+- [x] Vague 9, lot 1 : X2, X5
+- [ ] Vague 9, suite : X3 en relecture, X4 en correction, puis X6, X7, J12, J13
 - [ ] Vague 10 : H4, H5, H6
 
 ## Décisions
