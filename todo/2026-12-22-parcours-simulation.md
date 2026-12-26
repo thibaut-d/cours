@@ -10,7 +10,8 @@ par l’auteur le même jour. Vague 2 écrite et relue (14 leçons en brouillon)
 écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 4
 écrite et relue (13 leçons en brouillon), à lire par l’auteur : le tronc commun est complet, 59 leçons. Vague 5
 écrite et relue (12 leçons en brouillon), à lire par l’auteur. Vague 6
-écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vague 7 en cours, 13 leçons sur 14 en brouillon ; vague 8 en cours, 7 leçons sur 8 ; vague 9 en cours, 5 leçons sur 8. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
+écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vagues 7 (14 leçons) et 8 (8 leçons)
+écrites et relues, en brouillon, à lire par l’auteur. Vague 9 en cours, 7 leçons sur 8 en brouillon ; vague 10 commencée. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
 
 - [Une première simulation, de bout en bout](../contenu/superieur/simulation/premiere-simulation/lecon.yaml) (D1)
 - [Différences finies pour la diffusion](../contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml) (E2)
@@ -82,14 +83,15 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 7, lot 4 : E8, E10, J11
 - [x] Vague 7, lot 5 : H2
 - [x] Vague 7, lot 6 : H3
-- [ ] Vague 7, fin : J4, en correction. L’auteur a accepté le 26 décembre 2026 le compilateur `ziglang` (PyPI, version 0.17.1), lancé par `uv`
+- [x] Vague 7, lot 7 : J4. L’auteur a accepté le 26 décembre 2026 le compilateur `ziglang` (PyPI, version 0.17.1), lancé par `uv`
 - [x] Vague 8, lot 1 : S6, T5, A5, A6
 - [x] Vague 8, lot 2 : T6, J10
 - [x] Vague 8, lot 3 : T7
-- [ ] Vague 8, fin : J9, en correction
+- [x] Vague 8, lot 4 : J9
 - [x] Vague 9, lot 1 : X2, X5
 - [x] Vague 9, lot 2 : X3, X4, X7
-- [ ] Vague 9, fin : X6, J12 et J13, en cours d’écriture
+- [x] Vague 9, lot 3 : J12, J13
+- [ ] Vague 9, fin : X6, en correction
 - [ ] Vague 10 : H4, H5, H6
 - [x] Aucun TP de code (décision de l’auteur, 26 décembre 2026) : « Python pour calculer » et 53 autres leçons en ligne reformulées, 264 passages. Le lecteur n’a plus rien à installer, à écrire ni à lancer
 
