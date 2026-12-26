@@ -139,19 +139,30 @@ aussi. Son premier chapitre traite le cosinus seul.
 - Une ligne de calcul de plus de 28 caractères défile sur téléphone : couper les calculs étape par étape.
 - Pas de TP. Exercices et questions corrigées seulement, relus par un agent distinct qui refait chaque calcul.
 
-## Ce qui reste à vérifier
+## Programmes officiels vérifiés
 
-Le 22 décembre 2026, les sites du ministère ont refusé la lecture automatique (erreur 403). Trois textes restent à ouvrir
-dans un navigateur :
+Le 26 décembre 2026, les textes ont été lus en entier pour leur partie mathématiques. Éduscol confirme qu’ils sont en vigueur.
+Le programme de 2026 s’appliquera en terminale à la rentrée 2027.
 
-- Terminale, spécialité, [arrêté de 2019](https://www.education.gouv.fr/bo/19/Special8/MENE1921246A.htm), encore appliqué cette
-  année : texte non lu. La leçon 10 suit le programme de 2026, applicable à la rentrée 2027. Un site de cours cite les mêmes
-  capacités pour la terminale : cos x = a et cos x ≤ a sur [−π ; π], étude d’une fonction simple.
-- STI2D, première : le texte lu date de septembre 2018, sur une copie syndicale. Vérifier la version en vigueur sur
-  [Éduscol](https://eduscol.education.gouv.fr/5856/programmes-et-ressources-en-serie-sti2d).
-- STI2D, terminale : contenu connu par le [programme d’examen de l’académie de
-  Nancy-Metz](https://sites.ac-nancy-metz.fr/mathematiques/prgrm-tsti2d/) (session 2023), pas par le programme lui-même.
-- Maths expertes : le texte lu est celui publié avec la réforme de 2019. Aucun texte de 2026 trouvé.
+| Texte | Leçons comparées | Résultat |
+| --- | --- | --- |
+| [Terminale, spécialité, 2019](https://eduscol.education.gouv.fr/sites/default/files/document/spe246annexe1158907pdf-84159.pdf) | Sinus et cosinus, logarithme, loi binomiale | Tout est couvert. Ajouté : limite de xⁿ ln x en 0 |
+| [Maths expertes, 2019](https://eduscol.education.gouv.fr/sites/default/files/document/spe264annexe1158825pdf-84165.pdf) | Additionner des angles | La partie « complexes et trigonométrie » est couverte |
+| [Première STI2D, 2019](https://eduscol.education.gouv.fr/sites/default/files/document/spe591annexe222-11063856pdf-84510.pdf) | Cercle, sinus et cosinus | Ajouté : π/2 + t, signal en sinus, phase instantanée, primitive de A cos(ωt + φ) |
+| [Terminale STI2D, 2019](https://eduscol.education.gouv.fr/sites/default/files/document/spe261annexe1158935pdf-84513.pdf) | Additionner des angles, logarithme | Ajouté : linéariser sin² x, translation et homothétie, z² = a, e^(ax) > b, pH |
+| [Terminale technologique, tronc commun, 2019](https://eduscol.education.gouv.fr/sites/default/files/document/spe242annexe1158914pdf-84153.pdf) | Loi binomiale, logarithme décimal | Couvert pour la loi binomiale ; le logarithme décimal n’a qu’une carte |
+
+Notions sans leçon sur le site :
+
+- Terminale, spécialité : combinatoire, géométrie dans l’espace, récurrence et limites de suites, limites de fonctions, continuité,
+  dérivée d’une composée (cas général), convexité, primitives et équations différentielles, calcul intégral, sommes de variables
+  aléatoires, inégalité de Bienaymé-Tchebychev et loi des grands nombres.
+- Maths expertes : conjugué et inverse d’un complexe, équations polynomiales, racines n-ièmes de l’unité, complexes en géométrie,
+  arithmétique, graphes et matrices.
+- STI2D, terminale : intégration, équations différentielles, composition de fonctions, limites de l’exponentielle, équation du
+  premier degré dans les complexes.
+- STI2D, première : opérations sur les nombres complexes, primitives (sauf celle de A cos(ωt + φ)), égalité du parallélogramme.
+- Terminale technologique, tronc commun : suites, fonctions aˣ, fonction inverse, statistiques à deux variables.
 
 ## Sources
 

@@ -66,8 +66,8 @@
 - [ ] Relecture des onze leçons par l’auteur.
 - Fait le 22 décembre 2026, en brouillon : « Les fonctions sinus et cosinus » et « Additionner des angles » (terminale), relues par
   un agent distinct.
-- [ ] Vérifier dans un navigateur les programmes officiels de terminale (2019) et de STI2D, que les sites du ministère n’ont pas
-  laissé lire automatiquement : [liste dans le plan](todo/2026-12-22-parcours-trigonometrie.md#ce-qui-reste-à-vérifier).
+- [x] Programmes officiels de terminale (2019) et de STI2D lus et comparés aux leçons le 26 décembre 2026 : petits ajouts dans cinq
+  leçons, [bilan et notions sans leçon](todo/2026-12-22-parcours-trigonometrie.md#programmes-officiels-vérifiés).
 - Fait le 22 décembre 2026, en brouillon : « Produit scalaire et Al-Kashi » (1re), relue par un agent distinct. Les leçons de lycée
   du parcours sont toutes écrites.
 - Fait le 22 décembre 2026, en brouillon : « Angles et triangles » et « Proportionnalité et échelles » (6e), relues par un agent
