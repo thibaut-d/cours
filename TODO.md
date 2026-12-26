@@ -82,6 +82,11 @@
   indépendance » (1re) ; « La fonction logarithme » et « La loi binomiale » (terminale).
 - [ ] Relecture des six leçons par l’auteur.
 
+**Les maths de la 5e à la 3e.** [Plan en 36 leçons, en quatre vagues](todo/2026-12-26-maths-college.md), le 26 décembre 2026,
+d’après le programme du cycle 4 de 2026. Aucune leçon commencée.
+
+- [ ] Plan à valider par l’auteur.
+
 **Ensuite, le reste des maths de sixième.** [Plan en douze leçons](todo/2026-12-22-maths-sixieme.md), d’après le
 [programme de 2025](https://www.education.gouv.fr/sites/default/files/ensel620_annexe2-v2.pdf) :
 
