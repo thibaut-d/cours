@@ -1,5 +1,19 @@
 # TODO
 
+## Accès aux dossiers de travail
+
+| Sujet | Fiche à rouvrir |
+| --- | --- |
+| Mathématiques | [Collège](todo/2026-12-26-maths-college.md) · [Sixième](todo/2026-12-22-maths-sixieme.md) · [Trigonométrie](todo/2026-12-22-parcours-trigonometrie.md) |
+| Sciences | [Lumière et image](todo/2026-12-22-lumiere-et-image-college-lycee.md) · [Simulation](todo/2026-12-22-parcours-simulation.md) · [Robotique](todo/2026-12-19-parcours-robotique-intelligente.md) |
+| Pédagogie | [Lecture et mémorisation](todo/2026-12-14-lecture-et-memorisation.md) · [Relecture](.agents/skills/relire-pour-comprendre/SKILL.md) |
+| Billets, portail et exports | [Sources et contrôles](docs/reprise.md) |
+
+Chercher aussi le titre ou le chemin de la leçon dans ce fichier pour retrouver les décisions datées.
+Pour un nouveau parcours, garder ici le lien, le point de reprise et la décision attendue.
+Détailler les étapes dans une seule fiche de `todo/`. Lorsqu’il est terminé, conserver le bilan
+dans la fiche et retirer le rappel actif. Une fiche de planification ne vaut pas accord de publication.
+
 ## Mathématiques du supérieur et applications en vision et robotique (2026-12-23)
 
 - Fait le 23 décembre : [Softmax, entropie et vraisemblance](contenu/superieur/mathematiques/softmax-entropie-vraisemblance/lecon.yaml),
