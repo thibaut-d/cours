@@ -14,6 +14,13 @@ Pour un nouveau parcours, garder ici le lien, le point de reprise et la décisio
 Détailler les étapes dans une seule fiche de `todo/`. Lorsqu’il est terminé, conserver le bilan
 dans la fiche et retirer le rappel actif. Une fiche de planification ne vaut pas accord de publication.
 
+## Premiers États, premières écritures, 6e (2026-12-30)
+
+- Fait, à la demande de l'auteur (plus de cartes, surtout sur l'écriture) :
+  [la leçon](contenu/6e/histoire/premiers-etats/lecon.yaml) passe de 27 à 44 cartes et de 3 à 5 chapitres. Trois chapitres
+  portent sur l'écriture : son invention, ses usages, les hiéroglyphes et les autres écritures. Toujours en brouillon.
+- Reste : relecture de l'auteur sur le site.
+
 ## Mathématiques du supérieur et applications en vision et robotique (2026-12-23)
 
 - Fait le 23 décembre : [Softmax, entropie et vraisemblance](contenu/superieur/mathematiques/softmax-entropie-vraisemblance/lecon.yaml),
