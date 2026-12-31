@@ -1,0 +1,1286 @@
+# Leçon en brouillon (vague 10, leçon H6, spécialisation, dernière du parcours).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : supérieur. Le lecteur lit des programmes et leurs résultats, il n’en écrit ni n’en lance aucun (aucun TP de code).
+# Frontière : threads, Amdahl, passages à l’échelle dans H4 ; GPU dans H5 ; sous-domaines et grille grossière dans E10 ; gradient conjugué dans la leçon sur les grandes matrices.
+# Cas suivi : la plaque de H2 à H4 (r = 0,24, T, N), d’un seul tenant puis partagée.
+# Lettres : p nombre de processus, rang de 0 à p − 1, n nœuds par côté, ℓ latence, D débit du réseau, M temps moyen entre pannes, C durée d’une écriture, w intervalle entre deux points.
+# Modèle : un cœur par machine, ℓ = 1,15 µs et D = 12,3 Go/s (MVAPICH, HDR100, 2020), 0,39 ns par nœud en cache et 1,1 ns sinon (H4). Toute durée du texte vient de ce modèle, ou de H4 quand c’est dit. Aucune durée MPI n’a été mesurée sur ce poste.
+# Programmes de code/ : processus simulés dans un seul programme, car le serveur de contrôle n’a pas MPI.
+# Essais faits à part avec de vrais processus (Intel MPI 2021.20, mpi4py 4.1.2, i7-11800H, 31 décembre 2026), non rejoués par verifier-code :
+# plaque identique bit à bit pour 1, 2, 4, 8 processus ; quatre sommes Allreduce ; Send et Ssend face à face ; seuil de 1 048 320 octets ; nombres arrivés au retour d’Isend et Irecv puis après 1 s sans MPI, 15 lancements ; panne et reprise.
+# Nombres : programmes de code/ et scripts/simulation/calcul-distribue-mpi.py. Schémas : scripts/figures-simulation.
+titre: Distributed computing and MPI
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 118
+langue: en
+statut: brouillon
+resume: The grid no longer fits in one machine. Learn to share it between several, to exchange the edges
+  without getting stuck, to predict the time spent on messages and to restart after a failure.
+sources:
+  - libelle: "MPI Forum · Standard 4.1, message order: Send against Send only finishes if a message is stored"
+    url: https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node68.htm
+  - libelle: "MPI Forum · Standard 4.1, send modes: Send and Ssend"
+    url: https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node67.htm
+  - libelle: "MPI Forum · Standard 4.1, sending and receiving together: Sendrecv"
+    url: https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node62.htm
+  - libelle: "MPI Forum · Standard 4.1, nonblocking messages: overlap is possible, not promised"
+    url: https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node71.htm
+  - libelle: MPI Forum · Standard 4.1, collective operations
+    url: https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node114.htm
+  - libelle: "MPI Forum · Standard 4.1, errors: nothing for the loss of a process; by default, a detected error
+      stops the calculation"
+    url: https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node47.htm
+  - libelle: "MPI Forum · Standard 4.1, Reduce: the order of the additions may change the sum"
+    url: https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node130.htm
+  - libelle: mpi4py, tutorial
+    url: https://mpi4py.readthedocs.io/en/stable/tutorial.html
+  - libelle: mpi4py, a way of starting that stops all the processes after an error
+    url: https://mpi4py.readthedocs.io/en/stable/mpi4py.run.html
+  - libelle: MVAPICH, Ohio State University, latency and bandwidth measured between two machines
+    url: https://mvapich.cse.ohio-state.edu/performance/pt_to_pt/
+  - libelle: Thakur, Rabenseifner and Gropp, collective operations in MPICH
+    url: https://www.cs.umd.edu/class/fall2019/cmsc714/readings/Thakur-MPICH.pdf
+  - libelle: Dongarra, Hérault and Robert, failures and checkpoints, with Young’s formula
+    url: https://icl.utk.edu/users/herault/papers/100%20-%20Fault%20Tolerance%20Techniques%20for%20HPC%20(2015).pdf
+  - libelle: "Python documentation, os module: replace and fsync"
+    url: https://docs.python.org/3/library/os.html#os.replace
+introduction: >-
+  Your heated plate has grown: 100,000 nodes per side. It needs 160 GB of memory, and your computer has 32.
+  The grid no longer fits in one machine. How can we share it?
+
+
+  Each machine will keep a piece of the plate and send its edges to its neighbours. Everything depends on
+  these messages: what must be sent, in what order, and how long does it take?
+
+
+  You will learn to read an MPI program, to recognise a deadlock, to choose between strips and blocks, to
+  predict the share of the exchanges and to place checkpoints. You have nothing to write or install: each
+  program is shown with its output.
+
+
+  You need the plate from “Finite differences for diffusion” and the cores, bandwidth and speedup from
+  “Parallelism on the processor”.
+
+
+  We only have one computer. We ran real MPI processes on it to check the results. The durations on several
+  machines come from a model: we say so each time.
+chapitres:
+  - titre: Machines that send each other messages
+    introduction: So far, the plate fitted in one computer’s memory, and its cores shared it. This time, it is too
+      large. We need several machines, and none of them can see the memory of the others. How do they work
+      together?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: a grid that is too large
+        phrases:
+          - "We want a plate with 100,000 nodes per side, or 10 billion nodes. For each one, we keep two
+            8-byte numbers: the old temperature and the new one."
+          - "Total: 160 billion bytes, or 160 GB. Our computer has 32 GB of main memory. The plate does not
+            fit."
+          - Eight machines like ours would take 20 GB each. Here, we no longer share to go faster. We share to
+            make the calculation possible.
+        formule: 2 × 8 × 100,000² = 160 GB
+        formuleTex: 2 \times 8 \times 100{,}000^2 = 160\ \text{GB}
+        image:
+          fichier: 01-geante.webp
+          credit: originale
+          alt: "Title: one plate, too much memory. At the top, a long red bar: the plate, 160 GB. Below, a small blue
+            bar on the same scale: one computer, 32 GB. At the bottom, eight green boxes of 20 GB: eight
+            machines."
+        enSavoirPlus: >-
+          ## Why not five machines?
+
+
+          160 / 32 = 5. But a machine cannot give all its memory to the plate: the system and the program also
+          need some. With eight machines, each keeps 12 GB free.
+
+
+          ## Before adding machines
+
+
+          There are simpler ways:
+
+
+          - 4-byte numbers: half the memory, with fewer correct digits
+
+          - a fine grid only in places: far fewer nodes
+
+          - block by block from the disk: possible, but much slower
+
+
+          We move to several machines when this is not enough.
+      - motCle: MPI and the rank
+        phrases:
+          - "MPI is a standard: it describes functions that let processes send each other messages. Several
+            libraries follow it, and mpi4py opens it to Python."
+          - The same program is started p times. Each process has its own memory and a number, its rank, from
+            0 to p − 1. The rank tells it which part of the plate is its own.
+          - "We only have one computer. Our processes run on it side by side: their messages go through
+            memory, not through a network."
+        image:
+          fichier: 02-rang.webp
+          credit: originale
+          alt: "Title: one program, started four times. At the top, the command mpiexec -n 4 python plaque.py. Below,
+            four separate boxes, rank 0 to rank 3, each with its own memory and one strip of the plate. Arrows
+            link the neighbours: messages."
+        enSavoirPlus: >-
+          ## The acronym
+
+
+          MPI stands for Message Passing Interface. The standard describes its functions for C and Fortran. In
+          C, we write MPI_Send; with mpi4py, comm.Send.
+
+
+          ## Threads and processes
+
+
+          “Parallelism on the processor” shares a single memory between threads. Here, nothing is common. So
+          there is no race condition on the arrays, but everything that is missing has to travel.
+
+
+          On a real computing cluster, machines linked by a fast network, the two are often mixed: a few
+          processes per machine, and threads inside each one.
+
+
+          ## Our trials
+
+
+          - computer: Intel Core i7-11800H, 8 cores, 32 GB
+
+          - libraries: Intel MPI 2021.20 and mpi4py 4.1.2
+
+          - processes: 8 at most
+
+
+          In the programs, the word “comm” stands for the group of all the processes started. “plaque” means
+          plate.
+      - motCle: send and receive (Send, Recv)
+        phrases:
+          - A message needs two calls. One process sends with Send, giving the rank of the receiver. The other
+            receives with Recv, giving the rank of the sender.
+          - "Here is the program we ran on our computer. Every process reads it, but each one only runs the
+            lines for its rank. Process 1 prints [0. 1. 2.]: the numbers are copied into its array y."
+          - If one of the two calls is missing, the other may wait for ever.
+        image:
+          fichier: 03-message.webp
+          credit: originale
+          alt: "Title: one Send, one Recv. The program: rang = comm.Get_rank(); if rang == 0: comm.Send(x, dest=1); if
+            rang == 1: comm.Recv(y, source=0). Below, two boxes: rank 0 with x = 0 1 2, an arrow to rank 1
+            with y = 0 1 2."
+        enSavoirPlus: >-
+          ## The lines not shown in the picture
+
+
+          - from mpi4py import MPI: loads the library
+
+          - comm = MPI.COMM_WORLD: the group of all the processes
+
+          - x = np.arange(3.0): the numbers 0, 1, 2
+
+          - y = np.empty(3): room for three numbers
+
+          - print(y), after Recv: shows the array received
+
+
+          The array y must exist before Recv, large enough for the message. In the program, “rang” means rank.
+
+
+          ## Upper case or lower case?
+
+
+          With mpi4py, comm.Send, in upper case, sends the bytes of a NumPy array directly. comm.send, in
+          lower case, accepts any Python object, but must convert it first. For a plate, we use the upper
+          case.
+
+
+          ## If a process stops on an error
+
+
+          The others may keep waiting for a message that will never come. The mpi4py documentation offers a
+          way to start, “-m mpi4py”, which then stops everyone.
+      - motCle: latency and bandwidth
+        phrases:
+          - A message costs two things. The latency ℓ is paid once per message, even a tiny one. Then the
+            bytes go through with a bandwidth D.
+          - "On a computing network measured in 2020 by Ohio State University: ℓ = 1.15 µs and D = 12.3
+            billion bytes per second."
+          - "In this model, 1,000 numbers in one message take 1.8 µs. The same numbers in 1,000 messages, one
+            after the other: 1,151 µs. So we send few messages, and long ones."
+        formule: t = ℓ + bytes / D
+        formuleTex: t = \ell + \dfrac{\text{bytes}}{D}
+        image:
+          fichier: 04-duree.webp
+          credit: originale
+          alt: "Title: one long message, or a thousand short ones. At the top, a single message: a red piece, latency
+            1.15 µs, then a blue piece, bytes 0.65 µs; total 1.8 µs. At the bottom, a long row of small red
+            pieces, a thousand messages: 1,151 µs. Note: model, network measured in 2020."
+        enSavoirPlus: >-
+          ## The calculation
+
+
+          A number takes 8 bytes. D is 12,300 bytes per µs: the bandwidth of the network. In “Parallelism on
+          the processor”, D was that of the memory.
+
+
+          - 1,000 numbers together: 1.15 + 8,000 / 12,300 = 1.80 µs
+
+          - a single number: 1.15 + 8 / 12,300 = 1.151 µs
+
+
+          ## And on our computer?
+
+
+          Our messages go through memory. Their duration would tell us nothing about a network, so we do not
+          give it.
+
+
+
+          ## What the model leaves out
+
+
+          A shared network slows down when other calculations use it. Distant machines have a larger latency.
+          And these two values come from a single type of network (HDR100). An office network is usually
+          slower.
+      - motCle: deadlock
+        phrases:
+          - "Two neighbours want to swap an edge. Each one writes Send, then Recv. The program plays this
+            scene with two simulated processes. A short message is stored in a waiting box, here up to 8,000
+            numbers: everything finishes."
+          - "A longer message only leaves if the other is ready to receive it. But both are in Send. Each
+            waits for the other, for ever: this is a deadlock."
+          - "Last trial: one sends first, the other receives first. Everything finishes."
+        code: code/01-blocage.py
+        image:
+          fichier: 05-blocage.webp
+          credit: originale
+          alt: "Title: each one waits for the other. At the top, two boxes face to face, rank 0 and rank 1, both on
+            Send; two red arrows hit a bar. At the bottom, rank 0 on Send and rank 1 on Recv: a green arrow
+            goes through."
+        enSavoirPlus: >-
+          ## Reading the output
+
+
+          Each block starts with the size of the message (nombres: numbers) and the order of the two
+          processes. Then one line per call that succeeds: the rank, the call, the size. The second block has
+          none: “0 et 1 attendent : Send, Send”, 0 and 1 are waiting. “fini” means finished.
+
+
+          The program does not freeze. It stops when no process can move forward any more. Real processes
+          would wait for ever.
+
+
+          ## The words of the program
+
+
+          - ordres (orders): what each one must do, in order
+
+          - boite (box): the largest size stored without waiting, invented for the example
+
+          - courrier (mail): the messages stored, not yet read
+
+
+          ## And with two Recv first?
+
+
+          The deadlock is certain, whatever the size: nobody has sent anything.
+      - motCle: a trial that works by luck
+        phrases:
+          - We ran the wrong order, Send then Recv on both sides, with two real processes. It always finished,
+            even with 10 million numbers.
+          - Then we replaced Send with Ssend, which always waits until the other has started to receive.
+            Deadlock, from a single number. We stopped the trial after 30 s.
+          - So the successful trial proved nothing. The standard lets each library decide whether or not to
+            store a waiting message. Elsewhere, the same program may freeze.
+        image:
+          fichier: 06-chance.webp
+          credit: originale
+          alt: "Title: the same wrong order, two results. Two rows. Send then Recv, up to 10,000,000 numbers: finished,
+            green tick. Ssend then Recv, 1 number: blocked, red cross, stopped after 30 s. Below: a trial that
+            finishes is not a proof."
+        enSavoirPlus: >-
+          ## Is there a size limit here?
+
+
+          Yes, in another trial. Process 0 sends while process 1 sleeps for one second, without calling MPI.
+          Up to 1,048,320 bytes, or 131,040 numbers, Send returns at once. One number more, and it waits for
+          the other to wake up.
+
+
+          When both processes are in Send, the library may have stored the pieces as they arrived. We have not
+          checked this cause.
+
+
+          This limit depends on the library, its settings and the path of the messages. We build nothing on
+          it.
+
+
+          ## The right check
+
+
+          Replacing Send with Ssend during testing brings this hidden deadlock to light. It takes a timeout: a
+          time limit after which everything is stopped.
+      - motCle: Sendrecv, the safe exchange
+        phrases:
+          - "We could say: even ranks send first, odd ranks receive first. MPI offers something simpler:
+            Sendrecv, which sends and receives in the same call."
+          - "The library handles the order itself. For a plate in strips, two lines are enough: one for the
+            edges going up, one for those going down."
+          - "The first strip has no neighbour above, the last one has none below. We then give the special
+            rank PROC_NULL: sending to this rank or receiving from it does nothing."
+        image:
+          fichier: 07-sendrecv.webp
+          credit: originale
+          alt: "Title: send and receive together. Two calls. The edges go up: comm.Sendrecv(T[1], dest=haut,
+            recvbuf=T[-1], source=bas). The edges go down: comm.Sendrecv(T[-2], dest=bas, recvbuf=T[0],
+            source=haut). Below, three strips linked by double arrows."
+        enSavoirPlus: >-
+          ## Reading the two lines
+
+
+          T is the process’s piece of the plate, with one extra row at the top and at the bottom. The “ghost
+          row” card explains it.
+
+
+          - T[1]: its first real row
+
+          - T[-1]: the extra row, at the bottom
+
+          - haut, bas (up, down): the ranks of the two neighbours
+
+
+          First line: I send my first row upwards, and I receive my neighbour’s from below. Everyone makes the
+          same move at the same time.
+
+
+          ## Checked with three processes
+
+
+          We filled each strip with its own rank number. After the exchange, process 1 finds 0 in its top row
+          and 2 in its bottom row. Process 0 keeps its value at the top: PROC_NULL changed nothing.
+    questions:
+      - question: Three processes want to pass a number round in a circle. Each does Ssend to the next, then Recv from
+          the previous one. What happens?
+        reponse: "A deadlock. Ssend waits until the other has started to receive, but all three are in Ssend. It is
+          enough for one of the three to receive first: its neighbour can send, then the next one. Sendrecv
+          also solves the problem."
+      - question: With ℓ = 1.15 µs and D = 12,300 bytes per µs, how many numbers must a message hold for the bytes to
+          cost as much as the latency?
+        reponse: We need bytes / 12,300 = 1.15, or 14,145 bytes. At 8 bytes per number, that is about 1,770 numbers.
+          Below that, we mostly pay for the latency.
+      - question: A program swaps its edges with Send then Recv everywhere. It has worked for a year on a cluster of
+          machines. Does it need fixing?
+        reponse: Yes. It only works because this library stores the waiting messages. A wider plate, another version
+          or another machine may block it. The standard asks us not to rely on this storage.
+  - titre: Exchanging the edges
+    introduction: Each process receives a piece of the plate. But at the edge of the piece, the neighbouring node
+      is in another memory. What must be sent, to whom, and how much?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: ghost row (halo)
+        phrases:
+          - The new node depends on four neighbours. For its first row, process 1 therefore needs the row just
+            above. It belongs to process 0.
+          - "Each process keeps a copy of this row, and another one at the bottom. They are called ghost rows:
+            it reads them, but does not compute them."
+          - "After one step, these copies are out of date. So before each step, neighbours send each other
+            their edge rows: this is the edge exchange."
+        image:
+          fichier: 08-fantome.webp
+          credit: originale
+          alt: "Title: a copy of the neighbour’s row. Two pieces, one above the other: process 0 and process 1. The last
+            real row of 0, in blue, goes to the ghost row of 1, dashed. The first real row of 1, in green,
+            goes to the ghost row of 0, dashed."
+        enSavoirPlus: >-
+          ## What if we forget the exchange?
+
+
+          We tried it on a plate of 1,000 × 1,000 nodes in four strips, with a square at 100 °C, for 200
+          steps:
+
+
+          - no exchange at all: up to 56 °C of error, and a visible cut
+
+          - one exchange every other step: up to 0.7 °C of error, invisible on a colour map
+
+
+          The second mistake is the more dangerous one. We find it by comparing all the numbers with the
+          calculation in one piece, not by looking at the picture.
+
+
+          ## The price in memory
+
+
+          For the giant plate in eight strips of 12,500 rows, the two ghost rows only add 2 / 12,500, or
+          0.016%.
+
+
+          ## A related word
+
+
+          In “Multigrid and subdomains”, overlapping pieces also share rows. There, they are used to solve
+          each piece.
+      - motCle: the same result, bit for bit
+        phrases:
+          - "This program simulates four processes in a single one: a list of four strips, with their ghost
+            rows. The exchange is a simple copy. Alongside, it computes the same plate in one piece."
+          - "After 200 steps, the difference is 0.0: the two plates are identical, down to the last bit."
+          - This is normal. Each node goes through the same operations, on the same numbers, in the same
+            order. Cutting the plate changes nothing, as long as the edges are exchanged at each step.
+        code: code/02-bandes.py
+        image:
+          fichier: 09-echange.webp
+          credit: originale
+          alt: "Title: cut or whole, the same plate. On the left, the plate in one piece with a hot square. On the
+            right, the same one in four strips numbered 0 to 3, set apart, with arrows between them. Between
+            the two, an equals sign. Below: 200 steps, difference 0.0."
+        enSavoirPlus: >-
+          ## And with real processes?
+
+
+          The same calculation, written with mpi4py and Numba, ran on our computer with 1, 2, 4 and 8
+          processes, in strips and then in blocks. We compared the 8 million bytes of the result by means of a
+          fingerprint: the same every time, and the same as that of the program shown here.
+
+
+          ## Reading the output
+
+
+          - first line: the shape of the strips; 252 = 250 rows and 2 ghosts
+
+          - 6,000: numbers sent per step; three boundaries, two rows of 1,000 numbers each
+
+          - True: identical (identiques), no number differs; écart max is the largest difference
+
+
+          ## When this would no longer hold
+
+
+          An option such as “fastmath” allows the order of the operations to change. Two types of processor
+          may also use different instructions. We then compare with a tolerance.
+
+
+          In the program, “haut” and “bas” mean upper and lower, “bandes” strips, “lots” shares, and “reunie”
+          put back together.
+      - motCle: strips or blocks
+        phrases:
+          - We compute the surface of a piece, but we only send its edge. The shorter the edge, the less we
+            send.
+          - Plate of n nodes per side, p processes. A strip sends two whole rows, 2n numbers, whatever p is. A
+            square block sends four edges of length n/√p.
+          - "The program counts for n = 10,000. With 64 processes: 20,000 numbers per strip, 5,000 per block.
+            But the block has four neighbours, so four messages instead of two."
+        formule: "strip: 2n; block: 4n / √p"
+        formuleTex: "\\text{strip: } 2n \\qquad \\text{block: } \\dfrac{4n}{\\sqrt{p}}"
+        code: code/03-decoupe.py
+        image:
+          fichier: 10-decoupe.webp
+          credit: originale
+          alt: "Title: same surface, less edge. Two plates shared between 16 processes. On the left, 16 strips; one
+            coloured strip, with 2 arrows and its two long edges in red: 2 long messages. On the right, 4 × 4
+            blocks; one coloured block, with 4 arrows and its four short edges in red: 4 short messages."
+        enSavoirPlus: >-
+          ## Reading the output
+
+
+          Each line gives, for a piece in the middle, the number of neighbours (voisins) and of numbers sent
+          per step, for strips (bandes) and blocks (blocs). A piece at the edge of the plate has fewer
+          neighbours. With 2 × 2 blocks, all are in a corner: 2 neighbours each, and 10,000 numbers.
+
+
+          ## And in three dimensions?
+
+
+          A cube with n nodes per side, cut into slices, sends 2n² numbers per slice. In small cubes:
+          6n²/p^(2/3). With 64 processes, that is 5.3 times fewer.
+
+
+          ## A detail about blocks
+
+
+          The numbers of a column are not next to each other in memory. We copy them into a small array before
+          sending, or we describe the gap between them to MPI.
+      - motCle: the share of the exchanges
+        phrases:
+          - "A step has two parts: exchange, then compute. The simulator applies a model, with one machine per
+            process and the network from the “latency and bandwidth” card. It is not a measurement."
+          - "Plate of 1,000 × 1,000 nodes, 64 processes, in strips: 6.1 µs of computing and 3.6 µs of
+            exchange. The exchange takes 37% of the step."
+          - In blocks, each one sends 4 times fewer numbers, to twice as many neighbours, one after the other.
+            What happens to this share? Predict, then try.
+        simulation: part-des-echanges
+        image:
+          fichier: 11-part.webp
+          credit: originale
+          alt: "Title: one step, two parts. A bar for the 64 strips: 3.6 µs of exchange in red, 37%, then 6.1 µs of
+            computing in green. Below, a dashed bar with a question mark: 64 blocks. Note: model, 1,000 ×
+            1,000 nodes."
+        enSavoirPlus: >-
+          ## What the model assumes
+
+
+          - a single core computes in each machine
+
+          - a node: 0.39 ns if the piece fits in a 24 MB cache, otherwise 1.1 ns, close to the measurements of
+          “Parallelism on the processor” (0.38 and 1.1)
+
+          - the exchanges with the neighbours take place one after the other
+
+          - within one exchange, sending and receiving happen at the same time
+
+          - we look at a piece in the middle, which has all its neighbours
+
+
+          ## The calculation for the strips
+
+
+          = 2 × (1.15 + 8,000 / 12,300)
+
+          3.60 µs
+
+
+          = 1,000,000 / 64 × 0.00039
+
+          6.09 µs
+
+
+          The share is 3.60 / 9.69, or 37%.
+
+
+          With eight cores per machine, a piece that fits in the cache could be computed faster, and the share
+          of the exchanges would rise.
+    questions:
+      - question: A plate of 2,000 × 2,000 nodes is shared into 16 square blocks. How many numbers does a block in the
+          middle send at each step? And a strip?
+        reponse: A block has 2,000 / 4 = 500 nodes per side. It sends 4 × 500 = 2,000 numbers. A strip sends 2 × 2,000
+          = 4,000, twice as many, but in only two messages.
+      - question: A colleague has shared out their plate. The final picture is clean, with no visible cut. Is that
+          enough to say that the edge exchange is right?
+        reponse: "No. When we left out every other exchange, our error stayed below 0.8 °C out of 100: nothing showed.
+          All the numbers must be compared with those of the calculation in one piece, on a small plate. They
+          must be identical."
+      - question: Why do the nodes far from the edge of a piece have nothing to wait for from the neighbours?
+        reponse: For one step, a node only reads its four direct neighbours. Far from the edge, they are all in the
+          same piece. Only the edge rows and columns need a message. The chapter “Waiting as little as
+          possible” makes use of this.
+  - titre: Talking all together
+    introduction: "Exchanging an edge only concerns neighbours. But sometimes everyone needs the same information:
+      the initial settings, the highest temperature, a sum. Must each one write to all the others?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: collective operation
+        phrases:
+          - "A collective operation involves the whole group with a single call. To choose one, ask two
+            questions: who has the data, and who needs the result?"
+          - "One has it, all need it: Bcast copies, Scatter hands out shares. All have some, one needs it:
+            Gather collects, Reduce combines with a sum or a maximum. All have some, all need the total:
+            Allreduce."
+          - All the processes make the same call, in the same order. Otherwise, the program may block.
+        image:
+          fichier: 12-collective.webp
+          credit: originale
+          alt: "Title: who has it, who needs it? Five rows, each with three processes before and after. Bcast: A becomes
+            A A A. Scatter: ABC becomes A B C. Gather: A B C becomes ABC in one place. Reduce: 1 2 3 becomes 6
+            in one place. Allreduce: 1 2 3 becomes 6 6 6."
+        enSavoirPlus: >-
+          ## For the plate
+
+
+          - Bcast (broadcast): send everyone the number of steps and r, the number in the scheme (0.24 here)
+
+          - Scatter: hand out an initial plate, if it fits in one machine
+
+          - Gather: put the plate together for a small picture
+
+          - Allreduce: know the largest change in the step
+
+
+          With the giant plate, we avoid Scatter and Gather: no machine can hold it. Each one prepares its own
+          strip and writes its part of the result.
+
+
+          ## A meeting point?
+
+
+          A collective operation may make everyone wait, but the standard does not guarantee it. To make
+          everyone wait for everyone, there is Barrier. We mostly use it for timing.
+      - motCle: tree broadcast
+        phrases:
+          - One process knows something, and 1,023 others are waiting for it. If it writes to each of them, it
+            sends 1,023 messages one after the other.
+          - "Better: it tells one neighbour. In the next round, the two tell two others. Then four, eight… The
+            number of informed processes doubles in each round."
+          - "It takes as many rounds as doublings to reach p: this is log₂ p, rounded up to a whole number.
+            For 1,024 processes: 10 rounds. With the latency of our model, 11.5 µs instead of 1,176."
+        formule: rounds = ⌈log₂ p⌉
+        formuleTex: \text{rounds} = \lceil \log_2 p \rceil
+        image:
+          fichier: 13-arbre.webp
+          credit: originale
+          alt: "Title: those who know double. Eight dots per row, four rows. Start: 1 full dot. Round 1: 2. Round 2: 4.
+            Round 3: 8. Arrows go from the full dots to the new ones. Below: 1,024 processes, 10 rounds."
+        enSavoirPlus: >-
+          ## The calculation
+
+
+          - one after the other: 1,023 × 1.15 = 1,176 µs
+
+          - as a tree: 10 × 1.15 = 11.5 µs
+
+
+          These durations only count the latency, with a very short message.
+
+
+          ## Why round up?
+
+
+          With 1,000 processes, 9 rounds only reach 512. A tenth one is needed, incomplete. The brackets ⌈ ⌉
+          mean “rounded up to a whole number”.
+
+
+          ## And the other way round?
+
+
+          A sum follows the same tree backwards: we add two by two. For everyone to have the total, a common
+          method makes the processes swap in pairs in each round: again log₂ p rounds if p is a power of 2.
+
+
+          For long messages, libraries change method. We let them choose.
+      - motCle: deciding together (Allreduce)
+        phrases:
+          - We want to stop the calculation when the plate hardly changes any more. Each process knows the
+            largest change in its own strip, not in the others.
+          - If each one decides alone, a quiet strip stops, and its neighbours wait for its edges for ever.
+          - "Allreduce with MAX gives everyone the largest change in the whole plate. All compare the same
+            number with the same threshold: they stop at the same step. We do not do it at every step, because
+            everyone then waits for everyone."
+        image:
+          fichier: 14-decision.webp
+          credit: originale
+          alt: "Title: one answer for all. At the top, four boxes, rank 0 to 3, with 0.02, 0.31, 0.07 and 0.01. In the
+            middle, one line: ecart = comm.allreduce(local, op=MPI.MAX). At the bottom, the four boxes all
+            hold 0.31, and: nobody stops."
+        enSavoirPlus: >-
+          ## Example
+
+
+          Threshold: 0.05 °C per step. The numbers in the picture are invented.
+
+
+          - rank 0: 0.02, it would stop
+
+          - rank 1: 0.31, it would continue
+
+          - rank 2: 0.07, it would continue
+
+          - rank 3: 0.01, it would stop
+
+
+          Without Allreduce, ranks 0 and 3 would leave the loop. At the next step, rank 1 would wait for a
+          message from rank 0. With Allreduce, all read 0.31 and continue. In the program, “ecart” is the
+          change.
+
+
+          ## How often?
+
+
+          Every 100 steps, for example. At worst we do 99 steps too many, but 100 times fewer of these waits.
+
+
+          ## The same idea elsewhere
+
+
+          A time step chosen along the way must also be the same everywhere: we take the smallest, with MIN.
+      - motCle: a sum that changes slightly
+        phrases:
+          - "The plate was identical for any number of processes. A global sum is not. The program imitates
+            the processes in a single one: it adds up 100,000 numbers, shared into 1, 2, 4 and then 8 parts."
+          - The four totals differ from the thirteenth decimal place on. None is exactly the true total.
+          - "Each addition rounds. But changing the parts changes the order of the additions, and so the
+            rounding. This is not a mistake in the program: we compare two sums with a tolerance, never to the
+            last digit."
+        code: code/04-somme.py
+        image:
+          fichier: 15-somme.webp
+          credit: originale
+          alt: "Title: same sum, other roundings. Five rows: all the totals start with 12.090146129863; the last three
+            digits are in colour. p = 1: 335. p = 2: 445. p = 4: 435. p = 8: 410. True total: 427. Below: p,
+            number of processes."
+        enSavoirPlus: >-
+          ## The same trial with MPI
+
+
+          We repeated these sums on our computer with real processes and Allreduce. The four totals are those
+          of the program, digit for digit. In each trial, all the processes received the same total.
+
+
+          Another library may choose another tree, and so another last digit.
+
+
+          ## The numbers in the program
+
+
+          We add 1/1, 1/2, 1/3… up to 1/100,000. Each process does its part in order, then the tree puts the
+          parts together (reunir). “fsum” computes the total without error, then rounds only once: this is the
+          line “vrai”, true.
+
+
+          ## What about a maximum?
+
+
+          A maximum is not rounded: it stays the same in any order. So does a sum of whole numbers.
+      - motCle: the conjugate gradient waits
+        phrases:
+          - In each round, the conjugate gradient multiplies a vector by the sparse matrix of the plate. For
+            that, exchanging the edges is enough.
+          - "But it also computes two dot products, over the whole plate: two global sums, one after the
+            other. Nobody continues without their result."
+          - "In our model, with 10,000 nodes per side and 1,024 blocks: 5.4 µs for the edges, 23 µs for the
+            two sums. If we double the processes, the computing is halved, but the sums need one more round."
+        image:
+          fichier: 16-gradient.webp
+          credit: originale
+          alt: "Title: two sums per round. A timeline. Edges: 5.4 µs, blue, with the neighbours. First sum: 11.5 µs,
+            red, with everyone. Second sum: 11.5 µs, red, with everyone. Below: 1,024 processes, model, the
+            computing is not drawn."
+        enSavoirPlus: >-
+          ## Where do the numbers come from?
+
+
+          A block has 10,000 / 32 = 312.5 nodes per side on average.
+
+
+          - edges: 4 × (1.15 + 8 × 312.5 / 12,300) = 5.4 µs
+
+          - one sum: 10 rounds × 1.15 = 11.5 µs
+
+
+          With 2,048 processes, a sum takes 11 rounds: 12.7 µs.
+
+
+          ## Why not a single sum?
+
+
+          “Large sparse matrices and iterative methods” gives the two products: p · w, then r · r. There, p is
+          the direction of descent, not the number of processes, and w is the matrix times p. The second needs
+          the residual, which we correct thanks to the first. Modified versions group them, at the price of
+          other roundings. We have not tried them.
+
+
+          Our explicit step needs no sum at all.
+    questions:
+      - question: Each process has counted the nodes above 50 °C in its strip. Only process 0 writes the total in a
+          file. Which operation should we choose? Will the total depend on the number of processes?
+        reponse: "Reduce with a sum: all have a part, only one needs the total. These are whole numbers, added without
+          rounding: the total is the same for any number of processes."
+      - question: How many rounds does it take to inform 100 processes with a tree? And 200?
+        reponse: "After 6 rounds, 64 processes know; after 7 rounds, up to 128. So it takes 7 rounds for 100. For 200,
+          it takes 8: doubling the number of processes only adds one round."
+      - question: "A program says: “if rang == 0, call Bcast”. The other processes do not call it. What is the
+          problem?"
+        reponse: "Bcast is collective: the whole group must call it. The others will not receive the data, and the
+          program may block here or at the next collective operation. The call must be outside the “if”."
+  - titre: Waiting as little as possible
+    introduction: While a message travels, a waiting process computes nothing. Can we choose a better way of
+      cutting, work during the journey, or share out the work better?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: "strips or blocks: the rule"
+        phrases:
+          - A block sends fewer numbers, but to four neighbours. If the exchanges take place one after the
+            other, it pays four latencies instead of two. So it wins when the numbers saved cost more than two
+            latencies.
+          - In our model, with 64 processes, the limit is a plate of about 2,400 nodes per side. Below it,
+            strips exchange faster. Above it, blocks do.
+          - "At 10,000 nodes per side, the exchange takes 15.3 µs in strips and 7.9 µs in blocks. But the
+            computing takes 1,719 µs: at this size, the choice hardly changes the total duration."
+        image:
+          fichier: 17-regle.webp
+          credit: originale
+          alt: "Title: 64 processes, strips or blocks? Duration of one exchange in the model, in µs, against the nodes
+            per side, from 0 to 10,000. The red line for strips starts at 2.3 and rises fast, up to 15.3. The
+            blue line for blocks starts at 4.6 and rises slowly, up to 7.9. They cross at 2,400."
+        enSavoirPlus: >-
+          ## Calculating the limit
+
+
+          Plate with n nodes per side, p processes:
+
+
+          - strips: 2 × (ℓ + 8n / D)
+
+          - blocks: 4 × (ℓ + 8n / (√p × D))
+
+
+          The two are equal when:
+
+
+          n × (1 − 2/√p) = ℓ × D / 8
+
+
+          Here ℓ × D / 8 = 1,768 numbers. With p = 64, 1 − 2/8 = 0.75, so n = 1,768 / 0.75 = 2,358.
+
+
+          ## Depending on the number of processes
+
+
+          - 16 processes: about 3,540 nodes per side
+
+          - 256 processes: about 2,020
+
+
+          A large latency favours strips. A low bandwidth favours blocks.
+
+
+          ## What if the messages leave together?
+
+
+          With Isend and Irecv, on the next card, the latencies may overlap. In the ideal case, we pay only
+          one: as soon as p is above 4, blocks win at any size, and the limit of 2,400 disappears.
+      - motCle: Isend, Irecv, Waitall
+        phrases:
+          - Send and Recv may make you wait. Isend and Irecv, with an I for “immediate”, start the message and
+            return straight away. The message has not necessarily arrived.
+          - Each call gives a receipt, which we keep. Waitall takes these receipts and waits until all the
+            messages are finished.
+          - "In between, we do not touch the travelling rows: we neither change those leaving nor read those
+            arriving. And as nobody waits in Isend, the order can no longer block the neighbours."
+        image:
+          fichier: 18-isend.webp
+          credit: originale
+          alt: "Title: start, work, then wait. The program: attente = [ comm.Irecv(T[0], haut), comm.Irecv(T[-1], bas),
+            comm.Isend(T[1], haut), comm.Isend(T[-2], bas) ], then MPI.Request.Waitall(attente). Below: the
+            four calls return at once; Waitall, all have arrived; in between, do not touch these rows."
+        enSavoirPlus: >-
+          ## Reading the lines
+
+
+          - Irecv(T[0], haut): prepares room for the row of the neighbour above (haut)
+
+          - Isend(T[1], haut): sends it my first real row
+
+          - attente (waiting): the list of the four receipts
+
+
+          MPI’s word for a receipt is “request”.
+
+
+          ## Why receive first?
+
+
+          The order is free. But if the room is ready before the message arrives, the library can write there
+          directly, without going through a waiting box.
+
+
+          ## Checked on our computer
+
+
+          The plate of 1,000 × 1,000 nodes, with these lines and 2, 4 or 8 processes, still gives the same
+          result, bit for bit.
+      - motCle: overlap
+        phrases:
+          - The inside of a strip does not need the neighbours. So we start the exchange, compute the inside
+            during the journey, wait, then compute the first and the last row.
+          - "In the model, with 64 strips and 1,000 nodes per side, a step takes 3.6 + 6.1 = 9.7 µs without
+            overlap. At best, it now takes only 6.1: the exchange is completely hidden behind the computing."
+          - “At best”, because the message really has to move forward while we compute.
+        formule: "at best: max(exchange, inside) + edges"
+        formuleTex: \max(t_{\text{exchange}},\ t_{\text{inside}}) + t_{\text{edges}}
+        image:
+          fichier: 19-recouvrir.webp
+          credit: originale
+          alt: "Title: work while the edges travel. At the top, one after the other: exchange in red then computing in
+            green, 9.7 µs. At the bottom, overlapped, at best: the exchange above the inside, at the same
+            time, then the edge rows in purple, 6.1 µs. Note: model, 64 strips."
+        enSavoirPlus: >-
+          ## The calculation
+
+
+          A strip has 1,000 / 64 = 15.6 rows on average. A row of 1,000 nodes takes 0.39 µs.
+
+
+          - inside, 13.6 rows: 5.3 µs
+
+          - exchange: 3.6 µs, shorter than the inside
+
+          - the 2 edge rows: 0.8 µs
+
+
+          At best: 5.3 + 0.8 = 6.1 µs.
+
+
+          ## When not everything can be hidden
+
+
+          With 256 strips, about 4 rows are left, 2 of them edges. The inside only takes 0.7 µs, the exchange
+          still 3.6. The step takes at best 3.6 + 0.8 = 4.4 µs instead of 5.1.
+
+
+          The exchange can only be hidden if there is enough computing in front of it.
+      - motCle: does the message move on its own?
+        phrases:
+          - We looked, with two processes. Each one starts Irecv and Isend, then computes for one second
+            without calling MPI. How many numbers have arrived?
+          - "For one row of the giant plate, 100,000 numbers: all of them, but they were there before the
+            computing. For 10 million: from 0 to 2.3 million depending on the run, and not one more after the
+            second. When we call Testall while waiting, everything arrives."
+          - Here, the numbers move forward during the MPI calls, never during the computing. So overlap hides
+            nothing. The standard allows better, but does not promise it.
+        image:
+          fichier: 20-avance.webp
+          credit: originale
+          alt: "Title: arrived after one second of work. Three bars. 100,000 numbers: all, full green bar, there before
+            the work. 10 million: at most 2.3 million, bar less than a quarter full. 10 million with Testall:
+            all, full bar. Below: nothing moves during the work."
+        enSavoirPlus: >-
+          ## Testall
+
+
+          Testall asks: “is it finished?”, and returns straight away. The answer matters less than the call:
+          it lets the library work for a moment. We called it about every 5 ms.
+
+
+          ## What this trial shows, and does not show
+
+
+          We counted the numbers that had arrived when the two calls returned, then after the second. In
+          fifteen runs, with computing or a simple pause, these two counts were always equal. Reading the
+          place of arrival before Waitall is forbidden in a real program: we only did it to observe.
+
+
+          So a row of 100,000 numbers leaves nothing to wait for, but copying it keeps the processor busy
+          during the calls. This holds for two processes on the same computer, with Intel MPI and its default
+          settings. Some network cards move the bytes without the processor’s help: the gain may then become
+          real.
+
+
+          So we measure on the machine the program is meant for.
+      - motCle: load balancing
+        phrases:
+          - Eight processes have the same share. One of them is twice as slow. The seven others finish in one
+            unit of time. Its neighbours wait for its edges, then their neighbours wait for them. After a few
+            steps, each step lasts two units for everyone.
+          - A single slow machine has doubled the duration of the calculation.
+          - "Remedy: give the slow process a share half as large. All then finish together, in 1.07 units."
+        image:
+          fichier: 21-lent.webp
+          credit: originale
+          alt: "Title: the slowest one decides. On the left, equal shares: seven green bars of height 1, then waiting in
+            red up to 2, and one blue bar of height 2, the slow process. On the right, adapted shares: eight
+            bars of the same height, 1.07."
+        enSavoirPlus: >-
+          ## The calculation
+
+
+          A normal process does one share per unit of time, the slow one half a share. Together: 7 + 0.5 = 7.5
+          shares per unit. For 8 shares:
+
+
+          = 8 / 7.5
+
+          1.07 units
+
+
+          Each normal process receives 1.07 shares, the slow one 0.53.
+
+
+          ## Where does the imbalance come from?
+
+
+          - a slower machine, or one busy with another calculation
+
+          - unequal shares: 1,000 rows for 7 processes
+
+          - unequal work: an obstacle, a reaction in a single corner
+
+
+          In the last case, it may move during the calculation. Some programs then cut the grid again from
+          time to time. This costs exchanges: we only do it if the waiting costs more.
+      - motCle: each machine helps less and less
+        phrases:
+          - Let us keep the same plate, 10,000 nodes per side, in blocks, and take four times as many
+            processes each time. In the model, the step goes from 43 µs to 15, then 7, then 5.
+          - "The computing is indeed divided by four. But the exchange stays almost the same: at least four
+            latencies, 4.6 µs. The step still gets shorter, but less and less: at the end, four times as many
+            machines only go 1.4 times faster."
+          - If the plate grows with the number of processes, each block keeps its size and the step keeps its
+            duration. This is where many machines are really useful.
+        image:
+          fichier: 22-echelle.webp
+          credit: originale
+          alt: "Title: same plate, more processes. Four bars, duration of a step in µs: 1,024 processes, 43; 4,096, 15;
+            16,384, 7; 65,536, 5. The green part, the computing, melts away; the red part, the exchange, stays
+            almost the same. Note: model."
+        enSavoirPlus: >-
+          ## The numbers of the model
+
+
+          - 1,024: 38.1 of computing + 5.4 of exchange
+
+          - 4,096: 9.5 + 5.0
+
+          - 16,384: 2.4 + 4.8
+
+          - 65,536: 0.6 + 4.7
+
+
+          These are µs, with one process per machine. The last block has only 39 nodes per side.
+
+
+          Keeping the plate is the strong scaling of “Parallelism on the processor”. Enlarging the plate is
+          weak scaling.
+
+
+          ## And on our computer?
+
+
+          “Parallelism on the processor” measured it: a step on a plate of 16 million nodes takes 18 ms,
+          whatever the number of threads. They share a single memory, already at its full bandwidth. Eight MPI
+          processes would have the same limit.
+
+
+          Eight machines have eight memories. They bring room, and bandwidth too.
+    questions:
+      - question: A network has the same bandwidth, but a latency ten times larger. The exchanges take place one after
+          the other. Does cutting into blocks become more or less attractive?
+        reponse: "Less attractive. Blocks pay two more latencies, each ten times more expensive. The limit also rises
+          tenfold: with 64 processes, it would take about 23,600 nodes per side for blocks to win."
+      - question: A program starts Isend on its row T[1], then computes the step in place and changes T[1] before
+          Waitall. What is the risk?
+        reponse: The neighbour may receive the old row, the new one or a mixture, depending on when the bytes leave.
+          The result may change from one run to the next. Writing the new step into another array avoids the
+          problem.
+      - question: Four processes each compute their share in 10, 10, 10 and 14 ms. How much would we gain, at best,
+          with perfect sharing?
+        reponse: If all have the same speed, the total work is 44 ms, so 11 ms each. The step would go from 14 to 11
+          ms, or 21% less, not counting the cost of sharing again.
+  - titre: Restarting after a failure
+    introduction: The calculation runs on many machines, for days. One of them stops. Its strip is gone, and its
+      neighbours are waiting. Must we start all over again?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: mean time between failures (MTBF)
+        phrases:
+          - One machine rarely fails. But with p machines, there are p times more chances. If each one lasts
+            M₁ on average, the whole set has a failure every M = M₁/p on average.
+          - "Invented example: one failure every 10 years per machine, and 1,000 machines. M = 87,600 h /
+            1,000, or 88 h: less than four days."
+          - The MPI standard provides nothing to replace a lost process. By default, an error that MPI detects
+            stops all the processes. So we must be able to restart the calculation.
+        formule: M = M₁ / p
+        formuleTex: M = \dfrac{M_1}{p}
+        image:
+          fichier: 23-pannes.webp
+          credit: originale
+          alt: "Title: more machines, more failures. Three rows, one failure every 10 years per machine. 1 machine: one
+            failure every 10 years. 8 machines: every 15 months. 1,000 machines: every 88 hours, in red."
+        enSavoirPlus: >-
+          ## A published order of magnitude
+
+
+          Dongarra, Hérault and Robert take a machine with 100,000 computing nodes, each with one failure per
+          century. They find a failure about every 9 hours:
+
+
+          = 876,000 h / 100,000
+
+          8.8 h
+
+
+          They even call this century optimistic.
+
+
+          ## What the formula assumes
+
+
+          Similar machines that fail independently. A power cut stops them all at once: the formula does not
+          see it. And M is an average: the next failure may come in one hour.
+
+
+          ## Can we continue without the lost machine?
+
+
+          A program can change this default behaviour and deal with the error itself. But according to
+          Dongarra, Hérault and Robert, most libraries then no longer guarantee the exchanges that follow.
+          Extensions of MPI are working on this.
+
+
+          And if MPI detects nothing, the neighbours may wait for ever.
+
+
+          Here M is a duration; elsewhere in the course, it is sometimes a matrix.
+      - motCle: checkpoint
+        phrases:
+          - "From time to time, we save everything needed to continue: the plate and the number of the step.
+            This is a checkpoint."
+          - The program, with a single process, writes one every 300 steps. We simulate a failure at step 750.
+            On the second run, it restarts from step 600, and ends with exactly the plate of a calculation
+            without a failure.
+          - What if the failure comes during the writing? So we write to another file, then rename it. The old
+            checkpoint stays intact until the end.
+        code: code/05-reprise.py
+        image:
+          fichier: 24-point.webp
+          credit: originale
+          alt: "Title: go back to the last checkpoint. A line from 0 to 1,000 steps, with green flags at 300 and 600 and
+            a red cross at 750. An arrow goes back from 750 to 600, then a green line runs on to 1,000. Below:
+            write point.tmp, then rename it point.npz."
+        enSavoirPlus: >-
+          ## The three moves
+
+
+          - write to “point.tmp”: the old file is not touched
+
+          - os.fsync: wait until the bytes are on the disk
+
+          - os.replace: give the right name, in one go
+
+
+          According to the Python documentation, this renaming, if it succeeds, cannot be split: we find the
+          old file or the new one, never a half.
+
+
+          ## With real processes
+
+
+          We cut off an MPI calculation with four processes at step 750, then started it again. It restarted
+          from step 600: same result, bit for bit.
+
+
+          Each process writes its own file, all with the same step number. In a real calculation, we also keep
+          the checkpoint before, in case the failure comes during the renaming. Our trial did not.
+
+
+          ## How long does it take?
+
+
+          Only one of the two plates is needed: 10 GB per machine for the giant plate. At 1 GB/s, a speed
+          chosen for the example, the writing takes 10 s.
+
+
+          In the output: panne, failure; reprise, restart; pas, step; identiques, identical.
+      - motCle: Young’s interval
+        phrases:
+          - "Writing too often wastes time. So does writing too rarely: at each failure, we redo half an
+            interval on average."
+          - Let C be the duration of one write, and M the mean time between failures. In 1974, Young gave the
+            interval w that wastes the least, if C is small compared with M.
+          - "With C = 10 min, invented, and M = 87.6 h: w = 5.4 h. We waste about 6% of the time, not counting
+            the restart. With one checkpoint per hour, 17%. One per day, 14%."
+        formule: w = √(2 · C · M)
+        formuleTex: w = \sqrt{2\,C\,M}
+        image:
+          fichier: 25-young.webp
+          credit: originale
+          alt: "Title: not too many, not too few. A valley-shaped curve: the time wasted, in %, against the interval
+            between two checkpoints, from 1 to 24 hours. 17% at 1 hour, 6% at the lowest point, at 5.4 hours,
+            14% at 24 hours. Dashed, the writing that goes down and the repeated steps that go up."
+        enSavoirPlus: >-
+          ## Where does the root come from?
+
+
+          The share of time wasted is the sum of two terms:
+
+
+          - writing: C / w
+
+          - redoing, after a failure: w / (2M)
+
+
+          One goes down, the other goes up. The total is smallest when they are equal:
+
+
+          C / w = w / (2M)
+
+          w² = 2 × C × M
+
+
+          Here: 2 × (1/6) × 87.6 = 29.2 and √29.2 = 5.4 h. Each term is 3.1%.
+
+
+          ## The limits
+
+
+          - C and the restart: small compared with M
+
+          - failures: random, at a constant rate
+
+          - 1974 formula: it adds C, 10 min here; this is often left out
+
+
+          We also drew failures at random: 15, 6 and 14% wasted for 1, 5.4 and 24 h. For 1 h, the formula is a
+          little harsh: it compares the writing with the useful computing alone.
+
+
+          The valley is wide. With w twice too large, we waste 7.7%, not 12.
+      - motCle: how to share the grid?
+        phrases:
+          - "The 160 GB plate: eight machines, one 20 GB strip each, one row exchanged with each neighbour at
+            each step. In our model, a step takes 1.4 s, of which 0.13 ms is exchange. Cutting does not change
+            the result, not even the last bit."
+          - "With many machines, switch to blocks. A block of 360 nodes per side spends 10% of the step on
+            exchanges; at 110, half. Below that, each machine exchanges more than it computes: this is waste.
+            Yet the step still gets shorter, without ever going below 4.6 µs."
+          - This model takes one core per machine, a fast network and exchanges made one after the other. Keep
+            checkpoints too.
+        image:
+          fichier: 26-reponse.webp
+          credit: originale
+          alt: "Title: cut, exchange, save. On the left, eight 20 GB strips linked by red lines, the exchanges: 0.13 ms
+            of exchange for 1.4 s of computing. On the right, two blocks, a large one and a small one, and
+            their share of exchanges: 360 nodes per side, 10%; 110 nodes, 50%. Note: model, one core per
+            machine."
+        enSavoirPlus: >-
+          ## The calculation
+
+
+          - one strip: 1.25 billion nodes × 1.1 ns = 1.4 s
+
+          - two exchanges: 2 × (1.15 + 800,000 / 12,300) = 132 µs
+
+          - checkpoints: one every 7.8 h (10 s to write, one failure in 10 years per machine)
+
+
+          ## With eight cores per machine
+
+
+          - 20 GB strip: still about 1.4 s, one core already takes almost all the memory bandwidth
+
+          - small blocks, in the cache: faster computing, higher limits
+
+
+          Estimate, if eight cores go 5.9 times faster, as for one million nodes: 990 nodes instead of 360,
+          and 285 instead of 110.
+
+
+          ## If the messages leave together
+
+
+          At best, the limits fall to 200 and 60 nodes. We have not measured any of these cases.
+
+
+          ## Where to go next?
+
+
+          This lesson is the last. To see a complete simulation, read a project, such as “Flow around an
+          obstacle”.
+    questions:
+      - question: A calculation writes its checkpoint straight into “point.npz”, erasing the old one. The failure
+          comes in the middle of the writing. What is left?
+        reponse: "An incomplete file, and no old checkpoint: everything must be redone from the start. By writing
+          alongside and then renaming, the old checkpoint would have stayed readable."
+      - question: A cluster has a failure every 50 h on average. One write takes 15 min. How often should we write?
+        reponse: C = 0.25 h and M = 50 h. w = √(2 × 0.25 × 50) = √25 = 5 h. We waste about 0.25/5 + 5/100, or 10% of
+          the time.
+      - question: We go from 1,000 to 4,000 machines, with the same C. What happens to Young’s interval?
+        reponse: "M is divided by 4, so w = √(2 · C · M) is divided by 2: 2.7 h instead of 5.4. The share of time
+          wasted doubles, from about 6 to 12%."

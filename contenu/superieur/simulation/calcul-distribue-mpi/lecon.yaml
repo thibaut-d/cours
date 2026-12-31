@@ -1,0 +1,1302 @@
+# Leçon en brouillon (vague 10, leçon H6, spécialisation, dernière du parcours).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : supérieur. Le lecteur lit des programmes et leurs résultats, il n’en écrit ni n’en lance aucun (aucun TP de code).
+# Frontière : threads, Amdahl, passages à l’échelle dans H4 ; GPU dans H5 ; sous-domaines et grille grossière dans E10 ; gradient conjugué dans la leçon sur les grandes matrices.
+# Cas suivi : la plaque de H2 à H4 (r = 0,24, T, N), d’un seul tenant puis partagée.
+# Lettres : p nombre de processus, rang de 0 à p − 1, n nœuds par côté, ℓ latence, D débit du réseau, M temps moyen entre pannes, C durée d’une écriture, w intervalle entre deux points.
+# Modèle : un cœur par machine, ℓ = 1,15 µs et D = 12,3 Go/s (MVAPICH, HDR100, 2020), 0,39 ns par nœud en cache et 1,1 ns sinon (H4). Toute durée du texte vient de ce modèle, ou de H4 quand c’est dit. Aucune durée MPI n’a été mesurée sur ce poste.
+# Programmes de code/ : processus simulés dans un seul programme, car le serveur de contrôle n’a pas MPI.
+# Essais faits à part avec de vrais processus (Intel MPI 2021.20, mpi4py 4.1.2, i7-11800H, 31 décembre 2026), non rejoués par verifier-code :
+# plaque identique bit à bit pour 1, 2, 4, 8 processus ; quatre sommes Allreduce ; Send et Ssend face à face ; seuil de 1 048 320 octets ; nombres arrivés au retour d’Isend et Irecv puis après 1 s sans MPI, 15 lancements ; panne et reprise.
+# Nombres : programmes de code/ et scripts/simulation/calcul-distribue-mpi.py. Schémas : scripts/figures-simulation.
+titre: Calcul distribué et MPI
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 118
+langue: fr
+statut: brouillon
+resume: La grille ne tient plus dans une machine. Apprends à la partager entre plusieurs, à échanger les bords
+  sans se bloquer, à prévoir le temps passé en messages et à reprendre après une panne.
+sources:
+  - libelle: "Forum MPI · Norme 4.1, ordre des messages : l’échange Send contre Send ne finit que si un message
+      est mis en attente (en anglais)"
+    url: https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node68.htm
+  - libelle: "Forum MPI · Norme 4.1, modes d’envoi : Send et Ssend (en anglais)"
+    url: https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node67.htm
+  - libelle: "Forum MPI · Norme 4.1, envoyer et recevoir ensemble : Sendrecv (en anglais)"
+    url: https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node62.htm
+  - libelle: "Forum MPI · Norme 4.1, messages non bloquants : le recouvrement est possible, pas promis (en anglais)"
+    url: https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node71.htm
+  - libelle: Forum MPI · Norme 4.1, opérations collectives (en anglais)
+    url: https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node114.htm
+  - libelle: "Forum MPI · Norme 4.1, erreurs : rien pour la perte d’un processus ; par défaut, une erreur détectée
+      arrête le calcul (en anglais)"
+    url: https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node47.htm
+  - libelle: "Forum MPI · Norme 4.1, Reduce : l’ordre des additions peut changer la somme (en anglais)"
+    url: https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node130.htm
+  - libelle: mpi4py, tutoriel (en anglais)
+    url: https://mpi4py.readthedocs.io/en/stable/tutorial.html
+  - libelle: mpi4py, lancement qui arrête tous les processus en cas d’erreur (en anglais)
+    url: https://mpi4py.readthedocs.io/en/stable/mpi4py.run.html
+  - libelle: MVAPICH, université d’État de l’Ohio, latence et débit mesurés entre deux machines (en anglais)
+    url: https://mvapich.cse.ohio-state.edu/performance/pt_to_pt/
+  - libelle: Thakur, Rabenseifner et Gropp, opérations collectives dans MPICH (en anglais)
+    url: https://www.cs.umd.edu/class/fall2019/cmsc714/readings/Thakur-MPICH.pdf
+  - libelle: Dongarra, Hérault et Robert, pannes et points de reprise, avec la formule de Young (en anglais)
+    url: https://icl.utk.edu/users/herault/papers/100%20-%20Fault%20Tolerance%20Techniques%20for%20HPC%20(2015).pdf
+  - libelle: "Documentation de Python, module os : replace et fsync"
+    url: https://docs.python.org/3/library/os.html#os.replace
+introduction: >-
+  Ta plaque chauffée a grandi : 100 000 nœuds par côté. Elle demande 160 Go de mémoire, et ton ordinateur en a
+  32. La grille ne tient plus dans une machine. Comment la partager ?
+
+
+  Chaque machine va garder un morceau de la plaque et envoyer ses bords à ses voisines. Tout se joue dans ces
+  messages : que faut-il envoyer, dans quel ordre, et combien de temps cela prend-il ?
+
+
+  Tu vas apprendre à lire un programme MPI, à reconnaître un blocage mutuel, à choisir entre bandes et blocs,
+  à prévoir la part des échanges et à placer des points de reprise. Tu n’as rien à écrire ni à installer :
+  chaque programme est montré avec sa sortie.
+
+
+  Il te faut la plaque de « Différences finies et diffusion » et les cœurs, le débit et l’accélération de «
+  Parallélisme sur processeur ».
+
+
+  Nous n’avons qu’un ordinateur. Nous y avons lancé de vrais processus MPI pour vérifier les résultats. Les
+  durées sur plusieurs machines, elles, viennent d’un modèle : nous le disons chaque fois.
+chapitres:
+  - titre: Des machines qui s’envoient des messages
+    introduction: Jusqu’ici, la plaque tenait dans la mémoire d’un ordinateur, et ses cœurs la partageaient. Cette
+      fois, elle est trop grande. Il faut plusieurs machines, et aucune ne voit la mémoire des autres. Comment
+      travaillent-elles ensemble ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: une grille trop grande
+        phrases:
+          - "On veut une plaque de 100 000 nœuds par côté, soit 10 milliards de nœuds. Pour chacun, on garde
+            deux nombres de 8 octets : l’ancienne température et la nouvelle."
+          - "Total : 160 milliards d’octets, soit 160 Go. Notre ordinateur a 32 Go de mémoire vive. La plaque
+            n’y tient pas."
+          - Huit machines comme la nôtre en prendraient 20 Go chacune. Ici, on ne partage plus pour aller plus
+            vite. On partage pour que le calcul soit possible.
+        formule: 2 × 8 × 100 000² = 160 Go
+        formuleTex: 2 \times 8 \times 100\,000^2 = 160\ \text{Go}
+        image:
+          fichier: 01-geante.webp
+          credit: originale
+          alt: "Titre : une plaque, trop de mémoire. En haut, une longue barre rouge : la plaque, 160 Go. Dessous, une
+            petite barre bleue à la même échelle : un ordinateur, 32 Go. En bas, huit boîtes vertes de 20 Go :
+            huit machines."
+        enSavoirPlus: >-
+          ## Pourquoi pas cinq machines ?
+
+
+          160 / 32 = 5. Mais une machine ne peut pas donner toute sa mémoire à la plaque : le système et le
+          programme en prennent aussi. Avec huit machines, chacune en garde 12 Go libres.
+
+
+          ## Avant d’ajouter des machines
+
+
+          Il existe des moyens plus simples :
+
+
+          - nombres de 4 octets: la moitié de la mémoire, avec moins de chiffres justes
+
+          - grille fine par endroits: beaucoup moins de nœuds
+
+          - bloc par bloc depuis le disque: possible, mais bien plus lent
+
+
+          On passe à plusieurs machines quand cela ne suffit pas.
+      - motCle: MPI et le rang (rank)
+        phrases:
+          - "MPI est une norme : elle décrit des fonctions pour que des processus s’envoient des messages.
+            Plusieurs bibliothèques la suivent, et mpi4py l’ouvre à Python."
+          - On lance p fois le même programme. Chaque processus a sa propre mémoire et un numéro, son rang, de
+            0 à p − 1. Le rang lui dit quelle part de la plaque est à lui.
+          - "Nous n’avons qu’un ordinateur. Nos processus y tournent côte à côte : leurs messages passent par
+            la mémoire, pas par un réseau."
+        image:
+          fichier: 02-rang.webp
+          credit: originale
+          alt: "Titre : un programme, lancé quatre fois. En haut, la commande mpiexec -n 4 python plaque.py. Dessous,
+            quatre boîtes séparées, rang 0 à rang 3, chacune avec sa mémoire et une bande de la plaque. Des
+            flèches relient les voisins : messages."
+        enSavoirPlus: >-
+          ## Le sigle
+
+
+          MPI veut dire Message Passing Interface, « interface de passage de messages ». La norme décrit ses
+          fonctions pour C et Fortran. En C, on écrit MPI_Send ; avec mpi4py, comm.Send.
+
+
+          ## Threads et processus
+
+
+          « Parallélisme sur processeur » partage une seule mémoire entre des threads. Ici, rien n’est commun.
+          Il n’y a donc pas de course critique sur les tableaux, mais tout ce qui manque doit voyager.
+
+
+          Sur une vraie grappe de calcul, des machines reliées par un réseau rapide, on mélange souvent les
+          deux : quelques processus par machine, et des threads dans chacun.
+
+
+          ## Nos essais
+
+
+          - ordinateur: Intel Core i7-11800H, 8 cœurs, 32 Go
+
+          - bibliothèques: Intel MPI 2021.20 et mpi4py 4.1.2
+
+          - processus: 8 au plus
+
+
+          Le mot « comm », dans les programmes, désigne le groupe de tous les processus lancés.
+      - motCle: envoyer et recevoir (Send, Recv)
+        phrases:
+          - Un message demande deux appels. Un processus envoie avec Send, en donnant le rang d’arrivée.
+            L’autre reçoit avec Recv, en donnant le rang de départ.
+          - "Voici le programme lancé sur notre poste. Tous les processus le lisent, mais chacun n’exécute que
+            les lignes de son rang. Le processus 1 affiche [0. 1. 2.] : les nombres sont copiés dans son
+            tableau y."
+          - Si l’un des deux appels manque, l’autre peut attendre sans fin.
+        image:
+          fichier: 03-message.webp
+          credit: originale
+          alt: "Titre : un Send, un Recv. À gauche, le programme : rang = comm.Get_rank() ; if rang == 0: comm.Send(x,
+            dest=1) ; if rang == 1: comm.Recv(y, source=0). Dessous, deux boîtes : rang 0 avec x = 0 1 2, une
+            flèche vers rang 1 avec y = 0 1 2."
+        enSavoirPlus: >-
+          ## Les lignes absentes de l’image
+
+
+          - from mpi4py import MPI: charge la bibliothèque
+
+          - comm = MPI.COMM_WORLD: le groupe de tous les processus
+
+          - x = np.arange(3.0): les nombres 0, 1, 2
+
+          - y = np.empty(3): une place pour trois nombres
+
+          - print(y), après Recv: affiche le tableau reçu
+
+
+          Le tableau y doit exister avant Recv, assez grand pour le message.
+
+
+          ## Majuscule ou minuscule ?
+
+
+          Avec mpi4py, comm.Send, en majuscule, envoie directement les octets d’un tableau NumPy. comm.send,
+          en minuscule, accepte n’importe quel objet Python, mais doit d’abord le convertir. Pour une plaque,
+          on prend la majuscule.
+
+
+          ## Si un processus s’arrête sur une erreur
+
+
+          Les autres peuvent rester en attente d’un message qui ne viendra plus. La documentation de mpi4py
+          propose un lancement, « -m mpi4py », qui arrête alors tout le monde.
+      - motCle: latence et débit (latency, bandwidth)
+        phrases:
+          - Un message coûte deux choses. La latence ℓ est payée une fois par message, même minuscule.
+            Ensuite, les octets passent avec un débit D.
+          - "Sur un réseau de calcul mesuré en 2020 par l’université d’État de l’Ohio : ℓ = 1,15 µs et D =
+            12,3 milliards d’octets par seconde."
+          - "Dans ce modèle, 1 000 nombres en un message prennent 1,8 µs. Les mêmes en 1 000 messages, l’un
+            après l’autre : 1 151 µs. On envoie donc peu de messages, et des longs."
+        formule: t = ℓ + octets / D
+        formuleTex: t = \ell + \dfrac{\text{octets}}{D}
+        image:
+          fichier: 04-duree.webp
+          credit: originale
+          alt: "Titre : un message long, ou mille petits. En haut, un seul message : un morceau rouge, latence 1,15 µs,
+            puis un morceau bleu, octets 0,65 µs ; total 1,8 µs. En bas, une longue suite de petits morceaux
+            rouges, mille messages : 1 151 µs. Note : modèle, réseau mesuré en 2020."
+        enSavoirPlus: >-
+          ## Le calcul
+
+
+          Un nombre fait 8 octets. D vaut 12 300 octets par µs : c’est le débit du réseau. Dans « Parallélisme
+          sur processeur », D était celui de la mémoire.
+
+
+          - 1 000 nombres ensemble: 1,15 + 8 000 / 12 300 = 1,80 µs
+
+          - un nombre seul: 1,15 + 8 / 12 300 = 1,151 µs
+
+
+          ## Et sur notre ordinateur ?
+
+
+          Nos messages passent par la mémoire. Leur durée ne dirait rien d’un réseau : nous ne la donnons pas.
+
+
+
+          ## Ce que le modèle oublie
+
+
+          Un réseau partagé ralentit quand d’autres calculs s’en servent. Des machines éloignées ont une
+          latence plus grande. Et ces deux valeurs viennent d’un seul type de réseau (HDR100). Un réseau de
+          bureau est en général plus lent.
+      - motCle: blocage mutuel (deadlock)
+        phrases:
+          - "Deux voisins veulent échanger un bord. Chacun écrit Send, puis Recv. Le programme joue cette
+            scène avec deux processus simulés. Un message court se range dans une boîte d’attente, ici 8 000
+            nombres au plus : tout finit."
+          - "Un message plus long ne part que si l’autre est prêt à le recevoir. Or les deux sont dans Send.
+            Chacun attend l’autre, sans fin : c’est un blocage mutuel."
+          - "Dernier essai : l’un envoie d’abord, l’autre reçoit d’abord. Tout finit."
+        code: code/01-blocage.py
+        image:
+          fichier: 05-blocage.webp
+          credit: originale
+          alt: "Titre : chacun attend l’autre. En haut, deux boîtes face à face, rang 0 et rang 1, toutes deux sur Send
+            ; deux flèches rouges se heurtent à une barre. En bas, rang 0 sur Send et rang 1 sur Recv : une
+            flèche verte passe."
+        enSavoirPlus: >-
+          ## Lire la sortie
+
+
+          Chaque bloc commence par la taille du message et l’ordre des deux processus. Ensuite, une ligne par
+          appel qui aboutit : le rang, l’appel, la taille. Le deuxième bloc n’en a aucune : « 0 et 1 attendent
+          : Send, Send ».
+
+
+          Le programme ne se fige pas. Il s’arrête quand plus aucun processus ne peut avancer. De vrais
+          processus, eux, attendraient toujours.
+
+
+          ## Les mots du programme
+
+
+          - ordres: ce que chacun doit faire, dans l’ordre
+
+          - boite: la plus grande taille rangée sans attendre, inventée pour l’exemple
+
+          - courrier: les messages rangés, pas encore lus
+
+
+          ## Et avec deux Recv d’abord ?
+
+
+          Le blocage est certain, quelle que soit la taille : personne n’a rien envoyé.
+      - motCle: un essai qui réussit par chance
+        phrases:
+          - Nous avons lancé le mauvais ordre, Send puis Recv des deux côtés, avec deux vrais processus. Il a
+            toujours fini, même avec 10 millions de nombres.
+          - Puis nous avons remplacé Send par Ssend, qui attend toujours que l’autre ait commencé à recevoir.
+            Blocage, dès un seul nombre. Nous avons arrêté l’essai après 30 s.
+          - L’essai réussi ne prouvait donc rien. La norme laisse chaque bibliothèque décider de garder ou non
+            un message en attente. Ailleurs, le même programme peut se figer.
+        image:
+          fichier: 06-chance.webp
+          credit: originale
+          alt: "Titre : le même mauvais ordre, deux résultats. Deux lignes. Send puis Recv, jusqu’à 10 000 000 nombres :
+            fini, coche verte. Ssend puis Recv, 1 nombre : bloqué, croix rouge, arrêté après 30 s. Dessous :
+            un essai qui finit n’est pas une preuve."
+        enSavoirPlus: >-
+          ## Y a-t-il une taille limite ici ?
+
+
+          Oui, dans un autre essai. Le processus 0 envoie pendant que le processus 1 dort une seconde, sans
+          appeler MPI. Jusqu’à 1 048 320 octets, soit 131 040 nombres, Send rend la main aussitôt. Un nombre
+          de plus, et il attend le réveil de l’autre.
+
+
+          Quand les deux processus sont dans Send, la bibliothèque a pu ranger les morceaux qui arrivent. Nous
+          n’avons pas vérifié cette cause.
+
+
+          Cette limite dépend de la bibliothèque, de ses réglages et du chemin des messages. On ne construit
+          rien dessus.
+
+
+          ## Le bon contrôle
+
+
+          Remplacer Send par Ssend pendant les essais fait apparaître ce blocage caché. Il faut un délai de
+          garde : une limite de temps après laquelle on arrête tout.
+      - motCle: Sendrecv, l’échange sans piège
+        phrases:
+          - "On pourrait dire : les rangs pairs envoient d’abord, les impairs reçoivent d’abord. MPI offre
+            plus simple : Sendrecv, qui envoie et reçoit dans le même appel."
+          - "La bibliothèque règle l’ordre elle-même. Pour une plaque en bandes, deux lignes suffisent : une
+            pour les bords qui montent, une pour ceux qui descendent."
+          - "La première bande n’a pas de voisin en haut, la dernière n’en a pas en bas. On donne alors le
+            rang spécial PROC_NULL : envoyer à ce rang ou en recevoir ne fait rien."
+        image:
+          fichier: 07-sendrecv.webp
+          credit: originale
+          alt: "Titre : envoyer et recevoir ensemble. Deux appels. Les bords montent : comm.Sendrecv(T[1], dest=haut,
+            recvbuf=T[-1], source=bas). Les bords descendent : comm.Sendrecv(T[-2], dest=bas, recvbuf=T[0],
+            source=haut). Dessous, trois bandes reliées par des flèches doubles."
+        enSavoirPlus: >-
+          ## Lire les deux lignes
+
+
+          T est le morceau de plaque du processus, avec une rangée de plus en haut et en bas. La carte «
+          rangée fantôme » l’explique.
+
+
+          - T[1]: sa première vraie rangée
+
+          - T[-1]: la rangée en trop, en bas
+
+          - haut, bas: les rangs des deux voisins
+
+
+          Première ligne : j’envoie ma première rangée vers le haut, et je reçois du bas celle de mon voisin.
+          Tout le monde fait le même geste en même temps.
+
+
+          ## Vérifié avec trois processus
+
+
+          Nous avons rempli chaque bande avec le numéro de son rang. Après l’échange, le processus 1 trouve 0
+          dans sa rangée du haut et 2 dans celle du bas. Le processus 0 garde sa valeur en haut : PROC_NULL
+          n’a rien changé.
+    questions:
+      - question: Trois processus veulent faire tourner un nombre en rond. Chacun fait Ssend vers le suivant, puis
+          Recv du précédent. Que se passe-t-il ?
+        reponse: "Un blocage. Ssend attend que l’autre ait commencé à recevoir, mais les trois sont dans Ssend. Il
+          suffit que l’un des trois reçoive d’abord : son voisin peut envoyer, puis le suivant. Sendrecv règle
+          aussi le problème."
+      - question: Avec ℓ = 1,15 µs et D = 12 300 octets par µs, combien de nombres faut-il dans un message pour que
+          les octets coûtent autant que la latence ?
+        reponse: Il faut octets / 12 300 = 1,15, soit 14 145 octets. À 8 octets par nombre, cela fait environ 1 770
+          nombres. En dessous, c’est surtout la latence que l’on paie.
+      - question: Un programme échange ses bords avec Send puis Recv partout. Il marche depuis un an sur une grappe de
+          machines. Faut-il le corriger ?
+        reponse: Oui. Il ne marche que parce que cette bibliothèque range les messages en attente. Une plaque plus
+          large, une autre version ou une autre machine peut le bloquer. La norme demande de ne pas compter
+          sur cette mise en attente.
+  - titre: Échanger les bords
+    introduction: Chaque processus reçoit un morceau de la plaque. Mais au bord du morceau, le nœud voisin est
+      dans une autre mémoire. Que faut-il envoyer, à qui, et combien ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: rangée fantôme (ghost row, halo)
+        phrases:
+          - Le nouveau nœud dépend de quatre voisins. Pour sa première rangée, le processus 1 a donc besoin de
+            la rangée juste au-dessus. Elle appartient au processus 0.
+          - "Chaque processus garde une copie de cette rangée, et une autre en bas. On les appelle rangées
+            fantômes : il les lit, mais ne les calcule pas."
+          - "Après un pas, ces copies sont périmées. Avant chaque pas, les voisins s’envoient donc leurs
+            rangées du bord : c’est l’échange des bords."
+        image:
+          fichier: 08-fantome.webp
+          credit: originale
+          alt: "Titre : une copie de la rangée du voisin. Deux morceaux l’un au-dessus de l’autre : processus 0 et
+            processus 1. La dernière vraie rangée du 0, en bleu, part vers la rangée fantôme du 1, en tirets.
+            La première vraie rangée du 1, en vert, part vers la rangée fantôme du 0, en tirets."
+        enSavoirPlus: >-
+          ## Et si on oublie l’échange ?
+
+
+          Nous avons essayé sur une plaque de 1 000 × 1 000 nœuds en quatre bandes, avec un carré à 100 °C,
+          pendant 200 pas :
+
+
+          - jamais d’échange: jusqu’à 56 °C d’erreur, et une coupure visible
+
+          - un échange sur deux: jusqu’à 0,7 °C d’erreur, invisible sur une carte de couleurs
+
+
+          La seconde faute est la plus dangereuse. On la trouve en comparant tous les nombres au calcul d’un
+          seul tenant, pas en regardant l’image.
+
+
+          ## Le prix en mémoire
+
+
+          Pour la plaque géante en huit bandes de 12 500 rangées, les deux rangées fantômes n’ajoutent que 2 /
+          12 500, soit 0,016 %.
+
+
+          ## Un mot voisin
+
+
+          Dans « Multigrille et sous-domaines », les morceaux qui se recouvrent partagent aussi des rangées.
+          Là, elles servent à résoudre chaque morceau.
+      - motCle: le même résultat, bit à bit
+        phrases:
+          - "Ce programme simule quatre processus dans un seul : une liste de quatre bandes, avec leurs
+            rangées fantômes. L’échange est une simple copie. À côté, il calcule la même plaque d’un seul
+            tenant."
+          - "Après 200 pas, l’écart est 0.0 : les deux plaques sont identiques, jusqu’au dernier bit."
+          - C’est normal. Chaque nœud subit les mêmes opérations, sur les mêmes nombres, dans le même ordre.
+            Couper la plaque n’y change rien, tant que les bords sont échangés à chaque pas.
+        code: code/02-bandes.py
+        image:
+          fichier: 09-echange.webp
+          credit: originale
+          alt: "Titre : coupée ou entière, la même plaque. À gauche, la plaque d’un seul tenant avec un carré chaud. À
+            droite, la même en quatre bandes numérotées de 0 à 3, écartées, avec des flèches entre elles.
+            Entre les deux, un signe égal. Dessous : 200 pas, écart 0.0."
+        enSavoirPlus: >-
+          ## Et avec de vrais processus ?
+
+
+          Le même calcul, écrit avec mpi4py et Numba, a tourné sur notre poste avec 1, 2, 4 et 8 processus, en
+          bandes puis en blocs. Nous avons comparé les 8 millions d’octets du résultat au moyen d’une
+          empreinte : la même à chaque fois, et la même que celle du programme montré ici.
+
+
+          ## Lire la sortie
+
+
+          - première ligne: la forme des bandes ; 252 = 250 rangées et 2 fantômes
+
+          - 6 000: trois frontières, deux rangées de 1 000 nombres chacune
+
+          - True: aucun nombre ne diffère
+
+
+          ## Quand ce ne serait plus vrai
+
+
+          Une option comme « fastmath » autorise à changer l’ordre des opérations. Deux types de processeurs
+          peuvent aussi utiliser des instructions différentes. On compare alors avec une tolérance.
+      - motCle: bandes ou blocs (strips, blocks)
+        phrases:
+          - On calcule la surface d’un morceau, mais on n’envoie que son bord. Moins le bord est long, moins
+            on envoie.
+          - Plaque de n nœuds par côté, p processus. Une bande envoie deux rangées entières, 2n nombres, quel
+            que soit p. Un bloc carré envoie quatre bords de longueur n/√p.
+          - "Le programme compte pour n = 10 000. Avec 64 processus : 20 000 nombres par bande, 5 000 par
+            bloc. Mais le bloc a quatre voisins, donc quatre messages au lieu de deux."
+        formule: "bande : 2n ; bloc : 4n / √p"
+        formuleTex: "\\text{bande : } 2n \\qquad \\text{bloc : } \\dfrac{4n}{\\sqrt{p}}"
+        code: code/03-decoupe.py
+        image:
+          fichier: 10-decoupe.webp
+          credit: originale
+          alt: "Titre : même surface, moins de bord. Deux plaques partagées entre 16 processus. À gauche, 16 bandes ;
+            une bande colorée, avec 2 flèches et ses deux longs bords en rouge : 2 messages longs. À droite, 4
+            × 4 blocs ; un bloc coloré, avec 4 flèches et ses quatre bords courts en rouge : 4 messages
+            courts."
+        enSavoirPlus: >-
+          ## Lire la sortie
+
+
+          Chaque ligne donne, pour un morceau du milieu, le nombre de voisins et de nombres envoyés par pas.
+          Un morceau du bord de la plaque a moins de voisins. Avec 2 × 2 blocs, tous sont dans un coin : 2
+          voisins chacun, et 10 000 nombres.
+
+
+          ## Et en trois dimensions ?
+
+
+          Un cube de n nœuds par côté, coupé en tranches, envoie 2n² nombres par tranche. En petits cubes :
+          6n²/p^(2/3). Avec 64 processus, c’est 5,3 fois moins.
+
+
+          ## Un détail des blocs
+
+
+          Les nombres d’une colonne ne se suivent pas en mémoire. On les recopie dans un petit tableau avant
+          l’envoi, ou l’on décrit à MPI l’écart entre eux.
+      - motCle: la part des échanges
+        phrases:
+          - "Un pas a deux parties : échanger, puis calculer. Le simulateur applique un modèle, avec une
+            machine par processus et le réseau de la carte « latence et débit ». Ce n’est pas une mesure."
+          - "Plaque de 1 000 × 1 000 nœuds, 64 processus, en bandes : 6,1 µs de calcul et 3,6 µs d’échange.
+            L’échange prend 37 % du pas."
+          - En blocs, chacun envoie 4 fois moins de nombres, à deux fois plus de voisins, l’un après l’autre.
+            Que devient cette part ? Prédis, puis essaie.
+        simulation: part-des-echanges
+        image:
+          fichier: 11-part.webp
+          credit: originale
+          alt: "Titre : un pas, deux parties. Une barre pour les 64 bandes : 3,6 µs d’échange en rouge, 37 %, puis 6,1
+            µs de calcul en vert. Dessous, une barre en tirets avec un point d’interrogation : 64 blocs. Note
+            : modèle, 1 000 × 1 000 nœuds."
+        enSavoirPlus: >-
+          ## Ce que le modèle suppose
+
+
+          - un seul cœur calcule dans chaque machine
+
+          - un nœud: 0,39 ns si le morceau tient dans un cache de 24 Mo, sinon 1,1 ns, près des mesures de «
+          Parallélisme sur processeur » (0,38 et 1,1)
+
+          - les échanges avec les voisins se font l’un après l’autre
+
+          - dans un échange, envoyer et recevoir se font en même temps
+
+          - on regarde un morceau du milieu, qui a tous ses voisins
+
+
+          ## Le calcul pour les bandes
+
+
+          = 2 × (1,15 + 8 000 / 12 300)
+
+          3,60 µs
+
+
+          = 1 000 000 / 64 × 0,00039
+
+          6,09 µs
+
+
+          La part vaut 3,60 / 9,69, soit 37 %.
+
+
+          Avec huit cœurs par machine, un morceau qui tient dans le cache pourrait se calculer plus vite, et
+          la part des échanges monterait.
+    questions:
+      - question: Une plaque de 2 000 × 2 000 nœuds est partagée en 16 blocs carrés. Combien de nombres un bloc du
+          milieu envoie-t-il à chaque pas ? Et une bande ?
+        reponse: Un bloc a 2 000 / 4 = 500 nœuds par côté. Il envoie 4 × 500 = 2 000 nombres. Une bande en envoie 2 ×
+          2 000 = 4 000, deux fois plus, mais en deux messages seulement.
+      - question: Une collègue a partagé sa plaque. L’image finale est belle et sans coupure. Est-ce suffisant pour
+          dire que l’échange des bords est juste ?
+        reponse: "Non. En oubliant un échange sur deux, notre erreur ne dépassait pas 0,8 °C sur 100 : rien ne se
+          voyait. Il faut comparer tous les nombres avec ceux du calcul d’un seul tenant, sur une petite
+          plaque. Ils doivent être identiques."
+      - question: Pourquoi les nœuds loin du bord d’un morceau n’ont-ils rien à attendre des voisins ?
+        reponse: Pour un pas, un nœud ne lit que ses quatre voisins directs. Loin du bord, ils sont tous dans le même
+          morceau. Seules les rangées et colonnes du bord ont besoin d’un message. Le chapitre « Attendre le
+          moins possible » s’en sert.
+  - titre: Parler tous ensemble
+    introduction: "Échanger un bord ne concerne que des voisins. Mais parfois tout le monde a besoin de la même
+      information : les réglages du départ, la température maximale, une somme. Faut-il que chacun écrive à
+      tous les autres ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: opération collective (collective operation)
+        phrases:
+          - "Une opération collective fait participer tout le groupe avec un seul appel. Pour la choisir, pose
+            deux questions : qui a les données, et qui a besoin du résultat ?"
+          - "Un seul a, tous ont besoin : Bcast copie, Scatter distribue des parts. Tous ont, un seul a besoin
+            : Gather rassemble, Reduce combine par une somme ou un maximum. Tous ont, tous ont besoin du total
+            : Allreduce."
+          - Tous les processus font le même appel, dans le même ordre. Sinon, le programme peut se bloquer.
+        image:
+          fichier: 12-collective.webp
+          credit: originale
+          alt: "Titre : qui a, qui a besoin ? Cinq lignes, chacune avec trois processus avant et après. Bcast : A
+            devient A A A. Scatter : ABC devient A B C. Gather : A B C devient ABC chez un seul. Reduce : 1 2
+            3 devient 6 chez un seul. Allreduce : 1 2 3 devient 6 6 6."
+        enSavoirPlus: >-
+          ## Pour la plaque
+
+
+          - Bcast: envoyer à tous le nombre de pas et r, le nombre du schéma (0,24 ici)
+
+          - Scatter: distribuer une plaque de départ, si elle tient dans une machine
+
+          - Gather: réunir la plaque pour une petite image
+
+          - Allreduce: connaître le plus grand changement du pas
+
+
+          Avec la plaque géante, on évite Scatter et Gather : aucune machine ne peut la contenir. Chacun
+          prépare sa bande et écrit sa part du résultat.
+
+
+          ## Un rendez-vous ?
+
+
+          Une opération collective peut faire attendre tout le monde, mais la norme ne le garantit pas. Pour
+          un vrai rendez-vous, il existe Barrier. On s’en sert surtout pour chronométrer.
+      - motCle: diffusion en arbre (tree)
+        phrases:
+          - Un processus sait quelque chose, 1 023 autres l’attendent. S’il écrit à chacun, il envoie 1 023
+            messages l’un après l’autre.
+          - "Mieux : il prévient un voisin. Au tour suivant, les deux en préviennent deux autres. Puis quatre,
+            huit… Le nombre de processus informés double à chaque tour."
+          - "Il faut autant de tours que de doublements pour atteindre p : c’est log₂ p, arrondi à l’entier
+            au-dessus. Pour 1 024 processus : 10 tours. Avec la latence de notre modèle, 11,5 µs au lieu de 1
+            176."
+        formule: tours = ⌈log₂ p⌉
+        formuleTex: \text{tours} = \lceil \log_2 p \rceil
+        image:
+          fichier: 13-arbre.webp
+          credit: originale
+          alt: "Titre : ceux qui savent doublent. Huit points par ligne, quatre lignes. Départ : 1 point plein. Tour 1 :
+            2. Tour 2 : 4. Tour 3 : 8. Des flèches partent des points pleins vers les nouveaux. Dessous : 1
+            024 processus, 10 tours."
+        enSavoirPlus: >-
+          ## Le calcul
+
+
+          - l’un après l’autre: 1 023 × 1,15 = 1 176 µs
+
+          - en arbre: 10 × 1,15 = 11,5 µs
+
+
+          Ces durées ne comptent que la latence, avec un message très court.
+
+
+          ## Pourquoi un arrondi ?
+
+
+          Avec 1 000 processus, 9 tours n’en touchent que 512. Il en faut un dixième, incomplet. Les crochets
+          ⌈ ⌉ veulent dire « arrondi à l’entier au-dessus ».
+
+
+          ## Et dans l’autre sens ?
+
+
+          Une somme suit le même arbre à l’envers : on additionne deux par deux. Pour que tous aient le total,
+          une méthode courante fait échanger les processus deux à deux à chaque tour : encore log₂ p tours si
+          p est une puissance de 2.
+
+
+          Pour de longs messages, les bibliothèques changent de méthode. On les laisse choisir.
+      - motCle: décider ensemble (Allreduce)
+        phrases:
+          - On veut arrêter le calcul quand la plaque ne change presque plus. Chaque processus connaît le plus
+            grand changement de sa bande, pas celui des autres.
+          - Si chacun décide seul, une bande calme s’arrête, et ses voisins attendent ses bords pour toujours.
+          - "Allreduce avec MAX donne à tous le plus grand changement de la plaque entière. Tous comparent le
+            même nombre au même seuil : ils s’arrêtent au même pas. On ne le fait pas à chaque pas, car cela
+            coûte un rendez-vous."
+        image:
+          fichier: 14-decision.webp
+          credit: originale
+          alt: "Titre : une seule réponse pour tous. En haut, quatre boîtes, rang 0 à 3, avec 0,02, 0,31, 0,07 et 0,01.
+            Au milieu, une ligne : ecart = comm.allreduce(local, op=MPI.MAX). En bas, les quatre boîtes
+            contiennent toutes 0,31, et : personne ne s’arrête."
+        enSavoirPlus: >-
+          ## Exemple
+
+
+          Seuil : 0,05 °C par pas. Les nombres de l’image sont inventés.
+
+
+          - rang 0: 0,02, il s’arrêterait
+
+          - rang 1: 0,31, il continuerait
+
+          - rang 2: 0,07, il continuerait
+
+          - rang 3: 0,01, il s’arrêterait
+
+
+          Sans Allreduce, les rangs 0 et 3 quitteraient la boucle. Au pas suivant, le rang 1 attendrait un
+          message du rang 0. Avec Allreduce, tous lisent 0,31 et continuent.
+
+
+          ## Tous les combien ?
+
+
+          Tous les 100 pas, par exemple. On fait au pire 99 pas de trop, mais 100 fois moins de rendez-vous.
+
+
+          ## La même idée ailleurs
+
+
+          Un pas de temps choisi en route doit aussi être le même partout : on prend le plus petit, avec MIN.
+      - motCle: une somme qui change un peu
+        phrases:
+          - "La plaque était identique à tout nombre de processus. Une somme globale, non. Le programme imite
+            les processus dans un seul : il additionne 100 000 nombres, partagés en 1, 2, 4 puis 8 parts."
+          - Les quatre totaux diffèrent à partir de la treizième décimale. Aucun n’est exactement le vrai
+            total.
+          - "Chaque addition arrondit. Or changer les parts change l’ordre des additions, donc les arrondis.
+            Ce n’est pas une faute du programme : on compare deux sommes avec une tolérance, jamais au dernier
+            chiffre."
+        code: code/04-somme.py
+        image:
+          fichier: 15-somme.webp
+          credit: originale
+          alt: "Titre : même somme, autres arrondis. Cinq lignes : tous les totaux commencent par 12.090146129863 ; les
+            trois derniers chiffres sont en couleur. p = 1 : 335. p = 2 : 445. p = 4 : 435. p = 8 : 410. Vrai
+            total : 427. Dessous : p, nombre de processus."
+        enSavoirPlus: >-
+          ## Le même essai avec MPI
+
+
+          Nous avons refait ces sommes sur notre poste avec de vrais processus et Allreduce. Les quatre totaux
+          sont ceux du programme, chiffre pour chiffre. Dans chaque essai, tous les processus ont reçu le même
+          total.
+
+
+          Une autre bibliothèque peut choisir un autre arbre, donc un autre dernier chiffre.
+
+
+          ## Les nombres du programme
+
+
+          On ajoute 1/1, 1/2, 1/3… jusqu’à 1/100 000. Chaque processus fait sa part dans l’ordre, puis l’arbre
+          réunit les parts. « fsum » calcule le total sans erreur, puis arrondit une seule fois : c’est la
+          ligne « vrai ».
+
+
+          ## Et un maximum ?
+
+
+          Un maximum ne s’arrondit pas : il reste le même dans tout ordre. Une somme de nombres entiers aussi.
+      - motCle: le gradient conjugué attend
+        phrases:
+          - À chaque tour, le gradient conjugué multiplie un vecteur par la matrice creuse de la plaque. Pour
+            cela, il suffit d’échanger les bords.
+          - "Mais il calcule aussi deux produits scalaires, sur la plaque entière : deux sommes globales,
+            l’une après l’autre. Personne ne continue sans leur résultat."
+          - "Dans notre modèle, 10 000 nœuds par côté et 1 024 blocs : 5,4 µs pour les bords, 23 µs pour les
+            deux sommes. En doublant les processus, le calcul se divise par deux, mais les sommes demandent un
+            tour de plus."
+        image:
+          fichier: 16-gradient.webp
+          credit: originale
+          alt: "Titre : deux sommes par tour. Une frise. Bords : 5,4 µs, bleu, avec les voisins. Première somme : 11,5
+            µs, rouge, avec tous. Deuxième somme : 11,5 µs, rouge, avec tous. Dessous : 1 024 processus,
+            modèle, le calcul n’est pas dessiné."
+        enSavoirPlus: >-
+          ## D’où viennent les nombres ?
+
+
+          Un bloc a 10 000 / 32 = 312,5 nœuds par côté en moyenne.
+
+
+          - bords: 4 × (1,15 + 8 × 312,5 / 12 300) = 5,4 µs
+
+          - une somme: 10 tours × 1,15 = 11,5 µs
+
+
+          Avec 2 048 processus, une somme demande 11 tours : 12,7 µs.
+
+
+          ## Pourquoi pas une seule somme ?
+
+
+          « Grandes matrices creuses et méthodes itératives » donne les deux produits : p · w, puis r · r.
+          Là-bas, p est la direction de descente, pas le nombre de processus, et w est la matrice fois p. Le
+          second a besoin du résidu, que l’on corrige grâce au premier. Des versions modifiées les regroupent,
+          au prix d’autres arrondis. Nous ne les avons pas essayées.
+
+
+          Notre pas explicite, lui, n’a besoin d’aucune somme.
+    questions:
+      - question: Chaque processus a compté les nœuds à plus de 50 °C de sa bande. Seul le processus 0 écrit le total
+          dans un fichier. Quelle opération choisir ? Le total dépendra-t-il du nombre de processus ?
+        reponse: "Reduce avec une somme : tous ont une part, un seul a besoin du total. Ce sont des nombres entiers,
+          additionnés sans arrondi : le total est le même à tout nombre de processus."
+      - question: Combien de tours faut-il pour prévenir 100 processus en arbre ? Et 200 ?
+        reponse: "Après 6 tours, 64 processus savent ; après 7 tours, 128 au plus. Il faut donc 7 tours pour 100. Pour
+          200, il en faut 8 : doubler le nombre de processus n’ajoute qu’un tour."
+      - question: "Un programme écrit : « si rang == 0, appeler Bcast ». Les autres processus ne l’appellent pas. Quel
+          est le problème ?"
+        reponse: "Bcast est collectif : tout le groupe doit l’appeler. Les autres ne recevront pas la donnée, et le
+          programme peut se bloquer ici ou à l’opération collective suivante. L’appel doit être en dehors du «
+          si »."
+  - titre: Attendre le moins possible
+    introduction: Pendant qu’un message voyage, un processus qui attend ne calcule rien. Peut-on choisir un
+      meilleur découpage, travailler pendant le voyage, ou mieux répartir les parts ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: "bandes ou blocs : la règle"
+        phrases:
+          - Un bloc envoie moins de nombres, mais à quatre voisins. Si les échanges se font l’un après
+            l’autre, il paie quatre latences au lieu de deux. Il gagne donc quand les nombres économisés
+            coûtent plus que deux latences.
+          - Dans notre modèle, avec 64 processus, la limite est une plaque d’environ 2 400 nœuds par côté. En
+            dessous, les bandes échangent plus vite. Au-dessus, les blocs.
+          - "À 10 000 nœuds par côté, l’échange prend 15,3 µs en bandes et 7,9 µs en blocs. Mais le calcul,
+            lui, prend 1 719 µs : à cette taille, le choix change peu la durée totale."
+        image:
+          fichier: 17-regle.webp
+          credit: originale
+          alt: "Titre : 64 processus, bandes ou blocs ? Durée d’un échange dans le modèle, en µs, selon les nœuds par
+            côté, de 0 à 10 000. La droite rouge des bandes part de 2,3 et monte vite, jusqu’à 15,3. La droite
+            bleue des blocs part de 4,6 et monte lentement, jusqu’à 7,9. Elles se croisent à 2 400."
+        enSavoirPlus: >-
+          ## Le calcul de la limite
+
+
+          Plaque de n nœuds par côté, p processus :
+
+
+          - bandes: 2 × (ℓ + 8n / D)
+
+          - blocs: 4 × (ℓ + 8n / (√p × D))
+
+
+          Les deux sont égales quand :
+
+
+          n × (1 − 2/√p) = ℓ × D / 8
+
+
+          Ici ℓ × D / 8 = 1 768 nombres. Avec p = 64, 1 − 2/8 = 0,75, donc n = 1 768 / 0,75 = 2 358.
+
+
+          ## Selon le nombre de processus
+
+
+          - 16 processus: environ 3 540 nœuds par côté
+
+          - 256 processus: environ 2 020
+
+
+          Une grande latence favorise les bandes. Un faible débit favorise les blocs.
+
+
+          ## Et si les messages partent ensemble ?
+
+
+          Avec Isend et Irecv, carte suivante, les latences peuvent se superposer. Dans le cas idéal, on n’en
+          paie qu’une : dès que p dépasse 4, les blocs gagnent à toute taille, et la limite de 2 400
+          disparaît.
+      - motCle: Isend, Irecv, Waitall
+        phrases:
+          - Send et Recv peuvent faire attendre. Isend et Irecv, avec un I comme « immédiat », lancent le
+            message et rendent la main tout de suite. Le message n’est pas forcément arrivé.
+          - Chaque appel donne un reçu, que l’on garde. Waitall prend ces reçus et attend que tous les
+            messages soient finis.
+          - "Entre les deux, on ne touche pas aux rangées en voyage : ni modifier celles qui partent, ni lire
+            celles qui arrivent. Et comme personne n’attend dans Isend, l’ordre ne peut plus bloquer les
+            voisins."
+        image:
+          fichier: 18-isend.webp
+          credit: originale
+          alt: "Titre : lancer, travailler, puis attendre. Le programme : attente = [ comm.Irecv(T[0], haut),
+            comm.Irecv(T[-1], bas), comm.Isend(T[1], haut), comm.Isend(T[-2], bas) ], puis
+            MPI.Request.Waitall(attente). Dessous : les quatre appels rendent la main aussitôt ; Waitall, tout
+            est arrivé ; entre les deux, ne pas toucher à ces rangées."
+        enSavoirPlus: >-
+          ## Lire les lignes
+
+
+          - Irecv(T[0], haut): prépare la place pour la rangée du voisin du haut
+
+          - Isend(T[1], haut): lui envoie ma première vraie rangée
+
+          - attente: la liste des quatre reçus
+
+
+          Le mot de MPI pour un reçu est « request », requête.
+
+
+          ## Pourquoi recevoir d’abord ?
+
+
+          L’ordre est libre. Mais si la place est prête avant l’arrivée du message, la bibliothèque peut y
+          écrire directement, sans passer par une boîte d’attente.
+
+
+          ## Vérifié sur notre poste
+
+
+          La plaque de 1 000 × 1 000 nœuds, avec ces lignes et 2, 4 ou 8 processus, donne encore le même
+          résultat, bit à bit.
+      - motCle: recouvrement (overlap)
+        phrases:
+          - L’intérieur d’une bande n’a pas besoin des voisins. On lance donc l’échange, on calcule
+            l’intérieur pendant le voyage, on attend, puis on calcule la première et la dernière rangée.
+          - "Dans le modèle, avec 64 bandes et 1 000 nœuds par côté, un pas prend 3,6 + 6,1 = 9,7 µs sans
+            recouvrement. Au mieux, il n’en prend plus que 6,1 : l’échange est entièrement caché derrière le
+            calcul."
+          - « Au mieux », car il faut que le message avance vraiment pendant que l’on calcule.
+        formule: "au mieux : max(échange, intérieur) + bords"
+        formuleTex: \max(t_{\text{échange}},\ t_{\text{intérieur}}) + t_{\text{bords}}
+        image:
+          fichier: 19-recouvrir.webp
+          credit: originale
+          alt: "Titre : travailler pendant le voyage des bords. En haut, l’un après l’autre : échange en rouge puis
+            calcul en vert, 9,7 µs. En bas, recouvert, au mieux : l’échange au-dessus de l’intérieur, en même
+            temps, puis les rangées du bord en violet, 6,1 µs. Note : modèle, 64 bandes."
+        enSavoirPlus: >-
+          ## Le calcul
+
+
+          Une bande a 1 000 / 64 = 15,6 rangées en moyenne. Une rangée de 1 000 nœuds prend 0,39 µs.
+
+
+          - intérieur, 13,6 rangées: 5,3 µs
+
+          - échange: 3,6 µs, plus court que l’intérieur
+
+          - les 2 rangées du bord: 0,8 µs
+
+
+          Au mieux : 5,3 + 0,8 = 6,1 µs.
+
+
+          ## Quand on ne peut pas tout cacher
+
+
+          Avec 256 bandes, il reste environ 4 rangées, dont 2 de bord. L’intérieur ne prend que 0,7 µs,
+          l’échange toujours 3,6. Le pas prend au mieux 3,6 + 0,8 = 4,4 µs au lieu de 5,1.
+
+
+          On ne peut cacher l’échange que s’il y a assez de calcul derrière.
+      - motCle: le message avance-t-il tout seul ?
+        phrases:
+          - Nous avons regardé, avec deux processus. Chacun lance Irecv et Isend, puis calcule pendant une
+            seconde sans appeler MPI. Combien de nombres sont arrivés ?
+          - "Pour une rangée de la plaque géante, 100 000 nombres : tous, mais ils étaient là avant le calcul.
+            Pour 10 millions : de 0 à 2,3 millions selon l’essai, et pas un de plus après la seconde. En
+            appelant Testall pendant l’attente, tout arrive."
+          - Ici, les nombres avancent pendant les appels MPI, jamais pendant le calcul. Le recouvrement ne
+            cache donc rien. La norme permet mieux, mais ne le promet pas.
+        image:
+          fichier: 20-avance.webp
+          credit: originale
+          alt: "Titre : ce qui est arrivé après une seconde de calcul. Trois barres. 100 000 nombres : tous, barre verte
+            pleine, arrivés avant le calcul. 10 millions : au plus 2,3 millions, barre remplie à moins d’un
+            quart. 10 millions avec Testall : tous, barre pleine. Dessous : rien n’avance pendant le calcul."
+        enSavoirPlus: >-
+          ## Testall
+
+
+          Testall demande : « est-ce fini ? », et rend la main tout de suite. La réponse compte moins que
+          l’appel : il laisse la bibliothèque travailler un instant. Nous l’avons appelé environ toutes les 5
+          ms.
+
+
+          ## Ce que cet essai montre, et ne montre pas
+
+
+          Nous avons compté les nombres arrivés au retour des deux appels, puis après la seconde. En quinze
+          lancements, avec un calcul ou une simple pause, ces deux comptes ont toujours été égaux. Lire la
+          place d’arrivée avant Waitall est interdit dans un vrai programme : nous l’avons fait seulement pour
+          observer.
+
+
+          Une rangée de 100 000 nombres ne laisse donc rien à attendre, mais sa copie occupe le processeur
+          dans les appels. C’est vrai pour deux processus d’un même ordinateur, avec Intel MPI réglé par
+          défaut. Certaines cartes réseau déplacent les octets sans l’aide du processeur : le gain peut alors
+          devenir réel.
+
+
+          On mesure donc sur la machine visée.
+      - motCle: équilibrage de charge (load balancing)
+        phrases:
+          - Huit processus ont la même part. L’un d’eux est deux fois plus lent. Les sept autres finissent en
+            une unité de temps. Ses voisins attendent ses bords, puis leurs voisins les attendent. Après
+            quelques pas, chaque pas dure deux unités pour tous.
+          - Une seule machine lente a doublé la durée du calcul.
+          - "Remède : donner au processus lent une part deux fois plus petite. Tous finissent alors ensemble,
+            en 1,07 unité."
+        image:
+          fichier: 21-lent.webp
+          credit: originale
+          alt: "Titre : le plus lent décide. À gauche, parts égales : sept barres vertes de hauteur 1, puis de l’attente
+            en rouge jusqu’à 2, et une barre bleue de hauteur 2, le processus lent. À droite, parts adaptées :
+            huit barres de même hauteur, 1,07."
+        enSavoirPlus: >-
+          ## Le calcul
+
+
+          Un processus normal fait une part par unité de temps, le lent une demi-part. Ensemble : 7 + 0,5 =
+          7,5 parts par unité. Pour 8 parts :
+
+
+          = 8 / 7,5
+
+          1,07 unité
+
+
+          Chaque processus normal reçoit 1,07 part, le lent 0,53.
+
+
+          ## D’où vient le déséquilibre ?
+
+
+          - une machine plus lente, ou occupée par un autre calcul
+
+          - des parts inégales: 1 000 rangées pour 7 processus
+
+          - un travail inégal: un obstacle, une réaction dans un seul coin
+
+
+          Dans le dernier cas, il peut se déplacer pendant le calcul. Certains programmes recoupent alors la
+          grille de temps en temps. Cela coûte des échanges : on ne le fait que si l’attente coûte plus.
+      - motCle: chaque machine sert de moins en moins
+        phrases:
+          - Gardons la même plaque, 10 000 nœuds par côté, en blocs, et prenons chaque fois quatre fois plus
+            de processus. Dans le modèle, le pas passe de 43 µs à 15, puis 7, puis 5.
+          - "Le calcul est bien divisé par quatre. L’échange, lui, reste presque le même : quatre latences au
+            moins, 4,6 µs. Le pas raccourcit encore, mais de moins en moins : à la fin, quatre fois plus de
+            machines ne vont que 1,4 fois plus vite."
+          - Si la plaque grandit avec le nombre de processus, chaque bloc garde sa taille et le pas sa durée.
+            C’est là que beaucoup de machines servent vraiment.
+        image:
+          fichier: 22-echelle.webp
+          credit: originale
+          alt: "Titre : même plaque, plus de processus. Quatre barres, durée d’un pas en µs : 1 024 processus, 43 ; 4
+            096, 15 ; 16 384, 7 ; 65 536, 5. La partie verte, le calcul, fond ; la partie rouge, l’échange,
+            reste presque égale. Note : modèle."
+        enSavoirPlus: >-
+          ## Les nombres du modèle
+
+
+          - 1 024: 38,1 de calcul + 5,4 d’échange
+
+          - 4 096: 9,5 + 5,0
+
+          - 16 384: 2,4 + 4,8
+
+          - 65 536: 0,6 + 4,7
+
+
+          Ce sont des µs, avec un processus par machine. Le dernier bloc n’a que 39 nœuds de côté.
+
+
+          Garder la plaque, c’est le passage à l’échelle fort de « Parallélisme sur processeur ». Agrandir la
+          plaque, le passage faible.
+
+
+          ## Et sur notre ordinateur ?
+
+
+          « Parallélisme sur processeur » l’a mesuré : un pas d’une plaque de 16 millions de nœuds prend 18
+          ms, quel que soit le nombre de threads. Ils se partagent une seule mémoire, déjà au maximum de son
+          débit. Huit processus MPI auraient la même limite.
+
+
+          Huit machines ont huit mémoires. Elles apportent de la place, et aussi du débit.
+    questions:
+      - question: Un réseau a le même débit, mais une latence dix fois plus grande. Les échanges se font l’un après
+          l’autre. Le découpage en blocs devient-il plus ou moins intéressant ?
+        reponse: "Moins intéressant. Les blocs paient deux latences de plus, chacune dix fois plus chère. La limite
+          monte aussi dix fois : avec 64 processus, il faudrait environ 23 600 nœuds par côté pour que les
+          blocs gagnent."
+      - question: Un programme lance Isend sur sa rangée T[1], puis calcule le pas en place et modifie T[1] avant
+          Waitall. Quel est le risque ?
+        reponse: Le voisin peut recevoir l’ancienne rangée, la nouvelle, ou un mélange, selon le moment où les octets
+          partent. Le résultat peut changer d’un essai à l’autre. Écrire le nouveau pas dans un autre tableau
+          évite le problème.
+      - question: Quatre processus calculent chacun leur part en 10, 10, 10 et 14 ms. Combien gagnerait-on, au mieux,
+          avec un partage parfait ?
+        reponse: Si tous ont la même vitesse, le travail total est de 44 ms, donc 11 ms chacun. Le pas passerait de 14
+          à 11 ms, soit 21 % de moins, sans compter le coût du nouveau partage.
+  - titre: Reprendre après une panne
+    introduction: Le calcul tourne sur beaucoup de machines, pendant des jours. L’une d’elles s’arrête. Sa bande a
+      disparu, et ses voisins attendent. Faut-il tout recommencer ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: temps moyen entre pannes (MTBF)
+        phrases:
+          - Une machine tombe rarement en panne. Mais avec p machines, il y a p fois plus d’occasions. Si
+            chacune tient en moyenne M₁, l’ensemble a une panne en moyenne toutes les M = M₁/p.
+          - "Exemple inventé : une panne tous les 10 ans par machine, et 1 000 machines. M = 87 600 h / 1 000,
+            soit 88 h : moins de quatre jours."
+          - La norme MPI ne prévoit rien pour remplacer un processus perdu. Par défaut, une erreur que MPI
+            détecte arrête tous les processus. Il faut donc pouvoir reprendre le calcul.
+        formule: M = M₁ / p
+        formuleTex: M = \dfrac{M_1}{p}
+        image:
+          fichier: 23-pannes.webp
+          credit: originale
+          alt: "Titre : plus de machines, plus de pannes. Trois lignes, une panne tous les 10 ans par machine. 1 machine
+            : une panne tous les 10 ans. 8 machines : tous les 15 mois. 1 000 machines : toutes les 88 heures,
+            en rouge."
+        enSavoirPlus: >-
+          ## Un ordre de grandeur publié
+
+
+          Dongarra, Hérault et Robert prennent une machine de 100 000 nœuds de calcul, chacun avec une panne
+          par siècle. Ils trouvent une panne toutes les 9 heures environ :
+
+
+          = 876 000 h / 100 000
+
+          8,8 h
+
+
+          Ils jugent même ce siècle optimiste.
+
+
+          ## Ce que la formule suppose
+
+
+          Des machines semblables, qui tombent en panne indépendamment. Une coupure de courant les arrête
+          toutes d’un coup : la formule ne la voit pas. Et M est une moyenne : la prochaine panne peut venir
+          dans une heure.
+
+
+          ## Peut-on continuer sans la machine perdue ?
+
+
+          Un programme peut changer ce comportement par défaut et traiter l’erreur lui-même. Mais selon
+          Dongarra, Hérault et Robert, la plupart des bibliothèques ne garantissent plus alors les échanges
+          suivants. Des extensions de MPI y travaillent.
+
+
+          Et si MPI ne détecte rien, les voisins peuvent attendre sans fin.
+
+
+          M est ici une durée ; ailleurs dans le parcours, c’est parfois une matrice.
+      - motCle: point de reprise (checkpoint)
+        phrases:
+          - "De temps en temps, on enregistre tout ce qu’il faut pour continuer : la plaque et le numéro du
+            pas. C’est un point de reprise."
+          - Le programme, avec un seul processus, en écrit un tous les 300 pas. On simule une panne au pas
+            750. Au second lancement, il repart du pas 600, et finit avec exactement la plaque d’un calcul
+            sans panne.
+          - Et si la panne arrive pendant l’écriture ? On écrit donc dans un autre fichier, puis on le
+            renomme. L’ancien point reste intact jusqu’au bout.
+        code: code/05-reprise.py
+        image:
+          fichier: 24-point.webp
+          credit: originale
+          alt: "Titre : revenir au dernier point. Une ligne de 0 à 1 000 pas, avec des drapeaux verts à 300 et 600 et
+            une croix rouge à 750. Une flèche revient de 750 à 600, puis une ligne verte repart jusqu’à 1 000.
+            Dessous : écrire point.tmp, puis renommer en point.npz."
+        enSavoirPlus: >-
+          ## Les trois gestes
+
+
+          - écrire dans « point.tmp »: l’ancien fichier n’est pas touché
+
+          - os.fsync: attendre que les octets soient sur le disque
+
+          - os.replace: donner le bon nom, d’un seul coup
+
+
+          La documentation de Python garantit que ce renommage, s’il réussit, est indivisible : on trouve
+          l’ancien fichier ou le nouveau, jamais une moitié.
+
+
+          ## Avec de vrais processus
+
+
+          Nous avons arrêté net un calcul MPI de quatre processus au pas 750, puis relancé. Reprise au pas
+          600, résultat identique bit à bit au calcul d’un seul tenant.
+
+
+          Chaque processus écrit son fichier. Tous doivent porter le même numéro de pas. Dans un vrai calcul,
+          on garde donc aussi le point d’avant, au cas où la panne tomberait pendant les renommages. Notre
+          essai ne le faisait pas.
+
+
+          ## Combien de temps ?
+
+
+          Une seule des deux plaques suffit : 10 Go par machine pour la plaque géante. À 1 Go/s, un débit
+          choisi pour l’exemple, l’écriture prend 10 s.
+      - motCle: intervalle de Young (Young’s interval)
+        phrases:
+          - "Écrire trop souvent perd du temps. Trop rarement aussi : à chaque panne, on refait en moyenne la
+            moitié d’un intervalle."
+          - Soit C la durée d’une écriture, M le temps moyen entre pannes. En 1974, Young a donné l’intervalle
+            w qui perd le moins, si C est petit devant M.
+          - "Avec C = 10 min, inventé, et M = 87,6 h : w = 5,4 h. On perd environ 6 % du temps, sans compter
+            le redémarrage. Avec un point par heure, 17 %. Un par jour, 14 %."
+        formule: w = √(2 · C · M)
+        formuleTex: w = \sqrt{2\,C\,M}
+        image:
+          fichier: 25-young.webp
+          credit: originale
+          alt: "Titre : ni trop, ni trop peu. Une courbe en creux : le temps perdu, en %, selon l’intervalle entre deux
+            points, de 1 à 24 heures. 17 % à 1 heure, 6 % au plus bas, à 5,4 heures, 14 % à 24 heures. En
+            tirets, les écritures qui descendent et les pas refaits qui montent."
+        enSavoirPlus: >-
+          ## D’où vient la racine ?
+
+
+          La part de temps perdue est la somme de deux termes :
+
+
+          - écrire: C / w
+
+          - refaire, après une panne: w / (2M)
+
+
+          L’un descend, l’autre monte. Le total est le plus petit quand ils sont égaux :
+
+
+          C / w = w / (2M)
+
+          w² = 2 × C × M
+
+
+          Ici : 2 × (1/6) × 87,6 = 29,2 et √29,2 = 5,4 h. Chaque terme vaut 3,1 %.
+
+
+          ## Les limites
+
+
+          - C et le redémarrage: petits devant M
+
+          - pannes: au hasard, à un rythme constant
+
+          - formule de 1974: elle ajoute C, soit 10 min ici ; on l’oublie souvent
+
+
+          Nous avons aussi tiré des pannes au hasard : 15, 6 et 14 % perdus pour 1, 5,4 et 24 h. Pour 1 h, la
+          formule est un peu sévère : elle compare l’écriture au seul calcul utile.
+
+
+          Le creux est large. Avec w deux fois trop grand, on perd 7,7 %, pas 12.
+      - motCle: comment partager la grille ?
+        phrases:
+          - "La plaque de 160 Go : huit machines, une bande de 20 Go chacune, une rangée échangée avec chaque
+            voisin à chaque pas. Dans notre modèle, un pas prend 1,4 s, dont 0,13 ms d’échange. Découper ne
+            change pas le résultat, même au dernier bit."
+          - "Avec beaucoup de machines, passe aux blocs. Un bloc de 360 nœuds de côté passe 10 % du pas en
+            échanges ; à 110, la moitié. En dessous, chaque machine échange plus qu’elle ne calcule : c’est du
+            gaspillage. Le pas raccourcit pourtant encore, sans jamais passer sous 4,6 µs."
+          - Ce modèle prend un cœur par machine, un réseau rapide et des échanges faits l’un après l’autre.
+            Garde aussi des points de reprise.
+        image:
+          fichier: 26-reponse.webp
+          credit: originale
+          alt: "Titre : coupe, échange, enregistre. À gauche, huit bandes de 20 Go reliées par des traits rouges, les
+            échanges : 0,13 ms d’échange pour 1,4 s de calcul. À droite, deux blocs, un grand et un petit, et
+            leur part d’échanges : 360 nœuds de côté, 10 % ; 110 nœuds, 50 %. Note : modèle, un cœur par
+            machine."
+        enSavoirPlus: >-
+          ## Le calcul
+
+
+          - une bande: 1,25 milliard de nœuds × 1,1 ns = 1,4 s
+
+          - deux échanges: 2 × (1,15 + 800 000 / 12 300) = 132 µs
+
+          - points de reprise: un toutes les 7,8 h (écriture 10 s, une panne en 10 ans par machine)
+
+
+          ## Avec huit cœurs par machine
+
+
+          - bande de 20 Go: toujours environ 1,4 s, un cœur occupe déjà presque tout le débit de la mémoire
+
+          - petits blocs, dans le cache: calcul plus rapide, limites plus hautes
+
+
+          Estimation, si huit cœurs vont 5,9 fois plus vite, comme pour un million de nœuds : 990 nœuds au
+          lieu de 360, et 285 au lieu de 110.
+
+
+          ## Si les messages partent ensemble
+
+
+          Au mieux, les limites descendent à 200 et 60 nœuds. Nous n’avons mesuré aucun de ces cas.
+
+
+          ## Où aller ensuite ?
+
+
+          Cette leçon est la dernière. Pour voir une simulation complète, va lire un projet, comme «
+          Écoulement autour d’un obstacle ».
+    questions:
+      - question: Un calcul écrit son point de reprise directement dans « point.npz », en effaçant l’ancien. La panne
+          arrive au milieu de l’écriture. Que reste-t-il ?
+        reponse: "Un fichier incomplet, et plus d’ancien point : tout est à refaire depuis le début. En écrivant à
+          côté puis en renommant, l’ancien point serait resté lisible."
+      - question: Une grappe de machines a une panne toutes les 50 h en moyenne. Une écriture dure 15 min. Tous les
+          combien écrire ?
+        reponse: C = 0,25 h et M = 50 h. w = √(2 × 0,25 × 50) = √25 = 5 h. On perd environ 0,25/5 + 5/100, soit 10 %
+          du temps.
+      - question: On passe de 1 000 à 4 000 machines, avec le même C. Que devient l’intervalle de Young ?
+        reponse: "M est divisé par 4, donc w = √(2 · C · M) est divisé par 2 : 2,7 h au lieu de 5,4. La part de temps
+          perdue double, d’environ 6 à 12 %."
