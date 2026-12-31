@@ -98,6 +98,7 @@ import methodesSpectrales from './lecons/methodes-spectrales';
 import cppPourLeCalcul from './lecons/cpp-pour-le-calcul';
 import codeCompileEtSimd from './lecons/code-compile-et-simd';
 import parallelismeCpu from './lecons/parallelisme-cpu';
+import calculSurGpu from './lecons/calcul-sur-gpu';
 import calculDistribueMpi from './lecons/calcul-distribue-mpi';
 import projetEcoulement from './lecons/projet-ecoulement';
 import projetAstronomie from './lecons/projet-astronomie';
@@ -218,6 +219,7 @@ export const parLecon: Record<string, Record<string, Definition>> = {
   'cpp-pour-le-calcul': cppPourLeCalcul,
   'code-compile-et-simd': codeCompileEtSimd,
   'parallelisme-cpu': parallelismeCpu,
+  'calcul-sur-gpu': calculSurGpu,
   'calcul-distribue-mpi': calculDistribueMpi,
   'projet-ecoulement': projetEcoulement,
   'projet-astronomie': projetAstronomie,

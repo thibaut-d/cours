@@ -1,0 +1,1361 @@
+# Leçon en brouillon (vague 10, leçon H5, spécialisation).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : supérieur. Le lecteur lit des programmes et leurs résultats, il n’en écrit ni n’en lance aucun (aucun TP de code).
+# Frontière : toit et débit dans H1 ; C++ dans H2 ; SIMD et Numba dans H3 ; threads du processeur dans H4 ; plusieurs machines dans H6 ; LU et conditionnement dans « Résoudre un système linéaire ».
+# Cas suivi : la plaque de H2 à H4 (r = 0,24, T, N, m, n). Rival de la carte : Numba, 8 threads, un par cœur (masque 0x5555), ou un seul thread s’il est plus rapide.
+# Lettres : K pas entre deux allers-retours ; I intensité ; κ conditionnement ; x̂ réponse approchée, r résidu (chapitre 4 seulement), d correction.
+# Le noyau CUDA et l’appel CuPy sont montrés dans des schémas : lancés sur notre poste (CuPy 14.3.0), non rejoués par verifier-code, qui n’a pas de carte.
+# code/01-noyau.cpp contient le même corps de noyau, parcouru par groupes et par fils : vérifié, mêmes nombres que la carte (au bit près avec -fmad=false).
+# OpenMP « target », Kokkos, SYCL et Numba-CUDA : documentation lue, rien essayé.
+# Durées de la carte : une série de trois essais le 31 décembre 2026 à 20 h 04, poste calme (charge 7 à 20 %), carte à 85-88 °C dont l’horloge passe de 1 900 à 900 MHz : étendue donnée en float64.
+# Durées du processeur : séries calmes du 27 décembre 2026, communes à H2, H3 et H4. Aucune durée pour la LU ni pour la compilation : essais non calmes ou uniques.
+# Nombres : programmes de code/ et scripts/simulation/calcul-sur-gpu.py. Schémas : scripts/figures-simulation.
+titre: Calcul sur GPU et précision mixte
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 117
+langue: fr
+statut: brouillon
+resume: Une carte graphique annonce des milliers de cœurs. Découvre ce qu’ils sont vraiment, lis un noyau CUDA
+  ligne par ligne, compte le prix des trajets et vois quand moins de bits suffisent.
+sources:
+  - libelle: "NVIDIA · CUDA Programming Guide, modèle de programmation : multiprocesseurs, groupes sans ordre
+      garanti, paquets de 32 fils"
+    url: https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html
+  - libelle: "NVIDIA · CUDA Programming Guide, exécution asynchrone : ordres mis en file et synchronisation"
+    url: https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/asynchronous-execution.html
+  - libelle: "NVIDIA · Architecture Ampere GA102 : 128 cœurs CUDA et 2 unités float64 par multiprocesseur, rapport
+      de 64"
+    url: https://images.nvidia.com/aem-dam/en-zz/Solutions/geforce/ampere/pdf/NVIDIA-ampere-GA102-GPU-Architecture-Whitepaper-V1.pdf
+  - libelle: "CuPy · Performance : calcul asynchrone, ouverture de la carte, compilation au premier appel et cache"
+    url: https://docs.cupy.dev/en/stable/user_guide/performance.html
+  - libelle: "Higham et Mary (2022) · Mixed precision algorithms in numerical linear algebra : raffinement
+      itératif et condition sur κ"
+    url: https://doi.org/10.1017/S0962492922000022
+  - libelle: "NVIDIA · Carte A100 : 9,7 et 19,5 Tflop/s en float64 et en float32"
+    url: https://www.nvidia.com/en-us/data-center/a100/
+  - libelle: "Kokkos · View : rangement des tableaux choisi selon la machine"
+    url: https://kokkos.org/kokkos-core-wiki/ProgrammingGuide/View.html
+  - libelle: "Kokkos · Configuration : CUDA, HIP, SYCL, OpenMP et threads"
+    url: https://kokkos.org/kokkos-core-wiki/get-started/configuration-guide.html
+  - libelle: "Khronos · SYCL 2020 : standard ouvert, DPC++ et AdaptiveCpp"
+    url: https://www.khronos.org/sycl/
+  - libelle: OpenMP Examples · Pointeurs sur la carte, avec et sans clause map
+    url: https://passlab.github.io/Examples/contents/Chap_devices/3_Pointer_Mapping.html
+  - libelle: "NVIDIA · Numba-CUDA : entretien seulement, nouveautés dans Numba-CUDA-MLIR"
+    url: https://nvidia.github.io/numba-cuda/
+introduction: >-
+  Ta plaque chauffée utilise déjà les huit cœurs du processeur. Dans la même machine dort une carte graphique,
+  qui en annonce 3 840. On te promet cent fois plus vite. Quand mille petits cœurs battent-ils huit gros ?
+
+
+  Pour répondre, nous donnons la même plaque aux deux, avec la même formule et la même précision. Le
+  processeur est à son mieux. Puis nous chronométrons tout, y compris le voyage des données.
+
+
+  Tu vas apprendre comment un GPU range ses milliers de fils, à lire un noyau CUDA, à prévoir le prix d’un
+  trajet, et à utiliser des nombres de 32 bits sans perdre la réponse. Tu n’as rien à écrire ni à installer :
+  chaque programme est montré et expliqué.
+
+
+  Il te faut les threads de « Parallélisme sur processeur », le toit de « Mesurer la performance et comprendre
+  la mémoire », et le conditionnement et la factorisation LU de « Résoudre un système linéaire ».
+
+
+  Les températures sont inventées. Les durées viennent d’un seul ordinateur, à la fin de décembre 2026 :
+  ailleurs, elles seront différentes.
+chapitres:
+  - titre: Une autre architecture
+    introduction: La très grande plaque de « Parallélisme sur processeur » occupait déjà toute la mémoire avec un
+      seul cœur. Dans la même machine, une carte graphique annonce 3 840 cœurs. Sont-ils du même genre que les
+      huit autres ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: carte graphique (GPU)
+        phrases:
+          - Une carte graphique contient un processeur à elle, le GPU. Il a été conçu pour calculer des
+            millions de points d’image à la fois.
+          - Le processeur ordinaire, ou CPU, cherche à finir vite chaque travail. Le GPU accepte que chaque
+            travail soit lent, mais il en mène des milliers ensemble.
+          - "Exemple inventé : un camion de course livre un colis en 1 minute. Un train met 1 heure, mais il
+            en livre 10 000. Pour un colis, prends le camion. Pour 10 000, le train."
+        image:
+          fichier: 01-attente.webp
+          credit: originale
+          alt: "Titre : vite un seul, ou beaucoup ensemble. En haut, CPU : un camion, 1 colis en 1 minute. En bas, GPU :
+            un long train, 10 000 colis en 60 minutes. Dessous : 10 000 colis, camion 10 000 minutes, train
+            60."
+        enSavoirPlus: >-
+          ## Le compte du camion
+
+
+          Pour 10 000 colis, un par un :
+
+
+          = 10 000 × 1 = 10 000 minutes
+
+
+          C’est près de sept jours, contre une heure pour le train. À partir de 60 colis, le train fait au
+          moins aussi bien.
+
+
+          ## Deux mots à garder
+
+
+          - latence: le temps d’attente d’un seul travail
+
+          - débit: le nombre de travaux finis par seconde
+
+
+          Le CPU réduit la latence, avec de grands caches et des cœurs qui devinent la suite. Le GPU mise sur
+          le débit : il a surtout des unités de calcul, et il passe à d’autres fils quand certains attendent
+          leurs données.
+
+
+          ## La question de la leçon
+
+
+          Où se trouve le seuil, le nombre de « colis » qui remplit le train ? Et combien coûte le trajet
+          jusqu’à la gare ?
+      - motCle: cœur CUDA (CUDA core)
+        phrases:
+          - "Notre carte, une RTX 3060 pour portable, annonce 3 840 cœurs. Ce sont des voies de calcul, pas
+            des cœurs complets : aucune ne suit son propre programme."
+          - "Elles sont réunies par 128 dans 30 multiprocesseurs, notés SM : 30 × 128 = 3 840. Un SM ressemble
+            plus à un gros cœur, avec ses propres instructions et sa mémoire proche."
+          - Compté de la même façon, un CPU à 8 cœurs qui traite 8 float32 par instruction a déjà 64 voies. Il
+            faut donc comparer, en float32, 3 840 à 64, ou 30 à 8.
+        image:
+          fichier: 02-coeurs.webp
+          credit: originale
+          alt: "Titre : que compte-t-on ? À gauche, CPU : 8 cases de 8 petites voies, 64 voies. À droite, GPU : 30
+            cases, chacune pleine de petites voies, 30 SM de 128 voies, 3 840 voies."
+        enSavoirPlus: >-
+          ## D’où viennent ces nombres ?
+
+
+          La carte répond elle-même 30 multiprocesseurs quand on l’interroge. Le document de NVIDIA sur cette
+          génération, nommée Ampere, donne 128 cœurs CUDA par SM. Il décrit une puce voisine de la nôtre, de
+          la même famille.
+
+
+          ## Le compte du CPU est prudent
+
+
+          Un registre AVX2 tient 8 float32. Notre processeur connaît aussi AVX-512, avec 16, et un cœur peut
+          lancer plusieurs instructions par battement d’horloge. Compter les voies ne donne donc pas la
+          vitesse. Seule une mesure la donne.
+
+
+          ## « Mille petits cœurs », alors ?
+
+
+          L’image reste utile : beaucoup d’unités simples contre peu d’unités puissantes. Il faut juste savoir
+          qu’elles travaillent en groupes. « paquet de 32 fils » et « groupe et grille » disent lesquels.
+
+
+          ## Le nom
+
+
+          CUDA est la plateforme de NVIDIA pour calculer sur ses cartes : un langage proche de C++, un
+          compilateur et des bibliothèques.
+      - motCle: paquet de 32 fils (warp)
+        phrases:
+          - Sur un GPU, chaque nœud de la plaque reçoit son propre fil d’exécution. Mais les fils avancent par
+            paquets de 32, et un paquet fait une seule instruction à la fois.
+          - Si le programme contient « si… sinon… », certains fils prennent une branche et le reste l’autre.
+            Le paquet fait alors les deux, l’une après l’autre. Pendant ce temps, les fils non concernés
+            attendent.
+          - Un GPU aime donc un même calcul, partout pareil.
+        image:
+          fichier: 03-paquet.webp
+          credit: originale
+          alt: "Titre : un paquet, une instruction. Trois rangées de fils. Même calcul : toutes les cases travaillent.
+            Branche si : la moitié gauche travaille, l’autre attend. Branche sinon : l’inverse. Dessous : deux
+            branches, deux temps."
+        enSavoirPlus: >-
+          ## Proche de SIMD, mais pas pareil
+
+
+          Avec SIMD, une instruction traite plusieurs nombres d’un seul fil. Ici, chaque fil a ses propres
+          variables et peut suivre sa propre branche. NVIDIA parle de SIMT : une instruction, plusieurs fils.
+
+
+          Le résultat est toujours juste quand les fils se séparent. Seul le temps change.
+
+
+          ## Un exemple
+
+
+          Dans un paquet, 31 fils finissent en 10 instructions, et un seul en demande 1 000. Le paquet garde
+          ses 32 places pendant 1 000 instructions, pour 31 × 10 + 1 000 instructions utiles :
+
+
+          = 1 310 / 32 000
+
+          ≈ 0,04
+
+
+          Les voies n’ont servi qu’à 4 %.
+
+
+          ## Dans la plaque
+
+
+          Tous les nœuds intérieurs font les mêmes sept opérations. Seuls les bords ne font rien.
+      - motCle: groupe et grille (block, grid)
+        phrases:
+          - Pour lancer un calcul, on range les fils en groupes, et les groupes en une grille. Un groupe
+            entier va sur un seul SM, qui peut en mener plusieurs à la fois. Dès qu’un groupe est fini, un
+            autre prend sa place.
+          - "Notre plaque fait 1 000 × 1 000 nœuds. Avec des groupes de 32 colonnes sur 8 lignes, il faut une
+            grille de 32 groupes sur 125 : 4 000 groupes pour 30 SM."
+          - Les groupes passent dans un ordre quelconque. Aucun ne doit donc attendre le résultat d’un autre.
+        image:
+          fichier: 04-grille.webp
+          credit: originale
+          alt: "Titre : fil, groupe, grille. À gauche, un groupe de 32 sur 8 fils, 256 fils. À droite, la plaque de 1
+            000 sur 1 000 nœuds couverte par une grille de 32 sur 125 groupes. Dessous : 4 000 groupes, 30
+            SM."
+        enSavoirPlus: >-
+          ## Pourquoi 32 groupes et pas 31,25 ?
+
+
+          La plaque a 1 000 colonnes :
+
+
+          = 1 000 / 32 = 31,25
+
+
+          Il faut un nombre entier de groupes : 32, soit 1 024 colonnes. Les 24 colonnes en trop n’existent
+          pas dans la plaque. Le programme devra les écarter. En hauteur, 1 000 / 8 = 125 tombe juste.
+
+
+          ## C’est la file de l’autre leçon
+
+
+          « Parallélisme sur processeur » comparait des paquets fixes et une file commune. Ici, la carte gère
+          elle-même une file de groupes.
+
+
+          ## Une taille pratique
+
+
+          Un groupe large de 32 fils donne à chaque paquet 32 nœuds voisins, donc des cases voisines en
+          mémoire. Un groupe contient 1 024 fils au plus sur notre carte.
+
+
+          ## Le mot anglais
+
+
+          La documentation dit « thread block » pour un groupe. Rien à voir avec les blocs de calcul choisis
+          pour le cache.
+      - motCle: mémoire de la carte (device memory)
+        phrases:
+          - La carte a sa propre mémoire, séparée de celle du processeur. La nôtre contient 6 Go. Nos noyaux
+            travaillent sur des tableaux copiés là.
+          - "Son grand atout est son débit : environ 318 milliards d’octets par seconde, mesurés sur une
+            boucle simple. La mémoire du processeur en fournit environ 22. C’est 14 fois moins."
+          - "C’est surtout cela que la grande plaque attendait : sur le processeur, un seul cœur suffisait à
+            occuper la mémoire."
+        image:
+          fichier: 05-memoires.webp
+          credit: originale
+          alt: "Titre : deux mémoires, deux largeurs. À gauche, le processeur, cache de 24 Mo, relié par un tuyau fin,
+            22 Go/s, à 32 Go. À droite, la carte, cache de 3 Mo, reliée par un tuyau très large, 318 Go/s, à 6
+            Go."
+        enSavoirPlus: >-
+          ## La mesure
+
+
+          La boucle est z = x + a · y sur de très grands tableaux, comme dans « Mesurer la performance et
+          comprendre la mémoire ». Chaque élément fait voyager 24 octets sur la carte.
+
+
+          Les caractéristiques de la carte donnent un maximum théorique de 336 Go/s : 192 liaisons, 14
+          milliards de bits par seconde sur chacune, et 8 bits par octet.
+
+
+          = 192 × 14 / 8 = 336
+
+
+          ## Un compte différent
+
+
+          Notre processeur charge aussi z avant de l’écrire : nous comptons alors 32 octets par élément. La
+          carte ne semble pas le faire. À 32 octets, son débit dépasserait le maximum théorique.
+
+
+          ## Le revers
+
+
+          - sa mémoire est petite: 6 Go, contre 32
+
+          - son dernier cache aussi: 3 Mo, contre 24
+
+          - elle est à part: il faut d’abord y copier les données
+    questions:
+      - question: "Une brochure annonce « 2 560 cœurs contre 16 : 160 fois plus rapide ». Que réponds-tu ?"
+        reponse: On ne compare pas les mêmes objets. Les 2 560 sont des voies de calcul, réunies en groupes. Les 16
+          sont des cœurs complets, qui ont chacun plusieurs voies SIMD. Il faut le temps mesuré du même
+          calcul, avec un bon programme des deux côtés.
+      - question: Une plaque de 500 × 300 nœuds, 500 lignes et 300 colonnes, est couverte par des groupes de 32
+          colonnes sur 8 lignes. Combien de groupes ?
+        reponse: "En largeur : 300 / 32 = 9,4, donc 10 groupes. En hauteur : 500 / 8 = 62,5, donc 63. En tout : 10 ×
+          63 = 630 groupes."
+      - question: Gauss-Seidel met à jour chaque nœud avec les valeurs toutes neuves de ses voisins. Peut-on donner un
+          fil à chaque nœud ?
+        reponse: "Pas tel quel : chaque fil devrait attendre son voisin, et l’ordre des groupes n’est pas garanti. On
+          peut colorier les nœuds en damier : toutes les cases noires ensemble, puis toutes les blanches."
+  - titre: Écrire un noyau CUDA
+    introduction: "La plaque tient dans la mémoire de la carte, et chaque nœud a son fil. Que faut-il écrire pour
+      qu’un million de fils fassent chacun leur nœud ? Une seule petite fonction. Nous l’avons écrite et
+      lancée : tu n’as qu’à la lire."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: noyau CUDA (kernel)
+        phrases:
+          - Voici le pas de chaleur pour la carte. « __global__ » dit que cette fonction, un noyau, tourne sur
+            le GPU.
+          - "Il n’y a plus de boucle. La fonction décrit le travail d’un seul fil : trouver son nœud (i, j),
+            s’arrêter s’il est au bord, sinon calculer sa nouvelle température."
+          - "La dernière instruction est celle de « C++ pour le calcul » : T, les anciennes valeurs, N, les
+            nouvelles, et r = 0,24. La carte lance cette fonction une fois par fil."
+        image:
+          fichier: 06-noyau.webp
+          credit: originale
+          alt: 'Titre : le travail d’un seul fil. Programme de douze lignes : extern "C" __global__ ; void pas(const
+            double* T, double* N, double r, int m, int n) ; calcul de i et de j avec blockIdx, blockDim et
+            threadIdx ; retour si le nœud est au bord ; k = i * n + j ; N[k] = T[k] + r fois la somme des
+            quatre voisins moins 4 T[k].'
+        enSavoirPlus: >-
+          ## Ligne par ligne
+
+
+          - extern "C": garde le nom simple « pas », pour le retrouver depuis Python
+
+          - void: un noyau ne renvoie rien ; il écrit dans la mémoire de la carte
+
+          - const double* T: l’adresse des anciennes températures, en lecture seule
+
+          - m, n: nombres de lignes et de colonnes
+
+          - i et j: le nœud de ce fil ; « numéro de fil » détaille le calcul
+
+          - if … return: au bord, ou hors de la plaque, le fil s’arrête
+
+          - k = i * n + j: la place du nœud sur le ruban, en ordre C
+
+
+          ## D’où vient ce programme ?
+
+
+          Nous l’avons compilé et lancé sur notre poste, avec la bibliothèque CuPy. Le serveur qui contrôle
+          les programmes du site n’a pas de carte graphique : il ne peut pas le vérifier. « Mêmes nombres »
+          montre une version vérifiée.
+      - motCle: numéro de fil (thread index)
+        phrases:
+          - Tous les fils exécutent le même texte. Comment chacun trouve-t-il son nœud ? La carte lui donne
+            trois nombres, en x pour les colonnes et en y pour les lignes.
+          - « blockIdx » est le numéro de son groupe, « blockDim » la taille d’un groupe, et « threadIdx » son
+            numéro dans le groupe. Tout commence à 0.
+          - "Groupe 2 en largeur, taille 32, fil 5 : j = 2 × 32 + 5 = 69. Ce fil s’occupe de la colonne 69."
+        formule: j = groupe × taille + fil
+        formuleTex: j = \text{groupe} \times \text{taille} + \text{fil}
+        image:
+          fichier: 07-numero.webp
+          credit: originale
+          alt: "Titre : quel est mon nœud ? Une bande de colonnes coupée en quatre groupes de 32, numérotés de 0 à 3.
+            Dans le groupe 2, qui commence à la colonne 64, un point violet marque le fil 5. Dessous : 2 × 32
+            + 5 = 69."
+        enSavoirPlus: >-
+          ## Les noms du programme
+
+
+          - j: blockIdx.x * blockDim.x + threadIdx.x
+
+          - i: la même chose avec y, pour les lignes
+
+
+          Dans la formule, « groupe » est blockIdx, « taille » est blockDim et « fil » est threadIdx.
+
+
+          ## Les lignes aussi
+
+
+          Des groupes de 8 lignes, groupe 3 en hauteur, fil 6 :
+
+
+          = i = 3 × 8 + 6 = 30
+
+
+          Avec j = 69 et n = 1 000 colonnes, la place dans le ruban est :
+
+
+          = k = 30 × 1 000 + 69
+
+          k = 30 069
+
+
+          ## Le dernier groupe
+
+
+          Groupe 31, fil 31 :
+
+
+          = j = 31 × 32 + 31 = 1 023
+
+
+          Cette colonne n’existe pas : la plaque finit à 999. Le test « j >= n − 1 » arrête ce fil avant qu’il
+          écrive hors du tableau.
+      - motCle: mêmes nombres
+        phrases:
+          - Ce programme C++ imite la carte sur un seul cœur. La fonction « pas » contient les mêmes lignes.
+            Des boucles appellent chaque groupe, puis chaque fil, à l’envers exprès.
+          - "Sur une plaque de 5 × 6 avec un nœud à 100 °C, 48 fils sont lancés. On retrouve 4 °C au centre et
+            24 autour : l’ordre des fils ne change rien."
+          - La carte graphique donne la même plaque. Sur 1 000 × 1 000 nœuds, après 360 pas, elle égale le
+            processeur au bit près, avec un réglage expliqué dans le volet.
+        code: code/01-noyau.cpp
+        image:
+          fichier: 08-memes-nombres.webp
+          credit: originale
+          alt: "Titre : ordre inverse, même plaque. Une plaque de 5 lignes et 6 colonnes couverte par six groupes de 4
+            sur 2, numérotés de 0 à 5 ; le sixième passe le premier. Au centre 4, autour quatre fois 24. En
+            pointillés, ce qui dépasse de la plaque."
+        enSavoirPlus: >-
+          ## Lire la sortie
+
+
+          - 48: les fils lancés, 6 groupes de 8
+
+          - la plaque: les nouvelles températures, en °C
+
+
+          Seuls 12 fils calculent : l’intérieur a 3 lignes et 4 colonnes. Les 36 autres sont au bord ou
+          dehors.
+
+
+          ## Le réglage
+
+
+          Une carte NVIDIA sait calculer a × b + c en arrondissant une seule fois. Son compilateur le fait par
+          défaut, et les derniers bits changent. L’option « -fmad=false » l’interdit. Nos résultats, float64,
+          360 pas :
+
+
+          - option mise: 0 d’écart, partout
+
+          - réglage ordinaire: 7 × 10⁻¹⁵ °C au plus
+
+
+          C’est très loin sous la tolérance de « Code compilé, SIMD et Numba », 3 · K · M · ε : ici, environ 5
+          × 10⁻¹² °C avec K = 360 pas et M = 20 °C.
+
+
+          ## Pourquoi l’ordre ne compte pas
+
+
+          Chaque fil lit T, que personne ne modifie, et écrit une seule case de N. Il n’y a donc pas de course
+          critique.
+      - motCle: lancer un noyau (launch)
+        phrases:
+          - Nous avons lancé ce noyau depuis Python avec CuPy, une bibliothèque qui imite NumPy sur la carte.
+          - "« cp.asarray » copie la plaque vers la carte : c’est l’aller. « noyau(grille, groupe, …) » lance
+            un pas. On échange ensuite les noms T et N, sans rien déplacer. « cp.asnumpy » ramène le résultat
+            : c’est le retour."
+          - "Remarque la place des copies : une avant la boucle, une après. Le chapitre suivant dit pourquoi."
+        image:
+          fichier: 09-lancer.webp
+          credit: originale
+          alt: 'Titre : une copie, mille pas, une copie. Programme Python de huit lignes : noyau = cp.RawKernel(source,
+            "pas") ; T = cp.asarray(plaque), aller ; N = T.copy() ; boucle de mille tours avec noyau((32,
+            125), (32, 8), (T, N, r, m, n)) puis T, N = N, T ; final = cp.asnumpy(T), retour. Dessous : lancé
+            sur notre poste.'
+        enSavoirPlus: >-
+          ## Les noms
+
+
+          - source: le texte montré dans « noyau CUDA »
+
+          - (32, 125): la grille, en groupes, largeur puis hauteur
+
+          - (32, 8): un groupe, en fils
+
+          - m, n, r: des nombres NumPy, de type int32 et float64
+
+
+          CuPy ne vérifie pas les types donnés au noyau : sa documentation le dit. Un float32 envoyé à la
+          place d’un double donnerait des nombres faux, sans message. C’est le même danger qu’avec ctypes.
+
+
+          ## Combien de fils ?
+
+
+          La grille couvre 1 024 colonnes et 1 000 lignes, donc 1 024 000 fils par pas. Nous avons compté les
+          nœuds écrits :
+
+
+          = 998 × 998 = 996 004
+
+
+          Les autres fils s’arrêtent au test du bord.
+
+
+          ## Sans écrire de noyau
+
+
+          CuPy sait aussi faire « T[1:-1, 1:-1] + r * (…) », comme NumPy. Des tableaux provisoires sont alors
+          créés à chaque opération. Nous n’avons pas mesuré cette version.
+    questions:
+      - question: Des groupes de 64 fils se suivent sur un tableau. Quel élément traite le fil 10 du groupe 5 ? Et à
+          quel groupe appartient l’élément 200 ?
+        reponse: "5 × 64 + 10 = 330. Pour l’élément 200 : 200 / 64 = 3,1, donc le groupe 3. Il reste 200 − 3 × 64 = 8
+          : c’est le fil 8."
+      - question: Un collègue écrit dans son noyau « total[0] += T[k] », pour additionner toute la plaque. Que va-t-il
+          se passer ?
+        reponse: "Une course critique : des milliers de fils lisent et écrivent la même case. La plupart des ajouts
+          sont perdus. Il faut une réduction, avec des sous-totaux par groupe, ou une fonction de bibliothèque
+          qui la fait déjà."
+      - question: Dans le noyau, on oublie la ligne qui arrête les fils du bord. La plaque fait 1 000 × 1 000. Que
+          fait le fil de la ligne 0, colonne 0 ?
+        reponse: "Il calcule k = 0, puis lit T[−1] et T[−1 000] : des cases avant le début du tableau. Le résultat n’a
+          aucun sens, et le programme peut s’arrêter. La carte ne prévient pas toujours."
+  - titre: Le prix du trajet
+    introduction: Le noyau est rapide, mais ses données partent de la mémoire du processeur et doivent y revenir.
+      Combien coûte ce voyage ? Et combien de pas faut-il faire sur la carte pour qu’il en vaille la peine ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: mémoire épinglée (pinned memory)
+        phrases:
+          - Une plaque de 4 000 × 4 000 float64 pèse 128 Mo. Sur notre poste, l’aller vers la carte prend 20
+            ms et le retour 20 ms. Un pas de calcul, lui, dure 0,9 ms au mieux.
+          - Le système peut déplacer la mémoire ordinaire à tout moment. La carte ne peut donc pas y lire
+            directement. On peut réserver une mémoire épinglée, qui reste à sa place.
+          - Avec elle, l’aller tombe à 6,6 ms et le retour à 6,5 ms. C’est trois fois mieux, mais un trajet
+            coûte encore plusieurs pas.
+        image:
+          fichier: 10-trajet.webp
+          credit: originale
+          alt: "Titre : 128 Mo, aller et retour. Quatre barres : mémoire ordinaire, aller 20 ms, retour 20 ms ; mémoire
+            épinglée, 6,6 et 6,5 ms. Tout en bas, une barre à peine visible : un pas, 0,9 ms."
+        enSavoirPlus: >-
+          ## Le débit du trajet
+
+
+          = 128 Mo / 6,6 ms
+
+          ≈ 19,4 Go/s
+
+
+          C’est très loin de la mémoire de la carte. Ce chemin s’appelle PCI Express.
+
+
+          ## Pourquoi l’épinglée va plus vite
+
+
+          La mémoire ordinaire passe d’abord par une zone intermédiaire, réservée par le pilote. C’est une
+          copie de plus.
+
+
+          ## Le revers
+
+
+          La mémoire épinglée n’est plus disponible pour les autres programmes. On n’épingle donc que les
+          tableaux qui voyagent.
+
+
+          ## Trois façons de payer moins
+
+
+          - garder les données sur la carte entre deux pas
+
+          - ne ramener qu’un maximum, une ligne ou une image réduite
+
+          - calculer pendant que la copie se fait
+      - motCle: calcul asynchrone (asynchronous)
+        phrases:
+          - "Un premier chronométrage donne 0,010 ms par pas, pour 1 000 × 1 000 nœuds. Trop beau : nous avons
+            seulement mesuré le temps de donner les ordres."
+          - "Le calcul est asynchrone : Python dépose chaque pas dans une file et continue aussitôt. La carte
+            travaille de son côté."
+          - Il faut demander à attendre la fin, c’est-à-dire synchroniser, avant d’arrêter le chronomètre. La
+            vraie durée est 0,066 ms par pas au mieux.
+        image:
+          fichier: 11-chronometre.webp
+          credit: originale
+          alt: "Titre : attendre avant d’arrêter. Deux lignes de temps. Python : une courte barre, donner les ordres.
+            Carte : une barre plus longue, calculer. Un premier trait rouge, trop tôt : 0,010 ms par pas. Un
+            second trait vert, après synchronisation : 0,066 ms par pas."
+        enSavoirPlus: >-
+          ## Comment nous avons mesuré
+
+
+          - faire quelques pas d’abord, sans les compter
+
+          - synchroniser, donc attendre que la carte ait vidé sa file
+
+          - lancer le chronomètre, faire des centaines de pas, synchroniser, arrêter
+
+          - diviser par le nombre de pas
+
+
+          Avec CuPy, l’attente s’écrit « cp.cuda.get_current_stream().synchronize() ».
+
+
+          ## Une attente cachée
+
+
+          « cp.asnumpy » attend aussi la fin du calcul, car il lui faut le résultat. Chronométrée seule, cette
+          copie semble alors durer très longtemps : elle paie pour tout le monde.
+
+
+          ## Faut-il attendre à chaque pas ?
+
+
+          Non. Une attente par pas laisse la carte sans travail entre deux ordres. On synchronise à la fin, ou
+          quand on a besoin d’un résultat.
+      - motCle: premier appel
+        phrases:
+          - "Le tout premier pas est bien plus lent : au moins autant que des centaines de pas sur 1 000 × 1
+            000 nœuds. CuPy doit d’abord compiler le noyau, écrit comme un texte, pour notre carte."
+          - "Le pas suivant n’a plus rien à compiler. CuPy garde aussi le résultat sur le disque : au prochain
+            lancement, il le retrouve."
+          - On mesure donc le premier appel à part, comme avec Numba. Il compte pour un programme lancé une
+            fois sur une petite plaque. Sur cent mille pas d’une grande plaque, il s’oublie.
+        image:
+          fichier: 12-premier-appel.webp
+          credit: originale
+          alt: "Titre : la première fois, il faut compiler. Une très longue barre : premier pas, compiler puis calculer.
+            Dessous, un trait fin : pas suivants, calculer. Texte : à mesurer à part."
+        enSavoirPlus: >-
+          ## Les autres frais de départ
+
+
+          Sur notre poste, avant tout calcul :
+
+
+          - importer CuPy: quelques secondes
+
+          - ouvrir la carte: au premier usage, une seule fois
+
+
+          La documentation de CuPy prévient que cette ouverture peut prendre plusieurs secondes.
+
+
+          ## Quand cela compte
+
+
+          Prenons un programme de dix pas sur une petite plaque. Il passe presque tout son temps à démarrer.
+          Un calcul d’une heure ne le remarque pas.
+
+
+          ## Un piège de comparaison
+
+
+          Annoncer la moyenne de dix appels, premier compris, mélange deux choses : la compilation et le
+          calcul. Donne les deux nombres.
+      - motCle: seuil (break-even)
+        phrases:
+          - "La carte a deux ennemis : une plaque trop petite, qui ne remplit pas ses voies, et les trajets."
+          - "Le simulateur reprend nos mesures, en float64 et en mémoire ordinaire. Le processeur est à son
+            mieux : huit threads, un par cœur, ou un seul quand c’est plus rapide."
+          - Tu choisis la taille de la plaque et le nombre de pas entre deux allers-retours. Et si l’on
+            recopie tout à chaque pas ? Prédis, puis essaie.
+        simulation: carte-ou-processeur
+        image:
+          fichier: 13-prediction.webp
+          credit: originale
+          alt: "Titre : qui gagne ? Deux boîtes, processeur à gauche, carte à droite, reliées par une flèche aller et
+            une flèche retour. Dessous, trois plaques de plus en plus grandes et un point d’interrogation."
+        enSavoirPlus: >-
+          ## Ce qui est mesuré, ce qui est calculé
+
+
+          Les durées d’un pas sont des mesures, sur un seul poste, pour cinq tailles, au meilleur des essais.
+          Pour 2 000 × 2 000, celle du processeur vient d’une plaque de 1 000 × 4 000, qui a autant de nœuds.
+          Les traits ne font que relier les points.
+
+
+          Le trajet, lui, suit un petit modèle : une mise en route, puis un débit constant. La durée moyenne
+          d’un pas sur la carte est le pas seul, plus la durée d’un aller-retour divisée par le nombre de pas
+          entre deux allers-retours.
+
+
+          ## Lire le dessin
+
+
+          Les deux axes sont logarithmiques : une graduation principale multiplie par dix. Une courbe plus
+          basse va plus vite. Les courbes s’arrêtent à la taille choisie.
+
+
+          ## Ce que le simulateur oublie
+
+
+          La compilation du premier appel, l’importation de CuPy, et la chaleur : une carte chaude ralentit.
+      - motCle: un trajet pour mille pas
+        phrases:
+          - Reprenons la plaque de 4 000 × 4 000. Un aller-retour en mémoire ordinaire coûte 40 ms. Réparti
+            sur K pas, il ajoute 40/K ms à chacun.
+          - "Un aller-retour à chaque pas : 41 ms par pas. Le processeur, à 18 ms, gagne. Un seul pour mille
+            pas : 0,91 ms par le calcul, et la carte va jusqu’à 19 fois plus vite."
+          - "Le seuil est bas : dès 3 pas entre deux allers-retours, la carte passe devant. Le volet compare
+            ce calcul à nos chronomètres."
+        formule: durée d’un pas = trajets / K + calcul
+        formuleTex: \text{durée d’un pas} = \frac{\text{trajets}}{K} + \text{calcul}
+        code: code/02-trajet.py
+        image:
+          fichier: 14-seuil.webp
+          credit: originale
+          alt: "Titre : un trajet, combien de pas ? Durée d’un pas selon K, le nombre de pas entre deux allers-retours.
+            La courbe de la carte part de 41 ms et descend vers 0,9 ms. Une droite horizontale : processeur,
+            18 ms. Elles se croisent entre 2 et 3 pas."
+        enSavoirPlus: >-
+          ## Trouver le seuil
+
+
+          La carte gagne si trajets / K + calcul est plus petit que la durée du processeur :
+
+
+          = K > 39,9 / (17,6 − 0,9)
+
+          K > 2,4
+
+
+          ## Vérifié au chronomètre
+
+
+          - un aller-retour à chaque pas: de 41 à 49 ms par pas
+
+          - un seul pour cent pas: de 1,3 à 2,2 ms par pas
+
+
+          Le calcul prévoit 41 et 1,3 ms : les meilleurs essais. Une carte chaude calcule plus lentement.
+
+
+          En mémoire épinglée, un aller-retour à chaque pas prend de 15 à 22 ms : à peu près comme le
+          processeur.
+
+
+          Dans le programme, les quatre durées sont écrites en haut, avec un commentaire : elles viennent de
+          notre poste.
+
+
+          ## Et si l’on veut une image tous les dix pas ?
+
+
+          = 39,9 / 10 + 0,9 ≈ 4,9 ms
+
+
+          La carte gagne encore, mais les trajets prennent l’essentiel du temps.
+      - motCle: la taille qui remplit la carte
+        phrases:
+          - "Laissons les données sur la carte. Sur 100 × 100 nœuds, le processeur gagne largement : 0,003 ms
+            contre 0,010. Donner un ordre à la carte coûte plus que ce calcul."
+          - "Sur 1 000 × 1 000, c’est l’égalité au mieux : 0,064 ms contre 0,066, ou 0,12 si la carte est
+            chaude. La plaque tient encore dans le grand cache du processeur."
+          - "Sur 4 000 × 4 000, elle n’y tient plus. Le processeur attend sa mémoire : 18 ms, contre 0,9 à
+            1,8. La carte va dix à vingt fois plus vite."
+        image:
+          fichier: 15-taille.webp
+          credit: originale
+          alt: "Titre : un pas, données déjà sur place, meilleurs essais. Trois couples de barres sur une échelle
+            logarithmique, en ms. 100 au carré : processeur 0,003, carte 0,010. 1 000 au carré : 0,064 et
+            0,066. 4 000 au carré : 18 et 0,9."
+        enSavoirPlus: >-
+          ## Le rival est à son mieux
+
+
+          Le processeur utilise le programme Numba de « Parallélisme sur processeur » : 8 threads, un par
+          cœur. Sur 100 × 100 nœuds, un seul thread va plus vite, et c’est lui que nous comptons. Sur 4 000 ×
+          4 000 aussi, un seul fait aussi bien que huit : la mémoire est déjà occupée.
+
+
+          Comparer la carte à une boucle Python donnerait un rapport énorme, et ne dirait rien.
+
+
+          ## Pourquoi un tel saut côté processeur ?
+
+
+          Deux plaques de 1 000 × 1 000 float64 font 16 Mo. Le cache partagé en contient 24. Deux plaques de 4
+          000 × 4 000 font 256 Mo : tout vient de la mémoire vive.
+
+
+          Sur la carte, le cache ne fait que 3 Mo. Elle compte surtout sur le débit de sa mémoire.
+
+
+          ## Une limite dure
+
+
+          La plaque et sa copie doivent tenir dans les 6 Go de la carte. Au-delà, il faut découper, et payer
+          des trajets.
+      - motCle: le toit de la carte (roofline)
+        phrases:
+          - "Peut-on prévoir la durée d’un pas ? En float64, un nœud lit 8 octets et en écrit 8 : 16 octets.
+            Pour 16 millions de nœuds, à 318 Go/s, il faut au moins 0,81 ms."
+          - "Nous mesurons 0,87 ms au mieux, mais 1,78 quand la carte est chaude et ralentit son horloge. Le
+            toit de calcul du float64 est tout proche : il prend alors le dessus."
+          - "En float32, il y a deux fois moins d’octets : 0,40 ms prévues, 0,42 mesurées. Là, la mémoire
+            explique presque tout."
+        image:
+          fichier: 16-toit.webp
+          credit: originale
+          alt: "Titre : transporter les octets, et le vrai pas, en ms. En float64, 16 octets par nœud : mémoire 0,81,
+            mesuré 0,87. En float32, 8 octets par nœud : mémoire 0,40, mesuré 0,42. Plaque de 4 000 sur 4 000
+            nœuds."
+        enSavoirPlus: >-
+          ## Le même modèle, d’autres nombres
+
+
+          Un nœud demande 7 opérations. L’intensité I est le nombre d’opérations par octet :
+
+
+          - processeur, float64: I = 7/24, car il charge aussi N avant d’écrire
+
+          - carte, float64: I = 7/16
+
+          - carte, float32: I = 7/8
+
+
+          ## Le toit de calcul
+
+
+          Carte chaude, « float64, le point faible » mesure environ 113 milliards d’opérations par seconde. Un
+          pas en demande 7 × 16 millions, soit 0,112 milliard :
+
+
+          = 0,112 / 113 seconde
+
+          ≈ 0,99 ms
+
+
+          Mais cette vitesse compte deux opérations par instruction fusionnée. Notre pas en a 7 pour 5
+          instructions : il va moins vite, environ 1,4 ms. C’est nettement plus que la mémoire.
+
+
+          ## Pour l’autre côté
+
+
+          Sur le processeur, 24 octets par nœud à 22 Go/s donnent 17 ms, et nous mesurons 18 ms. La mémoire y
+          décide seule.
+    questions:
+      - question: Un aller-retour coûte 20 ms. Un pas dure 1 ms sur la carte et 6 ms sur le processeur. Combien de pas
+          faut-il entre deux allers-retours pour que la carte gagne ?
+        reponse: Il faut 20/K + 1 < 6, donc 20/K < 5, donc K > 4. Avec 4 pas, c’est l’égalité. À partir de 5 pas, la
+          carte gagne.
+      - question: Un collègue mesure 0,02 ms par pas sur sa carte, quelle que soit la taille de la plaque. Que
+          soupçonnes-tu ?
+        reponse: Le chronomètre s’arrête avant la fin du calcul. Donner un ordre prend le même temps pour une petite
+          et une grande plaque. Il manque une synchronisation avant de lire l’heure.
+      - question: Pendant la simulation, on veut seulement la température maximale, tous les 100 pas. Que ramène-t-on
+          de la carte ?
+        reponse: Un seul nombre. On calcule le maximum sur la carte, avec une réduction, puis on copie 8 octets au
+          lieu de toute la plaque. Il reste une courte attente, car il faut la fin du calcul.
+  - titre: Moins de bits, plus vite
+    introduction: "Jusqu’ici, toutes nos températures sont des float64, de 8 octets. Un float32 n’en prend que 4 :
+      deux fois moins à transporter. Sur notre carte, il y a une raison plus forte encore. Laquelle, et que
+      perd-on en échange ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: float64, le point faible
+        phrases:
+          - "Essayons un calcul qui n’attend pas la mémoire : des multiplications et des additions, toujours
+            sur les mêmes nombres."
+          - "En float32, notre carte, chaude, fait environ 6 500 milliards d’opérations par seconde. En
+            float64, environ 113 : 58 fois moins."
+          - "La raison est dans la puce : chaque SM a 128 voies pour le float32, et seulement 2 unités pour le
+            float64. C’est un choix, fait pour les jeux. Des cartes de centre de calcul, comme l’A100, n’ont
+            qu’un rapport de 2."
+        image:
+          fichier: 17-rapport.webp
+          credit: originale
+          alt: "Titre : milliards d’opérations par seconde, carte chaude. Une longue barre, float32, 6 500. Une barre
+            minuscule, float64, 113. Dessous, unités dans chaque SM : 128 pour le float32, 2 pour le float64."
+        enSavoirPlus: >-
+          ## Annoncé et mesuré
+
+
+          NVIDIA annonce un rapport de 64 pour cette famille de cartes, et la nôtre répond aussi 64 quand on
+          l’interroge :
+
+
+          = 128 / 2 = 64
+
+
+          Nous trouvons environ 58, carte chaude, avec une horloge ralentie à 900 MHz. Plus fraîche, elle a
+          fait jusqu’à 13 000 et 180 milliards d’opérations par seconde : le rapport reste du même ordre.
+
+
+          ## Alors pourquoi mettre du float64 ?
+
+
+          Le document de NVIDIA le dit : pour que les programmes en float64 fonctionnent, même lentement.
+
+
+          ## Ce que cela change pour la plaque
+
+
+          En float64, la carte n’a que 30 × 2 = 60 unités, contre au moins 8 × 4 = 32 voies pour le
+          processeur. Sur la grande plaque, elle gagne donc surtout par le débit de sa mémoire. Le pas y perd
+          deux à quatre fois, et non 58.
+      - motCle: la plaque en float32
+        phrases:
+          - Revenons à la plaque de 4 000 × 4 000. En float32, un pas sur la carte prend 0,4 ms, au lieu de
+            0,9 à 1,8.
+          - "Le processeur y gagne aussi : de 18 à 8 ms environ. Il y a deux fois moins d’octets à
+            transporter."
+          - "Il faut donc comparer à précision égale. La carte va dix à vingt fois plus vite en float64, et
+            près de vingt fois en float32. Opposer son float32 au float64 du processeur donnerait 42 : ce
+            serait injuste."
+        image:
+          fichier: 18-moitie.webp
+          credit: originale
+          alt: "Titre : un pas, 4 000 sur 4 000 nœuds, en ms. Processeur : float64 17,6, float32 8,1. Carte : float64
+            0,9, float32 0,4. Dessous : deux fois moins d’octets."
+        enSavoirPlus: >-
+          ## Les trajets aussi
+
+
+          Une plaque en float32 pèse 64 Mo au lieu de 128. Chaque trajet dure donc environ deux fois moins.
+
+
+          ## Et la place
+
+
+          La carte a 6 Go. Avec deux plaques carrées en mémoire :
+
+
+          - float64: au plus 19 000 × 19 000 nœuds environ
+
+          - float32: au plus 27 000 × 27 000
+
+
+          ## Encore moins de bits
+
+
+          Les cartes calculent aussi sur 16 bits, ou même 8. L’apprentissage automatique s’en sert beaucoup.
+          Avec 16 bits, il ne reste qu’environ trois chiffres : trop peu pour additionner des milliers de
+          petits changements de température.
+
+
+          ## Une règle simple
+
+
+          Écris toujours la précision à côté d’une durée. Sans elle, le nombre ne veut rien dire.
+      - motCle: petit changement, gros arrondi
+        phrases:
+          - Le float32 suffit-il à la chaleur ? Prenons un mur de 1 001 nœuds, avec une bosse de 100 °C dont
+            on connaît la suite exacte. Après 40 000 pas, le centre doit valoir 90,96 °C.
+          - "En float64, on trouve 90,96. En float32, 91,00 : un écart de 0,04 °C, pour une baisse de 9 °C."
+          - À chaque pas, le centre ne baisse que de 0,000 24 °C. Or, près de 100, deux float32 voisins sont
+            écartés de 0,000 008. Le changement est donc mal arrondi, 40 000 fois.
+        code: code/03-float32.py
+        image:
+          fichier: 19-derive.webp
+          credit: originale
+          alt: "Titre : la baisse d’un pas face à l’arrondi. Une règle graduée : les float32 voisins, près de 100, tous
+            les 0,000 008 °C. Une flèche rouge : un pas, 0,000 24 °C, environ 31 graduations. Dessous : exact
+            90,96, float64 90,96, float32 91,00."
+        enSavoirPlus: >-
+          ## Lire le programme
+
+
+          - exact: la formule du facteur par pas, comme pour la plaque de « Code compilé, SIMD et Numba », ici
+          avec une seule dimension
+
+          - 8008 et 4004: la taille du mur, en octets
+
+          - q: le nombre r, dans le même type que T
+
+
+          ## Le compte
+
+
+          La baisse d’un pas, au début :
+
+
+          = 100 × 4 r sin²(π/2000)
+
+          ≈ 0,000 24 °C
+
+
+          L’écart entre deux float32, de 64 à 128, est 2⁻¹⁷ ≈ 0,000 0076. Un pas fait donc environ 31
+          graduations.
+
+
+          ## Une grille plus fine aggrave les choses
+
+
+          Avec deux fois plus de nœuds, la baisse d’un pas est quatre fois plus petite, et l’arrondi reste le
+          même. La finesse du maillage et celle des nombres doivent aller ensemble.
+
+
+          ## Est-ce grave ?
+
+
+          Cela dépend du but. Pour une tolérance de 0,5 °C, non. Pour une étude à 0,01 °C, oui. Comme
+          toujours, on choisit la tolérance avant de regarder.
+      - motCle: raffinement itératif (iterative refinement)
+        phrases:
+          - "La précision mixte garde le meilleur des deux : le gros du calcul en float32, un contrôle en
+            float64."
+          - "Pour résoudre A · x = b, on factorise A en float32, une seule fois : c’est la partie longue. On
+            obtient une première réponse x̂, avec quelques chiffres justes."
+          - Puis on calcule en float64 ce qui manque, le résidu r. Les mêmes facteurs donnent une correction
+            d, que l’on ajoute à x̂. On recommence jusqu’à la précision voulue.
+        formule: r = b − A · x̂ ; A · d = r ; x̂ devient x̂ + d
+        formuleTex: \begin{gathered} r = b - A\,\hat{x} \\ A\,d = r \\ \hat{x} \leftarrow \hat{x} + d \end{gathered}
+        image:
+          fichier: 20-raffinement.webp
+          credit: originale
+          alt: "Titre : vite d’abord, puis corriger. Une grande boîte violette : LU en float32, une fois. Une flèche
+            vers une boucle de trois boîtes : résidu r en float64, en bleu ; correction d en float32, en
+            violet ; ajouter d à x̂ en float64, en bleu. Une flèche revient au résidu."
+        enSavoirPlus: >-
+          ## Qui coûte cher ?
+
+
+          Pour n inconnues, « Résoudre un système linéaire » donne ⅔ n³ opérations pour la factorisation. Un
+          tour de correction en demande environ 4 n² : 2 n² pour le résidu, 2 n² pour la descente et la
+          remontée. Avec n = 8 000 :
+
+
+          = ⅔ n³ / (4 n²) = n / 6
+
+          8 000 / 6 ≈ 1 300
+
+
+          Un tour coûte donc 1 300 fois moins d’opérations que la factorisation.
+
+
+          ## Pourquoi le résidu en float64 ?
+
+
+          r est la différence de deux nombres presque égaux. En float32, il ne resterait que du bruit. Nous
+          l’avons essayé : tout en float32, trente systèmes sur trente restent bloqués avant 8 chiffres
+          justes.
+
+
+          ## Des lettres qui changent de sens
+
+
+          Ici, r est le résidu, comme dans « Résoudre un système linéaire ». Dans le noyau de chaleur, r est
+          le nombre 0,24.
+      - motCle: quand la correction échoue
+        phrases:
+          - Le conditionnement κ dit combien une petite erreur peut grossir. Le programme fabrique cinq
+            systèmes de 100 inconnues, dont la solution est connue, avec κ de 10² à 10¹⁰.
+          - "Il compte les corrections nécessaires pour une erreur sous 10⁻⁶ : 1, 1, 1, puis 3. Pour κ = 10¹⁰,
+            l’erreur grossit au lieu de baisser : échec. Tout en float64, elle serait de 4 × 10⁻⁸."
+          - "La règle : κ × 6 × 10⁻⁸, l’arrondi du float32, doit rester bien plus petit que 1. Au-delà de κ ≈
+            10⁷, plus rien n’est promis."
+        formule: κ(A) · 6 × 10⁻⁸ ≪ 1
+        formuleTex: \kappa(A) \times 6 \cdot 10^{-8} \ll 1
+        code: code/04-raffinement.py
+        image:
+          fichier: 21-limite.webp
+          credit: originale
+          alt: "Erreur après 0, 1, 2, 3 et 4 corrections, axe vertical logarithmique. Quatre courbes descendent sous un
+            trait à 10⁻⁶ : κ = 10², 10⁴, 10⁶ et, plus lentement, 10⁸. Une cinquième, κ = 10¹⁰, en rouge,
+            monte. Titre : chaque correction aide, sauf si κ est trop grand."
+        enSavoirPlus: >-
+          ## Un seul tirage ne suffit pas
+
+
+          Nous avons refait l’essai avec 100 matrices au hasard pour chaque κ :
+
+
+          - de 10² à 10⁶: 2 corrections au plus
+
+          - 10⁸: de 2 à 6
+
+          - 10⁹: de 3 à 16, et 4 échecs
+
+          - 10¹⁰: 78 échecs
+
+
+          Tout en float64, aucune de ces matrices n’échoue : ces échecs viennent bien du float32.
+
+
+          ## Lire le programme
+
+
+          - Hv, Hw: deux miroirs, qui mélangent les équations sans changer κ
+
+          - logspace(0, −p, n): les étirements de A, de 1 à 10⁻ᵖ, donc κ = 10ᵖ
+
+          - residu: calculé en float64, puis envoyé en float32
+
+          - tout64: la même résolution, tout en float64
+
+
+          La solution vaut 1 partout : le programme peut mesurer la vraie erreur. En pratique, on surveille le
+          résidu.
+
+
+          ## Le remède
+
+
+          Refaire la factorisation en float64. Higham et Mary décrivent aussi des versions plus robustes.
+      - motCle: ce que l’on gagne
+        phrases:
+          - Prenons 8 000 inconnues, tirées au hasard. La factorisation demande 341 milliards d’opérations.
+            Trois corrections en demandent moins d’un milliard.
+          - "Presque tout le travail passe donc en float32, avec deux fois moins d’octets : 256 Mo pour la
+            matrice, au lieu de 512."
+          - "L’erreur part de 3 × 10⁻³. Après trois corrections, elle tombe à 7 × 10⁻¹², comme en float64.
+            Nous l’avons vérifié sur le processeur, avec SciPy : les solveurs pour carte ne sont pas installés
+            ici."
+        image:
+          fichier: 22-gain.webp
+          credit: originale
+          alt: "Titre : 8 000 inconnues. Une longue barre violette : LU en float32, 341 milliards d’opérations. Un trait
+            bleu très fin : 3 corrections, 0,8 milliard. Dessous, l’erreur : 3 × 10⁻³ avant, 7 × 10⁻¹² après,
+            et 5 × 10⁻¹² tout en float64."
+        enSavoirPlus: >-
+          ## Quel gain attendre ?
+
+
+          Sur le processeur, un registre SIMD tient deux fois plus de float32 que de float64, et la mémoire en
+          livre deux fois plus. La factorisation va donc au mieux environ deux fois plus vite. Nous ne donnons
+          pas de durée : notre poste n’était pas assez calme pendant cet essai.
+
+
+          ## Et sur d’autres machines ?
+
+
+          Higham et Mary rappellent un essai de 2006 sur un processeur Cell, où le float32 était bien plus
+          rapide que le float64 : la méthode y allait jusqu’à huit fois plus vite.
+
+
+          ## Quand ne pas s’en servir
+
+
+          - κ trop grand: les corrections n’aident plus
+
+          - petit système: le gain se perd dans la préparation
+
+          - matrice creuse, itérations: il n’y a pas de grosse factorisation à raccourcir
+
+
+          ## La même idée ailleurs
+
+
+          Calculer vite et approximativement, contrôler précisément, corriger : on la retrouve dans les
+          préconditionneurs, souvent gardés en float32.
+    questions:
+      - question: "Un système a κ = 10³. Une factorisation en float32, puis des corrections : que prévois-tu ? Et avec
+          κ = 10¹² ?"
+        reponse: "κ × 6 × 10⁻⁸ vaut 6 × 10⁻⁵, bien plus petit que 1 : une ou deux corrections devraient suffire. Avec
+          10¹², on trouve 60 000 : les corrections n’ont plus de sens. Il faut factoriser en float64, et même
+          alors il ne restera que peu de chiffres justes."
+      - question: Un collègue passe tout son programme en float32, résidu compris. Il fait 50 corrections et l’erreur
+          ne descend plus. Pourquoi ?
+        reponse: Le résidu est une petite différence entre deux nombres proches. En float32, il est noyé dans les
+          arrondis, et la correction corrige du bruit. Il faut calculer le résidu, et garder x̂, en float64.
+      - question: Une simulation ajoute 0,000 001 °C par pas à une température de 100 °C, en float32. Que devient
+          cette température ?
+        reponse: Rien. Près de 100, deux float32 voisins sont écartés de 0,000 008. Ajouter moins de la moitié de cet
+          écart arrondit toujours à la valeur de départ. Même après un million de pas, il reste 100 °C.
+  - titre: Rester portable
+    introduction: Notre noyau CUDA est rapide, mais il ne tourne que sur les cartes de NVIDIA. Le prochain
+      ordinateur en aura peut-être une autre. Faut-il tout réécrire à chaque fois ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: couche portable (portability layer)
+        phrases:
+          - Une couche portable décrit le calcul une fois, et le traduit pour plusieurs machines.
+          - "En C++ : Kokkos est une bibliothèque, SYCL un standard, OpenMP une suite de directives. En Python
+            : CuPy reprend les fonctions de NumPy, et l’extension CUDA de Numba compile un noyau écrit en
+            Python. Ces deux-là visent d’abord NVIDIA."
+          - Nous n’avons essayé que CUDA, à travers CuPy. Pour les autres, nous rapportons leur documentation,
+            lue fin 2026.
+        image:
+          fichier: 23-couches.webp
+          credit: originale
+          alt: "Titre : une source, plusieurs machines. Cinq lignes. CUDA : NVIDIA, essayé. CuPy : NVIDIA, AMD en essai,
+            essayé. Kokkos : NVIDIA, AMD, Intel, processeurs. SYCL : selon le compilateur. OpenMP : selon le
+            compilateur."
+        enSavoirPlus: >-
+          ## Ce que disent les documentations
+
+
+          - CuPy: cartes NVIDIA ; AMD à titre expérimental
+
+          - Kokkos: CUDA pour NVIDIA, HIP pour AMD, SYCL pour Intel, et OpenMP ou des threads pour le
+          processeur
+
+          - SYCL: standard ouvert en C++, version SYCL 2020 ; plusieurs compilateurs le proposent, dont celui
+          d’Intel et AdaptiveCpp
+
+          - OpenMP: la directive « target » envoie une boucle sur la carte, si le compilateur a été préparé
+          pour elle
+
+
+          ## Le cas de Numba
+
+
+          La partie CUDA livrée dans Numba est abandonnée au profit d’un paquet séparé, Numba-CUDA. Ce paquet
+          est lui-même en simple entretien : NVIDIA dirige les nouveautés vers Numba-CUDA-MLIR. Vérifie
+          toujours l’état d’un outil avant de bâtir dessus.
+
+
+          ## La solution la plus simple
+
+
+          Souvent, une bibliothèque a déjà le calcul voulu : produit de matrices, transformée de Fourier,
+          solveur. Elle sera refaite par d’autres pour la carte suivante.
+      - motCle: OpenMP sur la carte (offloading)
+        phrases:
+          - Voici la même boucle avec OpenMP, comme dans « Parallélisme sur processeur ». Un mot de plus, «
+            target », l’envoie sur la carte.
+          - « teams distribute » répartit les tours entre des groupes, et « parallel for » entre les fils d’un
+            groupe. On retrouve la grille et les groupes, sans numéro à calculer.
+          - "« map » décrit les trajets : « to » pour l’aller, « tofrom » pour l’aller et le retour. Sans lui,
+            le noyau ne trouve pas les tableaux. Et s’il recopie tout à chaque pas, il coûte très cher.
+            Programme montré, non essayé."
+        image:
+          fichier: 24-directive.webp
+          credit: originale
+          alt: "Titre : la boucle ordinaire, plus une directive. Programme : #pragma omp target teams distribute
+            parallel for collapse(2) map(to: T[0:s]) map(tofrom: N[0:s]) ; for (int i = 1; i < m - 1; ++i) ;
+            for (int j = 1; j < n - 1; ++j) ; N[i*n + j] = … Dessous : un seul pas ; montré, non essayé."
+        enSavoirPlus: >-
+          ## Les mots de la directive
+
+
+          - target: exécuter sur la carte
+
+          - collapse(2): réunir les deux boucles en une seule, pour avoir plus de tours à partager
+
+          - T[0:s]: les s = m × n nombres qui commencent à l’adresse T
+
+          - map(tofrom: N…): N fait l’aller aussi, car ses bords ne sont pas recalculés
+
+
+          ## Le même piège
+
+
+          Écrite telle quelle, cette directive refait les trajets à chaque pas. Pour mille pas, on entoure la
+          boucle du temps d’une région « target data », qui garde T et N sur la carte. Les deux tableaux y
+          sont alors en « tofrom » : après mille échanges de noms, le résultat est dans le premier.
+
+
+          ## Sans carte
+
+
+          Si aucune carte n’est disponible, la boucle est en général exécutée par le processeur. Le programme
+          reste juste, mais lent, sans prévenir. Une mesure le révèle.
+
+
+          ## Pourquoi non essayé ?
+
+
+          Il faut un compilateur préparé pour la marque de la carte. Le nôtre ne l’a pas été.
+      - motCle: portabilité de performance
+        phrases:
+          - Un programme portable donne le même résultat partout. Va-t-il aussi vite partout ? Pas forcément.
+          - Nous avons gardé notre noyau et changé seulement la forme des groupes. Avec 1 × 256 fils au lieu
+            de 32 × 8, un pas dure environ trois fois plus longtemps. Les températures sont les mêmes.
+          - Un groupe large lit des cases voisines. Un groupe d’une seule colonne saute d’une ligne à l’autre.
+            La bonne forme dépend de la machine, et une mesure la trouve.
+        image:
+          fichier: 25-portabilite.webp
+          credit: originale
+          alt: "Titre : mêmes nombres, deux formes de groupe. En vert, un rectangle de 32 × 8 fils et une barre courte.
+            En rouge, une colonne de 1 × 256 fils et une barre environ trois fois plus longue."
+        enSavoirPlus: >-
+          ## Les tableaux aussi
+
+
+          En mémoire, une plaque peut être rangée ligne après ligne ou colonne après colonne. Sur un
+          processeur, un cœur aime lire des cases voisines l’une après l’autre. Sur une carte, ce sont les 32
+          fils d’un paquet qui doivent lire 32 cases voisines, au même moment.
+
+
+          Kokkos choisit donc un rangement différent selon la machine. Sa documentation prévient qu’un mauvais
+          choix peut coûter plusieurs fois le temps.
+
+
+          ## Que veut dire « portable » ?
+
+
+          - portable en résultat: les mêmes nombres, à la tolérance choisie
+
+          - portable en vitesse: une bonne part de ce que chaque machine permet
+
+
+          La deuxième se vérifie avec le toit de chaque machine, pas avec une seule durée.
+
+
+          ## Garder une version simple
+
+
+          Une version processeur courte et vérifiée, comme celle de « mêmes nombres », sert de témoin pour
+          toutes les autres.
+      - motCle: mille petits ou huit gros ?
+        phrases:
+          - Les mille petits gagnent quand ils ont tous du travail, le même, et que les données restent chez
+            eux.
+          - Sur notre poste, la carte fait un pas de 4 000 × 4 000 nœuds dix à vingt fois plus vite que le
+            processeur en float64, et près de vingt fois en float32 des deux côtés.
+          - Les huit gros gagnent sur 100 × 100 nœuds, et partout si la plaque voyage à chaque pas en mémoire
+            ordinaire. Sur 1 000 × 1 000, c’est l’égalité au mieux. Mesure toujours les deux, à précision
+            égale, trajets compris.
+        image:
+          fichier: 26-reponse.webp
+          credit: originale
+          alt: "Titre : qui gagne ? cela dépend. Quatre lignes. 100 sur 100 nœuds : processeur. Trajet ordinaire à
+            chaque pas : processeur. Grande plaque, les données restent : carte, 10 à 20 fois. La même en
+            float32 : carte, environ 20 fois."
+        enSavoirPlus: >-
+          ## Les quatre questions à poser
+
+
+          - la taille: y a-t-il assez de travail pour occuper des milliers de voies ?
+
+          - les trajets: combien de pas entre deux allers-retours ?
+
+          - la précision: le float32 suffit-il, seul ou avec une correction ?
+
+          - la forme: tous les fils font-ils la même chose, sur des cases voisines ?
+
+
+          ## Un seul poste
+
+
+          Une carte de portable, un processeur à 8 cœurs, une seule barrette de mémoire. Avec deux barrettes,
+          le processeur aurait sans doute un débit plus grand, et l’écart serait plus petit. Avec une carte de
+          centre de calcul, il serait sans doute plus grand.
+
+
+          ## Et après ?
+
+
+          Quand la plaque ne tient plus dans une machine, il faut la partager entre plusieurs. Les trajets
+          passent alors par un réseau, et la même question revient. Une autre leçon en parle, sur le calcul
+          avec plusieurs machines.
+    questions:
+      - question: Un programme portable donne le même résultat sur deux cartes. L’une est dix fois plus lente que
+          prévu. Est-il « portable » ?
+        reponse: Son résultat l’est, sa vitesse ne l’est pas. Il faut mesurer sur chaque machine, et comparer à ce que
+          son toit permet. Le rangement des données et la forme des groupes sont les premiers suspects.
+      - question: "Sur une machine inventée, une simulation fait 50 pas sur 3 000 × 3 000 nœuds, puis s’arrête.
+          L’aller-retour prend 32 ms. Un pas : 10 ms sur le processeur, 0,7 ms sur la carte. Qui gagne ? Et
+          que faut-il encore compter ?"
+        reponse: "Processeur : 50 × 10 = 500 ms. Carte : 32 + 50 × 0,7 = 67 ms. La carte gagne, si l’on ne compte pas
+          son démarrage. Avec une compilation de 300 ms et l’ouverture de la carte, l’avance fond, ou
+          disparaît. Pour 5 000 pas, 3,5 s contre 50 s : ces frais ne changent plus le gagnant."
+      - question: Ton calcul est surtout un grand produit de matrices, déjà fourni par une bibliothèque pour
+          processeur et pour carte. Écris-tu un noyau ?
+        reponse: Non. La bibliothèque est déjà réglée pour chaque machine. On compare les deux versions, trajets
+          compris, dans la précision dont on a besoin, et on garde la plus rapide.

@@ -1,0 +1,1341 @@
+# Leçon en brouillon (vague 10, leçon H5, spécialisation).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : supérieur. Le lecteur lit des programmes et leurs résultats, il n’en écrit ni n’en lance aucun (aucun TP de code).
+# Frontière : toit et débit dans H1 ; C++ dans H2 ; SIMD et Numba dans H3 ; threads du processeur dans H4 ; plusieurs machines dans H6 ; LU et conditionnement dans « Résoudre un système linéaire ».
+# Cas suivi : la plaque de H2 à H4 (r = 0,24, T, N, m, n). Rival de la carte : Numba, 8 threads, un par cœur (masque 0x5555), ou un seul thread s’il est plus rapide.
+# Lettres : K pas entre deux allers-retours ; I intensité ; κ conditionnement ; x̂ réponse approchée, r résidu (chapitre 4 seulement), d correction.
+# Le noyau CUDA et l’appel CuPy sont montrés dans des schémas : lancés sur notre poste (CuPy 14.3.0), non rejoués par verifier-code, qui n’a pas de carte.
+# code/01-noyau.cpp contient le même corps de noyau, parcouru par groupes et par fils : vérifié, mêmes nombres que la carte (au bit près avec -fmad=false).
+# OpenMP « target », Kokkos, SYCL et Numba-CUDA : documentation lue, rien essayé.
+# Durées de la carte : une série de trois essais le 31 décembre 2026 à 20 h 04, poste calme (charge 7 à 20 %), carte à 85-88 °C dont l’horloge passe de 1 900 à 900 MHz : étendue donnée en float64.
+# Durées du processeur : séries calmes du 27 décembre 2026, communes à H2, H3 et H4. Aucune durée pour la LU ni pour la compilation : essais non calmes ou uniques.
+# Nombres : programmes de code/ et scripts/simulation/calcul-sur-gpu.py. Schémas : scripts/figures-simulation.
+titre: GPU computing and mixed precision
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 117
+langue: en
+statut: brouillon
+resume: A graphics card claims thousands of cores. Discover what they really are, read a CUDA kernel line by
+  line, count the price of the trips and see when fewer bits are enough.
+sources:
+  - libelle: "NVIDIA · CUDA Programming Guide, programming model: multiprocessors, blocks with no guaranteed
+      order, warps of 32 threads"
+    url: https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html
+  - libelle: "NVIDIA · CUDA Programming Guide, asynchronous execution: queued orders and synchronisation"
+    url: https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/asynchronous-execution.html
+  - libelle: "NVIDIA · Ampere GA102 architecture: 128 CUDA cores and 2 float64 units per multiprocessor, ratio of 64"
+    url: https://images.nvidia.com/aem-dam/en-zz/Solutions/geforce/ampere/pdf/NVIDIA-ampere-GA102-GPU-Architecture-Whitepaper-V1.pdf
+  - libelle: "CuPy · Performance: asynchronous execution, opening the card, compilation at the first call and cache"
+    url: https://docs.cupy.dev/en/stable/user_guide/performance.html
+  - libelle: "Higham and Mary (2022) · Mixed precision algorithms in numerical linear algebra: iterative
+      refinement and the condition on κ"
+    url: https://doi.org/10.1017/S0962492922000022
+  - libelle: "NVIDIA · A100 card: 9.7 and 19.5 Tflop/s in float64 and float32"
+    url: https://www.nvidia.com/en-us/data-center/a100/
+  - libelle: "Kokkos · View: array layout chosen for each machine"
+    url: https://kokkos.org/kokkos-core-wiki/ProgrammingGuide/View.html
+  - libelle: "Kokkos · Configuration: CUDA, HIP, SYCL, OpenMP and threads"
+    url: https://kokkos.org/kokkos-core-wiki/get-started/configuration-guide.html
+  - libelle: "Khronos · SYCL 2020: open standard, DPC++ and AdaptiveCpp"
+    url: https://www.khronos.org/sycl/
+  - libelle: OpenMP Examples · Pointers on the card, with and without a map clause
+    url: https://passlab.github.io/Examples/contents/Chap_devices/3_Pointer_Mapping.html
+  - libelle: "NVIDIA · Numba-CUDA: maintenance only, new features in Numba-CUDA-MLIR"
+    url: https://nvidia.github.io/numba-cuda/
+introduction: >-
+  Your heated plate already uses the processor’s eight cores. In the same machine sleeps a graphics card,
+  which claims 3,840. You are promised a hundred times faster. When do a thousand small cores beat eight big
+  ones?
+
+
+  To answer, we give the same plate to both, with the same formula and the same precision. The processor is at
+  its best. Then we time everything, including the journey of the data.
+
+
+  You will learn how a GPU arranges its thousands of threads, how to read a CUDA kernel, how to predict the
+  price of a trip, and how to use 32-bit numbers without losing the answer. You have nothing to write or
+  install: each program is shown and explained.
+
+
+  You need the threads from “Parallelism on the processor”, the roofline from “Measuring performance and
+  understanding memory”, and the condition number and LU factorisation from “Solving a linear system”.
+
+
+  The temperatures are invented. The durations come from a single computer, at the end of December 2026:
+  elsewhere, they will be different.
+chapitres:
+  - titre: A different architecture
+    introduction: The very large plate of “Parallelism on the processor” already filled all the memory bandwidth
+      with a single core. In the same machine, a graphics card claims 3,840 cores. Are they the same kind as
+      the other eight?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: graphics card (GPU)
+        phrases:
+          - A graphics card contains a processor of its own, the GPU. It was designed to compute millions of
+            image points at once.
+          - The ordinary processor, or CPU, tries to finish each job quickly. The GPU accepts that each job is
+            slow, but it runs thousands of them together.
+          - "Invented example: a racing truck delivers one parcel in 1 minute. A train takes 1 hour, but
+            delivers 10,000. For one parcel, take the truck. For 10,000, the train."
+        image:
+          fichier: 01-attente.webp
+          credit: originale
+          alt: "Title: one fast, or many together. Top, CPU: a truck, 1 parcel in 1 min. Bottom, GPU: a long train,
+            10,000 parcels in 60 min. Below: 10,000 parcels: truck 10,000 min, train 60 min."
+        enSavoirPlus: >-
+          ## The truck’s count
+
+
+          For 10,000 parcels, one by one:
+
+
+          = 10,000 × 1 = 10,000 minutes
+
+
+          That is nearly seven days, against one hour for the train. From 60 parcels on, the train does at
+          least as well.
+
+
+          ## Two words to keep
+
+
+          - latency: the waiting time of a single job
+
+          - throughput: the number of jobs finished per second
+
+
+          The CPU reduces latency, with large caches and cores that guess what comes next. The GPU bets on
+          throughput: it has mostly computing units, and it switches to other threads when some are waiting
+          for their data.
+
+
+          ## The question of this lesson
+
+
+          Where is the threshold, the number of “parcels” that fills the train? And what does the trip to the
+          station cost?
+      - motCle: CUDA core
+        phrases:
+          - "Our card, a laptop RTX 3060, claims 3,840 cores. These are computing lanes, not full cores: none
+            of them follows its own program."
+          - They are grouped by 128 into multiprocessors, written SM. The card has 30, and 30 × 128 = 3,840.
+            An SM is more like one big core, with its own instructions and nearby memory.
+          - Counted the same way, a CPU with 8 cores that handles 8 float32 per instruction already has 64
+            lanes. So the real comparison, in float32, is 3,840 against 64, or 30 against 8.
+        image:
+          fichier: 02-coeurs.webp
+          credit: originale
+          alt: "Title: what are we counting? Left, CPU: 8 boxes of 8 small lanes, 8 cores × 8 = 64 lanes. Right, GPU: 30
+            boxes full of small lanes, 30 SMs × 128 = 3,840 lanes."
+        enSavoirPlus: >-
+          ## Where do these numbers come from?
+
+
+          The card itself answers 30 multiprocessors when queried. NVIDIA’s document on this generation, named
+          Ampere, gives 128 CUDA cores per SM. It describes a chip close to ours, from the same family.
+
+
+          ## The CPU count is cautious
+
+
+          An AVX2 register holds 8 float32. Our processor also knows AVX-512, with 16, and one core can launch
+          several instructions per clock tick. So counting lanes does not give the speed. Only a measurement
+          does.
+
+
+          ## “A thousand small cores”, then?
+
+
+          The picture is still useful: many simple units against a few powerful ones. You just need to know
+          that they work in groups. “Warp, 32 threads” and “block and grid” say which.
+
+
+          ## The name
+
+
+          CUDA is NVIDIA’s platform for computing on its cards: a language close to C++, a compiler and
+          libraries.
+      - motCle: warp, 32 threads
+        phrases:
+          - On a GPU, each node of the plate gets its own thread. But threads move forward in packets of 32,
+            called warps, and a warp performs one instruction at a time.
+          - If the program contains “if… else…”, some threads take one branch and the rest take the other. The
+            warp then does both, one after the other. Meanwhile, the threads not concerned wait.
+          - So a GPU likes one calculation, the same everywhere.
+        image:
+          fichier: 03-paquet.webp
+          credit: originale
+          alt: "Title: one packet, one instruction. Three rows of threads. Same work: all boxes work. If branch: the
+            left half works, the other half waits. Else branch: the opposite. Below: two branches, twice the
+            time."
+        enSavoirPlus: >-
+          ## Close to SIMD, but not the same
+
+
+          With SIMD, one instruction handles several numbers of a single thread. Here, each thread has its own
+          variables and can follow its own branch. NVIDIA calls it SIMT: single instruction, multiple threads.
+
+
+          The result is still right when threads split up. Only the time changes.
+
+
+          ## An example
+
+
+          In one warp, 31 threads finish in 10 instructions, and a single one needs 1,000. The warp keeps its
+          32 places for 1,000 instructions, for 31 × 10 + 1,000 useful ones:
+
+
+          = 1,310 / 32,000
+
+          ≈ 0.04
+
+
+          The lanes were only 4% busy.
+
+
+          ## On the plate
+
+
+          All interior nodes do the same seven operations. Only the edges do nothing.
+      - motCle: block and grid
+        phrases:
+          - To launch a calculation, we arrange threads into blocks, and blocks into a grid. A whole block
+            goes to a single SM, which can run several at once. As soon as a block finishes, another takes its
+            place.
+          - "Our plate has 1,000 × 1,000 nodes. With blocks of 32 columns by 8 rows, it takes a grid of 32
+            blocks by 125: 4,000 blocks for 30 SMs."
+          - Blocks run in any order. So none of them may wait for the result of another.
+        image:
+          fichier: 04-grille.webp
+          credit: originale
+          alt: "Title: thread, block, grid. Left, one block, 32 × 8 threads. Right, the plate covered by a grid of 32 ×
+            125 blocks. Below: 4,000 blocks for 30 SMs."
+        enSavoirPlus: >-
+          ## Why 32 blocks and not 31.25?
+
+
+          The plate has 1,000 columns:
+
+
+          = 1,000 / 32 = 31.25
+
+
+          We need a whole number of blocks: 32, that is 1,024 columns. The 24 extra columns do not exist in
+          the plate. The program will have to skip them. In height, 1,000 / 8 = 125 is exact.
+
+
+          ## This is the queue from the other lesson
+
+
+          “Parallelism on the processor” compared fixed packets and a shared queue. Here, the card itself
+          manages a queue of blocks.
+
+
+          ## A practical size
+
+
+          A block 32 threads wide gives each warp 32 neighbouring nodes, so neighbouring slots in memory. A
+          block holds at most 1,024 threads on our card.
+
+
+          ## The word
+
+
+          The documentation says “thread block”. It has nothing to do with the blocks chosen to fit the cache.
+      - motCle: device memory
+        phrases:
+          - The card has its own memory, separate from the processor’s. Ours holds 6 GB. Our kernels work on
+            arrays copied there.
+          - "Its great asset is its bandwidth: about 318 billion bytes per second, measured on a simple loop.
+            The processor’s memory supplies about 22. That is 14 times less."
+          - "This is mostly what the large plate was waiting for: on the processor, a single core was enough
+            to fill the memory bandwidth."
+        image:
+          fichier: 05-memoires.webp
+          credit: originale
+          alt: "Title: two memories, two widths. Left, the processor, cache 24 MB, joined by a thin pipe, 22 GB/s, to 32
+            GB. Right, the card, cache 3 MB, joined by a very wide pipe, 318 GB/s, to 6 GB."
+        enSavoirPlus: >-
+          ## The measurement
+
+
+          The loop is z = x + a · y on very large arrays, as in “Measuring performance and understanding
+          memory”. Each element moves 24 bytes on the card.
+
+
+          The card’s specifications give a theoretical maximum of 336 GB/s: 192 wires, 14 billion bits per
+          second on each, and 8 bits per byte.
+
+
+          = 192 × 14 / 8 = 336
+
+
+          ## A different count
+
+
+          Our processor also loads z before writing it: we then count 32 bytes per element. The card does not
+          seem to do so. With 32 bytes, its bandwidth would exceed the theoretical maximum.
+
+
+          ## The downside
+
+
+          - its memory is small: 6 GB, against 32
+
+          - so is its last cache: 3 MB, against 24
+
+          - it is separate: the data must first be copied there
+    questions:
+      - question: "A brochure claims “2,560 cores against 16: 160 times faster”. What do you answer?"
+        reponse: These are not the same objects. The 2,560 are computing lanes, gathered in groups. The 16 are full
+          cores, each with several SIMD lanes. You need the measured time of the same calculation, with a good
+          program on both sides.
+      - question: A plate of 500 × 300 nodes, 500 rows and 300 columns, is covered by blocks of 32 columns by 8 rows.
+          How many blocks?
+        reponse: "In width: 300 / 32 = 9.4, so 10 blocks. In height: 500 / 8 = 62.5, so 63. In total: 10 × 63 = 630
+          blocks."
+      - question: Gauss-Seidel updates each node with the brand-new values of its neighbours. Can we give one thread
+          to each node?
+        reponse: "Not as it stands: each thread would have to wait for its neighbour, and the order of the blocks is
+          not guaranteed. We can colour the nodes like a chessboard: all black squares together, then all
+          white ones."
+  - titre: Writing a CUDA kernel
+    introduction: "The plate fits in the card’s memory, and each node has its thread. What must be written for a
+      million threads to handle one node each? A single small function. We wrote it and ran it: you only have
+      to read it."
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: CUDA kernel
+        phrases:
+          - Here is the heat step for the card. “__global__” says that this function, a kernel, runs on the
+            GPU.
+          - "There is no loop any more. The function describes the work of a single thread: find its node (i,
+            j), stop if it is on the edge, otherwise compute its new temperature."
+          - "The last instruction is the one from “C++ for scientific computing”: T, the old values, N, the
+            new ones, and r = 0.24. The card runs this function once per thread."
+        image:
+          fichier: 06-noyau.webp
+          credit: originale
+          alt: 'Title: the work of one thread. A twelve-line program: extern "C" __global__; void pas(const double* T,
+            double* N, double r, int m, int n); i and j computed with blockIdx, blockDim and threadIdx; return
+            if the node is on the edge; k = i * n + j; N[k] = T[k] + r times the sum of the four neighbours
+            minus 4 T[k].'
+        enSavoirPlus: >-
+          ## Line by line
+
+
+          - extern "C": keeps the plain name “pas” (French for “step”), to find it from Python
+
+          - void: a kernel returns nothing; it writes into the card’s memory
+
+          - const double* T: the address of the old temperatures, read only
+
+          - m, n: numbers of rows and columns
+
+          - i and j: this thread’s node; “thread index” details the calculation
+
+          - if … return: on the edge, or outside the plate, the thread stops
+
+          - k = i * n + j: the node’s place on the ribbon, in C order
+
+
+          ## Where does this program come from?
+
+
+          We compiled it and ran it on our machine, with the CuPy library. The server that checks the programs
+          of this site has no graphics card: it cannot verify it. “Same numbers” shows a verified version.
+      - motCle: thread index
+        phrases:
+          - All threads run the same text. How does each one find its node? The card gives it three numbers,
+            in x for columns and in y for rows.
+          - “blockIdx” is the number of its block, “blockDim” the size of a block, and “threadIdx” its number
+            inside the block. Everything starts at 0.
+          - "Block 2 across, size 32, thread 5: j = 2 × 32 + 5 = 69. This thread handles column 69."
+        formule: j = block × size + thread
+        formuleTex: j = \text{block} \times \text{size} + \text{thread}
+        image:
+          fichier: 07-numero.webp
+          credit: originale
+          alt: "Title: which node is mine? A strip of columns cut into four blocks of 32, numbered 0 to 3. In block 2,
+            which starts at column 64, a purple dot marks thread 5. Below: 2 × 32 + 5 = 69."
+        enSavoirPlus: >-
+          ## The names in the program
+
+
+          - j: blockIdx.x * blockDim.x + threadIdx.x
+
+          - i: the same thing with y, for the rows
+
+
+          In the formula, “block” is blockIdx, “size” is blockDim and “thread” is threadIdx.
+
+
+          ## Rows too
+
+
+          Blocks of 8 rows, block 3 down, thread 6:
+
+
+          = i = 3 × 8 + 6 = 30
+
+
+          With j = 69 and n = 1,000 columns, the place on the ribbon is:
+
+
+          = k = 30 × 1,000 + 69
+
+          k = 30,069
+
+
+          ## The last block
+
+
+          Block 31, thread 31:
+
+
+          = j = 31 × 32 + 31 = 1,023
+
+
+          This column does not exist: the plate ends at 999. The test “j >= n − 1” stops this thread before it
+          writes outside the array.
+      - motCle: same numbers
+        phrases:
+          - This C++ program imitates the card on a single core. The function “pas” contains the same lines.
+            Two loops run each block, then each thread, backwards on purpose.
+          - "On a 5 × 6 plate with one node at 100 °C, 48 threads are launched. We find 4 °C in the centre and
+            24 around it again: the order of the threads changes nothing."
+          - The graphics card gives the same plate. And on 1,000 × 1,000 nodes, after 360 steps, its numbers
+            are bitwise identical to the processor’s, with a setting explained in the panel.
+        code: code/01-noyau.cpp
+        image:
+          fichier: 08-memes-nombres.webp
+          credit: originale
+          alt: "Title: reversed order, same plate. A plate of 5 rows and 6 columns covered by six blocks of 4 × 2,
+            numbered 0 to 5; block 5 goes first. In the centre 4, around it four times 24. In dashes, what
+            sticks out of the plate."
+        enSavoirPlus: >-
+          ## Reading the output
+
+
+          - 48: the threads launched, 6 blocks of 8
+
+          - the plate: the new temperatures, in °C
+
+
+          Only 12 threads compute: the interior has 3 rows and 4 columns. The other 36 are on the edge or
+          outside. “Paire” means pair, “bloc” block and “grille” grid.
+
+
+          ## The setting
+
+
+          An NVIDIA card can compute a × b + c with a single rounding. Its compiler does so by default, and
+          the last bits change. The option “-fmad=false” forbids it. Our results, float64, 360 steps:
+
+
+          - option on: a difference of 0, everywhere
+
+          - ordinary setting: 7 × 10⁻¹⁵ °C at most
+
+
+          That is far below the tolerance of “Compiled code, SIMD and Numba”, 3 · K · M · ε: here, about 5 ×
+          10⁻¹² °C with K = 360 steps and M = 20 °C.
+
+
+          ## Why order does not matter
+
+
+          Each thread reads T, which nobody modifies, and writes a single slot of N. So there is no race
+          condition.
+      - motCle: launching a kernel
+        phrases:
+          - We launched this kernel from Python with CuPy, a library that imitates NumPy on the card.
+          - "“cp.asarray” copies the plate to the card: the outward trip. “noyau(grid, block, …)” launches one
+            step. Then we swap the names T and N, without moving anything. “cp.asnumpy” brings the result
+            back: the return trip."
+          - "Notice where the copies are: one before the loop, one after. The next chapter says why."
+        image:
+          fichier: 09-lancer.webp
+          credit: originale
+          alt: 'Title: one copy, 1,000 steps, one copy. An eight-line Python program: noyau = cp.RawKernel(source,
+            "pas"); T = cp.asarray(plaque), outward; N = T.copy(); a loop of 1,000 turns with noyau((32, 125),
+            (32, 8), (T, N, r, m, n)) then T, N = N, T; final = cp.asnumpy(T), return. Below: run on our
+            machine.'
+        enSavoirPlus: >-
+          ## The names
+
+
+          - noyau: French for “kernel”
+
+          - source: the text shown in “CUDA kernel”
+
+          - (32, 125): the grid, in blocks, width then height
+
+          - (32, 8): one block, in threads
+
+          - m, n, r: NumPy numbers, of type int32 and float64
+
+
+          CuPy does not check the types given to the kernel: its documentation says so. A float32 sent in
+          place of a double would give wrong numbers, with no message. It is the same danger as with ctypes.
+
+
+          ## How many threads?
+
+
+          The grid covers 1,024 columns and 1,000 rows, so 1,024,000 threads per step. We counted the nodes
+          written:
+
+
+          = 998 × 998 = 996,004
+
+
+          The other threads stop at the edge test.
+
+
+          ## Without writing a kernel
+
+
+          CuPy can also do “T[1:-1, 1:-1] + r * (…)”, like NumPy. Temporary arrays are then created at each
+          operation. We did not time this version.
+    questions:
+      - question: Blocks of 64 threads follow one another along an array. Which element does thread 10 of block 5
+          handle? And which block does element 200 belong to?
+        reponse: "5 × 64 + 10 = 330. For element 200: 200 / 64 = 3.1, so block 3. The rest is 200 − 3 × 64 = 8: it is
+          thread 8."
+      - question: A colleague writes “total[0] += T[k]” in their kernel, to add up the whole plate. What will happen?
+        reponse: "A race condition: thousands of threads read and write the same slot. Most additions are lost. It
+          needs a reduction, with subtotals per block, or a library function that already does it."
+      - question: In the kernel, we forget the line that stops the edge threads. The plate is 1,000 × 1,000. What does
+          the thread at row 0, column 0 do?
+        reponse: "It computes k = 0, then reads T[−1] and T[−1,000]: slots before the start of the array. The result
+          is meaningless, and the program may stop. The card does not always warn you."
+  - titre: The price of the trip
+    introduction: The kernel is fast, but its data start in the processor’s memory and must come back there. What
+      does this journey cost? And how many steps must we do on the card to make it worthwhile?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: pinned memory
+        phrases:
+          - A plate of 4,000 × 4,000 float64 weighs 128 MB. On our machine, the outward trip to the card takes
+            20 ms and the return 20 ms. One step of calculation takes 0.9 ms at best.
+          - The system may move ordinary memory at any time. So the card cannot read it directly. We can
+            reserve pinned memory, which stays in place.
+          - With it, the outward trip drops to 6.6 ms and the return to 6.5 ms. That is three times better,
+            but one trip still costs several steps.
+        image:
+          fichier: 10-trajet.webp
+          credit: originale
+          alt: "Title: 128 MB, out and back. Four bars: ordinary memory, out 20 ms, back 20 ms; pinned memory, 6.6 and
+            6.5 ms. At the bottom, a barely visible bar: one step, 0.9 ms."
+        enSavoirPlus: >-
+          ## The bandwidth of the trip
+
+
+          = 128 MB / 6.6 ms
+
+          ≈ 19.4 GB/s
+
+
+          That is very far from the card’s memory. This path is called PCI Express.
+
+
+          ## Why pinned memory is faster
+
+
+          Ordinary memory first goes through an intermediate area, reserved by the driver. That is one more
+          copy.
+
+
+          ## The downside
+
+
+          Pinned memory is no longer available to other programs. So we pin only the arrays that travel.
+
+
+          ## Three ways to pay less
+
+
+          - keep the data on the card between two steps
+
+          - bring back only a maximum, a row or a reduced image
+
+          - compute while the copy is under way
+      - motCle: asynchronous execution
+        phrases:
+          - "A first timing gives 0.010 ms per step, for 1,000 × 1,000 nodes. Too good to be true: we only
+            measured the time to give the orders."
+          - "The calculation is asynchronous: Python drops each step into a queue and carries on at once. The
+            card works on its own side."
+          - We must ask to wait for the end, that is, synchronise, before stopping the clock. The true
+            duration is 0.066 ms per step at best.
+        image:
+          fichier: 11-chronometre.webp
+          credit: originale
+          alt: "Title: wait before you stop. Two timelines. Python: a short bar, giving orders. Card: a longer bar,
+            computing. A first red line, too early: 0.010 ms per step. A second green line, after
+            synchronising: 0.066 ms per step."
+        enSavoirPlus: >-
+          ## How we measured
+
+
+          - do a few steps first, not counted
+
+          - synchronise, so wait until the card has emptied its queue
+
+          - start the clock, do hundreds of steps, synchronise, stop
+
+          - divide by the number of steps
+
+
+          With CuPy, the wait is written “cp.cuda.get_current_stream().synchronize()”.
+
+
+          ## A hidden wait
+
+
+          “cp.asnumpy” also waits for the end of the calculation, because it needs the result. Timed on its
+          own, this copy then seems very long: it pays for everyone.
+
+
+          ## Should we wait at each step?
+
+
+          No. One wait per step leaves the card without work between two orders. We synchronise at the end, or
+          when we need a result.
+      - motCle: first call
+        phrases:
+          - "The very first step is much slower: at least as long as hundreds of steps on 1,000 × 1,000 nodes.
+            CuPy must first compile the kernel, written as a text, for our card."
+          - "The next step has nothing left to compile. CuPy also keeps the result on disk: at the next run,
+            it finds it again."
+          - So we measure the first call separately, as with Numba. It matters for a program run once on a
+            small plate. Over a hundred thousand steps of a large plate, it fades away.
+        image:
+          fichier: 12-premier-appel.webp
+          credit: originale
+          alt: "Title: the first time, it compiles. A very long bar: first step, compile, then compute. Below, a thin
+            line: next steps, compute. Text: time it separately."
+        enSavoirPlus: >-
+          ## The other starting costs
+
+
+          On our machine, before any calculation:
+
+
+          - importing CuPy: a few seconds
+
+          - opening the card: at first use, only once
+
+
+          CuPy’s documentation warns that this opening can take several seconds.
+
+
+          ## When it matters
+
+
+          Take a program of ten steps on a small plate. It spends nearly all its time starting up. A
+          calculation of one hour does not notice.
+
+
+          ## A trap when comparing
+
+
+          Giving the mean of ten calls, the first included, mixes two things: compilation and calculation.
+          Give both numbers.
+      - motCle: break-even
+        phrases:
+          - "The card has two enemies: a plate that is too small, which does not fill its lanes, and the
+            trips."
+          - "The simulator uses our measurements, in float64 and with ordinary memory. The processor is at its
+            best: eight threads, one per core, or a single one when that is faster."
+          - You choose the size of the plate and the number of steps between two round trips. And what if we
+            copy everything at every step? Predict, then try.
+        simulation: carte-ou-processeur
+        image:
+          fichier: 13-prediction.webp
+          credit: originale
+          alt: "Title: who wins? Two boxes, processor on the left, card on the right, joined by an outward arrow and a
+            return arrow. Below, three plates, larger and larger, and a question mark."
+        enSavoirPlus: >-
+          ## What is measured, what is calculated
+
+
+          The durations of one step are measurements, on a single machine, for five sizes, the best of several
+          runs. For 2,000 × 2,000, the processor’s comes from a plate of 1,000 × 4,000, which has as many
+          nodes. The lines only join the points.
+
+
+          The trip follows a small model: a start-up time, then a constant bandwidth. The mean duration of a
+          step on the card is the step alone, plus the duration of a round trip divided by the number of steps
+          between two round trips.
+
+
+          ## Reading the drawing
+
+
+          Both axes are logarithmic: a main tick multiplies by ten. A lower curve is faster. The curves stop
+          at the chosen size.
+
+
+          ## What the simulator leaves out
+
+
+          The compilation of the first call, the import of CuPy, and heat: a hot card slows down.
+      - motCle: one trip for a thousand steps
+        phrases:
+          - Back to the plate of 4,000 × 4,000. A round trip in ordinary memory costs 40 ms. Spread over K
+            steps, it adds 40/K ms to each.
+          - "One round trip at every step: 41 ms per step. The processor, at 18 ms, wins. A single one for a
+            thousand steps: 0.91 ms by calculation, and the card is up to 19 times faster."
+          - "The threshold is low: from 3 steps between two round trips, the card takes the lead. The panel
+            compares this calculation with our timings."
+        formule: time per step = trips / K + calculation
+        formuleTex: \text{time per step} = \frac{\text{trips}}{K} + \text{calculation}
+        code: code/02-trajet.py
+        image:
+          fichier: 14-seuil.webp
+          credit: originale
+          alt: "Title: one trip, how many steps? Time per step against K, the number of steps between two round trips.
+            The card’s curve starts at 41 ms and goes down towards 0.9 ms. A horizontal line: processor, 18
+            ms. They cross between 2 and 3 steps."
+        enSavoirPlus: >-
+          ## Finding the threshold
+
+
+          The card wins if trips / K + calculation is smaller than the processor’s time:
+
+
+          = K > 39.9 / (17.6 − 0.9)
+
+          K > 2.4
+
+
+          ## Checked with a clock
+
+
+          - one round trip at every step: 41 to 49 ms per step
+
+          - one for a hundred steps: 1.3 to 2.2 ms per step
+
+
+          The calculation predicts 41 and 1.3 ms: the best runs. A hot card computes more slowly.
+
+
+          In pinned memory, one round trip at every step takes 15 to 22 ms: about the same as the processor.
+
+
+          In the program, the four durations are written at the top, with a comment: they come from our
+          machine. “carte” means card, “processeur” processor, “aller” out, “retour” back and “seuil”
+          threshold.
+
+
+          ## And if we want an image every ten steps?
+
+
+          = 39.9 / 10 + 0.9 ≈ 4.9 ms
+
+
+          The card still wins, but trips take most of the time.
+      - motCle: the size that fills the card
+        phrases:
+          - "Let us leave the data on the card. On 100 × 100 nodes, the processor wins easily: 0.003 ms
+            against 0.010. Giving the card an order costs more than this calculation."
+          - "On 1,000 × 1,000, it is a tie at best: 0.064 ms against 0.066, or 0.12 if the card is hot. The
+            plate still fits in the processor’s large cache."
+          - "On 4,000 × 4,000, it no longer fits. The processor waits for its memory: 18 ms, against 0.9 to
+            1.8. The card is ten to twenty times faster."
+        image:
+          fichier: 15-taille.webp
+          credit: originale
+          alt: "Title: one step, data in place, best runs. Three pairs of bars on a logarithmic scale, in ms. 100
+            squared: processor 0.003, card 0.010. 1,000 squared: 0.064 and 0.066. 4,000 squared: 18 and 0.9."
+        enSavoirPlus: >-
+          ## The rival is at its best
+
+
+          The processor uses the Numba program from “Parallelism on the processor”: 8 threads, one per core.
+          On 100 × 100 nodes, a single thread is faster, and that is the one we count. On 4,000 × 4,000 too,
+          one does as well as eight: the memory is already busy.
+
+
+          Comparing the card with a Python loop would give an enormous ratio, and would say nothing.
+
+
+          ## Why such a jump on the processor’s side?
+
+
+          Two plates of 1,000 × 1,000 float64 make 16 MB. The shared cache holds 24. Two plates of 4,000 ×
+          4,000 make 256 MB: everything comes from main memory.
+
+
+          On the card, the cache is only 3 MB. It relies mostly on the bandwidth of its memory.
+
+
+          ## A hard limit
+
+
+          The plate and its copy must fit in the card’s 6 GB. Beyond that, we must cut it up, and pay for
+          trips.
+      - motCle: the card’s roofline
+        phrases:
+          - "Can we predict the duration of a step? In float64, a node reads 8 bytes and writes 8: 16 bytes.
+            For 16 million nodes, at 318 GB/s, it takes at least 0.81 ms."
+          - "We measure 0.87 ms at best, but 1.78 when the card is hot and slows its clock. The float64
+            computing roof is very close: it then takes over."
+          - "In float32, there are half as many bytes: 0.40 ms predicted, 0.42 measured. There, memory
+            explains almost everything."
+        image:
+          fichier: 16-toit.webp
+          credit: originale
+          alt: "Title: moving the bytes, and the real step, in ms. In float64, 16 bytes per node: memory 0.81, measured
+            0.87. In float32, 8 bytes per node: memory 0.40, measured 0.42. Plate of 4,000 × 4,000 nodes."
+        enSavoirPlus: >-
+          ## The same model, other numbers
+
+
+          A node needs 7 operations. The intensity I is the number of operations per byte:
+
+
+          - processor, float64: I = 7/24, because it also loads N before writing
+
+          - card, float64: I = 7/16
+
+          - card, float32: I = 7/8
+
+
+          ## The computing roof
+
+
+          With a hot card, “float64, the weak spot” measures about 113 billion operations per second. A step
+          needs 7 × 16 million, or 0.112 billion:
+
+
+          = 0.112 / 113 second
+
+          ≈ 0.99 ms
+
+
+          But this speed counts two operations per fused instruction. Our step has 7 for 5 instructions: it
+          runs slower, about 1.4 ms. That is clearly more than memory.
+
+
+          ## On the other side
+
+
+          On the processor, 24 bytes per node at 22 GB/s give 17 ms, and we measure 18 ms. There, memory alone
+          decides.
+    questions:
+      - question: A round trip costs 20 ms. One step takes 1 ms on the card and 6 ms on the processor. How many steps
+          are needed between two round trips for the card to win?
+        reponse: We need 20/K + 1 < 6, so 20/K < 5, so K > 4. With 4 steps, it is a tie. From 5 steps on, the card
+          wins.
+      - question: A colleague measures 0.02 ms per step on their card, whatever the size of the plate. What do you
+          suspect?
+        reponse: The clock stops before the end of the calculation. Giving an order takes the same time for a small
+          and a large plate. A synchronisation is missing before reading the time.
+      - question: During the simulation, we only want the maximum temperature, every 100 steps. What do we bring back
+          from the card?
+        reponse: A single number. We compute the maximum on the card, with a reduction, then copy 8 bytes instead of
+          the whole plate. A short wait remains, because the calculation must be finished.
+  - titre: Fewer bits, more speed
+    introduction: "So far, all our temperatures are float64, 8 bytes each. A float32 takes only 4: half as much to
+      carry. On our card, there is an even stronger reason. Which one, and what do we lose in exchange?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: float64, the weak spot
+        phrases:
+          - "Let us try a calculation that does not wait for memory: multiplications and additions, always on
+            the same numbers."
+          - "In float32, our card, when hot, does about 6,500 billion operations per second. In float64, about
+            113: 58 times fewer."
+          - "The reason is in the chip: each SM has 128 lanes for float32, and only 2 units for float64. It is
+            a choice, made for games. Data-centre cards, such as the A100, have a ratio of only 2."
+        image:
+          fichier: 17-rapport.webp
+          credit: originale
+          alt: "Title: billion operations per second, hot card. A long bar, float32, 6,500. A tiny bar, float64, 113.
+            Below, units in each SM: 128 for float32, 2 for float64."
+        enSavoirPlus: >-
+          ## Claimed and measured
+
+
+          NVIDIA gives a ratio of 64 for this family of cards, and ours also answers 64 when queried:
+
+
+          = 128 / 2 = 64
+
+
+          We find about 58, with a hot card and a clock slowed to 900 MHz. When cooler, it reached 13,000 and
+          180 billion operations per second: the ratio stays of the same order.
+
+
+          ## Then why include float64 at all?
+
+
+          NVIDIA’s document says it: so that float64 programs work, even slowly.
+
+
+          ## What this changes for the plate
+
+
+          In float64, the card has only 30 × 2 = 60 units, against at least 8 × 4 = 32 lanes for the
+          processor. So on the large plate, it wins mostly through its memory bandwidth. The step loses two to
+          four times there, not 58.
+      - motCle: the plate in float32
+        phrases:
+          - Back to the plate of 4,000 × 4,000. In float32, one step on the card takes 0.4 ms, instead of 0.9
+            to 1.8.
+          - "The processor gains too: from 18 to about 8 ms. There are half as many bytes to carry."
+          - "So we must compare at equal precision. The card is ten to twenty times faster in float64, and
+            nearly twenty times in float32. Setting its float32 against the processor’s float64 would give 42:
+            that would be unfair."
+        image:
+          fichier: 18-moitie.webp
+          credit: originale
+          alt: "Title: one step, 4,000 × 4,000 nodes, in ms. Processor: float64 17.6, float32 8.1. Card: float64 0.9,
+            float32 0.4. Below: half the bytes."
+        enSavoirPlus: >-
+          ## The trips too
+
+
+          A plate in float32 weighs 64 MB instead of 128. So each trip takes about half as long.
+
+
+          ## And the room
+
+
+          The card has 6 GB. With two square plates in memory:
+
+
+          - float64: at most about 19,000 × 19,000 nodes
+
+          - float32: at most 27,000 × 27,000
+
+
+          ## Even fewer bits
+
+
+          Cards also compute with 16 bits, or even 8. Machine learning uses them a lot. With 16 bits, only
+          about three digits remain: too few to add up thousands of small temperature changes.
+
+
+          ## A simple rule
+
+
+          Always write the precision next to a duration. Without it, the number means nothing.
+      - motCle: small change, coarse rounding
+        phrases:
+          - Is float32 enough for heat? Take a wall of 1,001 nodes, with a bump of 100 °C whose exact future
+            is known. After 40,000 steps, the centre must be at 90.96 °C.
+          - "In float64, we find 90.96. In float32, 91.00: a gap of 0.04 °C, for a drop of 9 °C."
+          - At each step, the centre drops by only 0.00024 °C. But near 100, two neighbouring float32 are
+            0.000008 apart. So the change is poorly rounded, 40,000 times.
+        code: code/03-float32.py
+        image:
+          fichier: 19-derive.webp
+          credit: originale
+          alt: "Title: one step against the rounding. A ruler: neighbouring float32 near 100, every 0.000008 °C. A red
+            arrow: one step, 0.00024 °C, about 31 ticks. Below: exact 90.96, float64 90.96, float32 91.00."
+        enSavoirPlus: >-
+          ## Reading the program
+
+
+          - exact: the formula for the factor per step, as for the plate in “Compiled code, SIMD and Numba”,
+          here in one dimension
+
+          - 8008 and 4004: the size of the wall, in bytes
+
+          - q: the number r, in the same type as T
+
+
+          “type_nombre” means number type.
+
+
+          ## The count
+
+
+          The drop of one step, at the start:
+
+
+          = 100 × 4 r sin²(π/2000)
+
+          ≈ 0.00024 °C
+
+
+          The gap between two float32, from 64 to 128, is 2⁻¹⁷ ≈ 0.0000076. So one step covers about 31 ticks.
+
+
+          ## A finer grid makes it worse
+
+
+          With twice as many nodes, the drop of one step is four times smaller, and the rounding stays the
+          same. The fineness of the grid and that of the numbers must go together.
+
+
+          ## Is it serious?
+
+
+          It depends on the goal. For a tolerance of 0.5 °C, no. For a study at 0.01 °C, yes. As always, we
+          choose the tolerance before looking.
+      - motCle: iterative refinement
+        phrases:
+          - "Mixed precision keeps the best of both: the bulk of the calculation in float32, a check in
+            float64."
+          - "To solve A · x = b, we factorise A in float32, only once: this is the long part. We get a first
+            answer x̂, with a few correct digits."
+          - Then we compute in float64 what is missing, the residual r. The same factors give a correction d,
+            which we add to x̂. We repeat until we reach the precision we want.
+        formule: r = b − A · x̂; A · d = r; x̂ becomes x̂ + d
+        formuleTex: \begin{gathered} r = b - A\,\hat{x} \\ A\,d = r \\ \hat{x} \leftarrow \hat{x} + d \end{gathered}
+        image:
+          fichier: 20-raffinement.webp
+          credit: originale
+          alt: "Title: fast first, then correct. A large purple box: LU in float32, once. An arrow to a loop of three
+            boxes: residual r, float64, in blue; correction d, float32, in purple; add d to x̂, float64, in
+            blue. An arrow goes back to the residual."
+        enSavoirPlus: >-
+          ## What is expensive?
+
+
+          For n unknowns, “Solving a linear system” gives ⅔ n³ operations for the factorisation. One round of
+          correction needs about 4 n²: 2 n² for the residual, 2 n² for the forward and back substitution. With
+          n = 8,000:
+
+
+          = ⅔ n³ / (4 n²) = n / 6
+
+          8,000 / 6 ≈ 1,300
+
+
+          So one round costs 1,300 times fewer operations than the factorisation.
+
+
+          ## Why the residual in float64?
+
+
+          r is the difference of two nearly equal numbers. In float32, only noise would remain. We tried it:
+          with everything in float32, thirty systems out of thirty get stuck before 8 correct digits.
+
+
+          ## Letters that change meaning
+
+
+          Here, r is the residual, as in “Solving a linear system”. In the heat kernel, r is the number 0.24.
+      - motCle: when the correction fails
+        phrases:
+          - The condition number κ says how much a small error can grow. The program builds five systems of
+            100 unknowns, whose solution is known, with κ from 10² to 10¹⁰.
+          - "It counts the corrections needed for an error below 10⁻⁶: 1, 1, 1, then 3. For κ = 10¹⁰, the
+            error grows instead of shrinking: failure. All in float64, it would be 4 × 10⁻⁸."
+          - "The rule: κ × 6 × 10⁻⁸, the rounding of float32, must stay much smaller than 1. Beyond κ ≈ 10⁷,
+            nothing is promised any more."
+        formule: κ(A) · 6 × 10⁻⁸ ≪ 1
+        formuleTex: \kappa(A) \times 6 \cdot 10^{-8} \ll 1
+        code: code/04-raffinement.py
+        image:
+          fichier: 21-limite.webp
+          credit: originale
+          alt: "Error after 0, 1, 2, 3 and 4 corrections, logarithmic vertical axis. Four curves go down below a line at
+            10⁻⁶: κ = 10², 10⁴, 10⁶ and, more slowly, 10⁸. A fifth, κ = 10¹⁰, in red, goes up. Title: each
+            correction helps, unless κ is too big."
+        enSavoirPlus: >-
+          ## One draw is not enough
+
+
+          We repeated the test with 100 random matrices for each κ:
+
+
+          - 10² to 10⁶: 2 corrections at most
+
+          - 10⁸: 2 to 6
+
+          - 10⁹: 3 to 16, and 4 failures
+
+          - 10¹⁰: 78 failures
+
+
+          All in float64, none of these matrices fails: the failures do come from float32.
+
+
+          ## Reading the program
+
+
+          - Hv, Hw: two mirrors, which mix the equations without changing κ
+
+          - logspace(0, −p, n): the stretches of A, from 1 to 10⁻ᵖ, so κ = 10ᵖ
+
+          - residu: the residual, computed in float64, then sent in float32
+
+          - tout64: the same solution, all in float64
+
+          - echec: failure
+
+
+          The solution is 1 everywhere: the program can measure the true error. In practice, we watch the
+          residual.
+
+
+          ## The remedy
+
+
+          Do the factorisation again in float64. Higham and Mary also describe more robust versions.
+      - motCle: what we gain
+        phrases:
+          - Take 8,000 unknowns, drawn at random. The factorisation needs 341 billion operations. Three
+            corrections need less than one billion.
+          - "So nearly all the work moves to float32, with half as many bytes: 256 MB for the matrix, instead
+            of 512."
+          - "The error starts at 3 × 10⁻³. After three corrections, it drops to 7 × 10⁻¹², as in float64. We
+            checked it on the processor, with SciPy: solvers for the card are not installed here."
+        image:
+          fichier: 22-gain.webp
+          credit: originale
+          alt: "Title: 8,000 unknowns. A long purple bar: LU in float32, 341 billion operations. A very thin blue line:
+            3 corrections, 0.8 billion. Below, the error: 3 × 10⁻³ before, 7 × 10⁻¹² after, and 5 × 10⁻¹² all
+            in float64."
+        enSavoirPlus: >-
+          ## What gain can we expect?
+
+
+          On the processor, a SIMD register holds twice as many float32 as float64, and memory delivers twice
+          as many. So the factorisation is at best about twice as fast. We give no duration: our machine was
+          not quiet enough during this test.
+
+
+          ## And on other machines?
+
+
+          Higham and Mary recall a test from 2006 on a Cell processor, where float32 was much faster than
+          float64: there, the method was up to eight times faster.
+
+
+          ## When not to use it
+
+
+          - κ too large: the corrections no longer help
+
+          - small system: the gain is lost in the preparation
+
+          - sparse matrix, iterations: there is no big factorisation to shorten
+
+
+          ## The same idea elsewhere
+
+
+          Compute fast and roughly, check precisely, correct: we find it again in preconditioners, often kept
+          in float32.
+    questions:
+      - question: "A system has κ = 10³. A factorisation in float32, then corrections: what do you expect? And with κ
+          = 10¹²?"
+        reponse: "κ × 6 × 10⁻⁸ is 6 × 10⁻⁵, much smaller than 1: one or two corrections should be enough. With 10¹²,
+          we find 60,000: the corrections make no sense any more. We must factorise in float64, and even then
+          only a few digits will be correct."
+      - question: A colleague switches the whole program to float32, residual included. After 50 corrections the error
+          no longer goes down. Why?
+        reponse: The residual is a small difference between two close numbers. In float32, it is drowned in rounding,
+          and the correction corrects noise. The residual must be computed, and x̂ kept, in float64.
+      - question: A simulation adds 0.000001 °C per step to a temperature of 100 °C, in float32. What happens to this
+          temperature?
+        reponse: Nothing. Near 100, two neighbouring float32 are 0.000008 apart. Adding less than half of this gap
+          always rounds back to the starting value. Even after a million steps, it stays at 100 °C.
+  - titre: Staying portable
+    introduction: Our CUDA kernel is fast, but it runs only on NVIDIA cards. The next computer may have a
+      different one. Must we rewrite everything each time?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: portability layer
+        phrases:
+          - A portability layer describes the calculation once, and translates it for several machines.
+          - "In C++: Kokkos is a library, SYCL a standard, OpenMP a set of directives. In Python: CuPy offers
+            NumPy’s functions, and Numba’s CUDA extension compiles a kernel written in Python. These two
+            target NVIDIA first."
+          - We only tried CUDA, through CuPy. For the others, we report their documentation, read at the end
+            of 2026.
+        image:
+          fichier: 23-couches.webp
+          credit: originale
+          alt: "Title: one source, several machines. Five rows. CUDA: NVIDIA, tried. CuPy: NVIDIA, AMD (trial), tried.
+            Kokkos: NVIDIA, AMD, Intel, CPU. SYCL: depends on compiler. OpenMP: depends on compiler."
+        enSavoirPlus: >-
+          ## What the documentation says
+
+
+          - CuPy: NVIDIA cards; AMD as an experiment
+
+          - Kokkos: CUDA for NVIDIA, HIP for AMD, SYCL for Intel, and OpenMP or threads for the processor
+
+          - SYCL: an open standard in C++, version SYCL 2020; several compilers offer it, including Intel’s
+          and AdaptiveCpp
+
+          - OpenMP: the “target” directive sends a loop to the card, if the compiler has been prepared for it
+
+
+          ## The case of Numba
+
+
+          The CUDA part shipped inside Numba is deprecated in favour of a separate package, Numba-CUDA. That
+          package is itself in maintenance mode: NVIDIA directs new features to Numba-CUDA-MLIR. Always check
+          the state of a tool before building on it.
+
+
+          ## The simplest solution
+
+
+          Often, a library already has the calculation you want: matrix product, Fourier transform, solver.
+          Others will redo it for the next card.
+      - motCle: OpenMP offloading
+        phrases:
+          - Here is the same loop with OpenMP, as in “Parallelism on the processor”. One more word, “target”,
+            sends it to the card.
+          - “teams distribute” shares the turns among blocks, and “parallel for” among the threads of a block.
+            We find the grid and the blocks again, with no index to compute.
+          - "“map” describes the trips: “to” for the outward one, “tofrom” for both. Without it, the kernel
+            cannot find the arrays. And if it copies everything at every step, it is very expensive. Program
+            shown, not tried."
+        image:
+          fichier: 24-directive.webp
+          credit: originale
+          alt: "Title: the plain loop, plus one directive. Program: #pragma omp target teams distribute parallel for
+            collapse(2) map(to: T[0:s]) map(tofrom: N[0:s]); for (int i = 1; i < m - 1; ++i); for (int j = 1;
+            j < n - 1; ++j); N[i*n + j] = … Below: one step only; shown, not tried."
+        enSavoirPlus: >-
+          ## The words of the directive
+
+
+          - target: run on the card
+
+          - collapse(2): merge the two loops into one, to have more turns to share
+
+          - T[0:s]: the s = m × n numbers that start at address T
+
+          - map(tofrom: N…): N makes the outward trip too, because its edges are not recomputed
+
+
+          ## The same trap
+
+
+          Written like this, the directive repeats the trips at each step. For a thousand steps, we wrap the
+          time loop in a “target data” region, which keeps T and N on the card. Both arrays are then “tofrom”:
+          after a thousand swaps of names, the result is in the first one.
+
+
+          ## Without a card
+
+
+          If no card is available, the loop is usually run by the processor. The program is still right, but
+          slow, with no warning. A measurement reveals it.
+
+
+          ## Why not tried?
+
+
+          It takes a compiler prepared for the brand of the card. Ours was not.
+      - motCle: performance portability
+        phrases:
+          - A portable program gives the same result everywhere. Is it as fast everywhere? Not necessarily.
+          - We kept our kernel and changed only the shape of the blocks. With 1 × 256 threads instead of 32 ×
+            8, one step takes about three times longer. The temperatures are the same.
+          - A wide block reads neighbouring slots. A block of a single column jumps from one row to the next.
+            The right shape depends on the machine, and a measurement finds it.
+        image:
+          fichier: 25-portabilite.webp
+          credit: originale
+          alt: "Title: same numbers, two shapes of block. In green, a rectangle of 32 × 8 threads and a short bar. In
+            red, a column of 1 × 256 threads and a bar about three times longer."
+        enSavoirPlus: >-
+          ## Arrays too
+
+
+          In memory, a plate can be stored row after row or column after column. On a processor, one core
+          likes to read neighbouring slots one after the other. On a card, it is the 32 threads of a warp that
+          must read 32 neighbouring slots, at the same moment.
+
+
+          So Kokkos chooses a different layout for each machine. Its documentation warns that a wrong choice
+          can cost several times the duration.
+
+
+          ## What does “portable” mean?
+
+
+          - portable in result: the same numbers, within the chosen tolerance
+
+          - portable in speed: a good share of what each machine allows
+
+
+          The second is checked with the roof of each machine, not with a single duration.
+
+
+          ## Keep a simple version
+
+
+          A short, verified processor version, like the one on “same numbers”, serves as a reference for all
+          the others.
+      - motCle: a thousand small or eight big?
+        phrases:
+          - The thousand small ones win when they all have work, the same work, and the data stay with them.
+          - On our machine, the card does one step of 4,000 × 4,000 nodes ten to twenty times faster than the
+            processor in float64, and nearly twenty times in float32 on both sides.
+          - The eight big ones win on 100 × 100 nodes, and at all sizes if the plate travels at every step in
+            ordinary memory. On 1,000 × 1,000, it is a tie at best. Always measure both, at equal precision,
+            trips included.
+        image:
+          fichier: 26-reponse.webp
+          credit: originale
+          alt: "Title: who wins? it depends. Four rows. 100 × 100 nodes: processor. Ordinary trip at every step:
+            processor. Big plate, data stays: card, × 10 to 20. The same, in float32: card, about × 20."
+        enSavoirPlus: >-
+          ## The four questions to ask
+
+
+          - size: is there enough work to keep thousands of lanes busy?
+
+          - trips: how many steps between two round trips?
+
+          - precision: is float32 enough, alone or with a correction?
+
+          - shape: do all threads do the same thing, on neighbouring slots?
+
+
+          ## A single machine
+
+
+          One laptop card, one processor with 8 cores, a single memory module. With two modules, the processor
+          would probably have a higher bandwidth, and the gap would be smaller. With a data-centre card, it
+          would probably be larger.
+
+
+          ## And next?
+
+
+          When the plate no longer fits in one machine, it must be shared between several. The trips then go
+          through a network, and the same question comes back. Another lesson covers it, on computing with
+          several machines.
+    questions:
+      - question: A portable program gives the same result on two cards. One is ten times slower than expected. Is it
+          “portable”?
+        reponse: Its result is, its speed is not. We must measure on each machine, and compare with what its roof
+          allows. The data layout and the shape of the blocks are the first suspects.
+      - question: "On an invented machine, a simulation does 50 steps on 3,000 × 3,000 nodes, then stops. The round
+          trip takes 32 ms. One step: 10 ms on the processor, 0.7 ms on the card. Who wins? And what else must
+          be counted?"
+        reponse: "Processor: 50 × 10 = 500 ms. Card: 32 + 50 × 0.7 = 67 ms. The card wins, if we do not count its
+          start-up. With a compilation of 300 ms and the opening of the card, the lead melts away, or
+          disappears. For 5,000 steps, 3.5 s against 50 s: these costs no longer change the winner."
+      - question: Your calculation is mostly a large matrix product, already provided by a library for the processor
+          and for the card. Do you write a kernel?
+        reponse: No. The library is already tuned for each machine. We compare the two versions, trips included, in
+          the precision we need, and keep the faster one.
