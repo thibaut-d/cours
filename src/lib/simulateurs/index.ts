@@ -97,6 +97,7 @@ import multigrilleEtSousDomaines from './lecons/multigrille-et-sous-domaines';
 import methodesSpectrales from './lecons/methodes-spectrales';
 import cppPourLeCalcul from './lecons/cpp-pour-le-calcul';
 import codeCompileEtSimd from './lecons/code-compile-et-simd';
+import parallelismeCpu from './lecons/parallelisme-cpu';
 import projetEcoulement from './lecons/projet-ecoulement';
 import projetAstronomie from './lecons/projet-astronomie';
 import commanderUnSysteme from './lecons/commander-un-systeme';
@@ -215,6 +216,7 @@ export const parLecon: Record<string, Record<string, Definition>> = {
   'methodes-spectrales': methodesSpectrales,
   'cpp-pour-le-calcul': cppPourLeCalcul,
   'code-compile-et-simd': codeCompileEtSimd,
+  'parallelisme-cpu': parallelismeCpu,
   'projet-ecoulement': projetEcoulement,
   'projet-astronomie': projetAstronomie,
   'commander-un-systeme': commanderUnSysteme,

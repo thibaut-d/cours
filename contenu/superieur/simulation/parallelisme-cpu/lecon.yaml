@@ -1,0 +1,1369 @@
+# Leçon en brouillon (vague 10, leçon H4, spécialisation).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : supérieur. Le lecteur lit des programmes et leurs résultats, il n’en écrit ni n’en lance aucun (aucun TP de code).
+# Frontière : cache, débit et modèle du toit dans H1 ; C++ dans H2 ; SIMD et Numba dans H3 ; GPU dans H5 ; MPI, échange de bords et calcul sur plusieurs machines dans H6.
+# Cas suivis : la plaque de H2 et H3 (r = 0,24, T, N, m, n) et l’étang de « Tirer au hasard » (terrain de 100 m sur 100 m).
+# Placement : par défaut Windows choisit (8 threads sur 4 à 6 cœurs) ; « un thread par cœur » = masque d’affinité 0x5555. Processeurs relevés pendant le vrai pas de chaleur.
+# Lettres : c nombre de threads (si possible un par cœur), t₁ et t_c durées, a accélération, e efficacité, s part séquentielle, s′ part mesurée sur c cœurs, D débit, I intensité.
+# Durées : i7-11800H (8 cœurs, 16 threads matériels, une seule barrette DDR4-3200), nuit du 27 décembre 2026, deux séries, poste calme (charge médiane 1 à 3 %) ;
+# minimum de chaque lancement, ordre tiré au hasard, puis médiane des six lancements (étang, plaque, boucle vide) ; jamais dans une sortie de programme. Numba 0.68.1, couche de threads « omp » (OpenMP de Microsoft).
+# Essais faits à part, non rejoués par verifier-code : course réelle, compteurs C++ (std::thread, std::atomic), GIL, processus. Directive OpenMP en C++ montrée, non compilée avec OpenMP.
+# Nombres : programmes de code/ et scripts/simulation/parallelisme-cpu.py. Schémas : scripts/figures-simulation.
+titre: Parallélisme sur processeur
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation et calcul scientifique
+sujets:
+  - simulation
+ordre: 116
+langue: fr
+statut: brouillon
+resume: Huit cœurs, et ton calcul ne va que trois fois plus vite. Apprends à partager un travail, à prévoir
+  l’accélération, à éviter que deux threads écrivent au même endroit, et à trouver par la mesure où passe le
+  temps perdu.
+sources:
+  - libelle: "Amdahl (1967), réimprimé en 2007 · Validity of the Single Processor Approach : part de gestion des
+      données, deux processeurs sur une mémoire, aucune équation"
+    url: https://www3.cs.stonybrook.edu/~rezaul/Spring-2019/CSE613/reading/Amdahl-1967.pdf
+  - libelle: "Gustafson (1988) · Reevaluating Amdahl’s Law : la formule d’Amdahl, puis celle où le travail grandit
+      avec la machine"
+    url: http://www.johngustafson.net/pubs/pub13/amdahl.htm
+  - libelle: "OpenMP 5.0 · OMP_PLACES : fixer les threads sur des cœurs"
+    url: https://www.openmp.org/spec-html/5.0/openmpse53.html
+  - libelle: "Microsoft · SetProcessAffinityMask : la liste des processeurs permis à un programme"
+    url: https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setprocessaffinitymask
+  - libelle: "Laboratoire de Livermore · OpenMP, directive for : partage de la boucle, schedule static et dynamic"
+    url: https://hpc-tutorials.llnl.gov/openmp/do_for_directive/
+  - libelle: "Laboratoire de Livermore · OpenMP, clause reduction : une copie privée par thread, réunies à la fin"
+    url: https://hpc-tutorials.llnl.gov/openmp/reduction_clause/
+  - libelle: "cppreference · Multi-threaded executions and data races : accès simultanés et comportement non défini"
+    url: https://en.cppreference.com/w/cpp/language/multithread.html
+  - libelle: "Python · threading : un seul thread exécute du code Python à la fois, à cause du GIL"
+    url: https://docs.python.org/3/library/threading.html
+  - libelle: "Python · multiprocessing : processus séparés, démarrage spawn et forkserver, objets sérialisés"
+    url: https://docs.python.org/3/library/multiprocessing.html
+  - libelle: "Python · Free threading : version sans GIL, extensions qui le réactivent, coût sur un seul thread"
+    url: https://docs.python.org/3/howto/free-threading-python.html
+  - libelle: "Python 3.14 · Nouveautés : la version sans GIL est officiellement prise en charge"
+    url: https://docs.python.org/3/whatsnew/3.14.html
+  - libelle: "Numba · Automatic parallelization : prange, réductions reconnues, exemple de course critique"
+    url: https://numba.readthedocs.io/en/stable/user/parallel.html
+  - libelle: "Numba · The Threading Layers : tbb, omp et workqueue"
+    url: https://numba.readthedocs.io/en/stable/user/threading-layer.html
+  - libelle: "NumPy · Parallel random number generation : SeedSequence et spawn, un générateur par tâche"
+    url: https://numpy.org/doc/stable/reference/random/parallel.html
+introduction: >-
+  Ta plaque chauffée est compilée, elle utilise SIMD, elle va vite. Ton processeur a huit cœurs : tu partages
+  la plaque entre eux et tu attends huit fois mieux. Tu obtiens un peu plus de trois fois mieux. Huit cœurs,
+  trois fois plus vite seulement. Où est le reste ?
+
+
+  Pour le trouver, nous suivons deux calculs. La plaque lit et écrit beaucoup de mémoire. L’étang, lui, lance
+  des grains au hasard sur un terrain et compte ceux qui tombent dans l’eau : beaucoup de calcul, presque pas
+  de mémoire.
+
+
+  Tu vas apprendre à découper un calcul en tâches, à calculer l’accélération maximale, à reconnaître et
+  corriger une course critique, à choisir entre threads et processus, et à lire un passage à l’échelle. Tu
+  n’as rien à écrire ni à installer : chaque programme est montré avec sa sortie.
+
+
+  Il te faut Numba et SIMD, vus dans « Code compilé, SIMD et Numba », le débit de la mémoire et le toit de «
+  Mesurer la performance et comprendre la mémoire », et les grains de « Tirer au hasard, la méthode de
+  Monte-Carlo ».
+
+
+  Les températures et l’étang sont inventés. Les durées viennent d’un seul ordinateur, en décembre 2026 :
+  ailleurs, elles seront différentes.
+chapitres:
+  - titre: Partager le travail
+    introduction: La plaque de « Code compilé, SIMD et Numba » refroidit, pas après pas, sur un seul cœur. Le
+      processeur en a huit. Les sept autres attendent. Comment leur donner du travail, et quel travail ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: fil d’exécution (thread)
+        phrases:
+          - Un cœur est une unité de calcul complète. Notre processeur en contient huit.
+          - "Un programme ordinaire suit une seule liste d’instructions, dans l’ordre : c’est un fil
+            d’exécution, ou thread. Un seul thread n’occupe qu’un cœur à la fois."
+          - Pour occuper huit cœurs, le programme lance plusieurs threads. Ils avancent en même temps et
+            voient tous la même mémoire. C’est Windows, le système, qui place chaque thread sur un cœur.
+        image:
+          fichier: 01-thread.webp
+          credit: originale
+          alt: "Titre : un programme, quatre threads. À gauche, un seul fil : quatre morceaux de travail à la suite. À
+            droite, quatre fils côte à côte, un morceau chacun. Dessous, une seule boîte, la mémoire commune."
+        enSavoirPlus: >-
+          ## Cœur et SIMD
+
+
+          - SIMD: un seul thread traite plusieurs nombres par instruction
+
+          - plusieurs cœurs: plusieurs threads suivent chacun leurs instructions
+
+
+          Les deux s’ajoutent. Dans toute cette leçon, chaque thread utilise déjà SIMD.
+
+
+          ## Huit ou seize ?
+
+
+          Windows affiche 16 processeurs pour notre machine, un Intel Core i7-11800H. Chaque cœur sait en
+          effet suivre deux threads à la fois. Il n’y a pourtant que huit cœurs. La carte « les threads 9 à 16
+          » mesure ce que cela apporte.
+
+
+          ## Le mot
+
+
+          « Thread » veut dire « fil ». Les deux mots désignent la même chose ; les documentations écrivent
+          souvent « thread ».
+      - motCle: tâche (task)
+        phrases:
+          - Une tâche est un morceau de travail qu’un thread peut faire sans attendre les autres.
+          - "Pour la plaque, une nouvelle température ne dépend que des anciennes. On peut donc couper la
+            plaque en bandes de lignes : chaque thread lit T, les anciennes valeurs, et écrit sa bande de N,
+            les nouvelles."
+          - "Le programme partage 1 000 lignes entre 8 threads. Les deux bords ne changent pas : il reste 998
+            lignes, en bandes de 125 ou 124."
+        code: code/01-bandes.py
+        image:
+          fichier: 02-bandes.webp
+          credit: originale
+          alt: "Titre : une bande par thread. À gauche, la plaque T, anciennes valeurs, lue par tous. À droite, la
+            plaque N coupée en huit bandes numérotées de 1 à 8, chacune écrite par un seul thread."
+        enSavoirPlus: >-
+          ## Lire la sortie
+
+
+          Chaque ligne donne la première rangée d’une bande, la dernière, et leur nombre. La fin compare la
+          somme des bandes au total : 998 et 998. Aucune rangée n’est oubliée.
+
+
+          ## Les frontières
+
+
+          Le thread 1 calcule la rangée 125. Il a besoin de la rangée 126, qui appartient au thread 2. Ce
+          n’est pas un problème : il la lit dans T, que personne ne modifie pendant ce pas.
+
+
+          ## Ce qui ne se coupe pas ainsi
+
+
+          Gauss-Seidel utilise tout de suite chaque valeur nouvelle. Une bande attendrait alors la fin de la
+          précédente. Il faut changer l’ordre du calcul, par exemple avec un damier.
+
+
+          ## Pourquoi des lignes ?
+
+
+          Une rangée se suit en mémoire. Des bandes de colonnes marcheraient aussi, mais chaque thread
+          sauterait de rangée en rangée.
+      - motCle: barrière (barrier)
+        phrases:
+          - Le pas suivant lit toute la plaque nouvelle. Personne ne peut donc le commencer avant que toutes
+            les bandes soient finies.
+          - "Ce point de rendez-vous s’appelle une barrière : chaque thread arrivé attend le dernier."
+          - La durée d’un pas est donc celle du thread le plus lent. Si une bande prend 10 ms et les sept
+            autres 5 ms, le pas prend 10 ms. Un autre programme qui occupe un cœur suffit à retarder tout le
+            monde.
+        image:
+          fichier: 03-barriere.webp
+          credit: originale
+          alt: "Titre : tout le monde attend le dernier. Quatre barres vertes, une par thread, de longueurs différentes.
+            La plus longue touche un trait vertical, la barrière. Les trois autres sont suivies d’une zone
+            rayée, attente."
+        enSavoirPlus: >-
+          ## Combien d’attente ?
+
+
+          Dans l’exemple de la carte, sept threads attendent 5 ms chacun :
+
+
+          = 7 × 5 = 35 ms
+
+
+          Ces 35 ms de cœur sont payées, mais ne calculent rien. Le travail utile vaut 7 × 5 + 10 = 45 ms,
+          réparti sur 8 × 10 = 80 ms de cœurs.
+
+
+          ## Deux calculs, deux rythmes
+
+
+          - la plaque: une barrière à chaque pas, donc des milliers
+
+          - un tirage de Monte-Carlo: une seule barrière, à la fin, pour réunir les résultats
+
+
+          Moins il y a de rendez-vous, moins on attend.
+      - motCle: équilibrage (load balancing)
+        phrases:
+          - "Les tâches n’ont pas toujours la même durée. Prenons 16 zones à simuler, qui demandent 1, 2, 3…
+            jusqu’à 16 ms, et 4 threads. Le total fait 136 ms : au mieux, 34 ms par thread."
+          - "Quatre paquets fixes, dans l’ordre, finissent en 58 ms : le dernier a reçu les quatre zones les
+            plus longues."
+          - "Avec une file commune, chaque thread libre prend la zone suivante : 40 ms. Si les plus longues
+            passent d’abord : 34 ms."
+        code: code/02-file.py
+        image:
+          fichier: 04-file.webp
+          credit: originale
+          alt: "Titre : 16 zones, 4 threads. Trois groupes de quatre barres horizontales. Paquets fixes : 10, 26, 42 et
+            58 ms, fin à 58 ms. File commune : 28, 32, 36 et 40 ms, fin à 40 ms. Longues d’abord : quatre
+            barres égales, fin à 34 ms."
+        enSavoirPlus: >-
+          ## Lire la sortie
+
+
+          Chaque liste donne l’heure où chacun des quatre threads finit. La dernière valeur décide. Ces durées
+          sont inventées, et la file du programme est une simulation : elle ne coûte rien.
+
+
+          ## Le revers de la file
+
+
+          Dans un vrai programme, prendre une tâche dans la file coûte un peu de temps. Des tâches minuscules
+          passeraient leur vie à faire la queue. On vise des tâches nombreuses, mais bien plus longues que ce
+          coût.
+
+
+          ## Une borne utile
+
+
+          La plus longue tâche fixe aussi un plancher : ici 16 ms, même avec mille threads.
+
+
+          ## Et la plaque ?
+
+
+          Ses bandes demandent le même travail : des paquets fixes conviennent. Un thread peut quand même être
+          ralenti par un autre programme.
+      - motCle: mise en route (overhead)
+        phrases:
+          - "Partager coûte aussi : réveiller les threads, leur donner leur part, attendre le dernier. Sur
+            notre ordinateur, une boucle partagée entre 8 threads et presque vide prend déjà environ 3 µs,
+            soit 3 millionièmes de seconde."
+          - "Un pas sur une plaque de 100 × 100 nœuds prend environ 2,8 µs sur un cœur. Avec 8 threads :
+            environ 4,4 µs. C’est plus long."
+          - On partage donc des morceaux longs. Pour une petite plaque, un seul cœur suffit.
+        image:
+          fichier: 05-depart.webp
+          credit: originale
+          alt: "Titre : une plaque trop petite. Trois barres, en µs. Un cœur : 2,8. Huit threads : 4,4. Boucle partagée
+            presque vide, 8 threads : 3. Dessous : partage des morceaux longs."
+        enSavoirPlus: >-
+          ## Les conditions de toutes nos mesures
+
+
+          - machine: Intel Core i7-11800H, 8 cœurs, une seule barrette de mémoire de 32 Go, Windows, décembre
+          2026
+
+          - versions: Python 3.13, NumPy 2.3.5, Numba 0.68.1
+
+          - calculs: les mêmes doubles, tous avec SIMD
+
+          - durée: la plus courte de chaque lancement
+
+
+          L’ordinateur était calme : les autres programmes occupaient d’ordinaire moins de 5 % du processeur.
+          Pour l’étang et la plaque, nous avons fait six lancements dans la même nuit, et nous donnons la
+          valeur du milieu. Sauf mention contraire, Windows choisit les cœurs.
+
+
+          ## Un prix qui monte avec les threads
+
+
+          La boucle presque vide a pris environ :
+
+
+          - 2 threads: 1 µs
+
+          - 4 threads: 2 µs
+
+          - 8 threads: 3 µs
+
+          - 16 threads: 6 µs
+
+
+          Une petite plaque coûte plus que cette boucle vide, sans doute parce que les threads y échangent
+          aussi des nombres.
+    questions:
+      - question: Une plaque de 402 lignes, bords compris, est partagée entre 4 threads. Combien de lignes chacun
+          calcule-t-il ?
+        reponse: "Les deux lignes du bord ne changent pas : il en reste 400. Chaque thread en calcule 100."
+      - question: Six tâches durent 5, 5, 5, 5, 5 et 20 ms. On a 3 threads. En dessous de quelle durée ne peut-on pas
+          descendre ?
+        reponse: "Le total est 45 ms, soit 15 ms par thread. Mais la tâche de 20 ms est faite par un seul thread. Le
+          plancher est donc 20 ms. On l’atteint : un thread prend la longue, les deux autres se partagent les
+          cinq courtes, 15 et 10 ms."
+      - question: Un collègue partage entre 8 threads une boucle qui dure 2 µs. Que va-t-il sans doute observer sur
+          notre machine ?
+        reponse: Un ralentissement. La mise en route seule prend environ 3 µs. Il vaut mieux partager une boucle plus
+          grande, qui contient beaucoup de ces petites boucles.
+  - titre: La loi d’Amdahl
+    introduction: "Tout ne se partage pas. Lire un fichier, préparer la plaque, écrire le résultat : souvent, un
+      seul thread s’en charge. Cette petite partie compte-t-elle vraiment quand on a beaucoup de cœurs ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: accélération et efficacité (speedup, efficiency)
+        phrases:
+          - Pour juger un partage, on compare deux durées. t₁ est la durée sur un cœur, t_c la durée avec c
+            threads, si possible un par cœur.
+          - L’accélération a dit combien de fois on va plus vite. L’efficacité e dit quelle part de chaque
+            cœur a servi.
+          - "Exemple : 80 s deviennent 20 s avec 8 cœurs. L’accélération est de 4, et l’efficacité de 4/8,
+            soit 50 %. La moitié du temps des cœurs est perdue."
+        formule: a = t₁ / t_c ; e = a / c
+        formuleTex: a = \dfrac{t_1}{t_c} \qquad e = \dfrac{a}{c}
+        image:
+          fichier: 06-acceleration.webp
+          credit: originale
+          alt: "Titre : 8 cœurs, 4 fois plus vite. Deux barres : un cœur, 80 s ; huit cœurs, 20 s. Dessous, huit cases
+            pour huit cœurs : quatre pleines, utile, et quatre rayées, perdu. Efficacité 50 %."
+        enSavoirPlus: >-
+          ## Le temps de cœur
+
+
+          Avec 8 cœurs pendant 20 s, on paie :
+
+
+          = 8 × 20 = 160 s de cœur
+
+
+          Le travail n’en demandait que 80. Les 80 autres sont le « reste » que cette leçon cherche.
+
+
+          ## Peut-on dépasser c ?
+
+
+          Oui, parfois. Huit cœurs ont huit fois plus de cache L2. Une plaque trop grande pour un seul de ces
+          caches peut tenir dans les huit réunis : chaque nœud arrive alors plus vite. On parle d’accélération
+          superlinéaire. C’est rare, et souvent le signe d’une durée t₁ mal choisie.
+
+
+          ## Des lettres déjà prises
+
+
+          Ailleurs dans le parcours, s est souvent un écart type et e un nombre fixe, 2,718. Ici, e est
+          l’efficacité et s sera la part séquentielle.
+      - motCle: référence sur un cœur (baseline)
+        phrases:
+          - Quelle durée prendre pour t₁ ? Celle du meilleur programme que l’on possède sur un seul cœur.
+          - Une boucle Python pure fait un pas sur un million de nœuds en 150 ms environ. Répartie sur 8 cœurs
+            sans aucune perte, elle prendrait encore 19 ms. Une version compilée met environ 0,4 ms, avec un
+            seul cœur.
+          - Annoncer « 8 fois plus vite » serait vrai, et trompeur. On accélère d’abord un cœur, puis on
+            partage.
+        image:
+          fichier: 07-reference.webp
+          credit: originale
+          alt: "Titre : bats d’abord un seul cœur. Trois barres sur une échelle logarithmique. Python, 1 cœur : 150 ms.
+            Python, 8 cœurs, partage parfait : 19 ms. Compilé, 1 cœur : 0,4 ms."
+        enSavoirPlus: >-
+          ## D’où viennent ces durées ?
+
+
+          Elles viennent des mêmes séries que celles de « Code compilé, SIMD et Numba ». C’est une règle : t₁
+          et t_c se mesurent sur le même ordinateur, dans la même série.
+
+
+          Un C++ compilé pour ce processeur descend à 0,35 ms. Nous gardons Numba des deux côtés de la
+          comparaison.
+
+
+          ## Nos deux références
+
+
+          - la plaque: la fonction Numba ordinaire, sans partage
+
+          - l’étang: la fonction Numba appelée tâche après tâche
+
+
+          Nous gardons la plus courte des deux durées à un thread : sans partage, ou avec partage entre un
+          seul thread. Sur la petite plaque, la version partageable est environ 1,3 fois plus lente à un
+          thread. La prendre pour t₁ aurait gonflé l’accélération.
+
+
+          Elle prend ici 2,8 µs par pas, contre 3,3 dans l’autre leçon, où Python appelait le noyau à chaque
+          pas.
+      - motCle: part séquentielle (serial fraction)
+        phrases:
+          - "Un calcul dure 100 s sur un cœur. Pendant 10 s, il lit et prépare les données : un seul thread
+            peut le faire. Les 90 s restantes se partagent parfaitement."
+          - La part qui ne se partage pas est la part séquentielle, notée s. Ici, s = 10 %.
+          - Le simulateur applique ce modèle simple. Avec 8 cœurs, il trouve 4,7 fois plus vite. Et avec mille
+            ? Prédis, puis essaie.
+        simulation: acceleration-maximale
+        image:
+          fichier: 08-prediction.webp
+          credit: originale
+          alt: "Titre : 100 s de travail. Une barre en deux morceaux : 10 s, un seul thread, en rouge ; 90 s, à
+            partager, en vert. Dessous, mille petites cases, mille cœurs, et un point d’interrogation."
+        enSavoirPlus: >-
+          ## Ce que le modèle suppose
+
+
+          - le travail total ne change pas quand on ajoute des cœurs
+
+          - la partie partagée se divise exactement par le nombre de cœurs
+
+          - partager et attendre ne coûtent rien
+
+
+          Aucun vrai programme ne fait mieux que cela, sauf effet de cache. Beaucoup font moins bien.
+
+
+          ## Lire le dessin
+
+
+          Les deux axes sont logarithmiques : chaque graduation principale multiplie par dix. Les tirets
+          montrent un partage parfait, où 100 cœurs vont 100 fois plus vite.
+
+
+          ## Des parts séquentielles ordinaires
+
+
+          - lire les données, écrire les résultats
+
+          - créer les tableaux et les tâches
+
+          - réunir les résultats partiels
+      - motCle: loi d’Amdahl (Amdahl’s law)
+        phrases:
+          - "Prenons t₁ = 1 comme unité de temps. La partie séquentielle dure s, quel que soit le nombre de
+            cœurs c. Le reste, 1 − s, se partage : il dure (1 − s)/c."
+          - L’accélération a est l’ancienne durée, 1, divisée par la nouvelle, s + (1 − s)/c.
+          - "Avec s = 0,10 et c = 8 : 0,10 + 0,1125 = 0,2125, et 1/0,2125 = 4,7. La formule suppose un travail
+            fixe et un partage parfait du reste."
+        formule: a = 1 / (s + (1 − s)/c)
+        formuleTex: a = \dfrac{1}{s + \dfrac{1-s}{c}}
+        image:
+          fichier: 09-amdahl.webp
+          credit: originale
+          alt: "Titre : seule la partie verte raccourcit. Quatre barres. 1 cœur : 10 s rouges et 90 s vertes. 2 cœurs :
+            10 et 45. 4 cœurs : 10 et 22,5. 8 cœurs : 10 et 11,3. Le morceau rouge garde toujours la même
+            longueur."
+        enSavoirPlus: >-
+          ## Un vieil article sans formule
+
+
+          Gene Amdahl a présenté cette idée en 1967. Son texte de trois pages ne contient aucune équation. Il
+          estime qu’une part de gestion des données, environ 40 % des instructions de l’époque, ne se partage
+          guère. La formule porte son nom, mais elle a été écrite ensuite.
+
+
+          Il ajoute une remarque pour deux processeurs qui partagent la même mémoire : d’après ses hypothèses,
+          1,8 fois plus vite et non 2, car ils se gênent en y accédant. Garde cette idée pour le chapitre 5.
+
+
+          ## La même formule, ailleurs
+
+
+          « Mesurer la performance et comprendre la mémoire » calculait le gain possible en supposant une
+          fonction instantanée. C’est la loi d’Amdahl avec un nombre de cœurs sans limite.
+      - motCle: plafond 1/s (upper limit)
+        phrases:
+          - "Quand le nombre de cœurs grandit sans fin, (1 − s)/c devient presque nul. Il reste la partie
+            séquentielle : l’accélération s’approche de 1/s sans la dépasser."
+          - Avec s = 10 %, le plafond est 10. Avec 5 %, il est 20. Avec 1 %, il est 100.
+          - Réduire s vaut donc parfois mieux qu’acheter des cœurs. À 8 cœurs, passer de 10 à 5 % fait monter
+            l’accélération de 4,7 à 5,9. Doubler les cœurs, de 8 à 16, donne 6,4.
+        formule: a < 1/s
+        formuleTex: a < \dfrac{1}{s}
+        image:
+          fichier: 10-plafond.webp
+          credit: originale
+          alt: "Accélération selon le nombre de cœurs, de 1 à 1 000, axes logarithmiques. Une droite en tirets, partage
+            parfait. Trois courbes s’aplatissent : 1 % vers 100, 5 % vers 20, 25 % vers 4. Titre : chaque
+            courbe a son plafond."
+        enSavoirPlus: >-
+          ## Combien de cœurs sont utiles ?
+
+
+          Avec s = 10 %, dix cœurs donnent déjà :
+
+
+          = 1 / (0,1 + 0,09) = 5,3
+
+
+          C’est plus de la moitié du plafond. Les suivants apportent de moins en moins.
+
+
+          ## Lire la loi à l’envers
+
+
+          Si un programme va 3 fois plus vite avec 8 cœurs, quelle part séquentielle l’expliquerait ?
+
+
+          = (1/3 − 1/8) / (1 − 1/8)
+
+          ≈ 0,24
+
+
+          Il faudrait donc 24 % de travail séquentiel. Mais attention : ce calcul ne prouve pas que ces 24 %
+          existent. Une mémoire trop lente ou un thread en retard donnent la même accélération. Le chapitre 5
+          cherche les vraies causes.
+    questions:
+      - question: Un programme passe de 60 s à 12 s avec 8 cœurs. Combien valent son accélération et son efficacité ?
+        reponse: L’accélération vaut 60/12 = 5. L’efficacité vaut 5/8 = 0,625, soit 62,5 %.
+      - question: Une simulation a 20 % de travail séquentiel. Un collègue veut un ordinateur à 64 cœurs pour aller 10
+          fois plus vite. Que lui dis-tu ?
+        reponse: Avec s = 0,2, le plafond est 1/0,2 = 5, même avec un nombre de cœurs sans limite. Il faut d’abord
+          réduire la partie séquentielle, ou calculer un problème plus grand.
+      - question: Un article annonce une accélération de 7,8 avec 8 cœurs, mesurée contre une boucle Python pure.
+          Quelle durée manque pour juger ?
+        reponse: Celle du meilleur programme sur un seul cœur, par exemple compilé. S’il est déjà plus rapide que la
+          version à 8 cœurs, le partage n’a servi à rien.
+  - titre: Deux écritures au même endroit
+    introduction: "L’étang se prête bien au partage : chaque thread lance ses grains et compte ceux qui tombent
+      dans l’eau. Mais il faut un seul total à la fin. Que se passe-t-il si tous ajoutent au même compteur ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: course critique (race condition)
+        phrases:
+          - "« k += 1 » cache trois étapes : lire k, ajouter 1, écrire k. Un autre thread peut passer entre
+            deux étapes."
+          - "Le compteur vaut 0. A lit 0. B lit 0 aussi. A écrit 1, puis B écrit 1. Deux grains comptés, mais
+            k = 1 : un ajout est perdu. C’est une course critique : le résultat dépend de qui passe en
+            premier."
+          - Le programme rejoue pas à pas les 20 ordres possibles pour deux ajouts. Deux seulement donnent 2 ;
+            les 18 autres donnent 1.
+        code: code/03-course.py
+        image:
+          fichier: 11-course.webp
+          credit: originale
+          alt: "Titre : un ajout est perdu. Trois colonnes, thread A, k, thread B. k vaut 0. A lit 0, puis B lit 0. A
+            écrit 1 : k vaut 1. B écrit 1 : k vaut encore 1. Dessous : attendu 2, obtenu 1."
+        enSavoirPlus: >-
+          ## Lire le programme
+
+
+          Aucun vrai thread ici : la fonction « jouer » imite deux threads, A et B, dans un ordre écrit
+          d’avance. La sortie est donc toujours la même.
+
+
+          - AAABBB: A fait ses trois étapes, puis B ; le compte est juste
+
+          - ABABAB: ils alternent ; un ajout est perdu
+
+          - vu: ce que chaque thread a lu et garde pour lui
+
+
+          ## 18 sur 20, est-ce un risque de 90 % ?
+
+
+          Non. Ces ordres n’ont pas tous la même chance. En vrai, deux threads se croisent rarement au mauvais
+          moment si leurs ajouts sont espacés. La faute peut donc rester cachée pendant mille essais, puis
+          sortir le jour important.
+
+
+          ## Quand y a-t-il course ?
+
+
+          Il faut trois choses : la même case, au moins une écriture, et rien qui impose un ordre.
+      - motCle: résultat qui change (non-determinism)
+        phrases:
+          - Voici un vrai essai, fait à part. Huit threads ajoutent 1 au même compteur, dix millions de fois
+            en tout. Le résultat attendu est 10 000 000.
+          - Nous l’avons lancé huit fois. Le compteur a fini entre 3 750 000 et 6 250 000, sans jamais tomber
+            juste, et sans aucun message d’erreur.
+          - Un résultat qui change d’un lancement à l’autre, avec les mêmes données et la même graine, est un
+            signe à prendre au sérieux. Un résultat stable, lui, ne prouve rien.
+        image:
+          fichier: 12-essai.webp
+          credit: originale
+          alt: "Titre : huit lancements, même programme. Huit points rouges : 3,75, 3,75, 5, 3,75, 5, 3,75, 5 et 6,25
+            millions. Un trait vert en haut, à 10 millions : la bonne réponse."
+        enSavoirPlus: >-
+          ## Pourquoi des nombres si ronds ?
+
+
+          Tous sont des multiples de 1 250 000, la part d’un thread. Le compilateur a sans doute gardé k dans
+          un registre pendant toute la boucle, puis l’a écrit une seule fois à la fin. Un thread lit k, compte
+          sa part, écrit ; un autre écrase ce total.
+
+
+          La course ne perd donc pas quelques ajouts, mais des parts entières.
+
+
+          ## Pourquoi pas de programme contrôlé ?
+
+
+          Sa sortie changerait à chaque publication. En C++, c’est même un comportement non défini : la norme
+          ne promet rien du tout.
+
+
+          ## Notre code d’essai
+
+
+          Dans une fonction Numba partagée, le compteur était une case de tableau, c[0]. La documentation de
+          Numba prévient que ce cas est une course critique, et que le compilateur peut ne pas la voir.
+      - motCle: opération atomique (atomic operation)
+        phrases:
+          - "Première correction : interdire de passer au milieu. Une opération atomique fait lire, ajouter et
+            écrire d’un seul bloc. Un verrou fait la même chose pour plusieurs lignes : un thread entre, les
+            autres attendent."
+          - Le compte redevient juste. Mais les threads passent un par un. Dans notre essai en C++, un ajout
+            atomique prend environ 4,4 ns pour un thread seul. À huit threads sur le même compteur, chacun
+            attend environ 80 ns par ajout.
+          - Huit cœurs font alors moins d’ajouts par seconde qu’un seul.
+        image:
+          fichier: 13-atomique.webp
+          credit: originale
+          alt: "Titre : un seul passe à la fois. À gauche, huit pastilles vertes, les threads, attendent devant une
+            porte. À droite, une case, k. Dessous, deux barres : un thread seul, 4,4 ns par ajout ; huit
+            threads, 80 ns chacun."
+        enSavoirPlus: >-
+          ## Le compte
+
+
+          Pendant 80 ns, chacun des huit threads fait un ajout :
+
+
+          = 80 / 8 = 10 ns par ajout
+
+
+          Un thread seul en fait un toutes les 4,4 ns. Partager ce compteur fait donc perdre du temps, au lieu
+          d’en gagner.
+
+
+          ## Pourquoi si lent ?
+
+
+          Pour modifier une case, un cœur doit obtenir sa ligne de cache pour lui seul. Avec huit cœurs, elle
+          voyage sans arrêt de l’un à l’autre.
+
+
+          ## Quand c’est la bonne réponse
+
+
+          - un verrou: pour une action rare, comme écrire dans un fichier
+
+          - une opération atomique: pour prendre le numéro de la tâche suivante dans une file
+
+
+          Le prix ne compte plus si chaque passage est suivi d’un long travail.
+
+
+          ## Notre essai
+
+
+          Un petit programme C++, 5 millions d’ajouts par thread, neuf essais par version, deux séries. Il
+          n’est pas montré : ses durées changent à chaque lancement.
+      - motCle: réduction parallèle (parallel reduction)
+        phrases:
+          - "Meilleure correction : ne plus partager le compteur. Chaque thread a le sien, et compte sans
+            gêner personne. À la fin, on additionne les huit sous-totaux."
+          - "C’est une réduction parallèle : beaucoup de valeurs sont réduites à une seule, par sous-totaux.
+            Elle marche pour une somme, un produit, un minimum ou un maximum."
+          - Numba reconnaît « k += … » sur une variable simple et crée lui-même les sous-totaux. Notre essai
+            donne alors 10 000 000 exactement.
+        image:
+          fichier: 14-reduction.webp
+          credit: originale
+          alt: "Titre : chacun son sous-total. Quatre boîtes vertes, une par thread, avec 19 911, 20 340, 19 921 et 20
+            019 grains. Quatre flèches se rejoignent dans une boîte, 80 191. Dessous : une seule rencontre, à
+            la fin."
+        enSavoirPlus: >-
+          ## Pourquoi c’est rapide
+
+
+          Pour 10 millions de grains, l’opération atomique demande 10 millions de passages gardés. La
+          réduction n’en demande que 8, un par thread.
+
+
+          ## Ce qu’il faut à l’opération
+
+
+          On regroupe les valeurs autrement : l’opération doit donner le même résultat quel que soit le
+          groupement.
+
+
+          - a + b + c: oui, sur le papier
+
+          - le plus grand: oui
+
+          - a − b − c: pas tel quel ; on additionne ce qu’on retire, puis on soustrait une fois
+
+
+          ## Et une moyenne ?
+
+
+          La moyenne de moyennes est fausse si les parts n’ont pas la même taille. On réduit la somme et le
+          nombre, puis on divise à la fin.
+      - motCle: découpage et arrondis
+        phrases:
+          - Avec des nombres entiers, tout découpage donne le même total. Avec des doubles, chaque addition
+            arrondit, et le groupement compte.
+          - "Le programme additionne un million de températures en 1, 2, 4 puis 8 morceaux. Les quatre sommes
+            commencent par 9 993 535,815294. Les trois décimales suivantes changent : 567, 903, 938 et 951."
+          - Si le nombre de morceaux suit le nombre de cœurs, le résultat change donc d’un ordinateur à
+            l’autre. Un nombre de morceaux fixe évite cela.
+        code: code/04-reduction.py
+        image:
+          fichier: 15-arrondi.webp
+          credit: originale
+          alt: "Titre : même somme, autres arrondis. Quatre lignes, les dernières décimales après 9 993 535,815294 : 1
+            morceau, 567 ; 2 morceaux, 903 ; 4 morceaux, 938 ; 8 morceaux, 951. Une ligne verte, somme bien
+            arrondie : 931."
+        enSavoirPlus: >-
+          ## Lire la sortie
+
+
+          - c: le nombre de morceaux
+
+          - fsum: « math.fsum » calcule la somme des doubles sans perdre de bits en route, puis arrondit une
+          fois ; elle sert de référence
+
+
+          Le programme n’utilise pas de threads : il fait les sous-totaux l’un après l’autre. Le résultat
+          serait le même avec de vrais threads, si les sous-totaux sont réunis dans le même ordre.
+
+
+          ## Plus de morceaux, plus de précision ?
+
+
+          Ici, la somme en un seul morceau est la plus éloignée : 3,6 × 10⁻⁷ d’écart, contre 3 × 10⁻⁸ ou moins
+          pour les autres. C’est fréquent, car des sous-totaux plus petits arrondissent moins. Ce n’est pas
+          une garantie.
+
+
+          ## Une faute ou un arrondi ?
+
+
+          Compare l’écart à une tolérance, comme dans « Code compilé, SIMD et Numba ». Une course critique,
+          elle, change souvent les premiers chiffres.
+      - motCle: un générateur par tâche (spawn)
+        phrases:
+          - Un générateur de nombres au hasard a un état, qui change à chaque tirage. Partagé entre threads,
+            il crée une course. Chaque tâche doit donc avoir le sien.
+          - "Mais pas avec la même graine : la première ligne du programme montre quatre tâches qui comptent
+            toutes 19 854 grains. C’est le même essai, quatre fois."
+          - « SeedSequence(2026).spawn(4) » tire d’une seule graine quatre départs différents. Les comptes
+            diffèrent, et le total donne 2 005 m² pour un étang de 2 000 m².
+        code: code/05-graines.py
+        image:
+          fichier: 16-graines.webp
+          credit: originale
+          alt: "Titre : quatre tâches, quatre générateurs. En haut, en rouge, même graine : 19 854 quatre fois, un seul
+            essai. En bas, en vert, spawn : 19 911, 20 340, 19 921, 20 019, quatre essais."
+        enSavoirPlus: >-
+          ## Une fausse précision
+
+
+          Avec la même graine, 400 000 grains n’en valent que 100 000. L’erreur annoncée serait deux fois trop
+          petite, car elle diminue comme 1/√n.
+
+
+          = 400 000 / 100 000 = 4
+
+          √4 = 2
+
+
+          ## Une graine par tâche, pas par thread
+
+
+          Le nombre de tâches est fixé dans le programme. Le nombre de threads, lui, change avec l’ordinateur.
+          En attachant le générateur à la tâche, le total reste le même avec 1, 8 ou 16 threads : nous l’avons
+          vérifié sur 64 tâches.
+
+
+          ## Et 2026, 2027, 2028… ?
+
+
+          La documentation de NumPy conseille spawn : il mélange la graine et le numéro de la tâche pour
+          rendre les suites indépendantes, avec une très grande probabilité.
+
+
+          ## L’écart
+
+
+          L’erreur type vaut 10 000 × 0,4 / √400 000 ≈ 6 m². Trouver 5 m² d’écart est normal.
+      - motCle: faux partage (false sharing)
+        phrases:
+          - "Donnons un compteur à chaque thread, tous rangés côte à côte dans un tableau. Personne n’écrit
+            chez son voisin : le résultat est juste."
+          - Pourtant, huit compteurs de 8 octets tiennent dans une seule ligne de cache. Chaque écriture
+            oblige les autres cœurs à reprendre cette ligne. C’est le faux partage.
+          - "Dans notre essai atomique en C++ : 80 ns par ajout avec des compteurs collés, et 8 ns avec des
+            compteurs espacés de 512 octets. Dix fois plus de temps, pour le même calcul."
+        image:
+          fichier: 17-faux-partage.webp
+          credit: originale
+          alt: "Titre : juste, mais lent. En haut, huit compteurs collés, numérotés de 1 à 8, dans un seul cadre rouge,
+            une ligne de cache : 80 ns par ajout. En bas, des compteurs séparés, chacun dans son cadre vert,
+            une ligne chacun : 8 ns par ajout."
+        enSavoirPlus: >-
+          ## Un défaut invisible dans le texte
+
+
+          Le programme est correct, et le compilateur ne dit rien. Seule une mesure le montre : l’efficacité
+          est très mauvaise, sans raison visible.
+
+
+          ## Avec des écritures ordinaires
+
+
+          L’écart est plus petit quand l’ajout n’est pas atomique : 4 à 5 ns contre 2. Le processeur peut
+          alors garder un moment ses écritures avant de les publier.
+
+
+          ## Le remède
+
+
+          - une variable locale: chaque thread compte chez lui, puis écrit une seule fois ; c’est ce que fait
+          une réduction
+
+          - de l’espace: une ligne de cache, au moins, entre deux compteurs
+
+
+          ## Et la plaque ?
+
+
+          Deux bandes voisines peuvent partager une ligne de cache à leur frontière. Une seule ligne pour des
+          centaines de rangées : l’effet doit être négligeable. Nous ne l’avons pas mesuré.
+    questions:
+      - question: Deux threads font chacun « k += 1 », une seule fois, sur le même k qui vaut 5. Quelles valeurs
+          finales sont possibles ?
+        reponse: "7 si l’un finit avant que l’autre commence. 6 si les deux lisent 5 avant que l’un ait écrit : un
+          ajout est perdu."
+      - question: Dans le pas de chaleur, huit threads lisent T en même temps. Est-ce une course critique ?
+        reponse: Non. Il faut au moins une écriture dans la même case. Ici, personne n’écrit dans T pendant le pas, et
+          chaque case de N est écrite par un seul thread.
+      - question: Un programme de Monte-Carlo donne exactement le même total sur les huit tâches. Faut-il s’en réjouir
+          ?
+        reponse: "Non. Huit essais indépendants donnent presque toujours des comptes différents. Les tâches ont sans
+          doute reçu la même graine : il n’y a qu’un seul essai, fait huit fois."
+  - titre: Threads, processus et OpenMP
+    introduction: "Tu sais quoi partager, et comment réunir les résultats. Reste à le dire à l’ordinateur. En
+      Python, lancer huit threads ne suffit pas toujours : parfois, rien ne va plus vite. Pourquoi, et que
+      faire ?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: processus (process)
+        phrases:
+          - Un processus est un programme en cours, avec sa propre mémoire. Les threads vivent à l’intérieur
+            d’un processus et partagent cette mémoire.
+          - Deux processus ne voient pas leurs tableaux. Pas de course critique entre leurs variables, mais il
+            faut envoyer les données de l’un à l’autre, en les copiant.
+          - Sur notre ordinateur, Python met environ 0,4 s à démarrer huit processus, et 0,2 s à envoyer un
+            tableau de 128 Mo à l’un d’eux.
+        image:
+          fichier: 18-processus.webp
+          credit: originale
+          alt: "Titre : une mémoire, ou plusieurs. À gauche, un processus : une grande boîte avec une mémoire et trois
+            threads. À droite, deux processus : deux boîtes, chacune avec sa mémoire ; une flèche entre elles,
+            copie."
+        enSavoirPlus: >-
+          ## Quand la copie ne coûte rien
+
+
+          Une tâche de l’étang reçoit une graine et un nombre de grains, puis renvoie un compte. Quelques
+          octets voyagent : les processus conviennent très bien.
+
+
+          La plaque, elle, a besoin de rangées voisines à chaque pas. Les envoyer à chaque fois demande une
+          organisation, qu’une autre leçon étudie, sur le calcul avec plusieurs machines.
+
+
+          ## Comment démarre un processus ?
+
+
+          Sous Windows et macOS, Python lance un interpréteur tout neuf, qui recharge le programme et ses
+          bibliothèques. C’est sûr, mais lent. Sous Linux, depuis Python 3.14, un processus serveur prépare
+          les nouveaux.
+
+
+          ## Une mémoire commune quand même
+
+
+          Des processus peuvent partager un bloc de mémoire si on le demande exprès. Les courses critiques
+          reviennent alors avec lui.
+      - motCle: verrou de l’interpréteur (GIL)
+        phrases:
+          - "Le Python ordinaire possède un verrou unique, le GIL : un seul thread à la fois exécute du code
+            Python. Les autres attendent leur tour."
+          - "Notre essai répartit 16 boucles Python pures. Un seul thread : environ 2,4 s. Avec 8 threads :
+            2,3 ou 2,8 s selon la série. Aucun vrai gain."
+          - "Avec 8 processus déjà lancés, chacun a son interpréteur et son verrou : 0,6 à 0,7 s. Démarrage
+            compris : 1 s."
+        image:
+          fichier: 19-gil.webp
+          credit: originale
+          alt: "Titre : 16 boucles Python pures. Quatre barres. Un seul thread : 2,4 s. 8 threads : 2,3 à 2,8 s. 8
+            processus, démarrage compris : 1 s. 8 processus déjà lancés : 0,6 à 0,7 s."
+        enSavoirPlus: >-
+          ## Nos mesures, deux séries de trois essais
+
+
+          - un seul thread: 2,4 à 3,0 s
+
+          - 2 threads: 2,4 à 2,7 s
+
+          - 8 threads: 2,3 à 3,7 s
+
+          - 8 processus prêts: 0,6 à 0,7 s
+
+          - 8 processus, démarrage compris: 1,0 à 1,2 s
+
+
+          ## Pourquoi seulement 3,5 à 3,8 fois ?
+
+
+          = 2,45 / 0,70 = 3,5
+
+          2,41 / 0,63 ≈ 3,8
+
+
+          Ces boucles n’utilisent presque pas la mémoire. Nous n’avons pas cherché la cause de cette perte. Et
+          face à une version compilée, le tout reste très lent.
+
+
+          ## Le GIL protège-t-il des courses ?
+
+
+          Pas ton programme. Un autre thread peut prendre la main entre la lecture et l’écriture de « k += 1
+          ».
+
+
+          ## Quand les threads aident quand même
+
+
+          Quand ils attendent : un disque, un réseau. Un thread qui attend rend le verrou.
+      - motCle: travailler hors du GIL
+        phrases:
+          - "Un noyau compilé n’a pas besoin de l’interpréteur : il peut rendre le verrou pendant qu’il
+            calcule. Numba le fait avec « nogil=True », et beaucoup de fonctions NumPy aussi."
+          - "De simples threads Python suffisent alors. C’est ainsi que nous lançons l’étang : 8 threads,
+            chacun appelle le même noyau compilé avec son propre générateur."
+          - Il existe aussi un Python sans GIL, dit « free-threaded ». Il est officiellement pris en charge
+            depuis la version 3.14, mais reste une installation à part.
+        image:
+          fichier: 20-sans-gil.webp
+          credit: originale
+          alt: "Titre : rends le verrou, puis calcule. Quatre lignes, une par thread. Sur chacune, un petit carré rouge,
+            Python avec le verrou, décalé d’une ligne à l’autre ; puis une longue barre verte, noyau compilé.
+            Les barres vertes avancent ensemble."
+        enSavoirPlus: >-
+          ## Le Python sans GIL, fin 2026
+
+
+          La documentation de Python dit ceci :
+
+
+          - arrivée: comme essai dans la version 3.13, prise en charge officielle en 3.14
+
+          - vitesse d’un seul thread: environ 1 à 8 % plus lente selon la machine
+
+          - bibliothèques: une extension en C qui n’est pas prête réactive le GIL, avec un avertissement
+
+
+          Nous ne l’avons pas essayé. Il ne supprime pas les courses critiques : avec lui, plusieurs threads
+          exécutent vraiment du Python en même temps.
+
+
+          ## Pourquoi « nogil » n’est pas automatique
+
+
+          Rendre le verrou est une promesse : le noyau ne touchera à aucun objet Python. C’est aussi à toi de
+          vérifier que deux threads n’écrivent pas dans le même tableau.
+      - motCle: prange, boucle partagée
+        phrases:
+          - "Avec Numba, un mot change : « range » devient « prange », et « parallel=True » le permet. Les
+            tours de la boucle i sont alors partagés entre les threads."
+          - "Le premier noyau est le pas de chaleur : chaque ligne i est écrite par un seul thread. Résultat
+            habituel : 4 °C au centre, 24 autour."
+          - "Le second compte les nœuds à plus de 1 °C, avec « k += … » : une réduction. Il en trouve 5. Numba
+            te fait confiance : à toi de vérifier que les tours sont indépendants."
+        code: code/06-prange.py
+        image:
+          fichier: 21-prange.webp
+          credit: originale
+          alt: "Titre : un mot de plus. Un programme de quatre lignes : @njit(parallel=True), puis for i in prange(1,
+            m-1), en vert ; for j in range(1, n-1) ; N[i, j] = … Dessous : une ligne i, un seul thread."
+        enSavoirPlus: >-
+          ## Pourquoi la boucle i, et pas j ?
+
+
+          Partager i donne 998 lignes entières : une seule mise en route par pas. Partager j à l’intérieur en
+          demanderait une par ligne, soit 998 fois plus.
+
+
+          ## Le résultat dépend-il du nombre de threads ?
+
+
+          Pas pour ces deux noyaux. Chaque nœud subit les mêmes opérations, dans le même ordre. Et k
+          additionne des entiers. Une somme de doubles, elle, changerait dans ses derniers bits.
+
+
+          ## Qui fait le travail ?
+
+
+          Numba s’appuie sur une bibliothèque de threads : TBB, OpenMP, ou un petit système fourni avec lui, «
+          workqueue ». Sur notre poste, il a choisi OpenMP.
+
+
+          ## Les mots du programme
+
+
+          - chauds: compte les nœuds chauds
+
+          - seuil: la température à dépasser
+
+          - T.flat[i]: la case i de la plaque, lue comme un ruban
+      - motCle: OpenMP
+        phrases:
+          - En C, C++ et Fortran, on partage souvent une boucle avec OpenMP. Une ligne spéciale, la directive,
+            se place juste au-dessus de la boucle.
+          - "« #pragma omp parallel for » lance les threads, leur partage les tours, puis attend le dernier. «
+            reduction(+:k) » crée un sous-total par thread."
+          - Le compilateur ne lit cette ligne qu’avec une option, « -fopenmp » pour GCC et Clang. Sans elle,
+            le programme reste correct, sur un seul thread. Les compilateurs que nous avons ici ne nous ont
+            pas permis de l’essayer en C++.
+        image:
+          fichier: 22-openmp.webp
+          credit: originale
+          alt: "Titre : une ligne au-dessus de la boucle. Deux petits programmes. En haut : #pragma omp parallel for,
+            puis for (int i = 1; i < m - 1; ++i). En bas : #pragma omp parallel for reduction(+:k), puis for
+            (int g = 0; g < n; ++g). Dessous : sans l’option, ligne ignorée."
+        enSavoirPlus: >-
+          ## Paquets fixes ou file
+
+
+          La clause « schedule » choisit le partage de la carte « équilibrage » :
+
+
+          - schedule(static): des paquets fixes, égaux
+
+          - schedule(dynamic): une file ; un thread libre prend le tour suivant
+
+          - schedule(dynamic, 10): la même file, par lots de 10 tours
+
+
+          Sans clause, le choix dépend du compilateur.
+
+
+          ## Ce qui est à toi, ce qui est à tous
+
+
+          Une variable créée avant la boucle est commune à tous les threads. Créée dans la boucle, elle est
+          privée. Beaucoup de courses critiques viennent d’une variable provisoire déclarée trop haut.
+
+
+          ## Ce que nous avons fait
+
+
+          Le compilateur de notre poste reconnaît la directive, mais la bibliothèque d’OpenMP lui manque. Nos
+          mesures de la plaque passent donc par Numba, qui utilise ici la bibliothèque OpenMP de Windows.
+      - motCle: threads ou processus ?
+        phrases:
+          - "Une boucle compilée sur un grand tableau commun : des threads, avec prange ou OpenMP. Rien n’est
+            copié."
+          - "Du code Python pur, avec peu de données à envoyer : des processus. Chaque tâche doit durer bien
+            plus que son envoi."
+          - "Un calcul déjà partagé par sa bibliothèque : rien du tout. Un grand produit « A @ B » occupe
+            souvent déjà plusieurs cœurs. Lancer huit processus qui utilisent chacun huit threads en met 64
+            sur huit cœurs : ils se gênent."
+        image:
+          fichier: 23-choisir.webp
+          credit: originale
+          alt: "Titre : lequel, pour quoi ? Trois lignes. Boucle compilée, un grand tableau : threads. Python pur, peu
+            de données : processus. Bibliothèque déjà partagée : rien à ajouter."
+        enSavoirPlus: >-
+          ## Trop de threads
+
+
+          La documentation de Numba donne cet exemple : 4 processus de 8 threads font 32 threads pour 8 cœurs.
+          Elle conseille 2 threads par processus, pour revenir à 8.
+
+
+          ## Cinq questions
+
+
+          - que partage-t-on : des lignes, des grains, des fichiers ?
+
+          - qui écrit où : chaque case a-t-elle un seul auteur ?
+
+          - combien d’octets faut-il envoyer ?
+
+          - combien dure une tâche, comparée à sa mise en route ?
+
+          - la bibliothèque partage-t-elle déjà ?
+
+
+          ## Un repère
+
+
+          Souvent, le meilleur partage est le plus extérieur : des simulations entières, une par réglage à
+          essayer. Elles n’ont rien à se dire. Aucune course, une seule attente, à la fin. Mais elles se
+          partagent encore la mémoire de l’ordinateur.
+    questions:
+      - question: Un collègue lance 8 threads Python sur une boucle Python pure et ne gagne rien. Un autre fait pareil
+          avec une fonction Numba « nogil=True », et gagne beaucoup. Pourquoi cette différence ?
+        reponse: "La boucle pure a besoin de l’interpréteur, et le GIL n’y laisse entrer qu’un thread à la fois. La
+          fonction Numba rend le verrou : les huit noyaux calculent vraiment ensemble."
+      - question: Une tâche dure 2 ms et demande d’envoyer 128 Mo à un autre processus, en 0,2 s. Faut-il des
+          processus ?
+        reponse: "Non : l’envoi dure 100 fois plus que le calcul. Il vaut mieux des threads, qui voient le même
+          tableau, avec un noyau compilé."
+      - question: Dans une boucle partagée, le thread calcule d’abord « d = T[i, j+1] − T[i, j] », avec un seul d
+          déclaré avant la boucle en C++. Quel est le danger ?
+        reponse: "La variable d est commune : un thread peut lire la valeur qu’un autre vient d’y écrire. C’est une
+          course critique. Déclaré dans la boucle, chaque thread a son propre d."
+  - titre: Mesurer le passage à l’échelle
+    introduction: La plaque et l’étang sont partagés, sans course critique. Il reste à les chronométrer avec 1, 2,
+      4, 8 puis 16 threads. Lequel des deux profite vraiment des huit cœurs, et où passe le temps perdu ?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: passage à l’échelle fort (strong scaling)
+        phrases:
+          - "On garde le même travail et on ajoute des threads : c’est le passage à l’échelle fort."
+          - "L’étang, 6,4 millions de grains, passe de 327 à 55 ms avec 8 threads : a = 5,9. La plaque d’un
+            million de nœuds passe de 0,38 à 0,11 ms par pas : a = 3,5. Celle de 16 millions de nœuds reste
+            autour de 18 ms : a = 1."
+          - "Même processeur, mêmes huit threads : le calcul change tout. Mais huit threads occupent-ils
+            vraiment huit cœurs ? Garde la question en tête."
+        image:
+          fichier: 24-fort.webp
+          credit: originale
+          alt: "Titre : même travail, plus de threads. Accélération de 1 à 8 threads. Tirets : partage parfait, jusqu’à
+            8. Étang, en vert : 5,9. Plaque d’un million de nœuds, en bleu : 3,5, avec un palier de 2 à 4
+            threads. Plaque de 16 millions, en rouge : 1."
+        enSavoirPlus: >-
+          ## D’un lancement à l’autre
+
+
+          Nous avons lancé le programme six fois, en deux moments de la nuit. Avec 8 threads, l’accélération a
+          été :
+
+
+          - l’étang: 5,8 à 6,1
+
+          - plaque, 1 million de nœuds: 3,5 à 3,6
+
+          - plaque, 16 millions: environ 1
+
+
+          ## Pourquoi un palier à 4 threads ?
+
+
+          La plaque d’un million de nœuds va 2 fois plus vite avec 2 threads, et encore 1,9 avec 4. Nous avons
+          noté où tournaient les threads pendant le calcul : Windows avait mis les quatre, le plus souvent,
+          sur deux ou trois cœurs. La carte « threads 9 à 16 » explique ce que cela coûte.
+
+
+          ## Combien d’essais ?
+
+
+          Dans chaque lancement, nous gardons le plus court de plusieurs groupes de pas, dans un ordre tiré au
+          hasard. Les premiers pas, plus lents, ne comptent pas.
+      - motCle: débit partagé (memory bandwidth)
+        phrases:
+          - "Les huit cœurs ont chacun leurs unités de calcul, mais une seule mémoire vive, avec un débit D :
+            environ 22 milliards d’octets par seconde au mieux ici."
+          - La grande plaque ne tient dans aucun cache. Chaque nœud fait voyager 24 octets. Pour 16 millions
+            de nœuds, il faut au moins 24 × 16 / 22 000 s, soit 17,5 ms.
+          - "Un seul cœur met déjà 18 ms. Il occupe presque tout le débit : les sept autres ne peuvent
+            qu’attendre leurs données."
+        formule: t ≥ octets / D
+        formuleTex: t \ge \dfrac{\text{octets}}{D}
+        image:
+          fichier: 25-memoire.webp
+          credit: originale
+          alt: "Titre : une seule route vers la mémoire. En haut, huit cœurs numérotés. Au milieu, un passage étroit :
+            22 milliards d’octets par seconde. En bas, la mémoire vive. Dessous : 1 thread, 18 ms ; 8 threads,
+            18,4 ms."
+        enSavoirPlus: >-
+          ## D’où viennent les 24 octets ?
+
+
+          - lire T: 8 octets
+
+          - charger N avant d’y écrire: 8 octets
+
+          - renvoyer N en mémoire: 8 octets
+
+
+          ## Le toit, avec huit cœurs
+
+
+          « Mesurer la performance et comprendre la mémoire » montrait un toit : la vitesse est bornée par le
+          calcul, ou par le débit. Huit cœurs relèvent la partie plate, celle du calcul. La pente, celle du
+          débit, ne bouge presque pas, et la plaque reste dessous.
+
+
+          ## Le débit mesuré
+
+
+          Un calcul très simple, a = b + q × c sur 16 millions de doubles, donne 21 milliards d’octets par
+          seconde avec un thread, et 22 au mieux avec plusieurs. On compte 32 octets par tour, avec la lecture
+          de a avant son écriture. Avec une seule barrette de mémoire, la limite théorique est 25,6.
+
+
+          ## Que faire ?
+
+
+          Moins voyager : faire plusieurs pas de temps sur une petite bande tant qu’elle est dans le cache, ou
+          stocker des nombres plus courts.
+      - motCle: threads 9 à 16 (hyper-threading)
+        phrases:
+          - Windows montre 16 processeurs, mais il n’y a que 8 cœurs. Chaque cœur peut suivre deux threads,
+            qui se partagent ses unités de calcul et ses caches.
+          - "Pour l’étang, deux threads sur un même cœur font 1,5 fois le travail d’un seul. Deux vrais cœurs
+            en font le double. Pour une plaque qui remplit le cache d’un cœur, deux threads y font même un peu
+            moins qu’un seul : 0,8 à 0,9 fois."
+          - Or c’est Windows qui place les threads. Pendant le pas de chaleur sur un million de nœuds, nos
+            huit threads n’occupaient que 4 à 6 cœurs. Les autres restaient libres.
+        image:
+          fichier: 26-seize.webp
+          credit: originale
+          alt: "Titre : deux threads, un cœur. Travail fait dans le même temps. Étang : un thread 1 ; deux sur le même
+            cœur 1,5 ; deux cœurs 2. Plaque dans le cache : un thread 1 ; deux sur le même cœur 0,9 ; deux
+            cœurs 2."
+        enSavoirPlus: >-
+          ## Fixer un thread par cœur
+
+
+          Un programme peut donner la liste des processeurs où il accepte de tourner : c’est l’affinité. Ici,
+          Windows numérote les deux processeurs d’un cœur l’un après l’autre : 0 et 1, puis 2 et 3. Nous avons
+          permis seulement 0, 2, 4, jusqu’à 14. Huit threads trouvent alors huit cœurs.
+
+
+          La norme OpenMP prévoit deux réglages pour cela, OMP_PLACES et OMP_PROC_BIND. La bibliothèque de
+          Microsoft que nous utilisons ne les propose pas.
+
+
+          ## Ce que cela change, avec 8 threads
+
+
+          - étang: a = 7 au lieu de 5,9
+
+          - plaque, 1 million de nœuds: 5,9 au lieu de 3,5
+
+          - plaque, 16 millions: toujours 1
+
+
+          ## Et 16 threads ?
+
+
+          Ils occupent forcément les huit cœurs. Sans aucun réglage, l’étang monte à a = 10,3 et la plaque
+          d’un million de nœuds à 5,5. La plaque de 100 × 100, elle, devient plus de deux fois plus lente que
+          sur un cœur.
+      - motCle: passage à l’échelle faible (weak scaling)
+        phrases:
+          - "Avec plus de cœurs, on veut souvent un calcul plus fin, pas seulement plus court. Passage à
+            l’échelle faible : chaque thread garde la même part, et le total grandit."
+          - "Idéalement, la durée ne change pas. Notre étang, 2 millions de grains par thread, passe de 102 à
+            135 ms avec 8 threads : e = 102/135, soit 76 %. Avec un thread par cœur : 113 ms, soit 90 %."
+          - La loi de Gustafson compte ainsi. s′ est la part séquentielle mesurée sur la machine à c cœurs.
+            Avec s′ = 10 % et c = 8, a = 7,3.
+        formule: a = s′ + (1 − s′) × c
+        formuleTex: a = s' + (1 - s')\,c
+        image:
+          fichier: 27-faible.webp
+          credit: originale
+          alt: "Titre : plus de threads, plus de travail. Deux barres de même durée, 100 s. 1 thread : 10 s rouges, 90 s
+            vertes. 8 threads : 10 s rouges, puis huit rangées vertes de 90 s. Dessous : un cœur mettrait 730
+            s, 7,3 fois plus."
+        enSavoirPlus: >-
+          ## D’où vient la formule ?
+
+
+          Le calcul dure 100 s sur 8 cœurs : 10 s séquentielles, puis 90 s où les huit travaillent. Un seul
+          cœur devrait faire :
+
+
+          = 10 + 90 × 8 = 730 s
+
+          730 / 100 = 7,3
+
+
+          ## Amdahl donnait 4,7. Qui a raison ?
+
+
+          Les deux. Dans 730 s sur un cœur, les 10 s séquentielles ne pèsent que 1,4 %. Avec s = 1,4 %, la loi
+          d’Amdahl donne aussi 7,3.
+
+
+          - Amdahl: le même calcul, plus vite
+
+          - Gustafson: un calcul plus grand, dans le même temps
+
+
+          En 1988, John Gustafson rapportait ainsi 1 016 à 1 021 sur 1 024 processeurs.
+
+
+          ## Et la plaque ?
+
+
+          Avec 4 millions de nœuds par thread, le pas passe de 3,7 à 38 ms. Le travail est 8 fois plus grand
+          et le débit reste le même : agrandir ne sauve pas un calcul limité par la mémoire.
+      - motCle: où passe le reste ?
+        phrases:
+          - "Reprenons la plaque d’un million de nœuds. Un cœur met 0,38 ms par pas. Huit fois moins ferait
+            0,048 ms. Huit threads mettent 0,109 ms : 3,5 fois plus vite. Il manque 0,061 ms."
+          - "Où est le reste ? D’abord dans le placement : huit threads sur 4 à 6 cœurs. Avec un thread par
+            cœur, le pas descend à 0,064 ms, soit presque 6 fois plus vite. Les trois quarts de la perte
+            venaient de là."
+          - "Restent 0,016 ms : les rendez-vous, des cœurs un peu moins rapides quand tous travaillent
+            (estimé), et une petite part inexpliquée. Avec 16 millions de nœuds, un seul cœur occupe déjà
+            presque tout le débit de la mémoire."
+        image:
+          fichier: 28-reponse.webp
+          credit: originale
+          alt: "Titre : un pas, 8 threads, 0,109 ms. Une barre en cinq morceaux. Partage parfait : 0,048 ms, en vert.
+            Placement des threads : 0,045, en orange. Rendez-vous : 0,003, en rouge. Cœurs moins rapides,
+            estimé : 0,007, en violet. Inconnu : 0,006, en gris."
+        enSavoirPlus: >-
+          ## Mesuré, estimé, inconnu
+
+
+          - partage parfait: 0,38 / 8 ≈ 0,048 ms
+
+          - placement, mesuré: 0,109 − 0,064 = 0,045 ms ; la cause est très probablement deux threads sur un
+          même cœur, sans preuve directe
+
+          - rendez-vous, par différence: chaque thread refait ses pas sans attendre, ni lire les rangées du
+          voisin ; 0,064 − 0,061 = 0,003 ms, à 0,002 près environ
+
+          - vitesse des cœurs, estimée: un calcul sans mémoire ralentit de 10 à 18 % ; avec 15 %, 0,048 × 0,15
+          = 0,007 ms
+
+          - inconnu: environ 0,006 ms, entre 0,004 et 0,008 selon l’estimation
+
+
+          ## Et la part séquentielle ?
+
+
+          Presque nulle : toute la boucle est partagée. Lue à l’envers, la loi d’Amdahl annoncerait pourtant
+          18 %.
+
+
+          ## Ce qu’on ferait maintenant
+
+
+          - placer un thread par cœur
+
+          - réunir plusieurs pas entre deux rendez-vous
+
+          - pour une très grande plaque, chercher plus de débit
+    questions:
+      - question: Un calcul prend 60 s avec 1 thread, 31 s avec 2, 30 s avec 4 et 30 s avec 8. Il parcourt de très
+          grands tableaux. Que soupçonner, et comment vérifier ?
+        reponse: "Le débit de la mémoire : deux cœurs suffisent à l’occuper. On calcule les octets transportés par
+          seconde et on les compare au débit mesuré. On peut aussi essayer un tableau qui tient dans le cache
+          : s’il passe bien à l’échelle, le soupçon se renforce."
+      - question: En passage à l’échelle faible, un calcul dure 50 s avec 1 thread et 62,5 s avec 8. Quelle est
+          l’efficacité ? Combien de travail les 8 threads font-ils par seconde, comparés à un seul ?
+        reponse: "L’efficacité vaut 50 / 62,5, soit 80 %. Le travail est 8 fois plus grand, fait en 1,25 fois plus de
+          temps : 8 / 1,25 = 6,4 fois plus de travail par seconde."
+      - question: Une brochure annonce « 12 fois plus vite avec 16 threads » sur un processeur de 8 cœurs. Quelles
+          deux questions poser ?
+        reponse: "Plus vite que quoi : le meilleur programme sur un seul cœur, ou un programme lent ? Et pour quel
+          calcul : peu de mémoire, comme l’étang, ou de grands tableaux, comme la plaque ?"

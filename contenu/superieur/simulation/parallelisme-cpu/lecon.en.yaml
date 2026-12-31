@@ -1,0 +1,1340 @@
+# Leçon en brouillon (vague 10, leçon H4, spécialisation).
+# Source : programme du parcours « Simulation et calcul scientifique »
+# (docs/superpowers/specs/2026-12-22-simulation/programme.yaml). Faits : références de sources.
+# Public : supérieur. Le lecteur lit des programmes et leurs résultats, il n’en écrit ni n’en lance aucun (aucun TP de code).
+# Frontière : cache, débit et modèle du toit dans H1 ; C++ dans H2 ; SIMD et Numba dans H3 ; GPU dans H5 ; MPI, échange de bords et calcul sur plusieurs machines dans H6.
+# Cas suivis : la plaque de H2 et H3 (r = 0,24, T, N, m, n) et l’étang de « Tirer au hasard » (terrain de 100 m sur 100 m).
+# Placement : par défaut Windows choisit (8 threads sur 4 à 6 cœurs) ; « un thread par cœur » = masque d’affinité 0x5555. Processeurs relevés pendant le vrai pas de chaleur.
+# Lettres : c nombre de threads (si possible un par cœur), t₁ et t_c durées, a accélération, e efficacité, s part séquentielle, s′ part mesurée sur c cœurs, D débit, I intensité.
+# Durées : i7-11800H (8 cœurs, 16 threads matériels, une seule barrette DDR4-3200), nuit du 27 décembre 2026, deux séries, poste calme (charge médiane 1 à 3 %) ;
+# minimum de chaque lancement, ordre tiré au hasard, puis médiane des six lancements (étang, plaque, boucle vide) ; jamais dans une sortie de programme. Numba 0.68.1, couche de threads « omp » (OpenMP de Microsoft).
+# Essais faits à part, non rejoués par verifier-code : course réelle, compteurs C++ (std::thread, std::atomic), GIL, processus. Directive OpenMP en C++ montrée, non compilée avec OpenMP.
+# Nombres : programmes de code/ et scripts/simulation/parallelisme-cpu.py. Schémas : scripts/figures-simulation.
+titre: Parallelism on the processor
+public: superieur
+matiere: simulation
+matiereLibelle: Simulation and scientific computing
+sujets:
+  - simulation
+ordre: 116
+langue: en
+statut: brouillon
+resume: Eight cores, and your calculation only goes three times faster. Learn to share work, to predict the
+  speedup, to keep two threads from writing to the same place, and to find out by measuring where the lost
+  time goes.
+sources:
+  - libelle: "Amdahl (1967), reprinted in 2007 · Validity of the Single Processor Approach: data housekeeping, two
+      processors on one memory, no equation"
+    url: https://www3.cs.stonybrook.edu/~rezaul/Spring-2019/CSE613/reading/Amdahl-1967.pdf
+  - libelle: "Gustafson (1988) · Reevaluating Amdahl’s Law: Amdahl’s formula, then the one where the work grows
+      with the machine"
+    url: http://www.johngustafson.net/pubs/pub13/amdahl.htm
+  - libelle: "OpenMP 5.0 · OMP_PLACES: pinning threads to cores"
+    url: https://www.openmp.org/spec-html/5.0/openmpse53.html
+  - libelle: "Microsoft · SetProcessAffinityMask: the list of processors allowed for a program"
+    url: https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setprocessaffinitymask
+  - libelle: "Livermore laboratory · OpenMP, for directive: sharing the loop, static and dynamic schedule"
+    url: https://hpc-tutorials.llnl.gov/openmp/do_for_directive/
+  - libelle: "Livermore laboratory · OpenMP, reduction clause: one private copy per thread, combined at the end"
+    url: https://hpc-tutorials.llnl.gov/openmp/reduction_clause/
+  - libelle: "cppreference · Multi-threaded executions and data races: simultaneous accesses and undefined behavior"
+    url: https://en.cppreference.com/w/cpp/language/multithread.html
+  - libelle: "Python · threading: only one thread runs Python code at a time, because of the GIL"
+    url: https://docs.python.org/3/library/threading.html
+  - libelle: "Python · multiprocessing: separate processes, spawn and forkserver start, pickled objects"
+    url: https://docs.python.org/3/library/multiprocessing.html
+  - libelle: "Python · Free threading: build without the GIL, extensions that re-enable it, single-thread cost"
+    url: https://docs.python.org/3/howto/free-threading-python.html
+  - libelle: "Python 3.14 · What’s new: the free-threaded build is officially supported"
+    url: https://docs.python.org/3/whatsnew/3.14.html
+  - libelle: "Numba · Automatic parallelization: prange, recognised reductions, example of a race condition"
+    url: https://numba.readthedocs.io/en/stable/user/parallel.html
+  - libelle: "Numba · The Threading Layers: tbb, omp and workqueue"
+    url: https://numba.readthedocs.io/en/stable/user/threading-layer.html
+  - libelle: "NumPy · Parallel random number generation: SeedSequence and spawn, one generator per task"
+    url: https://numpy.org/doc/stable/reference/random/parallel.html
+introduction: >-
+  Your heated plate is compiled, it uses SIMD, it is fast. Your processor has eight cores: you share the plate
+  between them and hope for eight times better. You get a little over three times better. Eight cores, only
+  three times faster. Where is the rest?
+
+
+  To find it, we follow two calculations. The plate reads and writes a lot of memory. The pond throws random
+  grains onto a field and counts those that land in the water: a lot of computing, almost no memory.
+
+
+  You will learn to cut a calculation into tasks, to calculate the maximum speedup, to recognise and fix a
+  race condition, to choose between threads and processes, and to read a scaling study. You have nothing to
+  write or install: each program is shown with its output.
+
+
+  You need Numba and SIMD, from “Compiled code, SIMD and Numba”, the memory bandwidth and the roofline from
+  “Measuring performance and understanding memory”, and the grains from “Random sampling: the Monte Carlo
+  method”.
+
+
+  The temperatures and the pond are invented. The durations come from a single computer, in December 2026:
+  elsewhere, they will be different.
+chapitres:
+  - titre: Sharing the work
+    introduction: The plate from “Compiled code, SIMD and Numba” is cooling, step after step, on a single core.
+      The processor has eight. The other seven are waiting. How can we give them work, and which work?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: thread
+        phrases:
+          - A core is a complete computing unit. Our processor contains eight.
+          - "An ordinary program follows a single list of instructions, in order: this is a thread. A single
+            thread only occupies one core at a time."
+          - To occupy eight cores, the program starts several threads. They move forward at the same time and
+            all see the same memory. The operating system, Windows here, places each thread on a core.
+        image:
+          fichier: 01-thread.webp
+          credit: originale
+          alt: "Title: one program, four threads. On the left, a single thread: four pieces of work in a row. On the
+            right, four threads side by side, one piece each. Below, a single box, shared memory."
+        enSavoirPlus: >-
+          ## Cores and SIMD
+
+
+          - SIMD: a single thread handles several numbers per instruction
+
+          - several cores: several threads each follow their own instructions
+
+
+          The two add up. Throughout this lesson, each thread already uses SIMD.
+
+
+          ## Eight or sixteen?
+
+
+          Windows shows 16 processors for our machine, an Intel Core i7-11800H. Each core can indeed follow
+          two threads at once. Yet there are only eight cores. The card “threads 9 to 16” measures what this
+          brings.
+
+
+          ## The word
+
+
+          A thread is one line of work that runs from start to end, like a thread through a fabric. Many
+          threads can run side by side.
+      - motCle: task
+        phrases:
+          - A task is a piece of work that a thread can do without waiting for the others.
+          - "For the plate, a new temperature only depends on the old ones. So we can cut the plate into
+            strips of rows: each thread reads T, the old values, and writes its strip of N, the new ones."
+          - "The program shares 1,000 rows between 8 threads. The two edges do not change: 998 rows remain, in
+            strips of 125 or 124."
+        code: code/01-bandes.py
+        image:
+          fichier: 02-bandes.webp
+          credit: originale
+          alt: "Title: one strip per thread. On the left, the plate T, old values, read by all. On the right, the plate
+            N cut into eight strips numbered 1 to 8, each written by one thread only."
+        enSavoirPlus: >-
+          ## Reading the output
+
+
+          Each line gives the first row of a strip, the last one, and how many there are. The end compares the
+          sum of the strips with the total: 998 and 998. No row is forgotten.
+
+
+          ## The borders
+
+
+          Thread 1 computes row 125. It needs row 126, which belongs to thread 2. This is not a problem: it
+          reads it in T, which nobody changes during this step.
+
+
+          ## What cannot be cut this way
+
+
+          Gauss-Seidel uses each new value at once. A strip would then wait for the end of the previous one.
+          The order of the calculation must change, for example with a chequerboard.
+
+
+          ## Why rows?
+
+
+          A row is contiguous in memory. Strips of columns would work too, but each thread would jump from row
+          to row.
+      - motCle: barrier
+        phrases:
+          - The next step reads the whole new plate. So nobody can start it before all the strips are finished.
+          - "This meeting point is called a barrier: each thread that arrives waits for the last one."
+          - The duration of a step is therefore that of the slowest thread. If one strip takes 10 ms and the
+            other seven 5 ms, the step takes 10 ms. Another program keeping one core busy is enough to delay
+            everyone.
+        image:
+          fichier: 03-barriere.webp
+          credit: originale
+          alt: "Title: everyone waits for the last one. Four green bars, one per thread, of different lengths. The
+            longest touches a vertical line, the barrier. The other three are followed by a striped area,
+            waiting."
+        enSavoirPlus: >-
+          ## How much waiting?
+
+
+          In the card’s example, seven threads wait 5 ms each:
+
+
+          = 7 × 5 = 35 ms
+
+
+          Those 35 ms of core time are paid for, but compute nothing. The useful work is 7 × 5 + 10 = 45 ms,
+          spread over 8 × 10 = 80 ms of cores.
+
+
+          ## Two calculations, two rhythms
+
+
+          - the plate: one barrier at each step, so thousands of them
+
+          - a Monte Carlo run: a single barrier, at the end, to gather the results
+
+
+          The fewer the meetings, the less waiting.
+      - motCle: load balancing
+        phrases:
+          - "Tasks do not always last the same time. Take 16 zones to simulate, which need 1, 2, 3… up to 16
+            ms, and 4 threads. The total is 136 ms: at best, 34 ms per thread."
+          - "Four fixed packets, in order, finish in 58 ms: the last one received the four longest zones."
+          - "With a shared queue, each free thread takes the next zone: 40 ms. If the longest go first: 34 ms."
+        code: code/02-file.py
+        image:
+          fichier: 04-file.webp
+          credit: originale
+          alt: "Title: 16 zones, 4 threads. Three groups of four horizontal bars. Fixed packets: 10, 26, 42 and 58 ms,
+            end at 58 ms. Shared queue: 28, 32, 36 and 40 ms, end at 40 ms. Longest first: four equal bars,
+            end at 34 ms."
+        enSavoirPlus: >-
+          ## Reading the output
+
+
+          Each list gives the time when each of the four threads finishes. The last value decides. These
+          durations are invented, and the queue in the program is a simulation: it costs nothing.
+
+
+          ## The downside of the queue
+
+
+          In a real program, taking a task from the queue costs a little time. Tiny tasks would spend their
+          lives queueing. Aim for many tasks, but much longer than this cost.
+
+
+          ## A useful bound
+
+
+          The longest task also sets a floor: here 16 ms, even with a thousand threads.
+
+
+          ## And the plate?
+
+
+          Its strips need the same work: fixed packets are suitable. A thread can still be slowed down by
+          another program.
+      - motCle: overhead
+        phrases:
+          - "Sharing has a cost too: waking the threads, giving them their share, waiting for the last one. On
+            our computer, a nearly empty loop shared between 8 threads already takes about 3 µs, that is 3
+            millionths of a second."
+          - "One step on a plate of 100 × 100 nodes takes about 2.8 µs on one core. With 8 threads: about 4.4
+            µs. It is longer."
+          - So we share long pieces. For a small plate, a single core is enough.
+        image:
+          fichier: 05-depart.webp
+          credit: originale
+          alt: "Title: a plate that is too small. Three bars, in µs. One core: 2.8. Eight threads: 4.4. Nearly empty
+            shared loop, 8 threads: 3. Below: share long pieces."
+        enSavoirPlus: >-
+          ## The conditions of all our measurements
+
+
+          - machine: Intel Core i7-11800H, 8 cores, a single 32 GB memory stick, Windows, December 2026
+
+          - versions: Python 3.13, NumPy 2.3.5, Numba 0.68.1
+
+          - calculations: the same doubles, all with SIMD
+
+          - duration: the shortest of each run
+
+
+          The computer was quiet: the other programs usually took less than 5% of the processor. For the pond
+          and the plate, we did six runs during the same night, and we give the middle value. Unless stated
+          otherwise, Windows chooses the cores.
+
+
+          ## A price that rises with the threads
+
+
+          The nearly empty loop took about:
+
+
+          - 2 threads: 1 µs
+
+          - 4 threads: 2 µs
+
+          - 8 threads: 3 µs
+
+          - 16 threads: 6 µs
+
+
+          A small plate costs more than this empty loop, probably because the threads also exchange numbers
+          there.
+    questions:
+      - question: A plate of 402 rows, edges included, is shared between 4 threads. How many rows does each one
+          compute?
+        reponse: "The two edge rows do not change: 400 remain. Each thread computes 100."
+      - question: Six tasks last 5, 5, 5, 5, 5 and 20 ms. We have 3 threads. Below which duration can we not go?
+        reponse: "The total is 45 ms, or 15 ms per thread. But the 20 ms task is done by a single thread. The floor is
+          therefore 20 ms. We can reach it: one thread takes the long one, the other two share the five short
+          ones, 15 and 10 ms."
+      - question: A colleague shares a loop lasting 2 µs between 8 threads. What will they probably observe on our
+          machine?
+        reponse: A slowdown. The overhead alone takes about 3 µs. It is better to share a larger loop, containing many
+          of these small loops.
+  - titre: Amdahl’s law
+    introduction: "Not everything can be shared. Reading a file, preparing the plate, writing the result: often, a
+      single thread does it. Does this small part really matter when we have many cores?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: speedup and efficiency
+        phrases:
+          - To judge a way of sharing, we compare two durations. t₁ is the duration on one core, t_c the
+            duration with c threads, one per core if possible.
+          - The speedup a says how many times faster we go. The efficiency e says what share of each core was
+            used.
+          - "Example: 80 s become 20 s with 8 cores. The speedup is 4, and the efficiency 4/8, or 50%. Half of
+            the cores’ time is lost."
+        formule: a = t₁ / t_c ; e = a / c
+        formuleTex: a = \dfrac{t_1}{t_c} \qquad e = \dfrac{a}{c}
+        image:
+          fichier: 06-acceleration.webp
+          credit: originale
+          alt: "Title: 8 cores, 4 times faster. Two bars: one core, 80 s; eight cores, 20 s. Below, eight cells for
+            eight cores: four full, useful, and four striped, lost. Efficiency 50%."
+        enSavoirPlus: >-
+          ## Core time
+
+
+          With 8 cores for 20 s, we pay for:
+
+
+          = 8 × 20 = 160 s of core time
+
+
+          The work only needed 80. The other 80 are the “rest” this lesson is looking for.
+
+
+          ## Can we go beyond c?
+
+
+          Yes, sometimes. Eight cores have eight times more L2 cache. A plate too large for a single one of
+          these caches can fit in the eight together: each node then arrives faster. This is called
+          superlinear speedup. It is rare, and often the sign of a badly chosen t₁.
+
+
+          ## Letters already taken
+
+
+          Elsewhere in the course, s is often a standard deviation and e a fixed number, 2.718. Here, e is the
+          efficiency and s will be the serial fraction.
+      - motCle: single-core baseline
+        phrases:
+          - Which duration should we take for t₁? That of the best program we have on a single core.
+          - A pure Python loop does one step on a million nodes in about 150 ms. Spread over 8 cores with no
+            loss at all, it would still take 19 ms. A compiled version takes about 0.4 ms, with a single core.
+          - Claiming “8 times faster” would be true, and misleading. First speed up one core, then share.
+        image:
+          fichier: 07-reference.webp
+          credit: originale
+          alt: "Title: beat one core first. Three bars on a logarithmic scale. Python, 1 core: 150 ms. Python, 8 cores,
+            perfect sharing: 19 ms. Compiled, 1 core: 0.4 ms."
+        enSavoirPlus: >-
+          ## Where do these durations come from?
+
+
+          They come from the same series as those in “Compiled code, SIMD and Numba”. This is a rule: t₁ and
+          t_c are measured on the same computer, in the same series.
+
+
+          C++ compiled for this processor goes down to 0.35 ms. We keep Numba on both sides of the comparison.
+
+
+          ## Our two baselines
+
+
+          - the plate: the ordinary Numba function, without sharing
+
+          - the pond: the Numba function called task after task
+
+
+          We keep the shorter of the two single-thread durations: without sharing, or with sharing among one
+          thread. On the small plate, the shareable version is about 1.3 times slower with one thread. Taking
+          it as t₁ would have inflated the speedup.
+
+
+          It takes 2.8 µs per step here, against 3.3 in the other lesson, where Python called the kernel at
+          each step.
+      - motCle: serial fraction
+        phrases:
+          - "A calculation takes 100 s on one core. For 10 s, it reads and prepares the data: only one thread
+            can do it. The remaining 90 s can be shared perfectly."
+          - The part that cannot be shared is the serial fraction, written s. Here, s = 10%.
+          - The simulator applies this simple model. With 8 cores, it finds 4.7 times faster. And with a
+            thousand? Predict, then try.
+        simulation: acceleration-maximale
+        image:
+          fichier: 08-prediction.webp
+          credit: originale
+          alt: "Title: 100 s of work. A bar in two pieces: 10 s, one thread only, in red; 90 s, to be shared, in green.
+            Below, a thousand small cells, a thousand cores, and a question mark."
+        enSavoirPlus: >-
+          ## What the model assumes
+
+
+          - the total work does not change when we add cores
+
+          - the shared part is divided exactly by the number of cores
+
+          - sharing and waiting cost nothing
+
+
+          No real program does better than this, apart from cache effects. Many do worse.
+
+
+          ## Reading the drawing
+
+
+          Both axes are logarithmic: each main tick multiplies by ten. The dashes show perfect sharing, where
+          100 cores go 100 times faster.
+
+
+          ## Ordinary serial parts
+
+
+          - reading the data, writing the results
+
+          - creating the arrays and the tasks
+
+          - gathering the partial results
+      - motCle: Amdahl’s law
+        phrases:
+          - "Take t₁ = 1 as the unit of time. The serial part lasts s, whatever the number of cores c. The
+            rest, 1 − s, is shared: it lasts (1 − s)/c."
+          - The speedup a is the old duration, 1, divided by the new one, s + (1 − s)/c.
+          - "With s = 0.10 and c = 8: 0.10 + 0.1125 = 0.2125, and 1/0.2125 = 4.7. The formula assumes a fixed
+            amount of work and perfect sharing of the rest."
+        formule: a = 1 / (s + (1 − s)/c)
+        formuleTex: a = \dfrac{1}{s + \dfrac{1-s}{c}}
+        image:
+          fichier: 09-amdahl.webp
+          credit: originale
+          alt: "Title: only the green part shrinks. Four bars. 1 core: 10 s red and 90 s green. 2 cores: 10 and 45. 4
+            cores: 10 and 22.5. 8 cores: 10 and 11.3. The red piece always keeps the same length."
+        enSavoirPlus: >-
+          ## An old article without a formula
+
+
+          Gene Amdahl presented this idea in 1967. His three-page text contains no equation. He estimates that
+          a share of data housekeeping, about 40% of the instructions at the time, can hardly be shared. The
+          formula bears his name, but it was written later.
+
+
+          He adds a remark on two processors sharing the same memory: under his assumptions, 1.8 times faster
+          and not 2, because they get in each other’s way there. Keep this idea for chapter 5.
+
+
+          ## The same formula, elsewhere
+
+
+          “Measuring performance and understanding memory” computed the possible gain by assuming an
+          instantaneous function. That is Amdahl’s law with an unlimited number of cores.
+      - motCle: upper limit 1/s
+        phrases:
+          - "When the number of cores grows without end, (1 − s)/c becomes almost zero. The serial part
+            remains: the speedup approaches 1/s without exceeding it."
+          - With s = 10%, the limit is 10. With 5%, it is 20. With 1%, it is 100.
+          - Reducing s is therefore sometimes better than buying cores. With 8 cores, going from 10 to 5%
+            raises the speedup from 4.7 to 5.9. Doubling the cores, from 8 to 16, gives 6.4.
+        formule: a < 1/s
+        formuleTex: a < \dfrac{1}{s}
+        image:
+          fichier: 10-plafond.webp
+          credit: originale
+          alt: "Speedup against the number of cores, from 1 to 1,000, logarithmic axes. A dashed line, perfect sharing.
+            Three curves flatten: 1% towards 100, 5% towards 20, 25% towards 4. Title: each curve has its
+            ceiling."
+        enSavoirPlus: >-
+          ## How many cores are useful?
+
+
+          With s = 10%, ten cores already give:
+
+
+          = 1 / (0.1 + 0.09) = 5.3
+
+
+          That is more than half of the limit. The next ones bring less and less.
+
+
+          ## Reading the law backwards
+
+
+          If a program goes 3 times faster with 8 cores, which serial fraction would explain it?
+
+
+          = (1/3 − 1/8) / (1 − 1/8)
+
+          ≈ 0.24
+
+
+          It would take 24% of serial work. But beware: this calculation does not prove that those 24% exist.
+          Memory that is too slow, or a late thread, give the same speedup. Chapter 5 looks for the real
+          causes.
+    questions:
+      - question: A program goes from 60 s to 12 s with 8 cores. What are its speedup and efficiency?
+        reponse: The speedup is 60/12 = 5. The efficiency is 5/8 = 0.625, or 62.5%.
+      - question: A simulation has 20% serial work. A colleague wants a 64-core computer to go 10 times faster. What
+          do you tell them?
+        reponse: With s = 0.2, the limit is 1/0.2 = 5, even with an unlimited number of cores. First reduce the serial
+          part, or compute a larger problem.
+      - question: An article reports a speedup of 7.8 with 8 cores, measured against a pure Python loop. Which
+          duration is missing to judge?
+        reponse: That of the best program on a single core, compiled for example. If it is already faster than the
+          8-core version, the sharing was useless.
+  - titre: Two writes to the same place
+    introduction: "The pond is well suited to sharing: each thread throws its grains and counts those that land in
+      the water. But a single total is needed at the end. What happens if they all add to the same counter?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: race condition
+        phrases:
+          - "“k += 1” hides three steps: read k, add 1, write k. Another thread can slip in between two steps."
+          - "The counter is 0. A reads 0. B reads 0 too. A writes 1, then B writes 1. Two grains counted, but
+            k = 1: one addition is lost. This is a race condition: the result depends on who goes first."
+          - The program replays step by step the 20 possible orders for two additions. Only two give 2; the
+            other 18 give 1.
+        code: code/03-course.py
+        image:
+          fichier: 11-course.webp
+          credit: originale
+          alt: "Title: one addition is lost. Three columns, thread A, k, thread B. k is 0. A reads 0, then B reads 0. A
+            writes 1: k is 1. B writes 1: k is still 1. Below: expected 2, got 1."
+        enSavoirPlus: >-
+          ## Reading the program
+
+
+          No real threads here: the function “jouer” (play) imitates two threads, A and B, in an order written
+          in advance. The output is therefore always the same.
+
+
+          - AAABBB: A does its three steps, then B; the count is right
+
+          - ABABAB: they alternate; one addition is lost
+
+          - vu (seen): what each thread has read and keeps to itself
+
+
+          ## 18 out of 20, is that a 90% risk?
+
+
+          No. These orders are not all equally likely. In reality, two threads rarely cross at the wrong
+          moment if their additions are spaced out. The fault can therefore stay hidden for a thousand tries,
+          then come out on the important day.
+
+
+          ## When is there a race?
+
+
+          It takes three things: the same cell, at least one write, and nothing that imposes an order.
+      - motCle: non-determinism
+        phrases:
+          - Here is a real trial, done separately. Eight threads add 1 to the same counter, ten million times
+            in all. The expected result is 10,000,000.
+          - We ran it eight times. The counter ended between 3,750,000 and 6,250,000, was never right, and
+            gave no error message.
+          - A result that changes from one run to the next, with the same data and the same seed, is a sign to
+            take seriously. A stable result, on the other hand, proves nothing.
+        image:
+          fichier: 12-essai.webp
+          credit: originale
+          alt: "Title: eight runs, same program. Eight red points: 3.75, 3.75, 5, 3.75, 5, 3.75, 5 and 6.25 million. A
+            green line at the top, at 10 million: the right answer."
+        enSavoirPlus: >-
+          ## Why such round numbers?
+
+
+          They are all multiples of 1,250,000, one thread’s share. The compiler probably kept k in a register
+          for the whole loop, then wrote it only once at the end. One thread reads k, counts its share,
+          writes; another overwrites this total.
+
+
+          So the race does not lose a few additions, but whole shares.
+
+
+          ## Why no checked program?
+
+
+          Its output would change at each publication. In C++, it is even undefined behaviour: the standard
+          promises nothing at all.
+
+
+          ## Our test code
+
+
+          In a shared Numba function, the counter was an array cell, c[0]. The Numba documentation warns that
+          this case is a race condition, and that the compiler may not see it.
+      - motCle: atomic operation
+        phrases:
+          - "First fix: forbid slipping in the middle. An atomic operation reads, adds and writes in a single
+            block. A lock does the same for several lines: one thread enters, the others wait."
+          - The count is right again. But the threads go through one by one. In our C++ test, an atomic
+            addition takes about 4.4 ns for a thread alone. With eight threads on the same counter, each one
+            waits about 80 ns per addition.
+          - Eight cores then do fewer additions per second than a single one.
+        image:
+          fichier: 13-atomique.webp
+          credit: originale
+          alt: "Title: only one goes through at a time. On the left, eight green dots, the threads, wait in front of a
+            gate. On the right, one cell, k. Below, two bars: one thread alone, 4.4 ns per addition; eight
+            threads, 80 ns each."
+        enSavoirPlus: >-
+          ## The count
+
+
+          In 80 ns, each of the eight threads does one addition:
+
+
+          = 80 / 8 = 10 ns per addition
+
+
+          A thread alone does one every 4.4 ns. Sharing this counter therefore loses time, instead of saving
+          it.
+
+
+          ## Why so slow?
+
+
+          To change a cell, a core must obtain its cache line for itself alone. With eight cores, it travels
+          constantly from one to the other.
+
+
+          ## When it is the right answer
+
+
+          - a lock: for a rare action, such as writing to a file
+
+          - an atomic operation: to take the number of the next task in a queue
+
+
+          The price no longer matters if each passage is followed by long work.
+
+
+          ## Our test
+
+
+          A small C++ program, 5 million additions per thread, nine tries per version, two series. It is not
+          shown: its durations change at each run.
+      - motCle: parallel reduction
+        phrases:
+          - "A better fix: stop sharing the counter. Each thread has its own, and counts without getting in
+            anyone’s way. At the end, we add up the eight subtotals."
+          - "This is a parallel reduction: many values are reduced to a single one, through subtotals. It
+            works for a sum, a product, a minimum or a maximum."
+          - Numba recognises “k += …” on a simple variable and creates the subtotals itself. Our trial then
+            gives exactly 10,000,000.
+        image:
+          fichier: 14-reduction.webp
+          credit: originale
+          alt: "Title: one subtotal each. Four green boxes, one per thread, with 19,911, 20,340, 19,921 and 20,019
+            grains. Four arrows meet in one box, 80,191. Below: a single meeting, at the end."
+        enSavoirPlus: >-
+          ## Why it is fast
+
+
+          For 10 million grains, the atomic operation needs 10 million guarded passages. The reduction only
+          needs 8, one per thread.
+
+
+          ## What the operation needs
+
+
+          We group the values differently: the operation must give the same result whatever the grouping.
+
+
+          - a + b + c: yes, on paper
+
+          - the largest: yes
+
+          - a − b − c: not as it stands; add up what is removed, then subtract once
+
+
+          ## And a mean?
+
+
+          A mean of means is wrong if the shares do not have the same size. Reduce the sum and the count, then
+          divide at the end.
+      - motCle: splitting and rounding
+        phrases:
+          - With whole numbers, any splitting gives the same total. With doubles, each addition rounds, and
+            the grouping matters.
+          - "The program adds a million temperatures in 1, 2, 4 then 8 pieces. The four sums start with
+            9,993,535.815294. The next three decimals change: 567, 903, 938 and 951."
+          - If the number of pieces follows the number of cores, the result therefore changes from one
+            computer to another. A fixed number of pieces avoids this.
+        code: code/04-reduction.py
+        image:
+          fichier: 15-arrondi.webp
+          credit: originale
+          alt: "Title: same sum, other roundings. Four lines, the last decimals after 9,993,535.815294: 1 piece, 567; 2
+            pieces, 903; 4 pieces, 938; 8 pieces, 951. A green line, correctly rounded sum: 931."
+        enSavoirPlus: >-
+          ## Reading the output
+
+
+          - c: the number of pieces
+
+          - fsum: “math.fsum” computes the sum of the doubles without losing bits on the way, then rounds
+          once; it is the reference
+
+
+          The program uses no threads: it does the subtotals one after another. The result would be the same
+          with real threads, if the subtotals are combined in the same order.
+
+
+          ## More pieces, more accuracy?
+
+
+          Here, the sum in a single piece is the furthest: 3.6 × 10⁻⁷ away, against 3 × 10⁻⁸ or less for the
+          others. This is common, because smaller subtotals round less. It is not a guarantee.
+
+
+          ## A fault or a rounding?
+
+
+          Compare the gap with a tolerance, as in “Compiled code, SIMD and Numba”. A race condition often
+          changes the first digits.
+      - motCle: one generator per task (spawn)
+        phrases:
+          - A random number generator has a state, which changes at each draw. Shared between threads, it
+            creates a race. So each task must have its own.
+          - "But not with the same seed: the first line of the program shows four tasks that all count 19,854
+            grains. It is the same trial, four times."
+          - “SeedSequence(2026).spawn(4)” draws four different starts from a single seed. The counts differ,
+            and the total gives 2,005 m² for a pond of 2,000 m².
+        code: code/05-graines.py
+        image:
+          fichier: 16-graines.webp
+          credit: originale
+          alt: "Title: four tasks, four generators. At the top, in red, same seed: 19,854 four times, a single trial. At
+            the bottom, in green, spawn: 19,911, 20,340, 19,921, 20,019, four trials."
+        enSavoirPlus: >-
+          ## False precision
+
+
+          With the same seed, 400,000 grains are only worth 100,000. The stated error would be half what it
+          should be, because it decreases like 1/√n.
+
+
+          = 400,000 / 100,000 = 4
+
+          √4 = 2
+
+
+          ## One seed per task, not per thread
+
+
+          The number of tasks is fixed in the program. The number of threads changes with the computer. By
+          attaching the generator to the task, the total stays the same with 1, 8 or 16 threads: we checked it
+          on 64 tasks.
+
+
+          ## And 2026, 2027, 2028…?
+
+
+          The NumPy documentation recommends spawn: it mixes the seed and the task number to make the
+          sequences independent, with very high probability.
+
+
+          ## The gap
+
+
+          The standard error is 10,000 × 0.4 / √400,000 ≈ 6 m². Finding a gap of 5 m² is normal.
+      - motCle: false sharing
+        phrases:
+          - "Let us give each thread its own counter, all stored side by side in an array. Nobody writes to a
+            neighbour’s: the result is right."
+          - Yet eight 8-byte counters fit in a single cache line. Each write forces the other cores to fetch
+            this line again. This is false sharing.
+          - "In our atomic C++ test: 80 ns per addition with counters side by side, and 8 ns with counters
+            spaced 512 bytes apart. Ten times longer, for the same calculation."
+        image:
+          fichier: 17-faux-partage.webp
+          credit: originale
+          alt: "Title: right, but slow. At the top, eight counters side by side, numbered 1 to 8, in a single red frame,
+            one cache line: 80 ns per addition. At the bottom, separate counters, each in its own green frame,
+            one line each: 8 ns per addition."
+        enSavoirPlus: >-
+          ## A flaw invisible in the text
+
+
+          The program is correct, and the compiler says nothing. Only a measurement shows it: the efficiency
+          is very poor, for no visible reason.
+
+
+          ## With ordinary writes
+
+
+          The gap is smaller when the addition is not atomic: 4 to 5 ns against 2. The processor can then hold
+          its writes for a moment before publishing them.
+
+
+          ## The remedy
+
+
+          - a local variable: each thread counts at home, then writes only once; this is what a reduction does
+
+          - space: at least one cache line between two counters
+
+
+          ## And the plate?
+
+
+          Two neighbouring strips may share a cache line at their border. A single line for hundreds of rows:
+          the effect should be negligible. We have not measured it.
+    questions:
+      - question: Two threads each do “k += 1”, just once, on the same k, which is 5. Which final values are possible?
+        reponse: "7 if one finishes before the other starts. 6 if both read 5 before either has written: one addition
+          is lost."
+      - question: In the heat step, eight threads read T at the same time. Is this a race condition?
+        reponse: No. At least one write to the same cell is needed. Here, nobody writes to T during the step, and each
+          cell of N is written by a single thread.
+      - question: A Monte Carlo program gives exactly the same total on all eight tasks. Is this good news?
+        reponse: "No. Eight independent trials almost always give different counts. The tasks probably received the
+          same seed: there is only one trial, done eight times."
+  - titre: Threads, processes and OpenMP
+    introduction: "You know what to share, and how to gather the results. Now the computer must be told. In
+      Python, starting eight threads is not always enough: sometimes, nothing goes faster. Why, and what can
+      be done?"
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: process
+        phrases:
+          - A process is a running program, with its own memory. Threads live inside a process and share that
+            memory.
+          - Two processes cannot see each other’s arrays. There is no race condition between their variables,
+            but data must be sent from one to the other, by copying.
+          - On our computer, Python takes about 0.4 s to start eight processes, and 0.2 s to send a 128 MB
+            array to one of them.
+        image:
+          fichier: 18-processus.webp
+          credit: originale
+          alt: "Title: one memory, or several. On the left, one process: a large box with one memory and three threads.
+            On the right, two processes: two boxes, each with its own memory; an arrow between them, copy."
+        enSavoirPlus: >-
+          ## When copying costs nothing
+
+
+          A pond task receives a seed and a number of grains, then returns a count. A few bytes travel:
+          processes are very suitable.
+
+
+          The plate needs neighbouring rows at each step. Sending them each time needs some organisation,
+          which another lesson studies, on computing with several machines.
+
+
+          ## How does a process start?
+
+
+          On Windows and macOS, Python starts a brand new interpreter, which reloads the program and its
+          libraries. This is safe, but slow. On Linux, since Python 3.14, a server process prepares the new
+          ones.
+
+
+          ## Shared memory all the same
+
+
+          Processes can share a block of memory if we ask for it explicitly. Race conditions then come back
+          with it.
+      - motCle: interpreter lock (GIL)
+        phrases:
+          - "Ordinary Python has a single lock, the GIL: only one thread at a time runs Python code. The
+            others wait their turn."
+          - "Our trial shares out 16 pure Python loops. One thread: about 2.4 s. With 8 threads: 2.3 or 2.8 s,
+            depending on the series. No real gain."
+          - "With 8 processes already running, each has its own interpreter and its own lock: 0.6 to 0.7 s.
+            Start-up included: 1 s."
+        image:
+          fichier: 19-gil.webp
+          credit: originale
+          alt: "Title: 16 pure Python loops. Four bars. One thread: 2.4 s. 8 threads: 2.3 to 2.8 s. 8 processes,
+            start-up included: 1 s. 8 processes already running: 0.6 to 0.7 s."
+        enSavoirPlus: >-
+          ## Our measurements, two series of three tries
+
+
+          - one thread: 2.4 to 3.0 s
+
+          - 2 threads: 2.4 to 2.7 s
+
+          - 8 threads: 2.3 to 3.7 s
+
+          - 8 processes ready: 0.6 to 0.7 s
+
+          - 8 processes, start-up included: 1.0 to 1.2 s
+
+
+          ## Why only 3.5 to 3.8 times?
+
+
+          = 2.45 / 0.70 = 3.5
+
+          2.41 / 0.63 ≈ 3.8
+
+
+          These loops hardly use memory. We did not look for the cause of this loss. And compared with a
+          compiled version, it all remains very slow.
+
+
+          ## Does the GIL protect against races?
+
+
+          Not your program. Another thread can take over between the read and the write of “k += 1”.
+
+
+          ## When threads help anyway
+
+
+          When they are waiting: for a disk, a network. A waiting thread gives the lock back.
+      - motCle: working outside the GIL
+        phrases:
+          - "A compiled kernel does not need the interpreter: it can give the lock back while it computes.
+            Numba does this with “nogil=True”, and so do many NumPy functions."
+          - "Simple Python threads are then enough. This is how we run the pond: 8 threads, each calling the
+            same compiled kernel with its own generator."
+          - There is also a Python without the GIL, called “free-threaded”. It has been officially supported
+            since version 3.14, but remains a separate installation.
+        image:
+          fichier: 20-sans-gil.webp
+          credit: originale
+          alt: "Title: release the lock, then compute. Four lines, one per thread. On each, a small red square, Python
+            with the lock, shifted from line to line; then a long green bar, compiled kernel. The green bars
+            run together."
+        enSavoirPlus: >-
+          ## Python without the GIL, end of 2026
+
+
+          The Python documentation says this:
+
+
+          - arrival: as an experiment in version 3.13, officially supported in 3.14
+
+          - speed of a single thread: about 1 to 8% slower depending on the machine
+
+          - libraries: a C extension that is not ready turns the GIL back on, with a warning
+
+
+          We have not tried it. It does not remove race conditions: with it, several threads really run Python
+          at the same time.
+
+
+          ## Why “nogil” is not automatic
+
+
+          Giving the lock back is a promise: the kernel will not touch any Python object. It is also up to you
+          to check that two threads do not write to the same array.
+      - motCle: prange, shared loop
+        phrases:
+          - "With Numba, one word changes: “range” becomes “prange”, and “parallel=True” allows it. The turns
+            of the i loop are then shared between the threads."
+          - "The first kernel is the heat step: each row i is written by a single thread. Usual result: 4 °C
+            at the centre, 24 around it."
+          - "The second counts the nodes above 1 °C, with “k += …”: a reduction. It finds 5. Numba trusts you:
+            it is up to you to check that the turns are independent."
+        code: code/06-prange.py
+        image:
+          fichier: 21-prange.webp
+          credit: originale
+          alt: "Title: one word more. A four-line program: @njit(parallel=True), then for i in prange(1, m-1), in green;
+            for j in range(1, n-1); N[i, j] = … Below: one row i, one thread."
+        enSavoirPlus: >-
+          ## Why the i loop, and not j?
+
+
+          Sharing i gives 998 whole rows: a single start-up per step. Sharing j inside would need one per row,
+          998 times more.
+
+
+          ## Does the result depend on the number of threads?
+
+
+          Not for these two kernels. Each node goes through the same operations, in the same order. And k adds
+          whole numbers. A sum of doubles would change in its last bits.
+
+
+          ## Who does the work?
+
+
+          Numba relies on a library of threads: TBB, OpenMP, or a small system that comes with it,
+          “workqueue”. On our computer, it chose OpenMP.
+
+
+          ## The words of the program
+
+
+          - chauds (hot): counts the hot nodes
+
+          - seuil (threshold): the temperature to exceed
+
+          - T.flat[i]: cell i of the plate, read as a ribbon
+      - motCle: OpenMP
+        phrases:
+          - In C, C++ and Fortran, a loop is often shared with OpenMP. A special line, the directive, goes
+            just above the loop.
+          - “#pragma omp parallel for” starts the threads, shares the turns between them, then waits for the
+            last one. “reduction(+:k)” creates one subtotal per thread.
+          - The compiler only reads this line with an option, “-fopenmp” for GCC and Clang. Without it, the
+            program stays correct, on a single thread. The compilers we have here did not let us try it in
+            C++.
+        image:
+          fichier: 22-openmp.webp
+          credit: originale
+          alt: "Title: one line above the loop. Two small programs. At the top: #pragma omp parallel for, then for (int
+            i = 1; i < m - 1; ++i). At the bottom: #pragma omp parallel for reduction(+:k), then for (int g =
+            0; g < n; ++g). Below: without the option, line ignored."
+        enSavoirPlus: >-
+          ## Fixed packets or a queue
+
+
+          The “schedule” clause chooses the sharing from the “load balancing” card:
+
+
+          - schedule(static): fixed, equal packets
+
+          - schedule(dynamic): a queue; a free thread takes the next turn
+
+          - schedule(dynamic, 10): the same queue, in batches of 10 turns
+
+
+          Without a clause, the choice depends on the compiler.
+
+
+          ## What is yours, what is everyone’s
+
+
+          A variable created before the loop is common to all threads. Created inside the loop, it is private.
+          Many race conditions come from a temporary variable declared too high up.
+
+
+          ## What we did
+
+
+          The compiler on our computer recognises the directive, but it lacks the OpenMP library. Our plate
+          measurements therefore go through Numba, which here uses the Windows OpenMP library.
+      - motCle: threads or processes?
+        phrases:
+          - "A compiled loop on a large common array: threads, with prange or OpenMP. Nothing is copied."
+          - "Pure Python code, with little data to send: processes. Each task must last much longer than its
+            sending."
+          - "A calculation already shared by its library: nothing at all. A large product “A @ B” often
+            already occupies several cores. Starting eight processes that each use eight threads puts 64 on
+            eight cores: they get in each other’s way."
+        image:
+          fichier: 23-choisir.webp
+          credit: originale
+          alt: "Title: which one, for what? Three rows. Compiled loop, one large array: threads. Pure Python, little
+            data: processes. Library already shared: nothing to add."
+        enSavoirPlus: >-
+          ## Too many threads
+
+
+          The Numba documentation gives this example: 4 processes of 8 threads make 32 threads for 8 cores. It
+          recommends 2 threads per process, to come back to 8.
+
+
+          ## Five questions
+
+
+          - what is shared: rows, grains, files?
+
+          - who writes where: does each cell have a single author?
+
+          - how many bytes must be sent?
+
+          - how long does a task last, compared with its start-up?
+
+          - does the library already share?
+
+
+          ## A rule of thumb
+
+
+          Often, the best sharing is the outermost: whole simulations, one per setting to try. They have
+          nothing to tell each other. No race, a single wait, at the end. But they still share the computer’s
+          memory.
+    questions:
+      - question: A colleague starts 8 Python threads on a pure Python loop and gains nothing. Another does the same
+          with a Numba function “nogil=True”, and gains a lot. Why this difference?
+        reponse: "The pure loop needs the interpreter, and the GIL lets only one thread in at a time. The Numba
+          function gives the lock back: the eight kernels really compute together."
+      - question: A task lasts 2 ms and needs 128 MB sent to another process, in 0.2 s. Should we use processes?
+        reponse: "No: the sending lasts 100 times longer than the calculation. Threads are better, since they see the
+          same array, with a compiled kernel."
+      - question: In a shared loop, each thread first computes “d = T[i, j+1] − T[i, j]”, with a single d declared
+          before the loop in C++. What is the danger?
+        reponse: "The variable d is common: a thread can read the value another has just written there. This is a race
+          condition. Declared inside the loop, each thread has its own d."
+  - titre: Measuring how it scales
+    introduction: The plate and the pond are shared, with no race condition. Now we time them with 1, 2, 4, 8 then
+      16 threads. Which of the two really benefits from the eight cores, and where does the lost time go?
+    ensemble:
+      type: mosaique
+    cartes:
+      - motCle: strong scaling
+        phrases:
+          - "We keep the same work and add threads: this is strong scaling."
+          - "The pond, 6.4 million grains, goes from 327 to 55 ms with 8 threads: a = 5.9. The plate of one
+            million nodes goes from 0.38 to 0.11 ms per step: a = 3.5. The one with 16 million nodes stays
+            around 18 ms: a = 1."
+          - "Same processor, same eight threads: the calculation changes everything. But do eight threads
+            really occupy eight cores? Keep the question in mind."
+        image:
+          fichier: 24-fort.webp
+          credit: originale
+          alt: "Title: same work, more threads. Speedup from 1 to 8 threads. Dashes: perfect sharing, up to 8. Pond, in
+            green: 5.9. Plate of one million nodes, in blue: 3.5, with a plateau from 2 to 4 threads. Plate of
+            16 million, in red: 1."
+        enSavoirPlus: >-
+          ## From one run to another
+
+
+          We ran the program six times, at two moments of the night. With 8 threads, the speedup was:
+
+
+          - the pond: 5.8 to 6.1
+
+          - plate, 1 million nodes: 3.5 to 3.6
+
+          - plate, 16 million: about 1
+
+
+          ## Why a plateau at 4 threads?
+
+
+          The plate of one million nodes goes 2 times faster with 2 threads, and still 1.9 with 4. We noted
+          where the threads were running during the calculation: Windows had put all four, most of the time,
+          on two or three cores. The “threads 9 to 16” card explains what this costs.
+
+
+          ## How many tries?
+
+
+          In each run, we keep the shortest of several groups of steps, in random order. The first steps,
+          which are slower, do not count.
+      - motCle: shared bandwidth
+        phrases:
+          - "The eight cores each have their own computing units, but a single main memory, with a bandwidth
+            D: about 22 billion bytes per second at best here."
+          - The large plate does not fit in any cache. Each node moves 24 bytes. For 16 million nodes, it
+            takes at least 24 × 16 / 22,000 s, or 17.5 ms.
+          - "A single core already takes 18 ms. It uses almost all the bandwidth: the other seven can only
+            wait for their data."
+        formule: t ≥ bytes / D
+        formuleTex: t \ge \dfrac{\text{bytes}}{D}
+        image:
+          fichier: 25-memoire.webp
+          credit: originale
+          alt: "Title: a single road to the memory. At the top, eight numbered cores. In the middle, a narrow passage:
+            22 billion bytes per second. At the bottom, main memory. Below: 1 thread, 18 ms; 8 threads, 18.4
+            ms."
+        enSavoirPlus: >-
+          ## Where do the 24 bytes come from?
+
+
+          - reading T: 8 bytes
+
+          - loading N before writing to it: 8 bytes
+
+          - sending N back to memory: 8 bytes
+
+
+          ## The roof, with eight cores
+
+
+          “Measuring performance and understanding memory” showed a roof: the speed is bounded by the
+          computing, or by the bandwidth. Eight cores raise the flat part, the computing. The slope, the
+          bandwidth, hardly moves, and the plate stays under it.
+
+
+          ## The measured bandwidth
+
+
+          A very simple calculation, a = b + q × c on 16 million doubles, gives 21 billion bytes per second
+          with one thread, and 22 at best with several. We count 32 bytes per turn, including the read of a
+          before it is written. With a single memory stick, the theoretical limit is 25.6.
+
+
+          ## What can be done?
+
+
+          Travel less: do several time steps on a small strip while it is in the cache, or store shorter
+          numbers.
+      - motCle: threads 9 to 16 (hyper-threading)
+        phrases:
+          - Windows shows 16 processors, but there are only 8 cores. Each core can follow two threads, which
+            share its computing units and its caches.
+          - "For the pond, two threads on the same core do 1.5 times the work of one. Two real cores do twice
+            as much. For a plate that fills a core’s cache, two threads there even do slightly less than one
+            alone: 0.8 to 0.9 times."
+          - Yet it is Windows that places the threads. During the heat step on a million nodes, our eight
+            threads occupied only 4 to 6 cores. The others stayed free.
+        image:
+          fichier: 26-seize.webp
+          credit: originale
+          alt: "Title: two threads, one core. Work done in the same time. Pond: one thread 1; two on the same core 1.5;
+            two cores 2. Plate in the cache: one thread 1; two on the same core 0.9; two cores 2."
+        enSavoirPlus: >-
+          ## Pinning one thread to each core
+
+
+          A program can give the list of processors on which it agrees to run: this is affinity. Here, Windows
+          numbers the two processors of a core one after the other: 0 and 1, then 2 and 3. We allowed only 0,
+          2, 4, up to 14. Eight threads then find eight cores.
+
+
+          The OpenMP standard has two settings for this, OMP_PLACES and OMP_PROC_BIND. The Microsoft library
+          we use does not offer them.
+
+
+          ## What it changes, with 8 threads
+
+
+          - pond: a = 7 instead of 5.9
+
+          - plate, 1 million nodes: 5.9 instead of 3.5
+
+          - plate, 16 million: still 1
+
+
+          ## What about 16 threads?
+
+
+          They necessarily occupy all eight cores. With no setting at all, the pond rises to a = 10.3 and the
+          plate of one million nodes to 5.5. The 100 × 100 plate becomes more than twice as slow as on one
+          core.
+      - motCle: weak scaling
+        phrases:
+          - "With more cores, we often want a finer calculation, not just a shorter one. Weak scaling: each
+            thread keeps the same share, and the total grows."
+          - "Ideally, the duration does not change. Our pond, 2 million grains per thread, goes from 102 to
+            135 ms with 8 threads: e = 102/135, or 76%. With one thread per core: 113 ms, or 90%."
+          - Gustafson’s law counts this way. s′ is the serial fraction measured on the machine with c cores.
+            With s′ = 10% and c = 8, a = 7.3.
+        formule: a = s′ + (1 − s′) × c
+        formuleTex: a = s' + (1 - s')\,c
+        image:
+          fichier: 27-faible.webp
+          credit: originale
+          alt: "Title: more threads, more work. Two bars of the same duration, 100 s. 1 thread: 10 s red, 90 s green. 8
+            threads: 10 s red, then eight green rows of 90 s. Below: one core would take 730 s, 7.3 times
+            longer."
+        enSavoirPlus: >-
+          ## Where does the formula come from?
+
+
+          The calculation lasts 100 s on 8 cores: 10 s serial, then 90 s with all eight working. A single core
+          would have to do:
+
+
+          = 10 + 90 × 8 = 730 s
+
+          730 / 100 = 7.3
+
+
+          ## Amdahl gave 4.7. Who is right?
+
+
+          Both. In 730 s on one core, the 10 serial seconds only weigh 1.4%. With s = 1.4%, Amdahl’s law also
+          gives 7.3.
+
+
+          - Amdahl: the same calculation, faster
+
+          - Gustafson: a larger calculation, in the same time
+
+
+          In 1988, John Gustafson reported 1,016 to 1,021 on 1,024 processors in this way.
+
+
+          ## And the plate?
+
+
+          With 4 million nodes per thread, the step goes from 3.7 to 38 ms. The work is 8 times larger and the
+          bandwidth stays the same: enlarging does not save a calculation limited by memory.
+      - motCle: where does the rest go?
+        phrases:
+          - "Back to the plate of one million nodes. One core takes 0.38 ms per step. Eight times less would
+            be 0.048 ms. Eight threads take 0.109 ms: 3.5 times faster. 0.061 ms are missing."
+          - "Where is the rest? First, in the placement: eight threads on 4 to 6 cores. With one thread per
+            core, the step goes down to 0.064 ms, or almost 6 times faster. Three quarters of the loss came
+            from this."
+          - "This leaves 0.016 ms: the meetings, cores that run a little slower when all are working
+            (estimated), and a small unexplained part. With 16 million nodes, a single core already takes up
+            almost all of the memory bandwidth."
+        image:
+          fichier: 28-reponse.webp
+          credit: originale
+          alt: "Title: one step, 8 threads, 0.109 ms. A bar in five pieces. Perfect sharing: 0.048 ms, in green. Thread
+            placement: 0.045, in orange. Meetings: 0.003, in red. Slower cores, estimated: 0.007, in purple.
+            Unknown: 0.006, in grey."
+        enSavoirPlus: >-
+          ## Measured, estimated, unknown
+
+
+          - perfect sharing: 0.38 / 8 ≈ 0.048 ms
+
+          - placement, measured: 0.109 − 0.064 = 0.045 ms; the cause is very probably two threads on the same
+          core, without direct proof
+
+          - meetings, by difference: each thread repeats its steps without waiting, or reading its neighbour’s
+          rows; 0.064 − 0.061 = 0.003 ms, give or take about 0.002
+
+          - speed of the cores, estimated: a calculation without memory slows down by 10 to 18%; with 15%,
+          0.048 × 0.15 = 0.007 ms
+
+          - unknown: about 0.006 ms, between 0.004 and 0.008 depending on the estimate
+
+
+          ## And the serial fraction?
+
+
+          Almost zero: the whole loop is shared. Yet Amdahl’s law read backwards would suggest 18%.
+
+
+          ## What we would do now
+
+
+          - place one thread per core
+
+          - group several steps between two meetings
+
+          - for a very large plate, look for more bandwidth
+    questions:
+      - question: A calculation takes 60 s with 1 thread, 31 s with 2, 30 s with 4 and 30 s with 8. It goes through
+          very large arrays. What should we suspect, and how can we check?
+        reponse: "Memory bandwidth: two cores are enough to use it up. Compute the bytes moved per second and compare
+          them with the measured bandwidth. We can also try an array that fits in the cache: if it scales
+          well, the suspicion grows stronger."
+      - question: In weak scaling, a calculation lasts 50 s with 1 thread and 62.5 s with 8. What is the efficiency?
+          How much work do the 8 threads do per second, compared with one?
+        reponse: "The efficiency is 50 / 62.5, or 80%. The work is 8 times larger, done in 1.25 times longer: 8 / 1.25
+          = 6.4 times more work per second."
+      - question: A brochure claims “12 times faster with 16 threads” on an 8-core processor. Which two questions
+          should you ask?
+        reponse: "Faster than what: the best program on a single core, or a slow program? And for which calculation:
+          little memory, like the pond, or large arrays, like the plate?"
