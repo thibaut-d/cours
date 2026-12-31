@@ -11,7 +11,8 @@ par l’auteur le même jour. Vague 2 écrite et relue (14 leçons en brouillon)
 écrite et relue (13 leçons en brouillon), à lire par l’auteur : le tronc commun est complet, 59 leçons. Vague 5
 écrite et relue (12 leçons en brouillon), à lire par l’auteur. Vague 6
 écrite et relue (14 leçons en brouillon), à lire par l’auteur. Vagues 7 (14 leçons) et 8 (8 leçons)
-écrites et relues, en brouillon, à lire par l’auteur. Vague 9 en cours, 7 leçons sur 8 en brouillon ; vague 10 commencée. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
+écrites et relues, en brouillon, à lire par l’auteur. Vagues 9 (8 leçons) et 10 (3 leçons)
+écrites et relues, en brouillon : les 118 leçons du parcours sont écrites, à lire par l’auteur. L’auteur a demandé de poursuivre en autonomie : pas d’arrêt entre les vagues.**
 
 - [Une première simulation, de bout en bout](../contenu/superieur/simulation/premiere-simulation/lecon.yaml) (D1)
 - [Différences finies pour la diffusion](../contenu/superieur/simulation/differences-finies-et-diffusion/lecon.yaml) (E2)
@@ -28,6 +29,7 @@ Vague 6 prévue : S4 72, F5 73, A7 74, K3 75, X1 76, K4 77, K5 78, K6 79, R2 80,
 Vague 7 prévue : P7 86, L5 87, E4 88, E5 89, E6 90, E7 91, E8 92, E9 93, E10 94, E11 95, H2 96, H3 97, J4 98, J11 99.
 Vague 8 prévue : S6 100, T5 101, T6 102, T7 103, A5 104, A6 105, J9 106, J10 107.
 Vague 9 prévue : X2 108, X3 109, X4 110, X5 111, X6 112, X7 113, J12 114, J13 115.
+Vague 10 : H4 116, H5 117, H6 118.
 
 ## Documents
 
@@ -91,8 +93,9 @@ le tout. Ne jamais modifier à la main syllabus.md, graphe.md, competences.md ou
 - [x] Vague 9, lot 1 : X2, X5
 - [x] Vague 9, lot 2 : X3, X4, X7
 - [x] Vague 9, lot 3 : J12, J13
-- [ ] Vague 9, fin : X6, en correction
-- [ ] Vague 10 : H4, H5, H6
+- [x] Vague 9, lot 4 : X6
+- [x] Vague 10 : H4, H5, H6. L’auteur a accepté le 31 décembre 2026 les outils mpi4py, impi-rt, CuPy et les bibliothèques CUDA (PyPI), hors du dépôt
+- [x] Durées de « C++ pour le calcul » (H2) et « Code compilé, SIMD et Numba » (H3) remesurées au calme le 27 décembre 2026
 - [x] Aucun TP de code (décision de l’auteur, 26 décembre 2026) : « Python pour calculer » et 53 autres leçons en ligne reformulées, 264 passages. Le lecteur n’a plus rien à installer, à écrire ni à lancer
 
 ## Décisions

@@ -63,7 +63,7 @@ dans la fiche et retirer le rappel actif. Une fiche de planification ne vaut pas
 - [ ] Vague 2 faite le 23 décembre : 14 leçons, modéliser et calculer, en brouillon, relues par un agent distinct. À valider par l’auteur.
 - [ ] Vague 3 faite le 23 décembre : 14 leçons, simuler, en brouillon, relues par un agent distinct. À valider par l’auteur.
 - [ ] Vague 4 faite le 23 décembre : 13 leçons, ajuster et valider, en brouillon, relues par un agent distinct. Le tronc commun est complet. À valider par l’auteur.
-- Vague 5 faite (mesure et incertitude, 12 leçons), vague 6 faite (observer et reconstruire, 14 leçons), vague 7 faite (simulation physique, 14 leçons), vague 8 faite (commande, énergie et hasard, 8 leçons), vagues 9 et 10 en cours, à la demande de l’auteur de poursuivre en autonomie.
+- Vague 5 faite (mesure et incertitude, 12 leçons), vague 6 faite (observer et reconstruire, 14 leçons), vague 7 faite (simulation physique, 14 leçons), vague 8 faite (commande, énergie et hasard, 8 leçons), vague 9 faite (simulation et apprentissage, 8 leçons), vague 10 faite (calcul parallèle, 3 leçons) : les 118 leçons sont écrites et relues, en brouillon, à lire par l’auteur.
 
 ## Lumière, optique et image, collège et lycée (2026-12-22)
 

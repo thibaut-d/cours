@@ -351,6 +351,7 @@ Lot 3 : une heure de départ et un seuil de prix qui venaient du pas d’une heu
 | 2 | X7, jumeaux numériques scientifiques | 28 | 3 | 1 | 17 |
 | 3 | J12, projet : jumeau numérique | 28 | 3 | 1 | 19 |
 | 3 | J13, projet : solveur contre modèle neuronal | 28 | 3 | 1 | 17 |
+| 4 | X6, découvrir des lois | 28 | 4 | 1 | 13 |
 
 Lot 1 : une « pire erreur » jugée sur trop peu de cas (X2, X5), un gain de temps mesuré contre un rival trop lent (X2). Même défaut
 dans H2 (vague 7, lot 5) : C++ comparé à une version NumPy qui n’était pas la meilleure.
@@ -360,6 +361,22 @@ du duel, et un rival simple mal réglé, qui égale le filtre une fois corrigé 
 
 Lot 3 : un gagnant désigné par un arrondi, et une réponse qui ne valait pas pour une maison dont les murs gardent la chaleur (J12) ; 278
 essais du solveur faits d’avance et non comptés, qui changent le gagnant à 10 000 journées (J13).
+
+Lot 4 : un essai plus loin était censé révéler toute fausse loi, ce qui est faux quand la loi trouvée a un terme en trop (X6).
+
+### Mesures de la vague 10
+
+| Lot | Leçon | Cartes | Programmes | Simulateurs | Points relevés |
+| --- | --- | --- | --- | --- | --- |
+| 1 | H4, parallélisme sur processeur | 28 | 7 | 1 | 17, en deux relectures |
+| 1 | H5, calcul sur GPU | 26 | 4 | 1 | 14 |
+| 1 | H6, calcul distribué et MPI | 26 | 6 | 1 | 13 |
+
+Durées : celles de H2 et H3, déjà en ligne, avaient été mesurées sur un poste chargé et étaient jusqu’à six fois trop longues. Une
+durée publiée se mesure au calme, à deux moments différents, un seul programme à la fois. H4 mélangeait deux règles, la plus courte
+durée et la durée habituelle. H6 tirait une conclusion d’un essai qui changeait à chaque lancement, et confondait aller plus vite et
+bien employer chaque machine. La première version de H5, corrigée avant publication, donnait des durées provisoires jamais mesurées ; elle
+montrait aussi l’échec d’une méthode avec un seuil que la méthode de comparaison manquait également.
 
 ## Circuit d’une leçon
 
