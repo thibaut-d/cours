@@ -98,17 +98,17 @@ def plaque(q, K, comment):
 boucle, ligne, autre = (plaque(41, K, c) for c in ("python", "numpy", "autre"))
 ecart_autre = np.abs(autre - ligne).max()
 
-# Modèle du simulateur : temps par nœud = transport + calcul / voies, en ns.
-CALCUL, TRANSPORT = F(12, 10), {"petite": F(4, 10), "grande": F(35, 10)}
+# Modèle du simulateur : temps par nœud = le plus long de (cache + calcul / voies) et de la mémoire, en ns.
+CALCUL, CACHE, MEMOIRE = F(6, 10), F(3, 10), {"petite": F(0), "grande": F(11, 10)}
 modele = []
-for plaque, t in TRANSPORT.items():
+for plaque, t in MEMOIRE.items():
     for w in (1, 2, 4, 8):
-        ns = t + CALCUL / w
-        modele.append({"plaque": plaque, "voies": w, "ns": float(ns), "gain": round(float((t + CALCUL) / ns), 3), "noeuds": math.floor(20 / ns)})
+        ns = max(CACHE + CALCUL / w, t)
+        modele.append({"plaque": plaque, "voies": w, "ns": float(ns), "gain": round(float(max(CACHE + CALCUL, t) / ns), 3), "noeuds": math.floor(20 / ns)})
 
-# Nombre de pas à partir duquel compiler rembourse 8 s de préparation (durées arrondies, en s).
-seuil = lambda avant, apres: round(float(F(3) / (F(avant) - F(apres))))
-seuils = {"petite": seuil("0.00005", "0.000006"), "million": seuil("0.010", "0.004"), "million_une_ligne": seuil("0.060", "0.004"), "grande": seuil("0.180", "0.070")}
+# Nombre de pas à partir duquel compiler rembourse 2 s de préparation (durées arrondies, en s).
+seuil = lambda avant, apres: round(float(F(2) / (F(avant) - F(apres))))
+seuils = {"petite": seuil("0.000031", "0.0000033"), "million": seuil("0.003", "0.0004"), "million_une_ligne": seuil("0.014", "0.0004"), "grande": seuil("0.050", "0.018")}
 
 print(json.dumps({
     "sommes": sommes, "exacte": exacte,

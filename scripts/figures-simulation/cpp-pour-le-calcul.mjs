@@ -43,8 +43,8 @@ A['05-compiler'] = titre('translate once, run many times') + Bx(30, 170, 190, 13
   Bx(300, 170, 200, 130, ciel, bleu) + T(400, 247, 'compiler', { c: bleu, s: 38 }) + Fl(510, 235, 572, 235, gris) + Bx(580, 170, 190, 130, menthe, vert) + rangees([[675, 225, 'mur.exe'], [675, 272, 'ready']], { c: vert, s: 34 }) +
   Fl(675, 310, 675, 400, vert) + Code(675, 450, '5.77 8.84', { a: 'middle', s: 38, c: vert }) + T(675, 500, 'result', { s: 34 }) + Fl(400, 310, 400, 400, rouge) + rangees([[375, 450, 'wrong type:'], [375, 500, 'stop here']], { c: rouge, s: 38 });
 
-A['06-options'] = titre('same text, other translation') + Code(50, 150, '-O0', { s: 42, c: rouge }) + T(150, 150, 'word for word', { ...S, s: 36 }) + barre(50, 172, 20 * 24, 80, rouge, peche) + T(552, 227, '20 ms', { ...S, c: rouge, s: 46 }) +
-  Code(50, 335, '-O2', { s: 42, c: vert }) + T(150, 335, 'reorganised', { ...S, s: 36 }) + barre(50, 357, 3 * 24, 80, vert, menthe) + T(145, 412, '3 ms', { ...S, c: vert, s: 46 }) + T(400, 495, 'one step, a million nodes', { s: 34 }) +
+A['06-options'] = titre('same text, other translation') + Code(50, 150, '-O0', { s: 42, c: rouge }) + T(150, 150, 'word for word', { ...S, s: 36 }) + barre(50, 172, 12 * 42, 80, rouge, peche) + T(572, 227, '12 ms', { ...S, c: rouge, s: 46 }) +
+  Code(50, 335, '-O2', { s: 42, c: vert }) + T(150, 335, 'reorganised', { ...S, s: 36 }) + barre(50, 357, 0.5 * 42, 80, vert, menthe) + T(94, 412, '0.5 ms', { ...S, c: vert, s: 46 }) + T(400, 495, 'one step, a million nodes', { s: 34 }) +
   Code(50, 565, '-march=native', { s: 34, c: violet }) + T(330, 565, 'for this processor only', { ...S, s: 34 });
 
 A['07-fast-math'] = titre('the compiler does algebra') + Bx(170, 95, 460, 80, '#f1f5fb', clair) + Code(400, 147, 'c = (n - s) - y;', { a: 'middle', s: 42 }) + Fl(290, 185, 210, 245, vert) + Fl(510, 185, 590, 245, rouge) +
@@ -130,9 +130,9 @@ A['13-signature'] = titre('one line tells all') + Bx(30, 130, 740, 100, '#f1f5fb
     T(400, 525, '4 + 4 × 24 = 100', { s: 42 }) + T(400, 575, 'r = 0.24, below the limit 0.25', { s: 34 });
 }
 { // durées
-  const v = [['Python loops', 500, rouge, peche], ['NumPy, one line', 50, violet, lilas], ['NumPy, arrays reused', 25, violet, lilas], ['NumPy, strips of 16 rows', 8, violet, lilas], ['C++, by columns', 12, bleu, ciel], ['C++, by rows', 3, vert, menthe]], w = (x) => 235 * Math.log10(x);
+  const v = [['Python loops', 150, rouge, peche], ['NumPy, one line', 14, violet, lilas], ['NumPy, arrays reused', 3.5, violet, lilas], ['NumPy, strips of 16 rows', 3, violet, lilas], ['C++, by columns', 5, bleu, ciel], ['C++, by rows', 0.5, vert, menthe]], w = (x) => 225 * Math.log10(x / 0.1);
   A['22-durees'] = titre('one step, a million nodes') + v.map(([, x, c, f], i) => barre(35, 126 + i * 72, w(x), 28, c, f)).join('') + v.map(([n, x, c], i) => T(35, 117 + i * 72, `${n}: ${x} ms`, { ...S, c, s: 32 })).join('') + T(400, 580, 'log scale: ten times longer, one more notch', { s: 30 }) +
-    [10, 100].map((x) => Lg(35 + w(x), 535, 35 + w(x), 548, gris, 4)).join('') + Lg(35, 541, 35 + w(1000), 541, gris, 3);
+    [1, 10, 100].map((x) => Lg(35 + w(x), 535, 35 + w(x), 548, gris, 4)).join('') + Lg(35, 541, 35 + w(200), 541, gris, 3);
 }
 { // hors limites
   const p = 115, x = (i) => 60 + i * p;

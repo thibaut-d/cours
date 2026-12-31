@@ -1,5 +1,5 @@
 import { r, encre, bleu, ciel, gris, clair, vert, rouge, violet, menthe, peche, lilas, T, Lg, Bx, Pt, Ch, Fl, Code, repere, repereLog, suite, croix, coche } from './outils.mjs';
-import { CALCUL, TRANSPORT, parNoeud } from '../../src/lib/simulateurs/lecons/code-compile-et-simd.ts';
+import { CACHE, CALCUL, parNoeud } from '../../src/lib/simulateurs/lecons/code-compile-et-simd.ts';
 
 // Couleurs : Python en rouge, NumPy en violet, code compilé en vert, mémoire et transport en bleu.
 // Les durées en ms sont des mesures notées (décembre 2026), pas des calculs du script.
@@ -32,7 +32,7 @@ A['03-type'] = titre('what does a + b mean?') + Bx(30, 100, 390, 400, peche, rou
   [0, 1, 2, 3].map((i) => Bx(75, 175 + i * 80, 300, 60, '#fff', i === 2 ? vert : rouge, 10)).join('') + rangees(['which types?', 'choose', 'add', 'put in a box'].map((t, i) => [225, 217 + i * 80, t, i === 2 ? vert : encre]), { s: 34 }) +
   Bx(505, 335, 220, 60, '#fff', vert, 10) + T(615, 377, 'add', { c: vert, s: 34 }) + T(400, 560, 'types known before the run', { c: vert, s: 38 });
 { // durées NumPy
-  const v = [['Python loops, lists', 400, rouge, peche], ['NumPy, one line', 60, violet, lilas], ['NumPy, arrays reused', 30, violet, lilas], ['NumPy, in strips', 10, violet, lilas]], w = (x) => 250 * Math.log10(x);
+  const v = [['Python loops, lists', 150, rouge, peche], ['NumPy, one line', 14, violet, lilas], ['NumPy, arrays reused', 3.5, violet, lilas], ['NumPy, in strips', 3, violet, lilas]], w = (x) => 250 * Math.log10(x);
   A['04-numpy'] = titre('one step, a million nodes') + v.map(([, x, c, f], i) => barre(35, 149 + i * 102, w(x), 42, c, f)).join('') + v.map(([n, x, c], i) => T(35, 134 + i * 102, `${n}: ${x} ms`, { ...S, c, s: 36 })).join('') +
     Lg(35, 533, 35 + w(1000), 533, gris, 3) + [1, 10, 100, 1000].map((x) => Lg(35 + w(x), 525, 35 + w(x), 541, gris, 4)).join('') + T(400, 582, 'log scale: ten times longer, one more notch', { s: 30 });
 }
@@ -45,9 +45,9 @@ A['03-type'] = titre('what does a + b mean?') + Bx(30, 100, 390, 400, peche, rou
 A['06-jit'] = titre('translate at the first call') + Bx(30, 130, 210, 130, peche, rouge) + mono([[135, 185, '@njit'], [135, 230, 'def pas']], { a: 'middle', s: 36 }) + Fl(248, 195, 292, 195, gris) + Bx(300, 130, 200, 130, ciel, bleu) + rangees([[400, 185, 'types:'], [400, 230, 'float64']], { c: bleu, s: 36 }) + Fl(508, 195, 552, 195, gris) +
   Bx(560, 130, 210, 130, menthe, vert) + rangees([[665, 185, 'processor'], [665, 230, 'code, kept']], { c: vert, s: 36 }) + T(400, 325, 'first call: the whole chain', { c: gris, s: 38 }) + Bx(30, 410, 330, 100, '#fff', vert) + T(195, 472, 'next calls', { c: vert, s: 40 }) + Ch([[368, 460], [665, 460], [665, 290]], vert, 8) + Fl(665, 330, 665, 270, vert, 8) + T(515, 520, 'straight there', { c: vert, s: 34 });
 { // premier appel
-  const u = 72;
-  A['07-premier-appel'] = titre('the first call pays') + T(40, 135, 'first call: 1 to 9 s', { ...S, c: rouge, s: 40 }) + barre(40, 155, 9 * u, 85, peche, peche) + barre(40, 155, u, 85, rouge, peche) + `<rect x="${40 + u}" y="155" width="${8 * u}" height="85" fill="none" stroke="${rouge}" stroke-width="4" stroke-dasharray="12 10"/>` + T(745, 135, 'compile, then compute', { ...G, s: 32 }) +
-    T(40, 310, 'another function: 0.1 to 0.5 s', { ...S, c: orange, s: 40 }) + barre(40, 330, 0.5 * u, 70, orange, sable) + T(40, 475, 'next call: 0.004 s', { ...S, c: vert, s: 40 }) + Lg(42, 498, 42, 552, vert, 4) + T(75, 537, 'too thin to see', { ...S, c: gris, s: 32 });
+  const u = 640;
+  A['07-premier-appel'] = titre('the first call pays') + T(40, 135, 'first call: 1 s', { ...S, c: rouge, s: 40 }) + barre(40, 155, u, 85, rouge, peche) + T(745, 135, 'compile, then compute', { ...G, s: 32 }) +
+    T(40, 310, 'another function: 0.1 s', { ...S, c: orange, s: 40 }) + barre(40, 330, 0.1 * u, 70, orange, sable) + T(40, 475, 'next call: 0.001 s', { ...S, c: vert, s: 40 }) + Lg(42, 498, 42, 552, vert, 4) + T(75, 537, 'too thin to see', { ...S, c: gris, s: 32 });
 }
 A['08-types-figes'] = titre('one version per type') + [110, 235, 380].map((y, i) => Bx(30, y, 330, 95, i < 2 ? ciel : lilas, i < 2 ? bleu : violet)).join('') + rangees([[195, 150, 'float64', bleu], [195, 190, '5 × 6'], [195, 275, 'float64', bleu], [195, 315, '1000 × 1000'], [195, 420, 'float32', violet], [195, 460, '5 × 6']], { s: 34 }) +
   Fl(370, 157, 500, 200, bleu) + Fl(370, 282, 500, 240, bleu) + Fl(370, 427, 500, 427, violet) + Bx(510, 165, 260, 110, menthe, vert) + Bx(510, 372, 260, 110, menthe, vert) + rangees([[640, 233, 'version 1'], [640, 440, 'version 2']], { c: vert, s: 40 }) + T(400, 560, 'new type, new translation', { s: 40 });
@@ -56,9 +56,9 @@ A['09-accepte'] = titre('what njit accepts') + Bx(30, 105, 355, 400, menthe, ver
 A['10-bornes'] = titre('same text, other safety') + Array.from({ length: 5 }, (_, i) => case_(60 + i * 85, 110, 82, 80, ciel, bleu)).join('') + rayures(488, 110, 252, 80) + rangees([0, 1, 2, 3, 4].map((i) => [101 + i * 85, 163, String(i)]), { c: bleu, s: 36 }) + Bx(610, 120, 116, 60, '#fff', rouge, 8) + Code(668, 162, 'T[7]', { a: 'middle', c: rouge, s: 34 }) +
   [[235, menthe, vert], [345, peche, rouge], [455, menthe, vert]].map(([y, f, c]) => Bx(40, y, 720, 92, f, c, 10)).join('') + rangees([[65, 293, 'Python']], { a: 'start', s: 34 }) + mono([[65, 403, '@njit'], [65, 513, 'boundscheck=True']], { s: 34 }) + Code(735, 293, 'IndexError', { a: 'end', c: vert, s: 34 }) + Code(735, 513, 'IndexError', { a: 'end', c: vert, s: 34 }) + T(735, 403, 'nothing is promised', { ...G, c: rouge, s: 34 });
 { // seuil
-  const R = repere(0, 1500, 0, 16, { x: 110, y: 110, l: 640, h: 360 }), c = 3 / 0.006;
-  A['11-rentable'] = titre('when does compiling pay?') + R.axes + Lg(R.X(c), R.Y(c / 100), R.X(c), R.Y(0), gris, 4, '8 10') + Ch([R.p(0, 0), R.p(1500, 15)], violet, 7) + Ch([R.p(0, 3), R.p(1500, 9)], vert, 7) + Pt(R.X(c), R.Y(c / 100), encre, 11) +
-    T(610, 150, 'NumPy, strips', { ...G, c: violet, s: 34 }) + T(745, 345, 'Numba', { ...G, c: vert, s: 34 }) + rangees([[95, R.Y(0) + 10, '0'], [95, R.Y(3) + 10, '3 s'], [95, R.Y(15) + 10, '15 s']], { a: 'end', s: 32 }) + T(R.X(c), 515, '500', { s: 38 }) + T(112, 515, '0', { s: 32, c: gris }) + T(720, 515, '1,500', { s: 32, c: gris }) + T(430, 570, 'number of steps', { s: 36 });
+  const R = repere(0, 1500, 0, 5, { x: 110, y: 110, l: 640, h: 360 }), c = 2 / 0.0026;
+  A['11-rentable'] = titre('when does compiling pay?') + R.axes + Lg(R.X(c), R.Y(c * 0.003), R.X(c), R.Y(0), gris, 4, '8 10') + Ch([R.p(0, 0), R.p(1500, 4.5)], violet, 7) + Ch([R.p(0, 2), R.p(1500, 2.6)], vert, 7) + Pt(R.X(c), R.Y(c * 0.003), encre, 11) +
+    T(610, 150, 'NumPy, strips', { ...G, c: violet, s: 34 }) + T(745, 345, 'Numba', { ...G, c: vert, s: 34 }) + rangees([[95, R.Y(0) + 10, '0'], [95, R.Y(2) + 10, '2 s'], [95, R.Y(4) + 10, '4 s']], { a: 'end', s: 32 }) + T(R.X(c), 515, '770', { s: 38 }) + T(112, 515, '0', { s: 32, c: gris }) + T(720, 515, '1,500', { s: 32, c: gris }) + T(430, 570, 'number of steps', { s: 36 });
 }
 { // simd
   const p = 100, l = (y, v, f, c) => v.map((_, i) => case_(250 + i * p, y, p, 76, f, c)).join(''), t = (y, v, c) => v.map((x, i) => [300 + i * p, y + 52, x, c]);
@@ -75,10 +75,10 @@ A['10-bornes'] = titre('same text, other safety') + Array.from({ length: 5 }, (_
 }
 A['15-gain'] = titre('eight lanes, eight times faster?', 42) + Bx(30, 130, 220, 290, ciel, bleu) + T(140, 180, 'memory', { c: bleu, s: 38 }) + Array.from({ length: 12 }, (_, i) => case_(55 + (i % 3) * 58, 205 + Math.floor(i / 3) * 48, 52, 42, '#fff', bleu)).join('') + Fl(260, 275, 400, 275, bleu, 12) + T(330, 240, 'transport', { c: bleu, s: 30 }) +
   Bx(410, 130, 360, 290, menthe, vert) + T(590, 180, 'processor', { c: vert, s: 38 }) + Array.from({ length: 8 }, (_, i) => case_(432 + i * 40, 235, 38, 80, '#fff', vert)).join('') + T(590, 375, 'compute: 8 lanes', { c: vert, s: 36 }) + T(400, 540, '?', { s: 90, c: rouge });
-{ // transport et calcul : petite plaque seulement, la mosaïque du chapitre se voit avant l’essai du simulateur
-  const u = 330, x0 = 40, v = [['1 lane', 0, 1], ['2 lanes', 0, 2], ['4 lanes', 0, 4], ['8 lanes', 0, 8]];
-  A['16-memoire'] = titre('small plate: time for one node', 42) + v.map(([, p, w], i) => { const y = 128 + i * 104, t = TRANSPORT[p] * u; return barre(x0, y + 14, t, 46, bleu, ciel) + `<rect x="${r(x0 + t)}" y="${y + 14}" width="${r((CALCUL / w) * u)}" height="46" fill="${vert}"/>`; }).join('') +
-    v.map(([n, p, w], i) => T(x0, 128 + i * 104, n, { ...S, s: 34 }) + T(x0 + parNoeud(2, p, w) * u + 16, 128 + i * 104 + 49, `${parNoeud(2, p, w).toFixed(2)} ns`, { ...S, s: 34 })).join('') + case_(120, 543, 38, 32, ciel, bleu) + case_(430, 543, 38, 32, vert, vert) + rangees([[170, 571, 'transport', bleu], [480, 571, 'calculation', vert]], { a: 'start', s: 34 });
+{ // cache et calcul : petite plaque seulement, la mosaïque du chapitre se voit avant l’essai du simulateur
+  const u = 580, x0 = 40, v = [['1 lane', 0, 1], ['2 lanes', 0, 2], ['4 lanes', 0, 4], ['8 lanes', 0, 8]];
+  A['16-memoire'] = titre('small plate: time for one node', 42) + v.map(([, p, w], i) => { const y = 128 + i * 104, t = CACHE * u; return barre(x0, y + 14, t, 46, bleu, ciel) + `<rect x="${r(x0 + t)}" y="${y + 14}" width="${r((CALCUL / w) * u)}" height="46" fill="${vert}"/>`; }).join('') +
+    v.map(([n, p, w], i) => T(x0, 128 + i * 104, n, { ...S, s: 34 }) + T(x0 + parNoeud(2, p, w) * u + 16, 128 + i * 104 + 49, `${parNoeud(2, p, w).toFixed(2)} ns`, { ...S, s: 34 })).join('') + case_(120, 543, 38, 32, ciel, bleu) + case_(430, 543, 38, 32, vert, vert) + rangees([[170, 571, 'cache', bleu], [480, 571, 'calculation', vert]], { a: 'start', s: 34 });
 }
 { // somme par voies
   const R = repere(0.5, 4.5, 12.482, 12.504, { x: 60, y: 100, l: 690, h: 390 }), v = [[1, 12.485], [2, 12.493], [4, 12.501], [8, 12.5]];
@@ -128,8 +128,8 @@ A['24-memes-bits'] = titre('same operations, same bits') + ['Python', 'NumPy', '
     mono([[205, 330, '@njit', vert], [595, 330, 'fastmath=True', rouge]], { a: 'middle', s: 36 }) + rangees([[205, 395, '999 values'], [595, 395, '1000 values']], { s: 38 }) + rangees([[205, 470, 'mean 20.0', vert], [595, 470, 'mean nan', rouge]], { s: 46 }) + T(400, 565, 'no message', { s: 40 });
 }
 { // réponse
-  const u = 58;
+  const u = 190;
   A['28-reponse'] = titre('keep Python, compile the kernel', 42) + [[25, lilas, violet], [285, menthe, vert], [545, lilas, violet]].map(([x, f, c]) => Bx(x + 8, 105, 210, 125, f, c)).join('') + rangees([[138, 157, 'Python', violet], [138, 202, 'prepares'], [398, 157, 'compiled', vert], [398, 202, 'computes'], [658, 157, 'Python', violet], [658, 202, 'plots']], { s: 36 }) + Fl(248, 167, 290, 167, gris, 6) + Fl(508, 167, 550, 167, gris, 6) +
-    T(400, 300, 'a million nodes, one step:', { s: 36 }) + barre(40, 325, 10 * u, 62, violet, lilas) + barre(40, 415, 4 * u, 62, vert, menthe) + rangees([[60, 367, 'best NumPy: 10 ms', violet]], { a: 'start', s: 36 }) + T(60 + 4 * u, 458, 'compiled: 4 ms', { ...S, c: vert, s: 36 }) + T(400, 560, 'same bits, checked', { s: 42 });
+    T(400, 300, 'a million nodes, one step:', { s: 36 }) + barre(40, 325, 3 * u, 62, violet, lilas) + barre(40, 415, 0.4 * u, 62, vert, menthe) + rangees([[60, 367, 'best NumPy: 3 ms', violet]], { a: 'start', s: 36 }) + T(60 + 0.4 * u, 458, 'compiled: 0.4 ms', { ...S, c: vert, s: 36 }) + T(400, 560, 'same bits, checked', { s: 42 });
 }
 export default A;

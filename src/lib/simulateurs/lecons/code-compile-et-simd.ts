@@ -2,16 +2,19 @@ import type { Langue } from '../../libelles.ts';
 import { choix, nombre, type Definition, type Resultat } from '../types.ts';
 
 /**
- * Modèle calé sur nos mesures arrondies (i7-11800H), en nanosecondes par nœud. Code compilé : transport + calcul / voies.
- * `petite` : 100 × 100 nœuds, la plaque tient dans le cache L2 ; `grande` : 4 000 × 4 000, elle n’y tient pas.
+ * Modèle calé sur nos mesures arrondies (i7-11800H), en nanosecondes par nœud.
+ * Code compilé : le plus long de deux temps, cœur (cache + calcul / voies) et mémoire principale.
+ * `petite` : 100 × 100 nœuds, la plaque tient dans le cache L2 ; `grande` : 4 000 × 4 000, elle ne tient dans aucun cache.
  */
-export const CALCUL = 1.2, TRANSPORT = [0.4, 3.5], PYTHON = [240, 400], NUMPY = [5, 30];
+export const CALCUL = 0.6, CACHE = 0.3, MEMOIRE = [0, 1.1], PYTHON = [110, 170], NUMPY = [3.2, 7.5];
 /** Durée montrée (ns), nœuds montrés. */
-export const DUREE = 20, NOEUDS = 40;
+export const DUREE = 20, NOEUDS = 60;
 export type Programme = 0 | 1 | 2;
 
+/** Temps du cœur seul : lire et écrire dans le cache, puis calculer. */
+export const coeur = (voies: number) => CACHE + CALCUL / voies;
 export const parNoeud = (programme: Programme, plaque: number, voies: number) =>
-  programme === 0 ? PYTHON[plaque]! : programme === 1 ? NUMPY[plaque]! : TRANSPORT[plaque]! + CALCUL / voies;
+  programme === 0 ? PYTHON[plaque]! : programme === 1 ? NUMPY[plaque]! : Math.max(coeur(voies), MEMOIRE[plaque]!);
 /** Nœuds entiers terminés après `t` ns. */
 export const termines = (ns: number, t: number) => Math.floor(t / ns + 1e-9);
 
@@ -27,10 +30,10 @@ function calculer(programme: Programme, plaque: number, voies: number, langue: L
   const nom = fr ? ['Boucle Python', 'NumPy, tableaux réutilisés', 'Code compilé'][programme]! : ['Python loop', 'NumPy, arrays reused', 'Compiled code'][programme]!;
   const ou = fr ? ['petite plaque', 'grande plaque'][plaque]! : ['small plate', 'large plate'][plaque]!;
   const large = fr ? (voies === 1 ? 'un double à la fois' : `${voies} doubles à la fois`) : voies === 1 ? 'one double at a time' : `${voies} doubles at a time`;
-  const chiffres = compile ? 2 : 0;
+  const chiffres = [0, 1, 2][programme]!, vite = seul / ns > 1.05;
   const detail = compile && voies > 1
-    ? (fr ? ` Calcul ${e(CALCUL / voies)} ns, transport ${e(TRANSPORT[plaque]!)} ns. C’est ${e(seul / ns, 1)} fois plus vite qu’un double à la fois.`
-      : ` Calculation ${e(CALCUL / voies)} ns, transport ${e(TRANSPORT[plaque]!)} ns. That is ${e(seul / ns, 1)} times faster than one double at a time.`)
+    ? (fr ? ` Le cœur met ${e(coeur(voies))} ns${plaque ? `, la mémoire ${e(MEMOIRE[plaque]!)} ns : elle décide` : ' ; la plaque est déjà dans le cache'}. ${vite ? `C’est ${e(seul / ns, 1)} fois plus vite` : 'Ce n’est pas plus rapide'} qu’un double à la fois.`
+      : ` The core takes ${e(coeur(voies))} ns${plaque ? `, the memory ${e(MEMOIRE[plaque]!)} ns: it decides` : '; the plate is already in the cache'}. That is ${vite ? `${e(seul / ns, 1)} times faster than` : 'no faster than'} one double at a time.`)
     : compile ? '' : fr ? ' La largeur SIMD choisie ne règle que le code compilé.' : ' The SIMD width you choose only affects the compiled code.';
   return {
     images: DUREE + 1,
@@ -78,13 +81,13 @@ const definitions: Record<string, Definition> = {
     },
     prediction: {
       question: {
-        fr: 'Une plaque de 4 000 × 4 000 nœuds, trop grande pour le cache. Le code compilé traite un double à la fois : 4,70 ns par nœud. On passe à huit doubles par instruction. Combien de temps par nœud ?',
-        en: 'A plate of 4,000 × 4,000 nodes, too large for the cache. The compiled code handles one double at a time: 4.70 ns per node. We move to eight doubles per instruction. How long per node?',
+        fr: 'Une plaque de 4 000 × 4 000 nœuds, trop grande pour le cache. Le code compilé traite un double à la fois : 1,10 ns par nœud. On passe à huit doubles par instruction. Combien de temps par nœud ?',
+        en: 'A plate of 4,000 × 4,000 nodes, too large for the cache. The compiled code handles one double at a time: 1.10 ns per node. We move to eight doubles per instruction. How long per node?',
       },
       choix: [
-        { fr: '0,59 ns : huit fois moins', en: '0.59 ns: eight times less' },
-        { fr: '2,35 ns : deux fois moins', en: '2.35 ns: half as long' },
-        { fr: '3,65 ns : à peine moins', en: '3.65 ns: barely less' },
+        { fr: '0,14 ns : huit fois moins', en: '0.14 ns: eight times less' },
+        { fr: '0,55 ns : deux fois moins', en: '0.55 ns: half as long' },
+        { fr: '1,10 ns : rien ne change', en: '1.10 ns: nothing changes' },
       ],
       bonne: 2,
       essai: { programme: 2, voies: 8, plaque: 1 },
@@ -93,8 +96,8 @@ const definitions: Record<string, Definition> = {
         en: 'Check it: keep the compiled code and the large plate, and choose 8 doubles per instruction.',
       },
       explication: {
-        fr: '3,65 ns, soit 1,3 fois plus vite seulement. Huit voies raccourcissent le calcul, à 0,15 ns. Le transport des nombres depuis la mémoire reste à 3,50 ns. Essaie ensuite la petite plaque, déjà dans le cache : le gain monte à 2,9 fois.',
-        en: '3.65 ns, only 1.3 times faster. Eight lanes shorten the calculation, to 0.15 ns. Transporting the numbers from memory still takes 3.50 ns. Then try the small plate, already in the cache: the gain rises to 2.9 times.',
+        fr: 'Toujours 1,10 ns. Avec huit voies, le cœur ne met plus que 0,38 ns, mais il attend les nombres : la mémoire met 1,10 ns à les apporter. En vrai, nous avons mesuré un petit gain, 1,1 fois. Essaie ensuite la petite plaque, déjà dans le cache : le gain monte à 2,4 fois.',
+        en: 'Still 1.10 ns. With eight lanes, the core only takes 0.38 ns, but it waits for the numbers: the memory takes 1.10 ns to bring them. In reality, we measured a small gain, 1.1 times. Then try the small plate, already in the cache: the gain rises to 2.4 times.',
       },
     },
     calculer: (v, langue) => calculer(v['programme'] as Programme, v['plaque']!, v['voies']!, langue),

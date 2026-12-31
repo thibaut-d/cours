@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { estTableau } from '../dessin';
 import { valeursInitiales } from '../index';
 import python from '../references/code-compile-et-simd.json';
-import definitions, { CALCUL, DUREE, NOEUDS, TRANSPORT, parNoeud, termines, type Programme } from './code-compile-et-simd';
+import definitions, { CACHE, CALCUL, DUREE, MEMOIRE, NOEUDS, parNoeud, termines, type Programme } from './code-compile-et-simd';
 
 const sim = definitions['gain-reel-simd']!;
 const net = (t: string) => t.replace(/[\u00a0\u202f]/g, ' ');
@@ -22,19 +22,19 @@ describe('modèle, comparé à Python en fractions exactes', () => {
 
 describe('ce que dit le simulateur', () => {
   it('question, bilan et explication disent la même chose', () => {
-    expect(net(sim.calculer(valeursInitiales(sim), 'fr').bilan)).toBe('Code compilé, grande plaque, un double à la fois : 4,70 ns par nœud dans le modèle.');
+    expect(net(sim.calculer(valeursInitiales(sim), 'fr').bilan)).toBe('Code compilé, grande plaque, un double à la fois : 1,10 ns par nœud dans le modèle.');
     const bilan = net(sim.calculer(sim.prediction.essai, 'fr').bilan);
-    expect(bilan).toBe('Code compilé, grande plaque, 8 doubles à la fois : 3,65 ns par nœud dans le modèle. Calcul 0,15 ns, transport 3,50 ns. C’est 1,3 fois plus vite qu’un double à la fois.');
-    expect(sim.prediction.choix[sim.prediction.bonne]!.fr).toMatch(/^3,65 ns/);
+    expect(bilan).toBe('Code compilé, grande plaque, 8 doubles à la fois : 1,10 ns par nœud dans le modèle. Le cœur met 0,38 ns, la mémoire 1,10 ns : elle décide. Ce n’est pas plus rapide qu’un double à la fois.');
+    expect(sim.prediction.choix[sim.prediction.bonne]!.fr).toMatch(/^1,10 ns/);
     for (const [langue, ns] of [['fr', /\d+,\d+ ns/g], ['en', /\d+\.\d+ ns/g]] as const) {
       const vu = net(sim.calculer(sim.prediction.essai, langue).bilan);
       for (const v of sim.prediction.explication[langue].match(ns)!) expect(vu).toContain(v);
     }
-    expect(net(sim.calculer({ programme: 2, voies: 8, plaque: 0 }, 'fr').bilan)).toContain('2,9 fois');
+    expect(net(sim.calculer({ programme: 2, voies: 8, plaque: 0 }, 'fr').bilan)).toContain('2,4 fois');
   });
   it('avant l’essai, ni le bilan ni la légende ne donnent la réponse', () => {
     const res = sim.calculer(valeursInitiales(sim), 'fr');
-    expect(res.bilan).not.toMatch(/transport|3,65/);
+    expect(res.bilan).not.toMatch(/mémoire|cœur/);
   });
   it('à tous les réglages, le tracé tient dans le cadre et le compte suit le tracé', () => {
     for (const programme of [0, 1, 2] as Programme[]) for (const voies of [1, 2, 4, 8]) for (const plaque of [0, 1]) for (const langue of ['fr', 'en'] as const) {
@@ -61,7 +61,7 @@ describe('programmes et texte comparés à Python', () => {
     for (const [fichier, langue] of [['lecon.yaml', 'fr-FR'], ['lecon.en.yaml', 'en-GB']] as const) {
       const texte = net(lire(fichier)).replace(/\s+/g, ' ');
       const e = (v: number, d: number) => net(v.toLocaleString(langue, { minimumFractionDigits: d, maximumFractionDigits: d }));
-      const attendus = [...Object.values(python.sommes).map((v) => e(v, 3)), e(python.mode.milieu, 2), e(python.mode.faux, 2), e(python.mode.ecart_faux, 2), `${e(python.mode.tol64_e11, 1)} × 10⁻¹¹`, e(CALCUL, 1), e(TRANSPORT[0]!, 1), e(TRANSPORT[1]!, 1), `${e(python.seuils.million, 0)} ${langue === 'fr-FR' ? 'pas' : 'steps'}`, e(Math.round(python.seuils.petite / 1e4) * 1e4, 0), e(Math.round(python.seuils.grande / 10) * 10, 0), e(Math.round(python.seuils.million_une_ligne / 10) * 10, 0)];
+      const attendus = [...Object.values(python.sommes).map((v) => e(v, 3)), e(python.mode.milieu, 2), e(python.mode.faux, 2), e(python.mode.ecart_faux, 2), `${e(python.mode.tol64_e11, 1)} × 10⁻¹¹`, e(CALCUL, 1), e(CACHE, 1), e(MEMOIRE[1]!, 1), `${e(Math.round(python.seuils.million / 10) * 10, 0)} ${langue === 'fr-FR' ? 'pas' : 'steps'}`, e(Math.round(python.seuils.petite / 1e4) * 1e4, 0), e(Math.round(python.seuils.grande / 10) * 10, 0), e(Math.round(python.seuils.million_une_ligne / 10) * 10, 0)];
       for (const v of attendus) expect(texte, `${fichier} : ${v}`).toContain(v);
     }
   });
