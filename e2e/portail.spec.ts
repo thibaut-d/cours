@@ -98,8 +98,8 @@ const BOITES = [
   { titre: 'Blog', hrefs: ['/blog/'] },
   { titre: 'Cours', hrefs: ['/cours/'] },
   { titre: 'Algiagraph', hrefs: ['https://algiagraph.com', 'https://github.com/thibaut-d/hyphagraph'] },
-  { titre: 'Brindilo', hrefs: ['https://brindilo.com'] },
   { titre: 'RoboOnTask', hrefs: ['https://roboontask.seedwy.com/', 'https://github.com/thibaut-d/robobench'] },
+  { titre: 'Brindilo', hrefs: ['https://brindilo.com'] },
   { titre: 'Le pèse-mots', hrefs: ['https://pesemots.seedwy.com/', 'https://github.com/thibaut-d/MotMiroir'] },
 ];
 

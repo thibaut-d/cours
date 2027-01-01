@@ -59,14 +59,6 @@ export function boitesAccueil(nbLecons: number, dernierBillet?: Date): Boite[] {
       ],
     },
     {
-      titre: 'Brindilo',
-      description: 'Le compagnon du piment : des fiches de variétés documentées et un guide pour semer.',
-      etiquettes: ['Jardin', 'Fiches', 'Guide'],
-      image: brindilo,
-      alt: "Page d'accueil de Brindilo",
-      liens: [{ libelle: 'Visiter Brindilo', href: 'https://brindilo.com' }],
-    },
-    {
       titre: 'RoboOnTask',
       description:
         'Une IA peut-elle guider un robot pour cueillir un fruit ou bâtir un mur ? Explorez les missions en simulation et regardez la vidéo de référence de chacune.',
@@ -77,6 +69,14 @@ export function boitesAccueil(nbLecons: number, dernierBillet?: Date): Boite[] {
         { libelle: 'Explorer les missions', href: 'https://roboontask.seedwy.com/' },
         { libelle: 'Voir le code sur GitHub', href: 'https://github.com/thibaut-d/robobench' },
       ],
+    },
+    {
+      titre: 'Brindilo',
+      description: 'Le compagnon du piment : des fiches de variétés documentées et un guide pour semer.',
+      etiquettes: ['Jardin', 'Fiches', 'Guide'],
+      image: brindilo,
+      alt: "Page d'accueil de Brindilo",
+      liens: [{ libelle: 'Visiter Brindilo', href: 'https://brindilo.com' }],
     },
     {
       titre: 'Le pèse-mots',
