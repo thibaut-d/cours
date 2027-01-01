@@ -99,16 +99,17 @@ const BOITES = [
   { titre: 'Cours', hrefs: ['/cours/'] },
   { titre: 'Algiagraph', hrefs: ['https://algiagraph.com', 'https://github.com/thibaut-d/hyphagraph'] },
   { titre: 'Brindilo', hrefs: ['https://brindilo.com'] },
+  { titre: 'RoboOnTask', hrefs: ['https://roboontask.seedwy.com/', 'https://github.com/thibaut-d/robobench'] },
 ];
 
 for (const largeur of [390, 1280]) {
   for (const schema of ['light', 'dark'] as const) {
-    test(`accueil à ${largeur} px (${schema}) : quatre boîtes, liens, pas de défilement horizontal, Axe`, async ({ page }) => {
+    test(`accueil à ${largeur} px (${schema}) : cinq boîtes, liens, pas de défilement horizontal, Axe`, async ({ page }) => {
       await page.setViewportSize({ width: largeur, height: 900 });
       await page.emulateMedia({ colorScheme: schema });
       await page.goto('/');
       const boites = page.locator('#projets article');
-      await expect(boites).toHaveCount(4);
+      await expect(boites).toHaveCount(BOITES.length);
       for (const [i, b] of BOITES.entries()) {
         const boite = boites.nth(i);
         await expect(boite).toBeVisible();

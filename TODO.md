@@ -1,5 +1,9 @@
 # TODO
 
+## Portail · 1er janvier 2027
+
+RoboOnTask suit Brindilo sur l’accueil. Sa carte renvoie aux missions et au dépôt public.
+
 ## Accès aux dossiers de travail
 
 | Sujet | Fiche à rouvrir |

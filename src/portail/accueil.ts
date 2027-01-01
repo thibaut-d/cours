@@ -1,8 +1,9 @@
-// Données des quatre boîtes de l'accueil (portail seedwy.com). Les textes viennent de la conception
+// Données des boîtes de l'accueil (portail seedwy.com). Les textes viennent de la conception
 // (docs/superpowers/specs/2026-12-06-seedwy-astrowind-design.md, § Accueil).
 import type { ImageMetadata } from 'astro';
 import { lien, lienSite } from '../lib/lien';
 import algiagraph from './images/algiagraph.webp';
+import roboontask from './images/roboontask.webp';
 import brindilo from './images/brindilo.webp';
 import cours from './images/cours.webp';
 import blog from './images/blog.webp';
@@ -63,6 +64,18 @@ export function boitesAccueil(nbLecons: number, dernierBillet?: Date): Boite[] {
       image: brindilo,
       alt: "Page d'accueil de Brindilo",
       liens: [{ libelle: 'Visiter Brindilo', href: 'https://brindilo.com' }],
+    },
+    {
+      titre: 'RoboOnTask',
+      description:
+        'Une IA peut-elle guider un robot pour cueillir un fruit ou bâtir un mur ? Explorez les missions en simulation et regardez la vidéo de référence de chacune.',
+      etiquettes: ['Robotique', 'Intelligence artificielle', 'Code ouvert'],
+      image: roboontask,
+      alt: 'Accueil de RoboOnTask avec le robot mobile et les premières missions en simulation',
+      liens: [
+        { libelle: 'Explorer les missions', href: 'https://roboontask.seedwy.com/' },
+        { libelle: 'Voir le code sur GitHub', href: 'https://github.com/thibaut-d/robobench' },
+      ],
     },
   ];
 }
