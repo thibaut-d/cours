@@ -4,6 +4,7 @@ import type { ImageMetadata } from 'astro';
 import { lien, lienSite } from '../lib/lien';
 import algiagraph from './images/algiagraph.webp';
 import roboontask from './images/roboontask.webp';
+import peseMots from './images/pese-mots.webp';
 import brindilo from './images/brindilo.webp';
 import cours from './images/cours.webp';
 import blog from './images/blog.webp';
@@ -75,6 +76,18 @@ export function boitesAccueil(nbLecons: number, dernierBillet?: Date): Boite[] {
       liens: [
         { libelle: 'Explorer les missions', href: 'https://roboontask.seedwy.com/' },
         { libelle: 'Voir le code sur GitHub', href: 'https://github.com/thibaut-d/robobench' },
+      ],
+    },
+    {
+      titre: 'Le pèse-mots',
+      description:
+        'Un message délicat à envoyer ? De petits modèles montrent la phrase qui peut coincer et expliquent pourquoi, dans votre navigateur. Une expérience pour voir ce qu’ils savent faire avant d’avoir besoin d’un LLM.',
+      etiquettes: ['Langage', 'IA sobre', 'Code ouvert'],
+      image: peseMots,
+      alt: 'Le pèse-mots relit un message à un collègue : deux phrases sont colorées, dont « Tu arrives toujours en retard aux réunions. »',
+      liens: [
+        { libelle: 'Essayer Le pèse-mots', href: 'https://pesemots.seedwy.com/' },
+        { libelle: 'Voir le code sur GitHub', href: 'https://github.com/thibaut-d/MotMiroir' },
       ],
     },
   ];

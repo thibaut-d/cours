@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { boitesAccueil } from './accueil';
 
 describe('boitesAccueil', () => {
-  it('présente RoboOnTask après Brindilo avec les liens vers les missions et le code', () => {
+  it('présente RoboOnTask puis Le pèse-mots après Brindilo, avec leurs liens', () => {
     const b = boitesAccueil(32, new Date('2026-12-06'));
-    expect(b.map((x) => x.titre)).toEqual(['Blog', 'Cours', 'Algiagraph', 'Brindilo', 'RoboOnTask']);
+    expect(b.map((x) => x.titre)).toEqual(['Blog', 'Cours', 'Algiagraph', 'Brindilo', 'RoboOnTask', 'Le pèse-mots']);
     expect(b[4]!.liens.map((l) => l.href)).toEqual(['https://roboontask.seedwy.com/', 'https://github.com/thibaut-d/robobench']);
+    expect(b[5]!.liens.map((l) => l.href)).toEqual(['https://pesemots.seedwy.com/', 'https://github.com/thibaut-d/MotMiroir']);
     expect(b[2]!.liens.map((l) => l.href)).toEqual(['https://algiagraph.com', 'https://github.com/thibaut-d/hyphagraph']);
     expect(b[2]!.resultat).toBeUndefined();
     expect(b[3]!.resultat).toBeUndefined();

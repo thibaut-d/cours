@@ -4,6 +4,8 @@
 
 RoboOnTask suit Brindilo sur l’accueil. Sa carte renvoie aux missions et au dépôt public.
 
+Le pèse-mots suit RoboOnTask. Sa carte renvoie à l’application et au dépôt public.
+
 ## Accès aux dossiers de travail
 
 | Sujet | Fiche à rouvrir |
